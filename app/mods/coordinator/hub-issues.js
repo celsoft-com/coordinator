@@ -2,10 +2,8 @@
 
 import { hubs } from "./store.js";
 import { checksOf } from "./check.js";
-import { coordJson } from "./install.js";
+import { coordJson, hubUrl } from "./install.js";
 import { machineKey, openLink } from "./machine.js";
-import { appHome, readTextFile } from "herdr";
-import * as fs from "fs/promises";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
@@ -56,20 +54,19 @@ export const setLead = (machine, slug, repo) => coordJson(machine, ["issue", "le
 // The user's answer to the lead's ask to bring a repo on (yes adds it, following the lead); says the issue after.
 export const answerFollower = (machine, slug, repo, yes) => coordJson(machine, ["issue", "follower-answer", slug, repo, yes ? "yes" : "no"]);
 
-// Opens a version of a document (the newest when none is given) in the user's browser: its files copied from
-// the hub into the app's folder on this computer, then index.html opened. Says where it was copied.
+// Opens a version of a document (the newest when none is given) in the user's browser, live on the hub (a browser
+// not yet paired is asked for a code first). Says its address.
 export async function openDoc(machine, slug, name, version) {
-  const v = await coordJson(machine, ["doc", "files", name, "--issue", slug, ...(version ? ["--version", String(version)] : [])]);
-  const into = `${appHome()}/coordinator/docs/${machineKey(machine) || "local"}/${slug}/${name}/${v.version}`;
-  for (const f of v.files) {
-    const text = await readTextFile(`${v.folder}/${f}`, { on: machine });
-    if (text === null) continue;
-    const to = `${into}/${f}`;
-    await fs.mkdir(to.slice(0, to.lastIndexOf("/")), { recursive: true });
-    await fs.writeFile(to, text);
-  }
-  await openLink(`file://${into}/index.html`);
-  return into;
+  const url = `${await hubUrl(machine)}/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
+  await openLink(url);
+  return url;
+}
+
+// A code to pair the user's browser with the hub's pages, and the hub's pairing page opened to type it: { code, minutes }.
+export async function pairBrowser(machine) {
+  const r = await coordJson(machine, ["hub", "pair"]);
+  await openLink(`${await hubUrl(machine)}/docs/`);
+  return r;
 }
 
 export const addLink = (machine, slug, label, url) => coordJson(machine, ["issue", "link", slug, label, url]);

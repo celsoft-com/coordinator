@@ -16,6 +16,7 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { slotOfToken } from "./start.js";
 import { catalog, handle as ask } from "./bus.js";
+import * as pages from "./pages.js";
 
 const FILE = () => join(HUB, "api.json");
 export const PORT = 7787;
@@ -100,6 +101,42 @@ export function runCoord(args, input, env = {}) {
   });
 }
 
+// A document's file to a paired browser; the pairing page to any other, which comes back here once paired.
+function page(req, res) {
+  const html = (status, body, headers = {}) => {
+    res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...headers });
+    res.end(body);
+  };
+  if (!pages.paired(req.headers.cookie)) return html(401, pages.pairPage(req.url));
+  if (req.url === "/docs/") return html(200, "<!doctype html><meta charset=utf-8><title>Paired</title><p style=\"font:15px system-ui\">This browser is paired with the hub. Open a plan or document from Coordinator.</p>");
+  const f = pages.docFile(req.url);
+  if (!f) return html(404, "<!doctype html><p>No such document.</p>");
+  if (f.redirect) return html(301, "", { location: f.redirect });
+  res.writeHead(200, { "content-type": f.type, "cache-control": "no-store" });
+  res.end(readFileSync(f.file));
+}
+
+// The pairing form: the code used up, the browser's cookie set, and back to the page it came from (a document's
+// only); a wrong or old code is shown the form again.
+function pairing(req, res) {
+  let body = "";
+  req.on("data", (c) => {
+    body += c;
+    if (body.length > 4096) req.destroy();
+  });
+  req.on("end", () => {
+    const form = new URLSearchParams(body);
+    const back = /^\/docs\/[^\s]*$/.test(form.get("back") ?? "") ? form.get("back") : "/docs/";
+    const secret = pages.pair(form.get("code"));
+    if (!secret) {
+      res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(pages.pairPage(back, true));
+    }
+    res.writeHead(303, { location: back, "set-cookie": pages.cookie(secret), "cache-control": "no-store" });
+    res.end();
+  });
+}
+
 // The API's HTTP server, on the hub's tailnet address and this machine, when the hub has a token; else null.
 // `current()` says whether coord's files are still this server's code: once they're not (the mod installed new
 // ones), a call is answered 503 and a server of the new code started, from a process of its own, since stopping
@@ -113,6 +150,9 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    // The user's browser: documents for a paired one, the pairing page for any other.
+    if (req.method === "GET" && req.url.startsWith("/docs/")) return page(req, res);
+    if (req.method === "POST" && req.url === "/pair") return pairing(req, res);
     if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return reply(404, { error: "POST /coord or /bus" });
     // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.
     const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;

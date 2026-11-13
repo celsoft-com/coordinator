@@ -350,6 +350,20 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "this computer", "mini", "Development folder", "Signed in: someone.", "Machines"]) assert.ok(text.includes(want), want);
   assert.ok(find(tree, "st-hub-mini") && find(tree, "st-hub-"), "every machine is a choice for the hub");
   assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
+  // Pairing a browser for the hub's pages: a code shown here, the hub's page opened to type it.
+  assert.ok(text.includes("Pair your browser once to read plans and documents on the hub."));
+  const opened = [];
+  const was = fake.exec;
+  fake.exec = async (cmd, args) => {
+    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
+    return (args ?? []).join(" ").includes("hub pair") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : was(cmd, args);
+  };
+  const pairing = new SettingsDialog(null, cx);
+  find(pairing.render(theme), "st-pair-hub-mini").handlers.on_click(null, cx);
+  await cx.settle();
+  fake.exec = was;
+  assert.ok(textOf(pairing.render(theme)).includes("Type ABCD-2345 on the hub's page that opened. It works once, for 10 minutes."));
+  assert.deepEqual(opened, ["http://mini.hub.test/docs/"]);
 
   const hubs = fake.shared["coordinator.settings"].hubs;
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: hubs.map((h) => (h.machine === "mini" ? { ...h, machines: ["box", "far"] } : h)) };

@@ -23,7 +23,7 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 | The hub's settings (development folder, machines, throttle, GitHub by org), the user's profiles, the repos list, the skill installs, the user's own settings per repo | The hub, `~/.local/state/coordinator/hub/`: `settings.json`, `profiles/`, `repos.json`, `skills.json`, `repos/<repo>.json` | By the user, if they choose (the folder can be a git repo) |
 | Issues, with their plans and documents | The hub: `hub/issues/<slug>/`, never in a team's repo | As the hub's settings |
 | Messages, slot records, Change Summaries, landings being watched, throttles | The hub: `~/.local/state/coordinator/` (`messages.jsonl`, `slots/`, `changes/`, `state.json`, `throttle.json`) | Never |
-| Tokens | The hub keeps only hashes: the user's (`hub/api.json`, the mod keeps the token on its computer) and each agent's (`hub/agents.json`, the token itself only in the slot's launch file on its machine, mode 600) | Never |
+| Tokens | The hub keeps only hashes: the user's (`hub/api.json`, the mod keeps the token on its computer), each agent's (`hub/agents.json`, the token itself only in the slot's launch file on its machine, mode 600), and each paired browser's (`hub/browsers.json`, the secret only in that browser's cookie) | Never |
 | Worktrees (one per slot) | `~/.herdr/worktrees/<repo>/<track>` on the slot's machine, where Herdr's own worktree mod puts them | Git |
 | A slot's launch file | Its machine: `~/.local/state/coordinator/launch/<repo>/<track>/launch.json`, written by the hub at each start and resume | Never |
 | Secrets | A repo's `.env.secrets` in the hub's clone, copied into each slot's worktree on its machine; values only ever written, never read back out | Never |

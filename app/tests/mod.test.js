@@ -263,7 +263,7 @@ test("a new slot's branch starts from origin's latest default branch, not a chec
   assert.equal(slotHead, originMain);
 });
 
-test("opening a document copies that version's files from the hub into the app's folder, then opens its page here", async (t) => {
+test("opening a document opens it live on the hub, newest or a version; pairing gets a code and opens the hub's page to type it", async (t) => {
   const home = scratch(t);
   const app = scratch(t);
   fake.homes = { m: home };
@@ -282,10 +282,15 @@ test("opening a document copies that version's files from the hub into the app's
     return realExec(cmd, args, opts);
   };
   const hubIssues = await import(join(MOD, "hub-issues.js"));
-  const into = await hubIssues.openDoc("m", "fix-login", "plan");
-  assert.equal(readFileSync(join(into, "index.html"), "utf8"), "<p>plan</p>\n");
-  assert.equal(readFileSync(join(into, "css/a.css"), "utf8"), "p{}\n");
-  assert.deepEqual(opened, [`file://${into}/index.html`]);
+  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), api: { m: API("m") } };
+  const url = await hubIssues.openDoc("m", "fix-login", "plan");
+  const old = await hubIssues.openDoc("m", "fix-login", "plan", 1);
+  const paired = await hubIssues.pairBrowser("m");
+  assert.equal(url, "http://m.hub.test/docs/fix-login/plan/", "live on the hub, never copied");
+  assert.ok(old.endsWith("/docs/fix-login/plan/v1/"));
+  assert.match(paired.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.deepEqual(opened, [url, old, url.replace("fix-login/plan/", "")], "the hub's pairing page opened to type it");
+  assert.ok(!opened.some((o) => o.includes(paired.code)), "the code never in a link");
 });
 
 test("coord's shim finds node through the login shell when a bare terminal's PATH has none", () => {

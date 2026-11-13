@@ -15,7 +15,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
@@ -96,6 +96,12 @@ const currentOn = (machine) => {
   if (!current.has(key)) current.set(key, installCoord(machine).catch((e) => { current.delete(key); throw e; }));
   return current.get(key);
 };
+
+// The hub's web address, as this computer reaches it, its API connected first if it isn't yet.
+export async function hubUrl(machine) {
+  if (!apiOf(machine)) await connectApi(machine);
+  return apiOf(machine).url;
+}
 
 export async function coord(machine, args, { timeout = 60000, input } = {}) {
   if (hubOf(machine)) {

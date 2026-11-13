@@ -97,3 +97,61 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
   assert.match(r.both.stderr, /needs one of html or path/);
   assert.deepEqual(r.files.files.map((f) => f.path ?? f).sort(), ["index.html", "plan.json", "screens/a.png"]);
 });
+
+test("the hub serves an issue's documents live to a browser paired once with a code: never to any other, never outside the document", async (t) => {
+  const home = hubWithIssue(t);
+  mkdirSync(join(home, "site/css"), { recursive: true });
+  writeFileSync(join(home, "site/index.html"), "<p>the plan</p>");
+  writeFileSync(join(home, "site/plan.json"), '{"a":1}');
+  writeFileSync(join(home, "site/css/a.css"), "p{}");
+  writeFileSync(join(home, "secret.txt"), "not yours");
+  json(home, ["doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"]);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const r = node(home, `
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const { newCode, pair } = await import(mod + "/pages.js");
+    const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), body: await r.text() }));
+    const post = (code, back) => fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, back }).toString() }).then(async (r) => ({ status: r.status, location: r.headers.get("location"), cookie: r.headers.get("set-cookie"), body: await r.text() }));
+    const unpaired = await get("/docs/fix-login/plan/");
+    const { code, minutes } = newCode();
+    const wrong = await post("AAAA-AAAA", "/docs/fix-login/plan/");
+    const ok = await post(code.toLowerCase(), "/docs/fix-login/plan/");
+    const again = await post(code, "/docs/fix-login/plan/");
+    const cookie = ok.cookie.split(";")[0];
+    const out = {
+      minutes, unpaired, wrong, ok, again,
+      index: await get("/docs/fix-login/plan/", cookie),
+      json: await get("/docs/fix-login/plan/plan.json", cookie),
+      css: await get("/docs/fix-login/plan/v1/css/a.css", cookie),
+      bare: await get("/docs/fix-login/plan", cookie),
+      escape: await get("/docs/fix-login/plan/" + "..%2F".repeat(9) + "secret.txt", cookie),
+      landing: await get("/docs/", cookie),
+      forged: await get("/docs/fix-login/plan/", "coord_browser=" + "0".repeat(64)),
+      offsite: await post(newCode().code, "https://elsewhere.example/"),
+    };
+    const old = newCode(Date.now() - 11 * 60 * 1000).code;
+    out.expired = pair(old);
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+  assert.equal(r.minutes, 10);
+  assert.equal(r.unpaired.status, 401);
+  assert.match(r.unpaired.body, /Pair this browser/);
+  assert.ok(!r.unpaired.body.includes("the plan"), "nothing of the document before pairing");
+  assert.equal(r.wrong.status, 401);
+  assert.match(r.wrong.body, /wrong or more than 10 minutes old/);
+  assert.equal(r.ok.status, 303);
+  assert.equal(r.ok.location, "/docs/fix-login/plan/", "back to the page it came from");
+  assert.match(r.ok.cookie, /^coord_browser=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\//);
+  assert.equal(r.again.status, 401, "a code works once");
+  assert.deepEqual([r.index.status, r.index.body], [200, "<p>the plan</p>"]);
+  assert.deepEqual([r.json.type, r.json.body], ["application/json", '{"a":1}']);
+  assert.deepEqual([r.css.status, r.css.body], [200, "p{}"], "a version by number");
+  assert.deepEqual([r.bare.status, r.bare.location], [301, "/docs/fix-login/plan/"]);
+  assert.equal(r.escape.status, 404, "nothing outside the document");
+  assert.equal(r.landing.status, 200);
+  assert.equal(r.forged.status, 401, "only a cookie the hub gave");
+  assert.equal(r.offsite.location, "/docs/", "never sent anywhere but the hub's documents");
+  assert.equal(r.expired, null, "a code over 10 minutes old is refused");
+  const kept = readFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), "utf8");
+  assert.ok(!kept.includes(r.ok.cookie.split(";")[0].split("=")[1]), "the hub keeps only the cookie's hash");
+});

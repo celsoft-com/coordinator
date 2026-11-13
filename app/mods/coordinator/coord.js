@@ -66,6 +66,7 @@ coord github give [<machine>] | given | orgs-receive   the hub's accounts and or
                                that last went, and (on a machine) which account acts for each org, piped in by the hub
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
+coord hub pair                  a code to pair the user's browser with this hub's pages, good once for 10 minutes
 coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
 coord machine ls | add <name> <target> | update [<name>] | rm <name>
                                the machines under this hub: added to its herdr-core (their host keys piped in), coord
@@ -580,6 +581,16 @@ else if (command === "send") {
     const r = api.newToken();
     await call("listenApi", {});
     print(JSON.stringify(r));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "hub" && args[0] === "pair") {
+  // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes; the one
+  // before stops working.
+  const pages = await import("./pages.js");
+  try {
+    print(JSON.stringify(pages.newCode()));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

@@ -109,8 +109,8 @@ export function coord(home, args, cwd, input) {
 export const json = (home, args, cwd) => JSON.parse(coord(home, [...args, "--json"], cwd).out);
 
 // Runs an ES module snippet with MOD as `mod` (its folder's URL) in a machine with this home; returns its stdout as JSON.
-export function node(home, code) {
-  const out = execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+export function node(home, code, more = {}) {
+  const out = execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: { ...env(home), ...more }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
 }
 

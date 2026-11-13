@@ -16,6 +16,7 @@ import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
 import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
+import { pairBrowser } from "./hub-issues.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings } from "./skills-view.js";
 import { words, button, link, field, toggle, segmented, surface } from "./ui-controls.js";
@@ -191,7 +192,12 @@ export class SettingsDialog {
             await load();
           }))))
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
-          link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }))));
+          link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); })))
+        // Plans and documents are pages on the hub, read in a browser paired once with a code typed there.
+        .child(settingRow(t, "Browser", this.pairing ? `Type ${this.pairing.code} on the hub's page that opened. It works once, for ${this.pairing.minutes} minutes.` : "Pair your browser once to read plans and documents on the hub.",
+          button(t, `st-pair-${id}`, this.pairing ? "New code" : "Pair a browser", (cx) => this.act(cx, "pair", "Getting a code…", async () => {
+            this.pairing = await pairBrowser(machine);
+          })))));
   }
 
   // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was
