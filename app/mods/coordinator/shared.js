@@ -37,6 +37,11 @@ export function titleError(text) {
   return null;
 }
 
+// An issue's priority: kept as its number, shown as its word; one never given is Medium.
+export const PRIORITIES = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
+export const PRIORITY = 3;
+export const priorityError = (n) => (Number.isInteger(n) && PRIORITIES[n] ? null : `A priority is ${Object.entries(PRIORITIES).map(([k, w]) => `${k} ${w}`).join(", ")}.`);
+
 // "repo@track", or null.
 export function parseSlot(text) {
   const m = (text ?? "").match(/^([^/@\s]+)@([A-Za-z0-9._-]+)$/);

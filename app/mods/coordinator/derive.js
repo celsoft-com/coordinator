@@ -2,7 +2,7 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
-import { onFor } from "./shared.js";
+import { onFor, PRIORITY } from "./shared.js";
 
 export const USER = "user";
 
@@ -23,7 +23,7 @@ export function issueOf(state, slug) {
   });
   // Held from its first slot's start until it closes; open while none has started.
   const st = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  const issue = { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state: st, slots, body };
+  const issue = { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state: st, slots, body };
   return { ...issue, blocked: (meta.blocked_by ?? []).filter((d) => !landedIssue(state, d)) };
 }
 
@@ -32,14 +32,16 @@ const landedIssue = (state, slug) => {
   return i?.state === "closed" && i.closed?.how === "landed";
 };
 
-// The open and held issues (all: closed ones too): held first, open ones in their order, then newest.
+// The open and held issues (all: closed ones too, last and newest first): by priority, held before open within one,
+// held ones newest first and open ones in their order.
 export function issuesOf(state, { all = false } = {}) {
   const rank = { held: 0, open: 1, closed: 2 };
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
+  const newest = (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "");
   return Object.keys(state.issues ?? {})
     .map((slug) => issueOf(state, slug))
     .filter((i) => i && (all || i.state !== "closed"))
-    .sort((a, b) => rank[a.state] - rank[b.state] || (a.state === "open" ? byOrder(a, b) : (b.updated ?? "").localeCompare(a.updated ?? "")));
+    .sort((a, b) => (a.state === "closed") - (b.state === "closed") || (a.state === "closed" ? newest(a, b) : a.priority - b.priority || rank[a.state] - rank[b.state] || (a.state === "open" ? byOrder(a, b) : newest(a, b))));
 }
 
 // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since been

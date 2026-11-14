@@ -92,7 +92,7 @@ export const DATA = [
   "slots.*.slot", "slots.*.updated", "slots.*.stage.**", "slots.*.landing.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
-  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.leash", "issues.*.follower_requests.[].at",
+  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash", "issues.*.follower_requests.[].at",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",

@@ -44,9 +44,9 @@ export const TYPES = {
   },
   open: {
     about: "Opens a new issue on the hub, for work you found that isn't yours to do now; the user starts it from Coordinator's Issues. Its slug names its track (a branch name, such as fix-login); its repos default to yours.",
-    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)") },
+    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional; default: 3)") },
     required: ["slug", "title"],
-    args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--json"],
+    args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--priority", String(b.priority ?? 3), "--json"],
   },
   comment: {
     about: "A comment on an issue (default: your track's).",
@@ -119,9 +119,9 @@ export const TYPES = {
     args: () => ["paused"],
   },
   edit: {
-    about: "Changes an issue (default: your track's): its title, what it's about, its repos or its type; what you leave out stays.",
-    body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional)"), type: str("bug, feature, task or chore (optional)") },
-    args: (b, _me, track) => ["issue", "edit", b.slug ?? track, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), "--json"],
+    about: "Changes an issue (default: your track's): its title, what it's about, its repos, its type or its priority; what you leave out stays.",
+    body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional)"), type: str("bug, feature, task or chore (optional)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional)") },
+    args: (b, _me, track) => ["issue", "edit", b.slug ?? track, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), ...(b.priority !== undefined ? ["--priority", String(b.priority)] : []), "--json"],
   },
   close: {
     about: "Closes an issue by hand (it closes by itself once every slot has landed), or reopens one.",
@@ -141,7 +141,7 @@ export const TYPES = {
     args: (b, _me, track) => ["issue", b.unblock ? "unblock" : "block", b.slug ?? track, b.other, "--json"],
   },
   move: {
-    about: "An open issue's place among the open issues.",
+    about: "An open issue's place among the open issues of its priority.",
     body: { slug: str("the issue"), where: str("top, up or down") },
     required: ["slug", "where"],
     args: (b) => ["issue", "move", b.slug, b.where, "--json"],

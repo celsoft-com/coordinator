@@ -322,6 +322,31 @@ test("open issues keep an order: top, up and down", (t) => {
   assert.deepEqual(order(), ["a", "b", "c"]);
 });
 
+test("issues sort by priority, Urgent first, each priority keeping the order move sets among its own", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "m1", "M1"]);
+  coord(home, ["issue", "new", "low", "Low", "--priority", "4"]);
+  coord(home, ["issue", "new", "m2", "M2", "--priority", "3"]);
+  coord(home, ["issue", "new", "urgent", "Urgent", "--priority", "1"]);
+  coord(home, ["issue", "new", "m3", "M3"]);
+  coord(home, ["issue", "new", "high", "High", "--priority", "2"]);
+  const order = () => json(home, ["issue", "ls"]).map((i) => i.slug);
+  assert.equal(json(home, ["issue", "m1"]).priority, 3, "opened without a priority, it's Medium");
+  assert.deepEqual(order(), ["urgent", "high", "m1", "m2", "m3", "low"]);
+  json(home, ["issue", "move", "m3", "top"]);
+  assert.deepEqual(order(), ["urgent", "high", "m3", "m1", "m2", "low"], "top of its own priority, not of the list");
+  json(home, ["issue", "move", "m3", "up"]);
+  assert.deepEqual(order(), ["urgent", "high", "m3", "m1", "m2", "low"], "already first among Medium");
+  json(home, ["issue", "move", "m1", "down"]);
+  assert.deepEqual(order(), ["urgent", "high", "m3", "m2", "m1", "low"]);
+  json(home, ["issue", "edit", "m3", "--priority", "1"]);
+  assert.deepEqual(order(), ["urgent", "m3", "high", "m2", "m1", "low"], "a new priority puts it last among that priority's");
+  assert.deepEqual(order().slice(3, 5), ["m2", "m1"], "Medium keeps its order without it");
+  assert.match(coord(home, ["issue", "edit", "m2", "--priority", "5"]).err, /A priority is 1 Urgent, 2 High, 3 Medium, 4 Low\./);
+  assert.match(coord(home, ["issue", "new", "x", "X", "--priority", "high"]).err, /A priority is/);
+});
+
 test("when the last thing an issue waited on lands, the user is told it's ready", (t) => {
   const home = scratch(t);
   makeHub(home);

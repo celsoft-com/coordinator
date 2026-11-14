@@ -12,7 +12,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
+import { TRACK, parseSlot, trackError, titleError, priorityError, PRIORITY } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
@@ -77,19 +77,20 @@ export function show(slug) {
   return { ...issue, blocked: blockers(issue) };
 }
 
-function create_({ slug, title, body = "", repos: names = [], type = "task" }) {
+function create_({ slug, title, body = "", repos: names = [], type = "task", priority = PRIORITY }) {
   hub();
-  const wrong = trackError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`);
+  const wrong = trackError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`) ?? priorityError(priority);
   if (wrong) throw new Refusal(wrong, 2);
   if (read(slug)) throw new Refusal(`There's an issue ${slug} already.`, 4);
-  return save({ slug, title: title.trim(), type, repos: repos(names), links: [], created: now(), body, state: "open" });
+  return save({ slug, title: title.trim(), type, priority, repos: repos(names), links: [], created: now(), body, state: "open" });
 }
 export const create = atomic(create_);
 
-// Changes what's given: title, body, repos (the whole list; a slot already working or landed stays on it).
+// Changes what's given: title, body, type, priority (a new one goes last among its open issues), repos (the whole
+// list; a slot already working or landed stays on it).
 function update_(slug, change) {
   const issue = show(slug);
-  const wrong = (change.title !== undefined ? titleError(change.title) : null) ?? (change.type !== undefined && !TYPES.includes(change.type) ? `A type is ${TYPES.join(", ")}.` : null);
+  const wrong = (change.title !== undefined ? titleError(change.title) : null) ?? (change.type !== undefined && !TYPES.includes(change.type) ? `A type is ${TYPES.join(", ")}.` : null) ?? (change.priority !== undefined ? priorityError(change.priority) : null);
   if (wrong) throw new Refusal(wrong, 2);
   let names = issue.repos;
   if (change.repos !== undefined) {
@@ -102,6 +103,7 @@ function update_(slug, change) {
     ...(change.title !== undefined ? { title: change.title.trim() } : {}),
     ...(change.body !== undefined ? { body: change.body } : {}),
     ...(change.type !== undefined ? { type: change.type } : {}),
+    ...(change.priority !== undefined && change.priority !== issue.priority ? { priority: change.priority, order: null } : {}),
     repos: names
   });
 }
@@ -276,11 +278,11 @@ function unblock_(slug, on) {
 }
 export const unblock = atomic(unblock_);
 
-// Open issues' order: top, up or down one; new ones go last.
+// Open issues' order among those of the same priority: top, up or down one; new ones go last.
 function move_(slug, where) {
   const issue = show(slug);
   if (issue.state !== "open") throw new Refusal("Only open issues are ordered.", 4);
-  const open = list().filter((i) => i.state === "open");
+  const open = list().filter((i) => i.state === "open" && i.priority === issue.priority);
   const at = open.findIndex((i) => i.slug === slug);
   const to = where === "top" ? 0 : where === "up" ? Math.max(0, at - 1) : where === "down" ? Math.min(open.length - 1, at + 1) : null;
   if (to === null) throw new Refusal("Move it top, up or down.", 2);

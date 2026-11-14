@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
+import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY } from "./shared.js";
 import { SOCKET, STATE, codeVersion, serve } from "./server.js";
 import { exclusive, waitWhile } from "./lock.js";
 import { HC } from "./hc.js";
@@ -162,12 +162,15 @@ function flags(args) {
 }
 
 
+// --priority as given (a number, 1 to 4), or undefined; anything else is refused by the hub's issues.
+const priorityOf = (text) => (text === undefined ? undefined : Number(text));
+
 const split = (text) => (text === undefined ? undefined : text.split(",").map((r) => r.trim()).filter(Boolean));
 
 function printIssue(i, json) {
   if (json) return print(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
-  print(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${i.leash ?? "gated"}`);
+  print(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${PRIORITIES[i.priority] ?? i.priority} · ${i.leash ?? "gated"}`);
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}: ${c.text}`);
@@ -228,10 +231,10 @@ async function issue(args) {
       const d = (await import("./draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
       print(`${d.track}\t${d.type}\t${d.title}`);
-    } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
+    } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task", priority: priorityOf(f.priority) ?? PRIORITY }), f.json);
     else if (sub === "edit") {
       const before = issues.show(slug).repos;
-      const i = issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type });
+      const i = issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) });
       // A follower taken off the issue: its lead is told.
       if (i.lead)
         for (const gone of before.filter((r) => !i.repos.includes(r) && r !== i.lead))

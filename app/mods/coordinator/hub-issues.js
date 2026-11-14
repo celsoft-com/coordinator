@@ -13,11 +13,12 @@ export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p)
 // Claude may be asked up to three times, a minute each at most.
 export const draftIssue = (machine, text) => coordJson(machine, ["issue", "draft", text], { timeout: 200000 });
 
-const fields = ({ title, body, repos, type }) => [
+const fields = ({ title, body, repos, type, priority }) => [
   ...(title !== undefined ? ["--title", title] : []),
   ...(body !== undefined ? ["--body", body] : []),
   ...(repos !== undefined ? ["--repos", repos.join(",")] : []),
   ...(type !== undefined ? ["--type", type] : []),
+  ...(priority !== undefined ? ["--priority", String(priority)] : []),
 ];
 
 export const createIssue = (machine, slug, { title, ...rest }) => coordJson(machine, ["issue", "new", slug, title, ...fields(rest)]);
