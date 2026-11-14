@@ -771,7 +771,7 @@ else if (command === "send") {
       const kept = (await attempt("peek", { slot })) ?? "";
       const task = f.task ? io().input().trim() : "";
       const first = [task && `Your first task, from the user:\n\n${task}`, kept].filter(Boolean).join("\n\n");
-      const r = start.prepare({ slot, full: f.repo, on: f.on, first, hub: api.reach() });
+      const r = start.prepare({ slot, full: f.repo, on: f.on, first, task, hub: api.reach() });
       if (kept) await attempt("take", { slot });
       print(JSON.stringify(r, null, 2));
     }

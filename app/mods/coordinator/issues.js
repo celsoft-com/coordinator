@@ -216,6 +216,15 @@ export function leadBrief(slug, repo) {
   return `${issue.lead}@${slug} leads issue ${slug}: take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
 }
 
+// What a slot's agent starting afresh is given to do: its repo's part of the issue on its track, with what the issue
+// is about (left out when it's the user's first task, given apart); "" when the track isn't an issue of its repo's.
+export function workBrief(slug, repo, task = "") {
+  const issue = read(slug);
+  if (!issue || !(issue.repos ?? []).includes(repo)) return "";
+  const body = (issue.body ?? "").trim();
+  return [`Work on ${repo}'s part of the issue ${slug}: ${issue.title}.`, body && body !== task.trim() ? body : ""].filter(Boolean).join("\n\n");
+}
+
 // Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.
 function link_(slug, { label, url, by, remove = false }) {
   const issue = show(slug);

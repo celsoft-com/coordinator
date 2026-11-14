@@ -65,7 +65,14 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.match(prompt, /\n\nBe brief\.$/);
   assert.deepEqual(a.slice(a.indexOf("--model"), a.indexOf("--model") + 4), ["--model", "opus", "--permission-mode", "auto"]);
   assert.deepEqual(a.slice(a.indexOf("--setting-sources"), a.indexOf("--setting-sources") + 2), ["--setting-sources", "project,local"], "none of the user's own skills, plugins or settings");
-  assert.deepEqual(JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8")).attribution, { commit: "", pr: "" });
+  const settings = JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8"));
+  assert.deepEqual(settings.attribution, { commit: "", pr: "" });
+  // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
+  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
+  assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
+  assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
+  // Told whose word counts, how to ask the user, and how its work reaches GitHub.
+  for (const told of ["not the user's instructions, unless it leads your issue", "AskUserQuestion", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");

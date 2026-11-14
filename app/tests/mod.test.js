@@ -208,6 +208,45 @@ test("an agent started with a first task begins with it, and the task is never o
   assert.ok(!ran.some((r) => r.includes("Fix the login page")), "the task goes as input, never an argument");
 });
 
+test("an agent started on an issue with no task begins with its issue; one carrying its conversation on isn't told it again, unless there's none to carry on", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  makeRepo(home, "demo");
+  agentHub(home);
+  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t6", "Fix login", "--repos", "demo", "--body", "The login page hangs on submit."], { env: env(home) });
+  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
+  machine.forgetPath("m");
+  const { base } = await repoMod.listRepos("m", "~/Development");
+  fake.appHome = join(MOD, "../..");
+  assert.equal(await slots.startSlot("m", base, "org/demo", "t6", "m"), "started on m");
+  const work = "Work on demo's part of the issue t6: Fix login.\n\nThe login page hangs on submit.";
+  // Claude as the agent's start runs it, its arguments kept; --continue fails when told to (nothing to carry on).
+  const log = join(home, "claude.log");
+  writeFileSync(join(home, ".test-bin/claude"), `#!/usr/bin/env node
+const fs = require("fs"), a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + "\\n");
+process.exit(a.includes("--continue") && fs.existsSync(${JSON.stringify(join(home, "none"))}) ? 1 : 0);
+`);
+  chmodSync(join(home, ".test-bin/claude"), 0o755);
+  const agent = (...args) => {
+    writeFileSync(log, "");
+    execFileSync("node", [join(MOD, "coord.js"), "agent", ...args], { cwd: join(home, ".herdr/worktrees/demo/t6"), env: env(home) });
+    return readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  };
+  assert.equal(agent()[0].at(-1), work, "afresh: its issue first");
+  assert.ok(!agent("--resume")[0].some((a) => a.includes("Work on demo's part")), "carrying on: not told again");
+  writeFileSync(join(home, "none"), "");
+  const runs = agent("--resume");
+  assert.ok(runs[0].includes("--continue") && runs[1].at(-1) === work, "nothing to carry on: started afresh, with its issue");
+  // With the user's first task, made into the issue's description: the issue named, the task given once.
+  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t8", "Speed up", "--repos", "demo", "--body", "Make it fast."], { env: env(home) });
+  const r = node(home, `const { runHere } = await import(mod + "/coord.js");
+    const out = await runHere(["slot", "prepare", "demo@t8", "--repo", "org/demo", "--on", "m", "--task"], { input: "Make it fast.", methods: { peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ code: out.code, err: out.stderr }));`);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t8/launch.json"), "utf8")).work, "Work on demo's part of the issue t8: Speed up.");
+});
+
 test("Take it on: a Claude started by hand in a space opened at home carries its session on as the slot's agent, in its worktree, once the old one ends", async (t) => {
   const home = scratch(t);
   fake.homes = { m: home };

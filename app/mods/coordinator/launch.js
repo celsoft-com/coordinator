@@ -69,8 +69,77 @@ function whenFree(id, seconds = 20) {
 // that one) or not, with `first` as its first prompt.
 // An agent sees only what Coordinator gives it, as the old coordinator's did: no user-level settings, skills or
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
-// own that keep commits and PRs unattributed.
-const SETTINGS = { attribution: { commit: "", pr: "" } };
+// own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
+// push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
+// file is never read or written with its own tools (it sources it). A deny stops honest mistakes, not a determined
+// agent. Every send on the bus is allowed outright.
+const SETTINGS = {
+  attribution: { commit: "", pr: "" },
+  permissions: {
+    allow: ["mcp__bus__send"],
+    deny: [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.secrets)",
+      "Edit(**/.env)",
+      "Edit(**/.env.*)",
+      "Edit(**/*.secrets)",
+      "Bash(git push *)",
+      "Bash(git * push *)",
+      "Bash(*gh api *)",
+      "Bash(*gh pr create *)",
+      "Bash(*gh pr merge *)",
+      "Bash(*gh pr close *)",
+      "Bash(*gh pr reopen *)",
+      "Bash(*gh pr edit *)",
+      "Bash(*gh pr review *)",
+      "Bash(*gh pr comment *)",
+      "Bash(*gh pr ready *)",
+      "Bash(*gh pr lock *)",
+      "Bash(*gh pr unlock *)",
+      "Bash(*gh pr update-branch *)",
+      "Bash(*gh pr revert *)",
+      "Bash(*gh issue create *)",
+      "Bash(*gh issue close *)",
+      "Bash(*gh issue reopen *)",
+      "Bash(*gh issue edit *)",
+      "Bash(*gh issue comment *)",
+      "Bash(*gh issue delete *)",
+      "Bash(*gh issue transfer *)",
+      "Bash(*gh issue pin *)",
+      "Bash(*gh issue unpin *)",
+      "Bash(*gh issue lock *)",
+      "Bash(*gh issue unlock *)",
+      "Bash(*gh issue develop *)",
+      "Bash(*gh run rerun *)",
+      "Bash(*gh run cancel *)",
+      "Bash(*gh run delete *)",
+      "Bash(*gh workflow run *)",
+      "Bash(*gh workflow enable *)",
+      "Bash(*gh workflow disable *)",
+      "Bash(*gh repo create *)",
+      "Bash(*gh repo delete *)",
+      "Bash(*gh repo edit *)",
+      "Bash(*gh repo fork *)",
+      "Bash(*gh repo rename *)",
+      "Bash(*gh repo archive *)",
+      "Bash(*gh repo unarchive *)",
+      "Bash(*gh repo sync *)",
+      "Bash(*gh repo deploy-key *)",
+      "Bash(*gh release *)",
+      "Bash(*gh secret *)",
+      "Bash(*gh variable *)",
+      "Bash(*gh label *)",
+      "Bash(*gh gist *)",
+      "Bash(*gh ruleset *)",
+      "Bash(*gh cache delete *)",
+      "Bash(*gh auth *)",
+      "Bash(*gh extension *)",
+      "Bash(*gh alias *)",
+      "Bash(*gh config set *)",
+    ],
+  },
+};
 
 // `handed`: the slot's launch file from the hub (start.js), with what only the hub knows; without it, read here.
 export function launchArgs({ slot, cwd, state, resume = false, first = "", handed = null }) {
@@ -114,7 +183,9 @@ export function launch(opts) {
     apply(checkout, dirname(dirname(dirname(checkout))));
   } catch {}
   if (typeof opts.resume === "string") whenFree(opts.resume);
-  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume }).args, { stdio: "inherit", cwd: opts.cwd });
+  // Starting afresh, it's given its issue first; carrying its conversation on, only what's new.
+  const fresh = [opts.handed?.work, opts.first].filter(Boolean).join("\n\n");
+  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd });
   let r = run(opts.resume);
   if (opts.resume && r.status !== 0) r = run(false);
   return r.status ?? 1;

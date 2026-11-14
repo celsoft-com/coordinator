@@ -8,7 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HUB, leadBrief } from "./issues.js";
+import { HUB, leadBrief, workBrief } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { development } from "./hub-settings.js";
 import { parseSlot } from "./shared.js";
@@ -54,9 +54,9 @@ export function remindersFor(repo, full) {
 }
 
 // The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and
-// the launch file written there. `first`: the messages kept for it, as its first prompt. `hub`: how its agent
-// reaches the hub ({ url }).
-export function prepare({ slot, full, on, first = "", hub = null }) {
+// the launch file written there. `first`: the user's first task and the messages kept for it, given to its agent
+// first; `task`: that task alone. `hub`: how its agent reaches the hub ({ url }).
+export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
   if (!machines.agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
@@ -71,6 +71,8 @@ export function prepare({ slot, full, on, first = "", hub = null }) {
     mine: profiles.own(),
     settings: repoSettings.own(s.repo),
     lead: leadBrief(s.track, s.repo),
+    // Its issue, given to an agent starting afresh (not one carrying its conversation on).
+    work: workBrief(s.track, s.repo, task),
     first,
     secrets: secretsOf(full),
     hub,
