@@ -7,17 +7,14 @@ import { issueOf } from "./derive.js";
 import { slotOfSpace, removeSlot } from "./slots.js";
 import { closeIssue } from "./hub-issues.js";
 
-// An issue's Open Slots: each of its repos' slots on its track with a space open in Herdr, on any machine. One each,
-// however many spaces it has open.
+// An issue's Open Slots: each of its repos' slots the hub has started and not closed (on a machine in its State:
+// working, stopped, or landed with its worktree still there), with its space in this app's Herdr when it's open here.
 export function openSlotsOf(issue, ss = spaces(), ps = panes()) {
-  const out = new Map();
-  for (const space of ss) {
+  const spaceOf = (name) => ss.find((space) => {
     const slot = slotOfSpace(space, ps);
-    if (!slot || slot.track !== issue.slug || !issue.repos.includes(slot.repo)) continue;
-    const name = `${slot.repo}@${slot.track}`;
-    if (!out.has(name)) out.set(name, { name, space, machine: space.machine ?? null });
-  }
-  return [...out.values()];
+    return slot && `${slot.repo}@${slot.track}` === name;
+  }) ?? null;
+  return issue.slots.filter((x) => x.machine && x.status !== "not started").map((x) => ({ name: x.slot, space: spaceOf(x.slot), machine: x.machine ?? null }));
 }
 
 // What the Close Prompt lists, from `from` ({ space } for a slot's, { slug } for an issue): `slots` ({ name, space,

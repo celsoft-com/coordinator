@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { slotOfToken } from "./start.js";
-import { catalog, handle as ask, handleUser, USER_TYPES } from "./bus.js";
-import { mcpAnswer, sendTool } from "./port.js";
+import { catalog, handle as ask, handleUser, USER_TYPES, USER_SHORT } from "./bus.js";
+import { mcpAnswer, compactTool } from "./port.js";
 import * as pages from "./pages.js";
 
 const FILE = () => join(HUB, "api.json");
@@ -78,7 +78,7 @@ export const quick = (args) =>
   (QUICK.has(args[0]) || (args[0] === "machine" && args[1] === "stats")) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
-  !(args[0] === "slot" && ["receive", "resume", "lose", "close"].includes(args[1])) &&
+  !(args[0] === "slot" && ["receive", "resume", "lose", "close", "wake"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&
   !(args[0] === "repos" && ["add", "tied"].includes(args[1])) &&
   !(args[0] === "repos" && args[1] === "rm" && args.includes("--decided"));
@@ -249,8 +249,8 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
           return reply(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Not JSON." } });
         }
         const answered = await mcpAnswer(msg, {
-          describe: () => sendTool(catalog(USER_TYPES), "Everything you do with Coordinator, as the user: messages, issues, plans and approvals, followers, slots, repos and their settings, profiles, skills, the throttle, machines."),
-          ask: (type, body) => handleUser(type, body, (args) => answer(args, undefined, null, methods())),
+          describe: () => compactTool(catalog(USER_TYPES), USER_SHORT, "Everything you do with Coordinator, as the user."),
+          ask: (type, body) => handleUser(type, body, (args, _env, input) => answer(args, input, null, methods())),
         });
         if (!answered) {
           res.writeHead(202);

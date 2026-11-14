@@ -43,7 +43,18 @@ beforeEach(() => {
   });
 });
 
+// The hub's State with the default slot, coordinator@herdr-mod, started on mini with its agent working there and a
+// stage set, and this copy of the mod caught up with it.
+async function hubSlot(more = {}) {
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [], stage: { name: "building", text: "adding the badge", at: "t" } } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } }, docs: {}, changes: {}, hub: {}, ...more };
+  fake.hubEvents = [];
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {}, { forever: false, wait: async () => {} });
+}
+const ROW_ID = "hs-coordinator@herdr-mod";
+
 test("the panel lists each hub's tracks with their slots, stage and latest message", async () => {
+  await hubSlot();
   const view = new Coordinator();
   fake.props = {};
   const cx = fakeCx();
@@ -54,7 +65,7 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {}, { forever: false, wait: async () => {} });
   const tree = view.render(cx);
@@ -110,11 +121,28 @@ test("the console is always first in the panel: stopped, a placeholder that star
   await cx.settle();
 });
 
-test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
+test("the panel's slots are the hub's, from its State: one whose space this app doesn't show is listed with its agent's status, and a space that isn't a hub slot goes under Other", async () => {
+  await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
+  fake.spaces = [{ id: "sp5", machine: "mini", name: "scratch", folder: "/Users/u/scratch", status: "idle" }];
+  fake.agents = [];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
-  find(view.render(cx), "s-sp1").handlers.on_click();
+  const tree = view.render(cx);
+  assert.ok(find(tree, ROW_ID), "its agent runs on mini, as the hub has it, though this app shows no space for it");
+  assert.ok(find(tree, "hs-api@herdr-mod") && textOf(find(tree, "hs-api@herdr-mod")).includes("stopped"), "started, with no agent running: stopped");
+  find(tree, "hs-api@herdr-mod").handlers.on_hover(true, cx);
+  assert.ok(find(view.render(cx), "resume-hs-api@herdr-mod"), "Resume on hover");
+  assert.ok(textOf(tree).includes("Other") && find(tree, "s-sp5"), "a space that isn't a hub slot");
+  await cx.settle();
+});
+
+test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
+  await hubSlot();
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  find(view.render(cx), ROW_ID).handlers.on_click();
   assert.deepEqual(fake.runs.find(([n]) => n === "pane.focus"), ["pane.focus", { pane: "p1" }]);
   assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
   assert.ok(fake.runs.some(([n, a]) => n === "layout.show" && a.id === "panel"));
@@ -131,10 +159,11 @@ test("a slot opens in Zed from its Slot view (never its panel row, where clicks 
     runs.push({ args, on: opts?.on ?? null });
     return { code: 0, stdout: "/bin/zsh\n/usr/local/bin:/usr/bin\n", stderr: "" };
   };
+  await hubSlot();
   const panel = new Coordinator();
   const pcx = fakeCx();
   panel.init({}, pcx);
-  find(panel.render(pcx), "s-sp1").handlers.on_hover(true, pcx);
+  find(panel.render(pcx), ROW_ID).handlers.on_hover(true, pcx);
   const row = textOf(panel.render(pcx));
   assert.ok(!row.includes("Zed") && !row.includes("Close"), "nothing on the row to hit by accident");
   const cx = fakeCx();
@@ -176,11 +205,12 @@ test("a space opened with + (no folder) is where its terminal is, as Herdr's Spa
   fake.spaces = [{ id: "sp9", machine: "mini", name: "herdr-mod", folder: "", tabs: [{ id: "tb9" }] }];
   fake.panes = [{ tab: "tb9", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod" }];
   fake.agents = [];
+  await hubSlot();
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
   assert.ok(!textOf(view.render(cx)).includes("Other"), "a slot, not Other");
-  find(view.render(cx), "s-sp9").handlers.on_hover(true, cx);
+  find(view.render(cx), ROW_ID).handlers.on_hover(true, cx);
   assert.ok(!textOf(view.render(cx)).includes("Zed"), "a slot's Zed is in its Slot view");
   fake.panes = [];
   await cx.settle();
@@ -258,17 +288,20 @@ test("every open view keeps up with the hub's State on its own timer, one reques
 // out from their records), with documents by issue.
 function useIssues(issues, docs = {}, more = {}) {
   const slots = {};
+  const agents = {};
   const kept = {};
   for (const i of issues) {
     const { slug, slots: ss = [], state, blocked, ...meta } = i;
     for (const x of ss) {
       if (x.status === "not started") continue;
       slots[`${x.repo}@${slug}`] = { machine: x.machine ?? "mini", properties: [], badges: [], ...(x.status === "landed" ? { landing: { state: "landed", note: x.landed?.note ?? null, at: "t" } } : {}) };
+      // Working: its agent runs, as the hub read it from herdr-core.
+      if (x.status === "working") agents[`${x.repo}@${slug}`] = { machine: x.machine ?? "mini", address: x.address ?? `${x.machine ?? "mini"}/t2`, status: "working" };
     }
     const lead = ss.find((x) => x.lead)?.repo;
     kept[slug] = { ...meta, ...(lead ? { lead } : {}), ...(state === "closed" ? { state: "closed" } : {}), body: meta.body ?? "" };
   }
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {}, ...more };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots, agents, issues: kept, docs, changes: {}, hub: {}, ...more };
   fake.hubEvents = [];
 }
 // The hub's State holding these (GitHub, profiles, repos), no issues, and this copy caught up with it.
@@ -276,11 +309,11 @@ async function hubWith(more) {
   useIssues([], {}, more);
   await stepHub();
 }
-function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
+function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null, agent = { machine: "mini", address: "mini/t2", status: "working" } } = {}) {
   const calls = [];
   // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
   const { slots: _s, state: kept, ...meta } = issue ?? {};
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, agents: agent ? { "coordinator@herdr-mod": agent } : {}, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
@@ -464,7 +497,7 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
 test("Issues: a slot started whose agent isn't running is stopped, and Start brings it back on its own machine", async (t) => {
   const kept = { spaces: fake.spaces, agents: fake.agents };
   t.after(() => Object.assign(fake, { ...kept, exec: null }));
-  const issues = [{ slug: "t7", title: "Seven", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t7", status: "working", machine: "box" }], body: "" }];
+  const issues = [{ slug: "t7", title: "Seven", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t7", status: "stopped", machine: "box" }], body: "" }];
   useIssues(issues, {}, { hub: { machines: ["box", "mini"] }, repos: ["org/demo"] });
   const checks = fake.shared["coordinator.checks"];
   t.after(() => { fake.shared["coordinator.checks"] = checks; });
@@ -497,8 +530,9 @@ test("Issues: a slot started whose agent isn't running is stopped, and Start bri
   await cx.settle();
   assert.ok(calls.some(([, a]) => a.includes("issue start t7 --on box --repos demo")), view.error?.message ?? "started by the hub on box");
   assert.ok(!fake.runs.some(([n]) => n === "space.new"), "the hub opens its space, never the mod");
-  fake.spaces = [{ id: "sb", machine: "box", folder: "/u/.herdr/worktrees/demo/t7", tabs: [] }];
-  fake.agents = [{ address: "box/t1", space: "sb", pane: "p1", status: "working" }];
+  // Its agent running, as the hub read it from herdr-core (not this app's Herdr, which shows no space for it).
+  hubEvent({ type: "agents.read", agents: { "demo@t7": { machine: "box", address: "box/t1", status: "working" } } });
+  await stepHub();
   const running = view.render(theme);
   assert.ok(textOf(running).includes("working · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
 });
@@ -962,7 +996,7 @@ test("closing an issue lists its open slots, unticked, each with its machine and
   let p = await closePrompt({ slug: "herdr-mod" }, { spaces: [SPACE, API_SPACE], held });
   const text = p.text();
   for (const want of ["Close issue herdr-mod?", "Issue herdr-mod", "\"The rebuild\".", "Slot coordinator@herdr-mod", "on mini", "Unlanded work: 4 commits not landed, kept on its branch.", "Slot api@herdr-mod", "on box"]) assert.ok(text.includes(want), want);
-  assert.ok(!text.includes("web@herdr-mod"), "a slot with no space open isn't listed");
+  assert.ok(!text.includes("web@herdr-mod"), "a slot the hub hasn't started isn't listed");
   assert.ok(!text.includes("last open slot"));
   assert.ok(text.indexOf("Issue herdr-mod") < text.indexOf("Slot coordinator@herdr-mod"), "what was clicked comes first");
   assert.deepEqual(["issue", "coordinator@herdr-mod", "api@herdr-mod"].map((k) => p.dialog.ticked(k)), [true, false, false]);
@@ -991,8 +1025,8 @@ test("the Close Prompt leaves out what doesn't apply, and closes nothing with no
   useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
   p = await closePrompt({ space: "sp1" });
   assert.ok(!p.has("cl-issue"));
-  // An issue with no slot open: the issue alone.
-  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  // An issue with no slot open (none started, as the hub has it): the issue alone.
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "not started" }] }]);
   p = await closePrompt({ slug: "herdr-mod" }, { spaces: [] });
   assert.ok(p.has("cl-issue") && !p.text().includes("Slot "));
   // Unticked, Close can't be pressed, and Enter closes nothing.

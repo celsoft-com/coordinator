@@ -228,6 +228,8 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   assert.match(execFileSync("git", ["-C", shown.main, "branch", "--list", "t8"], { encoding: "utf8" }), /t8/);
   assert.deepEqual(await slots.slotState("demo@t8", "m", "m"), { machine: "m", gone: true });
   assert.deepEqual(fake.runs, []);
+  assert.equal(slotRecord(home, "demo@t8").machine, null, "closed: on no machine, so not started again until it's started or messaged");
+  assert.equal(JSON.parse(hubRun(home, "issue", "t8", "--json")).slots[0].status, "not started");
 });
 
 // The hub's State, as the mod's copy would have it.
@@ -360,4 +362,105 @@ test("a machine's setup check is the hub's: run there, kept in State by machine,
   // A machine switched off takes its check with it.
   setHub(home, { machines: ["m"] });
   assert.ok(!("far" in stateOf(home).checks));
+});
+
+// Each slot's agent, as the hub's server keeps it in State from herdr-core's terminals: { slot: { machine, address,
+// status } }, appended only when it changed.
+const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mod + "/server.js"); const { hubLog } = await import(mod + "/hub-log.js");
+  const { readFileSync } = await import("node:fs");
+  const before = hubLog().state().seq;
+  const keeper = agentKeeper(hubLog(), (done) => done(readFileSync(process.env.HOME + "/.fake-hc.json", "utf8")));
+  keeper.read();
+  console.log(JSON.stringify({ agents: hubLog().state().agents ?? null, appended: hubLog().state().seq - before }));`);
+
+test("the hub keeps each slot's agent in its State as herdr-core reports it: started, its status changing, and gone when it ends", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("m", "~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  const file = join(home, ".fake-hc.json");
+  const status = (s) => {
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    kept.terminals[0].status = s;
+    writeFileSync(file, JSON.stringify(kept));
+  };
+  const address = fakeTerminals(home)[0].address;
+  assert.match(address, /^mini\//);
+  // A terminal with no agent reporting yet: nothing kept.
+  assert.deepEqual(keepAgents(home), { agents: null, appended: 0 });
+  status("working");
+  assert.deepEqual(keepAgents(home), { agents: { "demo@t1": { machine: "mini", address, status: "working" } }, appended: 1 });
+  assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots[0].status, "working");
+  assert.equal(keepAgents(home).appended, 0, "unchanged: nothing appended");
+  status("idle");
+  assert.deepEqual(keepAgents(home), { agents: { "demo@t1": { machine: "mini", address, status: "idle" } }, appended: 1 });
+  status(null);
+  assert.deepEqual(keepAgents(home), { agents: {}, appended: 1 });
+  assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots[0].status, "stopped", "started, with no agent running");
+});
+
+test("the console starts an issue's slot through the hub, its agent opening with the task; on a running slot the task goes to it as a message", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  // As the hub's /mcp runs it for the console: the start type, its task as input, never an argument.
+  const r = node(home, `const { handleUser } = await import(mod + "/bus.js"); const { answer } = await import(mod + "/api.js");
+    const seen = [];
+    const out = await handleUser("start", { slug: "t1", machine: "m", task: "Make login work with SSO." }, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
+    console.log(JSON.stringify({ ...out, seen }));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /demo: started on m/);
+  assert.ok(!r.seen.flat().some((a) => a.includes("SSO")), "the task never on a command line");
+  const [term] = fakeTerminals(home);
+  assert.equal(term.labels["coord.slot"], "demo@t1");
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
+  assert.equal(launch.first, "Your first task, from the user:\n\nMake login work with SSO.");
+  // Its agent running, as the hub has it: the next task is a message to it, and nothing more opens.
+  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "m", address: "${term.address}", status: "idle" } } });`);
+  const again = node(home, `const { runHere } = await import(mod + "/coord.js"); const sent = [];
+    const out = await runHere(["issue", "start", "t1", "--task"], { input: "Also fix logout.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(again.stdout, /demo: running, given the task as a message/);
+  assert.deepEqual(again.sent.map((m) => [m.to, m.message, m.from.name]), [["demo@t1", "Also fix logout.", "the user"]]);
+  assert.equal(fakeTerminals(home).length, 1);
+});
+
+test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
+  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m" }, "not started: on the last machine picked");
+  assert.equal(wakeFor("demo@nothing"), null, "no open issue: nothing starts it");
+  // Sent as an agent or the console sends it: answered at once, the start done in a process of its own.
+  const r = node(home, `const { runHere } = await import(mod + "/coord.js");
+    const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message.");
+  for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
+  // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).
+  const woke = node(home, `const { runHere } = await import(mod + "/coord.js"); const { hubLog } = await import(mod + "/hub-log.js");
+    hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });
+    const out = await runHere(["slot", "wake", "demo@t1"], { methods: { peek: () => "Messages came for this slot while no agent was running here:\\n\\nFrom the user: Please look at the login page.", take: () => {}, admit: () => ({ held: false }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(woke.code, 0, woke.stderr);
+  assert.match(woke.stdout, /resumed on mini/, "started before: resumed on its own machine");
+  const launch = JSON.parse(readFileSync(join(home, "m/mini/.local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
+  assert.match(launch.first, /Please look at the login page/);
+  // Away for the throttle, or its issue closed: nothing starts it, and the answer says why or just keeps it.
+  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "soft", away: [{ slot: "demo@t1", why: "idle", at: "t" }] } } } });`);
+  assert.match(wakeFor("demo@t1").why, /memory is short/);
+  hubRun(home, "issue", "close", "t1");
+  assert.equal(wakeFor("demo@t1"), null);
+});
+
+test("a follower's slot, messaged by its lead, starts on the lead's machine", (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  hubRun(home, "issue", "lead", "t1", "demo");
+  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });`);
+  // Brought onto the issue (as the user's Approve does), not started.
+  hubRun(home, "issue", "edit", "t1", "--repos", "demo,web");
+  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini" });
 });

@@ -10,7 +10,7 @@ import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
 import { SHOW } from "./layout.js";
 import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
-import { startIssue, slotOfSpace, agentMachines, presetMachine, agentRunning } from "./slots.js";
+import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf } from "./derive.js";
 import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
@@ -198,11 +198,6 @@ export class IssuesView {
     return true;
   }
 
-  // Each slot started but with no agent running now (its space or tab closed) is stopped, to start again.
-  withAgents(i) {
-    return { ...i, slots: i.slots.map((x) => (x.status === "working" && !agentRunning(x.machine ?? null, x.repo, i.slug) ? { ...x, status: "stopped" } : x)) };
-  }
-
   // The slots to start: those never started on the machine picked, each stopped one on its own machine.
   async start(i, hub) {
     const development = hub?.development ?? "~/Development";
@@ -213,8 +208,8 @@ export class IssuesView {
     return said.join(", ");
   }
 
-  detail(t, raw) {
-    const i = this.withAgents(raw);
+  // Each slot's status is the hub's (derive.js, from its State): stopped when started with no agent running.
+  detail(t, i) {
     const hub = hubOf(i.machine);
     const live = i.state !== "closed";
     const toStart = i.slots.filter((x) => x.status === "not started" || x.status === "stopped").map((x) => x.repo);

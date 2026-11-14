@@ -243,7 +243,7 @@ export const OFF_BUS = {
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
   "hub code": "the mod's own code", "machine check": "the user's machines", "machine trust": "the user's machines", "machine stats": "the mod's Machines panel", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
-  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot lose": "the mod's Close", "slot close": "the mod's Close",
+  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the mod's Close",
   "landings watch": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
@@ -271,6 +271,13 @@ export const USER_TYPES = {
   lead: asUser("lead", ["slug"]),
   leash: asUser("leash", ["slug"]),
   draft: TYPES.draft,
+  start: {
+    about: "Starts an issue's slots: an agent in each of its repos (or those given) with none running, on the machine given (else the last picked), each opening with the task; a slot whose agent already runs gets the task as a message.",
+    body: { slug: str("the issue"), repos: str("its repos to start, comma-separated (optional; default: all)"), machine: str("the machine (optional; default: the last picked)"), task: str("the first task (optional)") },
+    required: ["slug"],
+    input: (b) => b.task,
+    args: (b) => ["issue", "start", b.slug, ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],
+  },
   approve: {
     about: "The user's approval of a plan on an issue: its slots are told to build it.",
     body: { slug: str("the issue"), plan: str("the plan's name") },
@@ -295,6 +302,40 @@ export const USER_TYPES = {
   hub: TYPES.hub,
   github: TYPES.github,
   changes: TYPES.changes,
+};
+
+// Each console type in a few words, for its tool's description (port.js compactTool), which lists every type on one
+// line so it isn't cut off.
+export const USER_SHORT = {
+  message: "message a slot or the user; a slot with no agent starts to read it",
+  read: "latest messages, a slot's or all",
+  issue: "one issue as it stands now",
+  issues: "the open and held issues",
+  open: "open an issue (draft it first)",
+  comment: "comment on an issue",
+  edit: "change an issue's title, body, repos, type or priority",
+  close: "close an issue, or reopen it",
+  link: "add or remove a link on an issue",
+  block: "make an issue wait on another, or stop waiting",
+  move: "move an open issue top, up or down",
+  lead: "set an issue's lead repo, or none",
+  leash: "set an issue's leash: gated or free",
+  draft: "draft an issue from what it's about",
+  start: "start an issue's slots, each agent opening with the task",
+  approve: "approve a plan, only when the user says so",
+  follower: "bring a repo onto an issue, or answer a lead's ask (yes or no)",
+  docs: "an issue's documents, or one's files",
+  slot: "a slot's record",
+  agents: "the agents running, by slot",
+  repos: "the hub's repos; add or remove one",
+  repo: "how a repo lands; change a setting",
+  profiles: "profiles; save or delete one (JSON)",
+  skills: "skill installs; add, remove or sync",
+  throttle: "memory throttles and agents away",
+  machines: "the machines and which run agents",
+  hub: "the hub's settings; set some (JSON)",
+  github: "which GitHub account acts for each org",
+  changes: "what landed in a repo, newest first",
 };
 
 // The catalog a caller is shown: each type, when to use it, and its body.
@@ -340,9 +381,10 @@ export async function handle(slot, type, body, run) {
   }
 }
 
-// One request from the user's console: run as the user by `run(args, env)`, answered as { code, stdout, stderr }.
+// One request from the user's console: run as the user by `run(args, env, input)`, answered as { code, stdout, stderr }.
 export async function handleUser(type, body, run) {
   const bad = wrong(type, body, USER_TYPES);
   if (bad) return { code: 2, stdout: "", stderr: bad };
-  return run(USER_TYPES[type].args(body ?? {}, null, undefined, null), {});
+  const t = USER_TYPES[type];
+  return run(t.args(body ?? {}, null, undefined, null), {}, t.input?.(body ?? {}));
 }

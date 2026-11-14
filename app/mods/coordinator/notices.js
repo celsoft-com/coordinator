@@ -13,7 +13,7 @@ export function stageNotices(seen, now) {
     next[a.address] = stage;
     if (!(a.address in seen) || seen[a.address] === stage || !SAID[stage]) continue;
     const [title, level] = SAID[stage](a.slot);
-    notes.push({ title, level, action: { name: "pane.focus", args: { pane: a.pane } } });
+    notes.push({ title, level, ...(a.pane ? { action: { name: "pane.focus", args: { pane: a.pane } } } : {}) });
   }
   return { next, notes };
 }

@@ -270,6 +270,11 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   const tool = r.list.body.result.tools[0];
   assert.equal(tool.name, "send");
   assert.ok(["approve", "follower", "read", "issues"].every((x) => tool.inputSchema.properties.type.enum.includes(x)) && !tool.inputSchema.properties.type.enum.includes("land"), "the user's types, not a slot's own work");
+  // Its description lists every type on one line, within what Claude Code keeps of a tool loaded up front (4,096
+  // characters), so none is cut off.
+  assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
+  for (const x of tool.inputSchema.properties.type.enum) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
+  assert.match(tool.description, /^- start\(slug, repos\?, machine\?, task\?\): start an issue's slots/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
   assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);

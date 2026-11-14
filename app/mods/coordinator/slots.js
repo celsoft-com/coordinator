@@ -3,9 +3,8 @@
 // launch file) and opens or closes its space in the user's Herdr itself; the mod only asks, and reads Herdr's spaces
 // to draw them.
 
-import { spaces, agents, panes } from "herdr";
+import { panes } from "herdr";
 import { hub as chosenHub } from "./store.js";
-import { sameMachine } from "./machine.js";
 import { slotOf } from "./shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
@@ -17,16 +16,6 @@ export function placeOf(space, ps = panes()) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
 }
 export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
-
-// Whether the slot repo@track has its agent running on `machine`: a space of the slot's there, with an agent in it.
-export function agentRunning(machine, repo, track) {
-  const ps = panes();
-  return spaces().some((s) => {
-    if (!sameMachine(s.machine ?? null, machine)) return false;
-    const slot = slotOfSpace(s, ps);
-    return slot?.repo === repo && slot.track === track && agents().some((a) => a.space === s.id);
-  });
-}
 
 // The hub's settings as its State has them, else as the hub last said (before this copy has State).
 const settingsOf = (hub) => ({ ...(hub ?? {}), ...(hubState()?.hub ?? {}) });

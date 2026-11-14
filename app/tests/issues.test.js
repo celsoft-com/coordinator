@@ -62,7 +62,7 @@ test("a piece of the work (--more) doesn't count as the slot landing", (t) => {
   const demo = startSlot(home, "demo", "t2");
   sh(home, "git commit -q --allow-empty -m piece", demo);
   assert.equal(land(home, demo, true).issue, null);
-  assert.equal(json(home, ["issue", "t2"]).slots[0].status, "working");
+  assert.equal(json(home, ["issue", "t2"]).slots[0].status, "stopped", "not landed: started, with no agent running here");
 });
 
 test("an issue closes and reopens by hand", (t) => {

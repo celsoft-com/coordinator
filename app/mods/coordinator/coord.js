@@ -7,7 +7,7 @@ import { connect } from "node:net";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { format } from "node:util";
 import { realpathSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -17,6 +17,7 @@ import { SOCKET, STATE, codeVersion, serve } from "./server.js";
 import { exclusive, waitWhile } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
+import { hubLog } from "./hub-log.js";
 import * as docs from "./docs.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
@@ -201,7 +202,7 @@ async function issue(args) {
       const by = me().slot ?? "the user";
       const issue = issues.comment(slug, { text: f.rest.slice(1).join(" "), by });
       if (!me().slot)
-        for (const x of issue.slots.filter((x) => x.status === "working"))
+        for (const x of issue.slots.filter((x) => x.status === "working" || x.status === "stopped"))
           await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: `Comment on ${slug}: ${f.rest.slice(1).join(" ")}` });
       printIssue(issue, f.json);
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
@@ -226,7 +227,7 @@ async function issue(args) {
     } else if (sub === "lead") {
       // The lead, or none; each started slot is told what changed.
       const i = issues.setLead(slug, title === "none" || !title ? null : title);
-      for (const s of i.slots.filter((s) => s.status === "working"))
+      for (const s of i.slots.filter((s) => s.status === "working" || s.status === "stopped"))
         await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `${issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.`}${handlersFor(s.slot, i.lead ? "lead_given" : "lead_cleared")}` });
       printIssue(i, f.json);
     } else if (sub === "leash") {
@@ -249,7 +250,12 @@ async function issue(args) {
       // An agent in each of its repos' slots (--repos, else all) on the machine picked (--on, else the preset), each
       // space opened in the user's Herdr by the hub; --task: the user's first task, on stdin.
       const work = await import("./work.js");
-      const said = await work.startIssue(slug, { on: f.on || null, task: f.task ? io().input().trim() : "", repos: split(f.repos), admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
+      const task = f.task ? io().input().trim() : "";
+      // A slot whose agent already runs is given the task as a message instead.
+      const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, slug)]) : [];
+      for (const r of running) await call("send", { from: { name: "the user" }, to: slotName(r, slug), about: slug, message: task });
+      const rest = (split(f.repos) ?? issues.show(slug).repos).filter((r) => !running.includes(r));
+      const said = [...running.map((r) => `${r}: running, given the task as a message`), ...(rest.length || !running.length ? [await work.startIssue(slug, { on: f.on || null, task, repos: rest, admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } })] : [])].join(", ");
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
@@ -285,8 +291,14 @@ else if (command === "send") {
   const [to, ...words] = f.rest;
   if (!to || !words.length) fail(USAGE, 2);
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
-  if (f.json) print(JSON.stringify(m, null, 2));
-  else print(m.state === "delivered" ? `Sent to ${to} (${m.address}).` : m.state === "queued" ? `${to} has no agent running: kept for its next one.` : `Sent to the user.`);
+  // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
+  const w = m.state === "queued" ? (await import("./work.js")).wakeFor(to) : null;
+  if (w?.how) spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
+  else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
+  else if (m.state !== "queued") print("Sent to the user.");
+  else if (w?.how) print(`${to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message.`);
+  else print(`${to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);
 } else if (command === "log") {
   const f = flags(args);
   const found = await call("log", { limit: Number(f.rest[0]) || 20, slot: f.slot ?? null });
@@ -829,7 +841,7 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
-} else if (command === "slot" && ["resume", "lose", "close"].includes(args[0])) {
+} else if (command === "slot" && ["resume", "lose", "close", "wake"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; or the slot closed (its space's
   // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON).
   const work = await import("./work.js");
@@ -838,6 +850,15 @@ else if (command === "send") {
   if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@track>`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
+    // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be.
+    else if (args[0] === "wake") {
+      try {
+        print(JSON.stringify({ said: await work.wake(slot, { kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } }) }));
+      } catch (e) {
+        await attempt("send", { from: { name: "coordinator" }, to: "user", message: `Couldn't start ${slot} for the message kept for it: ${e.message}` });
+        throw e;
+      }
+    }
     else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
     else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
   } catch (e) {

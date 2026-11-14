@@ -38,6 +38,7 @@ const full = () => ({
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
   checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
   worktrees: { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }, { repo: "org/web", path: "/u/x", branch: null }], far: [{ repo: "org/web", path: "/u/y", branch: "y" }] },
+  agents: { "api@fix": { machine: "box", address: "box/t1", status: "working" }, "web@fix": { machine: "far", address: "far/t2", status: "idle" } },
 });
 let seq = 1;
 // An Event as the hub appends it under the schema (marked), applied as the hub does (strict) or as a copy replays it.
@@ -153,4 +154,13 @@ test("Events from before the schema replay exactly as the hub applied them: an i
   assert.deepEqual(log.state().issues.fix.repos, ["api"]);
   assert.equal(log.after(4)[0].schema, 1, "marked as appended under the schema");
   assert.deepEqual(openLog(dir).state(), log.state(), "replayed the same");
+});
+
+test("each slot's agent as the hub read it: a machine removed takes its agents, a repo off the list takes its slots', and one read naming what isn't there is dropped", () => {
+  let s = next(full(), { type: "machine.removed", machine: "box" });
+  assert.deepEqual(Object.keys(s.agents), ["web@fix"]);
+  s = next(full(), { type: "repos.set", repos: ["org/web"] });
+  assert.deepEqual(Object.keys(s.agents), ["web@fix"]);
+  s = next(full(), { type: "agents.read", agents: { "api@fix": { machine: "gone", address: "gone/t1", status: "working" }, "nope@fix": { machine: "box", address: "box/t3", status: "idle" }, "web@fix": { machine: "far", address: "far/t2", status: "working" } } });
+  assert.deepEqual(s.agents, { "web@fix": { machine: "far", address: "far/t2", status: "working" } }, "read from herdr-core: dropped, never refused");
 });

@@ -83,6 +83,17 @@ export const inSlots = (terminals) =>
     return { ...s, slot: slotName(s.repo, s.track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
   });
 
+// Each slot's agent running now, from herdr-core's terminals (those of this machine and the machines agents run on):
+// { slot: { machine, address, status } }, the machine named as the hub's settings name it.
+export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMachine(t), self = selfName()) {
+  const out = {};
+  for (const a of inSlots(terminals.filter(mine))) {
+    const at = String(a.address);
+    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status };
+  }
+  return out;
+}
+
 // This machine's own agents, and on the hub, those on every machine agents run on.
 const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)));
 
@@ -90,16 +101,57 @@ const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTermina
 // time per slot; read without holding the server up. The counts are kept in reminding.json, by slot, so changing
 // them never touches the slot's record (whose every change refreshes the user's panel).
 const REMIND_MS = 10_000;
+// How soon after herdr-core reports a change the slots' agents are read again, and how often they're read anyway.
+const AGENTS_SOON_MS = 300;
+const AGENTS_MS = 10_000;
 // Every agent's turns as they end and begin, from herdr-core's live events, followed again should they stop.
 const tracker = turnTracker();
-function followTurns() {
+function followTurns(changed = () => {}) {
   const child = spawn(HC, ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
   createInterface({ input: child.stdout }).on("line", (line) => {
     try {
       for (const t of JSON.parse(line).terminals ?? []) tracker.update(t);
     } catch {}
+    changed();
   });
-  child.on("exit", () => setTimeout(followTurns, 5000).unref?.());
+  child.on("exit", () => setTimeout(() => followTurns(changed), 5000).unref?.());
+}
+
+// The slots' agents kept in the hub's State (agents.read), read from herdr-core's listing without holding the server
+// up, and appended only when they changed; `soon()` reads again shortly after herdr-core reports a change.
+export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out))) {
+  let reading = false;
+  let again = false;
+  let timer = null;
+  const read = () => {
+    if (reading) return void (again = true);
+    reading = true;
+    list((out) => {
+      try {
+        if (out) {
+          const now = slotAgents(JSON.parse(out).terminals ?? []);
+          if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
+        }
+      } catch (e) {
+        console.error(`agents: ${e.message}`);
+      } finally {
+        reading = false;
+        if (again) {
+          again = false;
+          read();
+        }
+      }
+    });
+  };
+  const soon = () => {
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      read();
+    }, AGENTS_SOON_MS);
+    timer.unref?.();
+  };
+  return { read, soon };
 }
 const reminding = new Set();
 export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), state = STATE, turns = tracker) {
@@ -326,7 +378,10 @@ export function serve(path) {
   setTimeout(giveGithub, 30_000).unref?.();
   setInterval(readMachines, READ_MS);
   readMachines();
-  followTurns();
+  const keeper = agentKeeper(hubLog);
+  setInterval(keeper.read, AGENTS_MS);
+  keeper.read();
+  followTurns(keeper.soon);
   setInterval(() => remindAll(mail), REMIND_MS);
   watch();
 }

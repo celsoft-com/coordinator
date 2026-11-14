@@ -51,7 +51,6 @@ export class PanelView {
   constructor(_view, cx) {
     ensureLayout();
     this.mailSeen = undefined;
-    this.resumed = {};
     this.stages = {};
     this.hovered = null;
     this.checking = new Set();
@@ -87,7 +86,7 @@ export class PanelView {
   }
 
   // State changed: a plan newly waiting and a message newly to the user each told once (none for what was there
-  // when State first came), slots whose messages wait brought back, and the throttle's ready ones brought back.
+  // when State first came), and the throttle's ready ones brought back.
   onState() {
     const issues = this.issues;
     for (const h of hubs()) {
@@ -104,39 +103,24 @@ export class PanelView {
       for (const n of newForUser(this.mailSeen, mail))
         notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
     this.mailSeen = lastSeenTimes(mail);
-    this.bringBack(mail);
     this.bringThrottled();
   }
 
+  // Each slot's agent as the hub has it, with its stage from the slot's record, and its pane here when this app shows it.
   agentStages() {
-    const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    return agents().flatMap((a) => {
-      const space = spaces().find((s) => s.id === a.space);
-      const slot = space ? slotOfSpace(space) : null;
-      return slot ? [{ address: a.address, pane: a.pane, slot: `${slot.repo}@${slot.track}`, stage: labels.get(a.address)?.[LABEL.stage] ?? null }] : [];
-    });
+    const state = hubState();
+    if (!state) return [];
+    const local = agents();
+    return Object.entries(state.agents ?? {}).map(([slot, a]) => ({ address: a.address, slot, stage: state.slots?.[slot]?.stage?.name ?? null, pane: this.localOf(slot, local)?.agent?.pane ?? null }));
   }
 
-  bringBack(mail) {
-    const all = agents();
-    for (const [key, m] of Object.entries(mail))
-      for (const [slotName, count] of Object.entries(m.waiting ?? {})) {
-        // Kept on the hub (key), for a slot on whichever machine it runs on.
-        const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === slotName);
-        if ((space && all.some((a) => a.space === space.id)) || this.resumed[`${key}|${slotName}`] === count) continue;
-        if (space) {
-          this.resumed[`${key}|${slotName}`] = count;
-          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOfSpace(space), hubs().find((h) => machineKey(h.machine) === key)?.machine ?? null));
-          continue;
-        }
-        // Not started yet: a slot on one of the hub's issues (a lead brought its repo on), started to read it.
-        const [repo, track] = slotName.split("@");
-        const issue = (this.issues[key] ?? []).find((i) => i.slug === track && i.repos.includes(repo) && i.state !== "closed");
-        const hub = hubs().find((h) => machineKey(h.machine) === key);
-        if (!issue || !hub) continue;
-        this.resumed[`${key}|${slotName}`] = count;
-        act(`Couldn't start ${slotName}`, () => startIssue(hub.machine, hub.development, { ...issue, repos: [repo] }));
-      }
+  // A hub slot's space and agent in this app's Herdr, when it shows them (to focus): { space, agent } or null.
+  localOf(name, local = agents()) {
+    const space = spaces().find((s) => {
+      const slot = slotOfSpace(s);
+      return slot && `${slot.repo}@${slot.track}` === name;
+    });
+    return space ? { space, agent: local.find((a) => a.space === space.id) ?? null } : null;
   }
 
   // The throttles' agents ready to come back, brought back here (a slot resumed, a held start run), each told back to
@@ -191,21 +175,16 @@ export class PanelView {
     ], { first });
   }
 
-  slotRow(t, { s, h, many, slot, a, repo }, labels) {
+  // A space in this app's Herdr that isn't one of the hub's slots (under Other): focused on a click; Take it on and Zed
+  // on hover.
+  otherRow(t, { s, a, repo }, labels) {
     const l = a ? labels.get(a.address) ?? {} : {};
-    // Messages live on the hub, whatever machine the slot is on.
-    const unread = slot ? this.mail[machineKey(h.machine)]?.inbox?.[`${slot.repo}@${slot.track}`]?.unread ?? 0 : 0;
     const hovered = this.hovered === s.id;
-    // Its second line: what its agent says it's doing, else the latest message.
-    const stage = l[LABEL.stage];
-    const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${l[LABEL.stageText] ? `: ${l[LABEL.stageText]}` : ""}` : null;
-    const second = doing ?? l[LABEL.message];
-    return surface(h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: s.active, hover: true })
+    const second = l[LABEL.message];
+    return surface(h_flex().id(`s-${s.id}`).pl(8).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: s.active, hover: true })
       .on_click(() => {
         if (a) run("pane.focus", { pane: a.pane });
         else run("space.select", { id: s.id });
-        // A slot opens its own view, as a track opens its issue.
-        if (slot) showSlot();
       })
       .on_hover((on, cx) => {
         if (on) this.hovered = s.id;
@@ -214,29 +193,18 @@ export class PanelView {
       })
       .child(programIcon(t, a?.program))
       .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().gap(6).min_w(0)
-          .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
-          // Its machine, when agents run on more than one.
-          .when(many && Boolean(slot), (el) => el.child(words(t, machineLabel(s.machine), { fixed: true, size: "tiny", tone: "dim" }))))
+        .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
         .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
-      .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
-        cx.stop_propagation();
-        act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
-      })))
-      // A space that isn't a slot is taken on as one from here: its dialog says whether it can be, and why not.
-      .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
+      // Taken on as a slot from here: its dialog says whether it can be, and why not.
+      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
         cx.stop_propagation();
         openTakeOn({ space: s.id });
       })))
-      // A space that isn't a slot opens in Zed from here; a slot's Zed and Remove are in its Slot view, away from clicks
-      // meant for the row.
-      .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
+      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
         cx.stop_propagation();
         const cwd = s.active ? focused()?.cwd : null;
         act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || placeOf(s)));
       })))
-      .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${s.id}`, tooltip: "Messages for you: open its Slot view" })))
-      .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${s.id}` })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
   }
 
@@ -286,46 +254,99 @@ export class PanelView {
       .when(this.hovered !== id, (el) => el.child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" })));
   }
 
-  // A hub's spaces as the panel lists them: its started tracks, each with its slots, then the rest.
+  // A slot the hub manages, as its State has it: its agent's status (the hub reads it from herdr-core on its
+  // machine), its stage, its unread messages; a click focuses its agent or space when this app shows them, and opens
+  // its Slot view; Resume on hover when no agent runs.
+  hubSlotRow(t, { h, many, x, local }, labels) {
+    const state = hubState() ?? {};
+    const id = `hs-${x.slot}`;
+    const agent = state.agents?.[x.slot] ?? null;
+    const unread = this.mail[machineKey(h.machine)]?.inbox?.[x.slot]?.unread ?? 0;
+    const hovered = this.hovered === id;
+    const stage = x.stage?.name;
+    const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : null;
+    // Its second line: what its agent says it's doing, else the latest message its terminal shows here.
+    const second = doing ?? (local?.agent ? labels.get(local.agent.address)?.[LABEL.message] ?? null : null);
+    const status = agent ? agent.status : x.status === "landed" ? null : "stopped";
+    return surface(h_flex().id(id).pl(31).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
+      .on_click(() => {
+        if (local?.agent) run("pane.focus", { pane: local.agent.pane });
+        else if (local?.space) run("space.select", { id: local.space.id });
+        if (local) showSlot();
+      })
+      .on_hover((on, cx) => {
+        if (on) this.hovered = id;
+        else if (this.hovered === id) this.hovered = null;
+        cx.notify();
+      })
+      .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
+      .child(v_flex().flex_1().min_w(0)
+        .child(h_flex().gap(6).min_w(0)
+          .child(words(t, x.repo, { size: "body", truncate: true, tone: local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted" }))
+          // Its machine, when agents run on more than one.
+          .when(many && Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { fixed: true, size: "tiny", tone: "dim" }))))
+        .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
+      .when(hovered && !agent && x.status === "stopped", (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
+        cx.stop_propagation();
+        act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));
+      })))
+      .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
+      .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${id}` })))
+      .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : agentStatus(t, status)));
+  }
+
+  // The panel's list under the hub: its slots from the hub's State (every started slot of an issue not closed, and
+  // any slot whose agent runs), each track heading its slots and its repos not started yet; then the spaces in this
+  // app's Herdr that aren't the hub's slots, under Other.
   hubRows(t, h, first, labels) {
-    const all = agents();
-    const issues = new Map((this.issues[machineKey(h.machine)] ?? []).map((i) => [i.slug, i]));
-    // Every slot on the machines agents run on, wherever it is; other spaces on those machines under Other.
+    const state = hubState() ?? {};
+    const local = agents();
+    const issueList = this.issues[machineKey(h.machine)] ?? [];
+    const issues = new Map(issueList.map((i) => [i.slug, i]));
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const many = on.size > 1;
-    // The console has its own row, first.
+    const started = issueList.filter((i) => i.state !== "closed").flatMap((i) => i.slots.filter((x) => x.status === "working" || x.status === "stopped" || (x.status === "landed" && x.machine)));
+    const names = new Set(started.map((x) => x.slot));
+    // An agent running in a slot whose issue is closed (or gone) still shows, under its track.
+    const extra = Object.keys(state.agents ?? {}).filter((n) => !names.has(n)).map((n) => {
+      const [repo, track] = n.split("@");
+      return { repo, slot: n, status: "working", machine: state.agents[n].machine, ...(state.slots?.[n]?.stage ? { stage: state.slots[n].stage } : {}) };
+    });
+    const slotList = [...started.map((x) => ({ ...x, track: x.slot.split("@")[1] })), ...extra.map((x) => ({ ...x, track: x.slot.split("@")[1] }))]
+      .sort((a, b) => a.track.localeCompare(b.track) || a.repo.localeCompare(b.repo));
+    const hubSlots = new Set(slotList.map((x) => x.slot));
+    // This app's spaces that aren't the hub's slots, on the machines agents run on (the console has its own row).
     const own = consoleSpace().space?.id;
-    const list = spaces()
+    const others = spaces()
       .filter((s) => s.id !== own && (on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine)))
-      .map((s) => {
+      .filter((s) => {
         const slot = slotOfSpace(s);
-        return { s, h, many, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
+        return !slot || !hubSlots.has(`${slot.repo}@${slot.track}`);
       })
-      .sort((x, y) => (x.track === null) - (y.track === null) || (x.track ?? "").localeCompare(y.track ?? "") || x.repo.localeCompare(y.repo));
+      .map((s) => ({ s, a: local.find((a) => a.space === s.id), repo: s.name }))
+      .sort((x, y) => x.repo.localeCompare(y.repo));
     const rows = [this.hubHeading(t, h, first)];
-    if (list.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
+    if (slotList.length === 0 && others.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
     let last;
-    for (const x of list) {
+    slotList.forEach((x, n) => {
+      const issue = issues.get(x.track);
       if (x.track !== last) {
-        const issue = x.track && issues.get(x.track);
-        if (x.track === null) rows.push(groupLabel(t, "Other"));
-        else {
-          const waits = issue && issue.state !== "closed" && (issue.plans ?? []).some((p) => !p.approved);
-          const landed = issue ? issue.slots.filter((y) => y.status === "landed").length : 0;
-          rows.push(trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null, [
-            waits && badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open the issue" }),
-            !waits && issue && issue.slots.length > 1 && words(t, `${landed}/${issue.slots.length}`, { fixed: true, size: "tiny", tone: "dim" }),
-          ]));
-        }
+        const waits = issue && issue.state !== "closed" && (issue.plans ?? []).some((p) => !p.approved);
+        const landed = issue ? issue.slots.filter((y) => y.status === "landed").length : 0;
+        rows.push(trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null, [
+          waits && badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open the issue" }),
+          !waits && issue && issue.slots.length > 1 && words(t, `${landed}/${issue.slots.length}`, { fixed: true, size: "tiny", tone: "dim" }),
+        ]));
       }
       last = x.track;
-      rows.push(this.slotRow(t, x, labels));
-      // After a track's last space, its issue's repos not started yet, to start from here.
-      const next = list[list.indexOf(x) + 1];
-      const issue = x.track && issues.get(x.track);
-      if (issue && next?.track !== x.track)
-        for (const y of issue.slots.filter((y) => y.status === "not started" && !list.some((z) => z.track === x.track && z.repo === y.repo)))
-          rows.push(this.unstartedRow(t, h, issue, y.repo));
+      rows.push(this.hubSlotRow(t, { h, many, x, local: this.localOf(x.slot, local) }, labels));
+      // After a track's last slot, its issue's repos not started yet, to start from here.
+      if (issue && slotList[n + 1]?.track !== x.track)
+        for (const y of issue.slots.filter((y) => y.status === "not started")) rows.push(this.unstartedRow(t, h, issue, y.repo));
+    });
+    if (others.length) {
+      rows.push(groupLabel(t, "Other"));
+      for (const x of others) rows.push(this.otherRow(t, x, labels));
     }
     return rows;
   }

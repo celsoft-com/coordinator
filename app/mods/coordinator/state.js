@@ -88,6 +88,8 @@ const EVENTS = {
   "checks.read": (s, { machine, check }) => ({ ...s, checks: { ...(s.checks ?? {}), [machine]: check } }),
   // The worktrees of the hub's repos on one machine, as the hub last read them there, whole.
   "worktrees.read": (s, { machine, worktrees }) => ({ ...s, worktrees: { ...(s.worktrees ?? {}), [machine]: worktrees } }),
+  // The slots' agents running now, as the hub last read them from herdr-core, whole: { slot: { machine, address, status } }.
+  "agents.read": (s, { agents }) => ({ ...s, agents }),
   // A machine agents ran on removed: out of the hub's machines; what named it goes with it (schema.js).
   "machine.removed": (s, { machine }) => ({ ...s, hub: { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) } }),
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.

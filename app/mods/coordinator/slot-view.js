@@ -126,8 +126,8 @@ export class SlotView {
       .children(actions.map((x, n) => button(t, `slot-action-${n}`, this.acting === x.label ? `${x.label}…` : x.label, (cx) => this.runAction(cx, c, x))));
   }
 
-  // An action's task told to the slot's agent; with none running, kept for it, and the panel brings its agent back
-  // (as for any message kept for a slot), starting with it.
+  // An action's task told to the slot's agent; with none running, kept for it, and the hub starts its agent (as for
+  // any message kept for a slot), opening with it.
   runAction(cx, c, action) {
     if (this.acting) return;
     this.acting = action.label;
@@ -176,9 +176,12 @@ export class SlotView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const m = await sendToSlot(c.space.machine ?? null, c.name, message);
+        const m = await sendToSlot(chosenHub()?.machine ?? null, c.name, message);
         this.draft.set_value("");
-        if (m.state === "queued") notify({ title: `Kept for ${c.name}`, body: "It has no agent running: its next one starts with your message.", level: "info" });
+        if (m.state === "queued")
+          notify(m.wake?.how
+            ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message.`, level: "info" }
+            : { title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
 
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -218,7 +221,9 @@ export class SlotView {
     const term = a ? terminals().find((x) => x.address === a.address) : null;
     const labels = term?.labels ?? {};
     const stage = labels[LABEL.stage];
-    const agentState = !a ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
+    // Its agent as the hub has it (read from herdr-core on its machine), not this app's own Herdr.
+    const running = hubState()?.agents?.[c.name] ?? null;
+    const agentState = !running ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
     const r = this.record ?? { properties: [], badges: [] };
     const landing = this.landing(t);
     const plans = this.plans(t, c);

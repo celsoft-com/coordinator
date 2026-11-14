@@ -102,7 +102,7 @@ export class CloseDialog {
     const st = this.states[s.name];
     const pr = slotRecordOf(hubState() ?? {}, s.name).landing;
     const detail = [
-      `Closes its agent and space, and deletes its worktree, ${tilde(placeOf(s.space))}, on ${machineLabel(s.machine)}. Its branch stays.`,
+      `Closes its agent and space, and deletes its worktree, ${s.space ? tilde(placeOf(s.space)) : `~/.herdr/worktrees/${s.name.replace("@", "/")}`}, on ${machineLabel(s.machine)}. Its branch stays.`,
       pr?.state === "pr" ? `Its pull request stays open (${pr.url}), and still lands it when it merges.` : null,
     ].filter(Boolean).join(" ");
     const lost = st && !st.gone && !st.error ? [

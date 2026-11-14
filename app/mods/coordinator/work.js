@@ -12,11 +12,12 @@ import { stepsOn } from "./steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "./machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "./checks.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
-import { readSlot } from "./records.js";
+import { readSlot, writeSlot } from "./records.js";
 import { hubLog } from "./hub-log.js";
 import * as repoList from "./repo-list.js";
 import * as issues from "./issues.js";
 import * as start from "./start.js";
+import { issueOf } from "./derive.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -139,6 +140,33 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   return said.join(", ");
 }
 
+// What the hub does for a message kept for `slot` of an open issue, with no agent running and not landed: { how:
+// "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (on its
+// lead's machine, else the last picked), { why } when it waits for something else, or null when nothing starts it.
+export function wakeFor(slot, state = hubLog().state()) {
+  const s = parseSlot(slot);
+  if (!s || state.agents?.[slot]) return null;
+  const issue = issueOf(state, s.track);
+  if (!issue || issue.state === "closed" || !issue.repos.includes(s.repo)) return null;
+  const mine = issue.slots.find((x) => x.repo === s.repo);
+  if (mine.status === "landed") return null;
+  if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.away ?? []).some((a) => a.slot === slot)))
+    return { why: "memory is short on its machine, so it comes back once that clears" };
+  if (mine.machine) return agentMachines().includes(mine.machine) ? { how: "resume", on: mine.machine } : { why: `${mine.machine} doesn't run agents now: start it from Issues on another machine` };
+  if (issue.blocked.length) return { why: `${s.track} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
+  const lead = issue.lead && issue.lead !== s.repo ? state.slots?.[slotName(issue.lead, s.track)]?.machine : null;
+  return { how: "start", on: lead && agentMachines().includes(lead) ? lead : machineFor(null) };
+}
+
+// The slot woken for a message kept for it (wakeFor): started or resumed, its agent given the kept messages first.
+// Says what happened, or null when nothing was to be done.
+export async function wake(slot, { kept, admit }) {
+  const w = wakeFor(slot);
+  if (!w?.how) return null;
+  const s = parseSlot(slot);
+  return w.how === "resume" ? resume(slot, { kept }) : startIssue(s.track, { on: w.on, repos: [s.repo], kept, admit });
+}
+
 // The slot's agent brought back on its own machine, prepared afresh: a new tab in its space (or a new space).
 export async function resume(slot, { kept }) {
   const s = parseSlot(slot);
@@ -188,6 +216,8 @@ export function close(slot, shown, on = null) {
   const ended = closeSpace(slot, state.machine);
   if (!state.gone) stepsOn(state.machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
   readWorktrees(state.machine);
+  // Closed: on no machine, so it's not started again (its branch kept) until it's started or messaged.
+  writeSlot(slot, { machine: null });
   return { slot, machine: state.machine, ended, removed: !state.gone };
 }
 
