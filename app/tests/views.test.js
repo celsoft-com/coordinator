@@ -136,10 +136,10 @@ test("a slot opens in Zed from its Slot view (never its panel row, where clicks 
   panel.init({}, pcx);
   find(panel.render(pcx), "s-sp1").handlers.on_hover(true, pcx);
   const row = textOf(panel.render(pcx));
-  assert.ok(!row.includes("Zed") && !row.includes("Remove"), "nothing on the row to hit by accident");
+  assert.ok(!row.includes("Zed") && !row.includes("Close"), "nothing on the row to hit by accident");
   const cx = fakeCx();
   const view = new SlotView(null, cx);
-  assert.ok(find(view.render(theme), "slot-remove"), "Remove is in the Slot view");
+  assert.ok(find(view.render(theme), "slot-close"), "Close is in the Slot view");
   find(view.render(theme), "slot-zed").handlers.on_click(null, cx);
   await cx.settle();
   await new Promise((r) => setImmediate(r));
@@ -881,41 +881,142 @@ test("Start with no repos picked says so and saves nothing; Save closes the dial
   assert.ok(calls.some((c) => c.includes("issue leash fix-login free")), "made free, as chosen");
 });
 
-test("Remove slot names the slot, what it means for its issue, and what would be lost", async () => {
-  const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
-  fake.props = { dialog: "remove", space: "sp1" };
-  useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "held", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+// The Close Prompt over the hub's State and these spaces, its machines answering: each worktree's state (by its
+// folder, from `held`), removals, and the hub's issue close, every call kept in `calls`.
+const API_SPACE = { id: "sp2", folder: "/Users/u/.herdr/worktrees/api/herdr-mod", machine: "box", name: "herdr-mod", status: "idle" };
+async function closePrompt(from, { spaces = [SPACE], held = {} } = {}) {
+  const { CloseDialog } = await import(join(MOD, "close-dialog.js"));
+  fake.props = { dialog: "close", ...from };
+  fake.spaces = spaces;
+  const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
+    calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("--porcelain")) return { code: 0, stdout: "dirty\t2\nunpushed\t1\nmain\t/Users/u/Development/repos/org/coordinator\n", stderr: "" };
-    return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", slots: [{ repo: "coordinator", status: "working" }] }), stderr: "" };
+    if (a.includes("--porcelain")) {
+      const [dirty, unpushed, unlanded] = held[args.find((x) => x.startsWith("/Users/u/.herdr/"))] ?? [0, 0, 0];
+      return { code: 0, stdout: `dirty\t${dirty}\nunpushed\t${unpushed}\nunlanded\t${unlanded}\nmain\t/m\n`, stderr: "" };
+    }
+    return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: [], slots: [] }), stderr: "" };
   };
   const cx = fakeCx();
-  const dialog = new RemoveDialog(null, cx);
+  const dialog = new CloseDialog(null, cx);
   await cx.settle();
-  const text = textOf(dialog.render(theme));
-  for (const want of ["Remove coordinator@herdr-mod?", "~/.herdr/worktrees/coordinator/herdr-mod", "issue herdr-mod", "goes back to not started", "2 uncommitted changes", "1 commit on no remote", "Cancel", "Remove", "Esc"]) assert.ok(text.includes(want), want);
+  const click = async (id) => {
+    find(dialog.render(theme), id).handlers.on_click(null, cx);
+    await cx.settle();
+  };
+  return { dialog, calls, click, text: () => textOf(dialog.render(theme)), has: (id) => Boolean(find(dialog.render(theme), id)) };
+}
+const removed = (calls) => calls.filter((c) => c.includes("worktree remove")).map((c) => c.match(/\/Users\/u\/\.herdr\/worktrees\/(\S+)/)[1]);
+const issueClosed = (calls) => calls.some((c) => c.includes("issue close herdr-mod"));
+
+test("closing a slot that is its issue's last open slot offers the issue, unticked, and says what work it hasn't landed", async () => {
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  const p = await closePrompt({ space: "sp1" }, { held: { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": [2, 1, 3] } });
+  for (const want of ["Close coordinator@herdr-mod?", "Pick what to close. What you leave unticked stays.", "Slot coordinator@herdr-mod", "~/.herdr/worktrees/coordinator/herdr-mod, on mini. Its branch stays.",
+    "Unlanded work: 2 uncommitted changes, lost on closing; 3 commits not landed, kept on its branch (1 only on mini).", "Issue herdr-mod", "\"The rebuild\". This is its last open slot.", "Cancel", "Close", "Esc"]) assert.ok(p.text().includes(want), want);
+  assert.deepEqual([p.dialog.ticked("coordinator@herdr-mod"), p.dialog.ticked("issue")], [true, false], "what was clicked is ticked, the issue not");
+  // Ticked, the issue closes too, after the slot.
+  await p.click("cl-issue");
+  await p.click("cl-close");
+  assert.deepEqual(removed(p.calls), ["coordinator/herdr-mod"]);
+  assert.ok(p.calls.findIndex((c) => c.includes("worktree remove")) < p.calls.findIndex((c) => c.includes("issue close herdr-mod")), "the slot first, then the issue");
+  assert.ok(fake.runs.some(([n, a]) => n === "space.close" && a.id === "sp1"));
+  assert.equal(fake.notes.at(-1).title, "Closed coordinator@herdr-mod, issue herdr-mod");
 });
 
-test("Remove slot with its PR still open says the PR stays and still lands the slot", async () => {
-  const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
-  fake.props = { dialog: "remove", space: "sp1" };
-  useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "held", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+test("an unticked issue stays open: closing just the slot leaves it", async () => {
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  const p = await closePrompt({ space: "sp1" });
+  assert.ok(p.has("cl-issue"));
+  await p.click("cl-close");
+  assert.deepEqual(removed(p.calls), ["coordinator/herdr-mod"]);
+  assert.ok(!issueClosed(p.calls), "the issue stays open");
+});
+
+test("closing a slot whose issue has other open slots names them, and doesn't offer the issue", async () => {
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api"], slots: [{ repo: "coordinator", status: "working" }, { repo: "api", status: "working", machine: "box" }] }]);
+  const p = await closePrompt({ space: "sp1" }, { spaces: [SPACE, API_SPACE] });
+  assert.ok(!p.has("cl-issue"));
+  assert.ok(p.text().includes("Issue herdr-mod stays open: api@herdr-mod is still open."));
+  assert.ok(!p.text().includes("Slot api@herdr-mod"), "only the slot clicked is offered");
+});
+
+test("closing an issue lists its open slots, unticked, each with its machine and unlanded work; only what's ticked closes", async () => {
+  const issue = { slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api", "web"], slots: [{ repo: "coordinator", status: "working" }, { repo: "api", status: "landed", machine: "box" }] };
+  const held = { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": [0, 0, 4] };
+  useIssues([issue]);
+  let p = await closePrompt({ slug: "herdr-mod" }, { spaces: [SPACE, API_SPACE], held });
+  const text = p.text();
+  for (const want of ["Close issue herdr-mod?", "Issue herdr-mod", "\"The rebuild\".", "Slot coordinator@herdr-mod", "on mini", "Unlanded work: 4 commits not landed, kept on its branch.", "Slot api@herdr-mod", "on box"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("web@herdr-mod"), "a slot with no space open isn't listed");
+  assert.ok(!text.includes("last open slot"));
+  assert.ok(text.indexOf("Issue herdr-mod") < text.indexOf("Slot coordinator@herdr-mod"), "what was clicked comes first");
+  assert.deepEqual(["issue", "coordinator@herdr-mod", "api@herdr-mod"].map((k) => p.dialog.ticked(k)), [true, false, false]);
+  // Closed with nothing more ticked: the issue alone; its slots keep running.
+  await p.click("cl-close");
+  assert.ok(issueClosed(p.calls));
+  assert.deepEqual(removed(p.calls), []);
+  assert.ok(!fake.runs.some(([n]) => n === "space.close"), "no space closed");
+  // One slot ticked too: that slot closes, then the issue; the other stays.
+  useIssues([issue]);
+  fake.runs = [];
+  p = await closePrompt({ slug: "herdr-mod" }, { spaces: [SPACE, API_SPACE], held });
+  await p.click("cl-api@herdr-mod");
+  await p.click("cl-close");
+  assert.deepEqual(removed(p.calls), ["api/herdr-mod"]);
+  assert.ok(issueClosed(p.calls));
+  assert.deepEqual(fake.runs.filter(([n]) => n === "space.close").map(([, a]) => a.id), ["sp2"]);
+});
+
+test("the Close Prompt leaves out what doesn't apply, and closes nothing with nothing ticked", async () => {
+  // A slot with no issue: the slot alone.
+  useIssues([]);
+  let p = await closePrompt({ space: "sp1" });
+  assert.ok(p.has("cl-coordinator@herdr-mod") && !p.has("cl-issue"));
+  assert.ok(!p.text().includes("Issue"));
+  // A slot of a closed issue: the slot alone.
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  p = await closePrompt({ space: "sp1" });
+  assert.ok(!p.has("cl-issue"));
+  // An issue with no slot open: the issue alone.
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  p = await closePrompt({ slug: "herdr-mod" }, { spaces: [] });
+  assert.ok(p.has("cl-issue") && !p.text().includes("Slot "));
+  // Unticked, Close can't be pressed, and Enter closes nothing.
+  await p.click("cl-issue");
+  assert.ok(!find(p.dialog.render(theme), "cl-close").handlers.on_click, "Close is off");
+  p.dialog.run(fakeCx());
+  assert.ok(!issueClosed(p.calls));
+});
+
+test("a slot with its PR still open says, in the Close Prompt, the PR stays and still lands it", async () => {
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
   fake.hubState.slots["coordinator@herdr-mod"].landing = { state: "pr", url: "https://github.com/o/r/pull/3" };
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("--porcelain")) return { code: 0, stdout: "dirty\t0\nunpushed\t0\nmain\t/m\n", stderr: "" };
-    if (args.includes("slot")) return { code: 0, stdout: JSON.stringify({ landing: { state: "pr", url: "https://github.com/o/r/pull/3" } }), stderr: "" };
-    return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", slots: [{ repo: "coordinator", status: "working" }] }), stderr: "" };
-  };
+  const p = await closePrompt({ space: "sp1" });
+  assert.ok(p.text().includes("Its pull request stays open (https://github.com/o/r/pull/3), and still lands it when it merges."));
+});
+
+test("the Slot view's Close and an issue's Close open the Close Prompt; Reopen reopens at once", async () => {
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
   const cx = fakeCx();
-  const dialog = new RemoveDialog(null, cx);
+  const slot = new SlotView(null, cx);
+  find(slot.render(theme), "slot-close").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", space: "sp1" });
+  const issues = new IssuesView(null, cx);
   await cx.settle();
-  const text = textOf(dialog.render(theme));
-  assert.ok(text.includes("pull request is still open (https://github.com/o/r/pull/3)"));
-  assert.ok(!text.includes("goes back to not started"));
+  issues.open = { machine: "mini", slug: "herdr-mod" };
+  find(issues.render(theme), "iv-state").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slug: "herdr-mod" });
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue", slug: "herdr-mod", overlay: "o1" };
+  const dialog = new IssueDialog(null, cx);
+  await cx.settle();
+  dialog.fill?.();
+  find(dialog.render(theme), "is-state").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slug: "herdr-mod" });
+  assert.equal(fake.closed.at(-1), "o1", "the issue's own dialog gives way to it");
 });
 
 test("an issue's comments, links, what it waits on, and its order are shown and changed from its view", async () => {

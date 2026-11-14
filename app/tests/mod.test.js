@@ -309,7 +309,7 @@ test("resuming a slot whose space was opened at home opens its agent's tab in th
   assert.match(readFileSync(join(home, "claude.args"), "utf8"), /^--continue .*--mcp-config /);
 });
 
-test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {
+test("removing a slot says what would be lost (uncommitted, on no remote, not landed), closes its space, and deletes its worktree, keeping the branch", async (t) => {
   const home = scratch(t);
   fake.homes = { m: home };
   machine.forgetPath("m");
@@ -317,8 +317,11 @@ test("removing a slot says what would be lost, closes its space, and deletes its
   const path = join(home, ".herdr/worktrees/demo/t1");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t1", path], { env: env(home) });
   execFileSync("sh", ["-c", "git commit -q --allow-empty -m local && echo x > new.txt"], { cwd: path, env: env(home) });
+  assert.deepEqual(Object.values(await slots.slotState("m", path)).slice(0, 3), [1, 1, 1]);
+  // Pushed under its own name, its commit is on a remote but still not landed on the default branch.
+  execFileSync("git", ["push", "-q", "origin", "t1"], { cwd: path, env: env(home) });
   const state = await slots.slotState("m", path);
-  assert.deepEqual([state.dirty, state.unpushed], [1, 1]);
+  assert.deepEqual([state.dirty, state.unpushed, state.unlanded], [1, 0, 1]);
   assert.equal(state.main, realpathSync(join(home, "Development/repos/org/demo")));
   await slots.removeSlot("m", { id: "sp9", folder: path }, state);
   assert.deepEqual(fake.runs.at(-1), ["space.close", { id: "sp9", confirmed: true }]);

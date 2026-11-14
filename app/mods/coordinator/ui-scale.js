@@ -27,13 +27,16 @@ export const BUTTON = {
 };
 
 // Corner rounding, by what's rounded.
-export const RADIUS = { frame: 10, card: 8, row: 7, chip: 12, badge: 5, key: 5 };
+export const RADIUS = { frame: 10, card: 8, row: 7, chip: 12, badge: 5, key: 5, check: 4 };
 
 // Fields and rows.
 export const FIELD = { dialog: { h: 34, px: 10, radius: 8, type: "body" }, panel: { h: 28, px: 8, radius: 7, type: "text" } };
 export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
 
 export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11 };
+
+// A checkbox: its box, and the check drawn in it.
+export const CHECK = { box: 16, icon: 11 };
 
 // Hover: a filled control fades, an outlined or quiet one takes the hover color.
 export const FADE = 0.88;

@@ -1,6 +1,6 @@
 // An issue, new or open: its slug (its track, set once), title, type, repos and description; Save writes it on the
-// hub, Start puts an agent on its track in each of its repos on the machine picked, Close and Reopen change its
-// state.
+// hub, Start puts an agent on its track in each of its repos on the machine picked, Close opens the Close Prompt
+// and Reopen reopens it.
 
 import { hubState, follow } from "./hub-state.js";
 import { issueOf } from "./derive.js";
@@ -10,9 +10,10 @@ import { closeOverlay, props, theme, settings as appSettings, notify } from "her
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared.js";
-import { draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
+import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";
+import { openClose } from "./close-dialog.js";
 import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
@@ -163,8 +164,14 @@ export class IssueDialog {
     });
   }
 
-  async state(next) {
-    this.issue = await (next === "closed" ? closeIssue : reopenIssue)(this.machine, this.slug);
+  async reopen() {
+    this.issue = await reopenIssue(this.machine, this.slug);
+  }
+
+  // Closing it is the Close Prompt's, in place of this dialog.
+  closeIssue() {
+    this.close();
+    openClose({ slug: this.slug });
   }
 
   close() {
@@ -244,7 +251,7 @@ export class IssueDialog {
           .child(box(t, Editor.new(this.body).size_full()).h(160).flex_none())))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
-        .when(Boolean(this.issue), (el) => el.child(button(t, "is-state", closed ? "Reopen" : "Close issue", (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")), { size: "dialog" })))
+        .when(Boolean(this.issue), (el) => el.child(button(t, "is-state", closed ? "Reopen" : "Close issue", (cx) => (closed ? this.act(cx, "state", () => this.reopen()) : this.closeIssue()), { size: "dialog" })))
         .child(button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", (cx) => this.act(cx, "save", () => this.save()), { size: "dialog" }))
         .when(!closed, (el) => el.child(button(t, "is-start", this.busy === "start" ? "Starting…" : "Start", (cx) => this.act(cx, "start", () => this.start()), { size: "dialog", kind: "primary" }))));
   }

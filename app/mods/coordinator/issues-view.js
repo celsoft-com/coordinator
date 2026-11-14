@@ -13,10 +13,11 @@ import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, agentRunning } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf } from "./derive.js";
-import { lacks, closeIssue, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
+import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
 import { PRIORITIES } from "./shared.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
@@ -349,7 +350,9 @@ export class IssuesView {
         ? h_flex().gap(10).items_center()
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
           .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
-          .child(link(t, "iv-state", i.state === "closed" ? "Reopen" : "Close", (_e, cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))
+          .child(i.state === "closed"
+            ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.machine, i.slug)))
+            : link(t, "iv-state", "Close", () => openClose({ slug: i.slug })))
         : chosenHub() ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
     });
   }

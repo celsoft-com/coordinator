@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
-import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
 import { ROW } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -45,6 +45,16 @@ export function listRow(t, id, { icon: path, name, detail, right, selected = fal
     .child(words(t, detail ?? "", { size: "small", tone: "dim", truncate: true, grow: true }))
     .when(Boolean(right), (el) => el.child(right));
 }
+
+// A choice to tick: its checkbox, its name, a dim detail under it, and what to know first (`warn`) under that. The
+// whole row ticks it.
+export const checkRow = (t, id, { on, name, detail, warn, onClick }) =>
+  surface(h_flex().id(id).w_full().min_w(0).px(8).py(7).gap(10).items_start(), t, "row", { onClick, hover: true })
+    .child(div().pt(1).child(checkbox(t, `${id}-box`, on)))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(words(t, name, { size: "body", weight: "medium" }))
+      .when(Boolean(detail), (el) => el.child(words(t, detail ?? "", { size: "small", tone: "dim" })))
+      .when(Boolean(warn), (el) => el.child(words(t, warn ?? "", { size: "small", tone: "blocked" }))));
 
 // What's wrong, under what it's about.
 export const warning = (t, s) => div().pt(6).child(words(t, s, { size: "small", tone: "blocked" }));

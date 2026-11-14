@@ -11,7 +11,7 @@ import { machineLabel, machineKey, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf } from "./derive.js";
-import { openRemove } from "./remove-dialog.js";
+import { openClose } from "./close-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
@@ -227,14 +227,14 @@ export class SlotView {
         .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
         .child(words(t, `${c.slot.track} · ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
       // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and
-      // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Remove.
+      // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Close (the Close Prompt).
       .child(h_flex().pt(8).gap(6).items_center()
         .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
         .when(Boolean(placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
-        .child(button(t, "slot-remove", "Remove", () => openRemove(c.space))))
+        .child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id }))))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.

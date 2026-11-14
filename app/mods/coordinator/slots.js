@@ -110,20 +110,23 @@ export async function adopt(space, slot, agent, hub = chosenHub()?.machine ?? nu
   run("tab.close", { id: agent.tab });
 }
 
-// What removing a slot's worktree ($1) would lose: uncommitted files, commits on no remote, and its repo's
-// main checkout (which git removes it from). One "name<TAB>value" line each.
+// What removing a slot's worktree ($1) would lose: uncommitted files, commits on no remote, commits not landed
+// (not on origin's default branch, else on no remote), and its repo's main checkout (which git removes it from).
+// One "name<TAB>value" line each.
 const SLOT_STATE = `cd "$1" 2>/dev/null || { echo "gone"; exit 0; }
 printf 'dirty\\t%s\\n' "$(git --no-optional-locks status --porcelain | wc -l | tr -d ' ')"
 printf 'unpushed\\t%s\\n' "$(git log --oneline HEAD --not --remotes 2>/dev/null | wc -l | tr -d ' ')"
+base="$(git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null && echo refs/remotes/origin/HEAD || echo --remotes)"
+printf 'unlanded\\t%s\\n' "$(git log --oneline HEAD --not $base 2>/dev/null | wc -l | tr -d ' ')"
 printf 'main\\t%s\\n' "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`;
 
-// { gone } or { dirty, unpushed, main } for a slot's worktree.
+// { gone } or { dirty, unpushed, unlanded, main } for a slot's worktree.
 export async function slotState(machine, folder) {
   const r = await sh(machine, SLOT_STATE, [folder]);
   if (r.code !== 0) throw new Error(`couldn't look at ${folder}: ${r.stderr.trim()}`);
   if (r.stdout.trim() === "gone") return { gone: true };
   const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => l.split("\t")));
-  return { dirty: Number(v.dirty), unpushed: Number(v.unpushed), main: v.main };
+  return { dirty: Number(v.dirty), unpushed: Number(v.unpushed), unlanded: Number(v.unlanded), main: v.main };
 }
 
 // Removes a slot as Herdr's worktree mod does: its space closed first, then its worktree (forced over

@@ -1,0 +1,57 @@
+// Closing a slot or an issue, and offering the other: what the Close Prompt lists for either, and closing what the
+// user ticked. Closing a slot is removing it (slots.js: its space closed, its worktree deleted, its branch kept);
+// closing an issue is the hub's.
+
+import { spaces, panes } from "herdr";
+import { issueOf } from "./derive.js";
+import { slotOfSpace, removeSlot } from "./slots.js";
+import { closeIssue } from "./hub-issues.js";
+
+// An issue's Open Slots: each of its repos' slots on its track with a space open in Herdr, on any machine. One each,
+// however many spaces it has open.
+export function openSlotsOf(issue, ss = spaces(), ps = panes()) {
+  const out = new Map();
+  for (const space of ss) {
+    const slot = slotOfSpace(space, ps);
+    if (!slot || slot.track !== issue.slug || !issue.repos.includes(slot.repo)) continue;
+    const name = `${slot.repo}@${slot.track}`;
+    if (!out.has(name)) out.set(name, { name, space, machine: space.machine ?? null });
+  }
+  return [...out.values()];
+}
+
+// What the Close Prompt lists, from `from` ({ space } for a slot's, { slug } for an issue): `slots` ({ name, space,
+// machine }) and `issue` ({ slug, title }, or null) to tick, `clicked` (what the user clicked: a slot's name, or
+// "issue"), and `keeps` ({ slug, open }) when a slot's issue isn't offered because others are still open.
+export function closeChoices(state, from, ss = spaces(), ps = panes()) {
+  if (from.slug) {
+    const issue = issueOf(state, from.slug);
+    if (!issue) return { slots: [], issue: null, clicked: null, keeps: null };
+    return { slots: openSlotsOf(issue, ss, ps), issue: { slug: issue.slug, title: issue.title }, clicked: "issue", keeps: null };
+  }
+  const space = ss.find((s) => s.id === from.space);
+  const slot = space ? slotOfSpace(space, ps) : null;
+  if (!slot) return { slots: [], issue: null, clicked: null, keeps: null };
+  const mine = { name: `${slot.repo}@${slot.track}`, space, machine: space.machine ?? null };
+  const issue = issueOf(state, slot.track);
+  if (!issue || issue.state === "closed" || !issue.repos.includes(slot.repo)) return { slots: [mine], issue: null, clicked: mine.name, keeps: null };
+  const others = openSlotsOf(issue, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
+  return others.length
+    ? { slots: [mine], issue: null, clicked: mine.name, keeps: { slug: issue.slug, open: others } }
+    : { slots: [mine], issue: { slug: issue.slug, title: issue.title }, clicked: mine.name, keeps: null };
+}
+
+// Closes what's ticked (`ticked`: slots' names, and "issue"), each slot with what its worktree was found to hold
+// (`states`, by name), slots first, then the issue on the hub. Says what it closed.
+export async function closeTicked(hubMachine, choices, ticked, states) {
+  const closed = [];
+  for (const s of choices.slots.filter((s) => ticked.has(s.name))) {
+    await removeSlot(s.machine, s.space, states[s.name]);
+    closed.push(s.name);
+  }
+  if (choices.issue && ticked.has("issue")) {
+    await closeIssue(hubMachine, choices.issue.slug);
+    closed.push(`issue ${choices.issue.slug}`);
+  }
+  return closed;
+}
