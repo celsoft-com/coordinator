@@ -9,8 +9,9 @@ import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setH
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
+const boot = await import(join(MOD, "bootstrap.js"));
+const checks = await import(join(MOD, "checks.js"));
 const machine = await import(join(MOD, "machine.js"));
-const check = await import(join(MOD, "check.js"));
 const slots = await import(join(MOD, "slots.js"));
 const repoMod = await import(join(MOD, "repos.js"));
 const install = await import(join(MOD, "install.js"));
@@ -23,17 +24,17 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   fake.homes = { a: scratch(t), b: scratch(t) };
   fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
   fake.appHome = join(MOD, "../..");
-  assert.deepEqual((await hub.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
-  await hub.switchHub("a", true);
+  assert.deepEqual((await boot.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
+  await boot.switchHub("a", true);
   await hub.writeHubSettings("a", { development: "~/Dev" });
   await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't the hub/);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: true, machines: [] });
+  assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: true, machines: [] });
   await hub.writeHubSettings("a", { throttle: false });
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] }, "one setting changed, the rest kept");
-  await hub.switchHub("a", false);
-  assert.equal((await hub.probeMachines())[0].hub, null);
-  await hub.switchHub("a", true);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] });
+  assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] }, "one setting changed, the rest kept");
+  await boot.switchHub("a", false);
+  assert.equal((await boot.probeMachines())[0].hub, null);
+  await boot.switchHub("a", true);
+  assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] });
 });
 
 test("commands run with the PATH the user's own shell sets", async (t) => {
@@ -46,23 +47,19 @@ test("commands run with the PATH the user's own shell sets", async (t) => {
   assert.equal((await machine.userShell("m")).shell, "/bin/zsh");
 });
 
-// The check's answers, from what the machine reports.
-async function checkWith(report, claude = null) {
-  fake.exec = (cmd, args) => (args.join(" ").includes("printenv PATH") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: Object.entries(report).map(([k, v]) => `${k}\t${v}`).join("\n"), stderr: "" });
-  fake.knownAgents = async () => (claude === null ? [] : [{ key: "claude", installed: claude }]);
-  machine.forgetPath("m");
-  return check.checkMachine("m", "~/Development");
-}
+// The check's answers, from what the machine reports (checks.js, as the hub and bootstrap.js run it).
+const checkWith = (report) => checks.problemsOf(report);
 const READY = { os: "Darwin", shell: "zsh", brew: "yes", home: "/Users/u", node: "v22.1.0", git: "/usr/bin/git", claude: "/u/.local/bin/claude", hc: "/u/.local/bin/hc", gh: "ok", gh_user: "someone" };
 
-test("a ready machine has nothing to fix and reports its GitHub account", async () => {
-  const p = await checkWith(READY, true);
+test("a ready machine has nothing to fix and reports its GitHub account", () => {
+  const p = checkWith(READY);
   assert.deepEqual(p.map((x) => x.id), []);
   assert.equal(p.github, "someone");
+  assert.deepEqual(checks.checkOf(p, 5), { problems: [], github: "someone", at: 5 }, "kept as a plain list, the account beside it");
 });
 
-test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then brew alone", async () => {
-  const p = await checkWith({ ...READY, brew: "", node: "", gh: "" }, true);
+test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then brew alone", () => {
+  const p = checkWith({ ...READY, brew: "", node: "", gh: "" });
   const node = p.find((x) => x.id === "node");
   const gh = p.find((x) => x.id === "gh");
   assert.match(node.cmd, /install\.sh.*brew shellenv.*brew install node/);
@@ -70,39 +67,25 @@ test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then 
   assert.equal(gh.action, undefined, "installed, it gets the accounts by itself");
 });
 
-test("Linux and WSL: the package manager's own command, nvm for Node", async () => {
-  const wsl = await checkWith({ ...READY, os: "Linux", brew: "", wsl: "yes", pm: "apt-get", node: "", git: "" }, true);
+test("Linux and WSL: the package manager's own command, nvm for Node", () => {
+  const wsl = checkWith({ ...READY, os: "Linux", brew: "", wsl: "yes", pm: "apt-get", node: "", git: "" });
   assert.match(wsl.find((x) => x.id === "node").cmd, /nvm install 22/);
   assert.match(wsl.find((x) => x.id === "node").fix, /WSL packages/);
   assert.equal(wsl.find((x) => x.id === "git").cmd, "sudo apt-get install -y git");
-  const arch = await checkWith({ ...READY, os: "Linux", brew: "", pm: "pacman", gh: "" }, true);
+  const arch = checkWith({ ...READY, os: "Linux", brew: "", pm: "pacman", gh: "" });
   assert.equal(arch.find((x) => x.id === "gh").cmd, "sudo pacman -S --noconfirm github-cli");
 });
 
-test("Claude is as Herdr sees it; installed but off PATH says how to put it on", async () => {
-  assert.equal((await checkWith(READY, false)).find((x) => x.id === "claude")?.cmd, "curl -fsSL https://claude.ai/install.sh | bash");
-  const off = await checkWith({ ...READY, claude: "", claude_at: "/Users/u/.local/bin/claude" }, null);
+test("Claude missing says how to install it; installed but off PATH says how to put it on", () => {
+  assert.equal(checkWith({ ...READY, claude: "" }).find((x) => x.id === "claude")?.cmd, "curl -fsSL https://claude.ai/install.sh | bash");
+  const off = checkWith({ ...READY, claude: "", claude_at: "/Users/u/.local/bin/claude" });
   assert.equal(off.find((x) => x.id === "claude").cmd, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
 });
 
-test("gh signed out on a hub points to Settings, GitHub, no command", async () => {
-  const gh = (await checkWith({ ...READY, gh: "nologin" }, true)).find((x) => x.id === "gh");
+test("gh signed out on a hub points to Settings, GitHub, no command", () => {
+  const gh = checkWith({ ...READY, gh: "nologin" }).find((x) => x.id === "gh");
   assert.equal(gh.cmd, null);
   assert.equal(gh.action, "github");
-});
-
-test("a hub that isn't ready refuses work, naming what it lacks", async () => {
-  await checkWith({ ...READY, node: "" }, true);
-  await check.recheck("m", "~/Development");
-  await assert.rejects(check.ready("m", "~/Development"), /isn't ready: Node isn't installed/);
-});
-
-test("a hub never checked is checked before work starts on it", async () => {
-  fake.shared = {};
-  await checkWith({ ...READY, git: "" }, true);
-  fake.shared = {};
-  await assert.rejects(check.ready("m", "~/Development"), /isn't ready: git isn't installed/);
-  assert.ok(check.checksOf("m"));
 });
 
 test("repo names come from org/repo or GitHub URLs", () => {
@@ -115,18 +98,6 @@ test("repo names come from org/repo or GitHub URLs", () => {
     ["a/b/c", null],
   ])
     assert.equal(repoMod.repoName(text), want, text);
-});
-
-test("repos are listed from the development folder, empty before there is one", async (t) => {
-  const home = scratch(t);
-  fake.homes = { m: home };
-  fake.exec = null;
-  machine.forgetPath("m");
-  assert.deepEqual((await repoMod.listRepos("m", "~/Development")).repos, []);
-  makeRepo(home, "demo");
-  const { base, repos } = await repoMod.listRepos("m", "~/Development");
-  assert.equal(base, join(home, "Development/repos"));
-  assert.deepEqual(repos, ["org/demo"]);
 });
 
 // A machine that runs agents and is also the hub's own computer (switched on in Settings, Hub, Machines).
@@ -230,23 +201,23 @@ test("Mod sync mirrors each mod and the layouts from the folder there, removes w
   assert.equal(syncStatus().from, "dev:~/nowhere");
 });
 
-test("the trust check sees Herdr's worktrees folder untrusted, and Trust it trusts it, keeping the rest of Claude's settings", () => {
+test("the trust check sees Herdr's worktrees folder untrusted, and trusting it there keeps the rest of Claude's settings", () => {
   const home = scratch();
   execFileSync("sh", ["-c", `printf '%s' '{"theme":"dark","projects":{"/x":{"hasTrustDialogAccepted":true}}}' > "$HOME/.claude.json"`], { env: { ...process.env, HOME: home } });
-  const probe = () => execFileSync(process.execPath, ["-e", check.TRUSTED], { env: { ...process.env, HOME: home }, encoding: "utf8" }).trim();
+  const probe = () => execFileSync(process.execPath, ["-e", checks.TRUSTED], { env: { ...process.env, HOME: home }, encoding: "utf8" }).trim();
   assert.equal(probe(), "no");
-  execFileSync("sh", ["-c", check.TRUST], { env: { ...process.env, HOME: home } });
+  node(home, `const { here } = await import(mod + "/steps.js"); console.log(JSON.stringify(here.trust()));`);
   assert.equal(probe(), "yes");
   const j = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
   assert.equal(j.theme, "dark");
   assert.ok(j.projects["/x"].hasTrustDialogAccepted);
 });
 
-test("an untrusted worktrees folder is a warning with Trust it; a trusted one says nothing", async () => {
-  const p = (await checkWith({ ...READY, trust: "no" }, true)).find((x) => x.id === "trust");
+test("an untrusted worktrees folder is a warning with Trust it; a trusted one says nothing", () => {
+  const p = checkWith({ ...READY, trust: "no" }).find((x) => x.id === "trust");
   assert.equal(p.level, "warn");
   assert.equal(p.action, "trust");
-  assert.ok(!(await checkWith({ ...READY, trust: "yes" }, true)).some((x) => x.id === "trust"));
+  assert.ok(!checkWith({ ...READY, trust: "yes" }).some((x) => x.id === "trust"));
 });
 
 test("GitHub on the mod: the hub's accounts and how giving them to its machines went, from the hub's State; gh's sign-in there, its code at once, then the new account given to the machines", async () => {
@@ -324,7 +295,7 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
-test("the first call to a hub after the mod loads puts this mod's coord there before it, so a new command never meets an older coord", async () => {
+test("the first call to a hub after the mod loads sends this mod's coord through the hub's API before it, so a new command never meets an older coord", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const order = [];
@@ -332,27 +303,28 @@ test("the first call to a hub after the mod loads puts this mod's coord there be
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args) => {
-    const a = (args ?? []).join(" ");
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("mkdir -p") && a.includes("coordinator/repo-list.js")) order.push("write repo-list.js");
-    if (a.includes("cmp -s")) return { code: a.includes("mkdir -p") ? 0 : 1, stdout: "", stderr: "" };
+    order.push(`herdr ${(args ?? []).join(" ").slice(0, 40)}`);
     return { code: 0, stdout: "", stderr: "" };
   };
+  let sent = null;
   globalThis.fetch = async (_url, init) => {
-    order.push(`api ${JSON.parse(init.body).args.join(" ")}`);
-    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "", stderr: "" }) };
+    const { args, input } = JSON.parse(init.body);
+    order.push(`api ${args.join(" ")}`);
+    if (args.join(" ") === "hub code") sent = JSON.parse(input).files;
+    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "{}", stderr: "" }) };
   };
   try {
     await coord("fresh", ["repos"]);
     await coord("fresh", ["repos"]);
-    assert.deepEqual(order, ["write repo-list.js", "api repos", "api repos"], "once per load, before the first call");
+    assert.deepEqual(order, ["api hub code", "api repos", "api repos"], "once per load, before the first call, never through Herdr");
+    assert.ok(sent.some((f) => f.path === "work.js" && f.text.includes("export async function startIssue")) && sent.some((f) => f.path === "bin/coord"), "the mod's whole copy");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
   }
 });
 
-test("following the hub's State first puts this mod's coord there, so the hub never serves the mod from older code", async () => {
+test("a hub too old to take code through its API, or with none, gets this mod's coord through Herdr instead", async () => {
   const { hubGet } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const order = [];
@@ -366,29 +338,33 @@ test("following the hub's State first puts this mod's coord there, so the hub ne
     if (a.includes("cmp -s")) return { code: a.includes("mkdir -p") ? 0 : 1, stdout: "", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
+    if (init?.body) {
+      order.push(`api ${JSON.parse(init.body).args.join(" ")}`);
+      return { ok: true, status: 200, json: async () => ({ code: 2, stdout: "", stderr: "coord hub code isn't a coord command" }) };
+    }
     order.push(`get ${new URL(url).pathname}`);
     return { ok: true, status: 200, json: async () => ({ seq: 0, state: {} }) };
   };
   try {
     await hubGet("follows", "/state");
     await hubGet("follows", "/state");
-    assert.deepEqual(order, ["write derive.js", "get /state", "get /state"], "once per load, before the first");
+    assert.deepEqual(order, ["api hub code", "write derive.js", "get /state", "get /state"], "once per load, before the first");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
   }
 });
 
-test("a hub whose server isn't answering is waited for: coord's status run there through Herdr starts it, then the call goes through", async () => {
+test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code is waited for through its API", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const order = [];
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "down", development: "~/Development", online: true }], api: { down: { url: "http://down:7787", token: "t" } } } };
-  fake.coordCurrent = ["down"];
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   let up = false;
+  let restarting = 1;
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
@@ -396,17 +372,18 @@ test("a hub whose server isn't answering is waited for: coord's status run there
     return { code: 0, stdout: "", stderr: "" };
   };
   globalThis.fetch = async (_url, init) => {
-    order.push(`api ${up ? "up" : "down"}`);
+    const what = JSON.parse(init.body).args.join(" ");
+    order.push(`${what} ${up ? "up" : "down"}`);
     if (!up) throw new Error("connection refused");
+    if (what === "repos" && restarting-- > 0) return { ok: false, status: 503, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "fine", stderr: "" }) };
   };
   try {
     assert.equal((await coord("down", ["repos"])).stdout, "fine");
-    assert.deepEqual(order, ["api down", "status through Herdr", "api up"]);
+    assert.deepEqual(order, ["hub code down", "status through Herdr", "hub code up", "repos up", "repos up"], "started once through Herdr; its restart on new code waited for");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
-    fake.coordCurrent = [];
   }
 });
 

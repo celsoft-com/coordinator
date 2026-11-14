@@ -1,7 +1,7 @@
 // A machine's resources as the Machines panel shows them: memory, swap, disk and load, each how much is used (0 to
-// 1), what's left in words, the throttle's lower and upper limits on it, and a tone by which it has crossed; read
-// from each machine agents run on (coord stats there, as the hub's throttle reads it) and kept by machine in shared
-// state, shown only for the machines agents run on now.
+// 1), what's left in words, the throttle's lower and upper limits on it, and a tone by which it has crossed; as the
+// hub's throttle last read each machine agents run on (it reads them every 20 seconds), asked of the hub and kept by
+// machine in shared state, shown only for the machines agents run on now.
 
 import { shared, setShared } from "herdr";
 import { THROTTLE_LIMITS } from "./shared.js";
@@ -11,14 +11,10 @@ import { agentMachines } from "./slots.js";
 
 const KEY = "coordinator.stats";
 
-// A machine's reading from coord stats there: { memory, swap, disk, load } as statRows takes it.
-export const readingOf = (r) => ({ memory: { total: r.sample.total, available: r.sample.available }, swap: r.sample.swap, ...(r.disk ? { disk: r.disk } : {}), ...(r.load ? { load: r.load } : {}) });
-
-// Each machine agents run on read again, all at once, and kept by machine: { reading } or { error }.
+// Each machine agents run on as the hub last read it, kept by machine: { reading } or { error }.
 export async function readStats(hub) {
-  const machines = agentMachines(hub);
-  const read = await Promise.all(machines.map((m) => coordJson(m, ["stats"], { timeout: 15000 }).then((r) => ({ reading: readingOf(r) }), (e) => ({ error: String(e?.message ?? e) }))));
-  setShared(KEY, Object.fromEntries(machines.map((m, n) => [machineKey(m), read[n]])));
+  const read = await coordJson(hub.machine ?? null, ["machine", "stats"], { timeout: 15000 });
+  setShared(KEY, Object.fromEntries(Object.entries(read).map(([m, r]) => [machineKey(m), r])));
 }
 
 // [{ machine, reading?, error? }] for the machines agents run on now, as last read (nothing yet: neither).

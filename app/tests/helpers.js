@@ -201,6 +201,8 @@ if (a[0] === "exec") {
   const timeout = a.includes("--timeout") ? Number(a[a.indexOf("--timeout") + 1]) : 60;
   if (!(timeout > 0 && timeout <= 600)) { console.error(JSON.stringify({ error: { kind: "invalid_params", message: "timeout must be more than 0 and at most 600 seconds" } })); process.exit(2); }
   const on = a[a.indexOf("--on") + 1], argv = a.slice(a.indexOf("--") + 1);
+  // A machine the test put out of reach.
+  if (fs.existsSync(path.join(process.env.HOME, ".unreachable-" + on))) { console.error("ssh: connect to host " + on + " port 22: Connection refused"); process.exit(255); }
   const home = path.join(process.env.HOME, "m", on);
   fs.mkdirSync(home, { recursive: true });
   const r = spawnSync(argv[0], argv.slice(1), { cwd: home, env: { ...process.env, HOME: home }, stdio: [a.includes("-i") ? "inherit" : "ignore", "inherit", "inherit"] });

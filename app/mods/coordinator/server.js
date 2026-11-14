@@ -42,6 +42,14 @@ const STAGE_TEXT = LABEL.stageText;
 const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+// Each machine agents run on as the throttle last read it (`readings`, else why not, `unread`): { [machine]: { reading:
+// { memory, swap, disk, load } } | { error } }.
+export const machineStats = (machines, readings, unread = {}) => Object.fromEntries(machines.map((m) => {
+  const r = readings[m];
+  if (!r) return [m, { error: unread[m] ?? "not read yet" }];
+  return [m, { reading: { memory: { total: r.sample.total, available: r.sample.available }, swap: r.sample.swap, ...(r.disk ? { disk: r.disk } : {}), ...(r.load ? { load: r.load } : {}) } }];
+}));
+
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
 export function codeVersion() {
   const h = createHash("sha256");
@@ -172,6 +180,8 @@ export function serve(path) {
   // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
   // stats there, never holding the server up); a machine out of reach has no reading, and its level holds.
   const readings = {};
+  // Why each machine had no reading the last time (its error), for the Machines panel.
+  const unread = {};
   const machineOfTerminal = (t) => (String(t.address).includes("/") ? String(t.address).split("/")[0] : selfName());
   const throttle = new Throttles(hubLog.state().throttle ?? {}, {
     // On its own, never waiting here (closing an agent waits while the user has a draft in its terminal).
@@ -200,9 +210,11 @@ export function serve(path) {
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
           const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
-          readings[m] = { sample: r.sample, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
-        } catch {
+          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
+          delete unread[m];
+        } catch (e) {
           delete readings[m];
+          unread[m] = String(e.message ?? e).trim().split("\n").pop() || "out of reach";
         }
       }));
       throttle.tick();
@@ -240,6 +252,8 @@ export function serve(path) {
     status: () => landingStore.get(),
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landingStore.get().landings[slot] ?? null }),
     throttle: () => throttle.status(),
+    // Each machine agents run on as the throttle last read it: { reading: { memory, swap, disk, load } } or { error }.
+    stats: () => machineStats(agentMachines(), readings, unread),
     admit: (p) => throttle.admit(p),
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
     throttleDone: ({ slot }) => throttle.done(slot),

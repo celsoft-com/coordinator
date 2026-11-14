@@ -6,7 +6,7 @@
 import { readTextFile, appHome, machines, run, shared, setShared, layout, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { sameMachine } from "./machine.js";
-import { probeMachines } from "./hub.js";
+import { probeMachines } from "./bootstrap.js";
 import { findNode } from "./layout.js";
 import { parseJson } from "./shared.js";
 

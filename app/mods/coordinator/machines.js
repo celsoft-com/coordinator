@@ -4,7 +4,7 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,31 @@ export function files() {
   return [...files, { path: "bin/coord", text: SHIM }, { path: "package.json", text: '{ "type": "module" }\n' }].map((f) => ({ ...f, sum: createHash("sha256").update(f.text).digest("hex") }));
 }
 
+// A file of coord's, as the mod names one: a module or data file beside coord.js, its launcher, or its package.
+const CODE_FILE = /^(bin\/coord|package\.json|[a-z0-9-]+\.(js|json))$/;
+
+// The hub's own coord made the mod's copy (`sent`: [{ path, text }], the mod's whole copy, from its input): each file
+// that differs written, marked installing meanwhile, so the hub's server sees new code and restarts on it at its next
+// request. { changed: [paths] }.
+export function writeOwn(sent) {
+  const bad = sent.find((f) => !CODE_FILE.test(f.path ?? "") || typeof f.text !== "string");
+  if (bad) throw new Refusal(`${bad.path} isn't one of coord's files.`, 2);
+  const mine = new Map(files().map((f) => [f.path, f.text]));
+  const changed = sent.filter((f) => mine.get(f.path) !== f.text);
+  if (!changed.length) return { changed: [] };
+  const mark = join(HERE, ".installing");
+  writeFileSync(mark, "");
+  try {
+    for (const f of changed) {
+      mkdirSync(dirname(join(HERE, f.path)), { recursive: true });
+      writeFileSync(join(HERE, f.path), f.text, { mode: f.path.startsWith("bin/") ? 0o755 : 0o644 });
+    }
+  } finally {
+    rmSync(mark, { force: true });
+  }
+  return { changed: changed.map((f) => f.path) };
+}
+
 // Prints "sum path" for each file of coord there (shasum or sha256sum, whichever it has).
 const SUMS = `cd "$HOME/$1" 2>/dev/null || exit 0
 for f in $(find . -type f ! -name .installing | sed 's|^\\./||'); do
@@ -119,6 +144,13 @@ done`;
 const WRITE = `f="$HOME/$1/$2"; mkdir -p "$(dirname "$f")" && cat > "$f" && case "$2" in bin/*) chmod +x "$f";; esac`;
 
 const on = (name, script, args, input) => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], input);
+
+// A plain sh script run on a machine, coord or not (the hub's own computer directly): its output. For what must work
+// before coord can run there, such as the setup check finding Node missing.
+export function shellOn(name, script, args = [], timeoutSeconds = 120) {
+  if (isSelf(name)) return execFileSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutSeconds * 1000 });
+  return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", script, "sh", ...args]);
+}
 
 // The same, never holding up the process that asks.
 const onAsync = (name, script, args, input) =>

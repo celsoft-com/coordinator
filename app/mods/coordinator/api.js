@@ -75,7 +75,7 @@ export function allowed(header) {
 // own, so a slow one never holds up the server.
 const QUICK = new Set(["send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused"]);
 export const quick = (args) =>
-  QUICK.has(args[0]) &&
+  (QUICK.has(args[0]) || (args[0] === "machine" && args[1] === "stats")) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
   !(args[0] === "slot" && ["receive", "resume", "lose", "close"].includes(args[1])) &&

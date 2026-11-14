@@ -607,6 +607,15 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
+} else if (command === "hub" && args[0] === "code") {
+  // On the hub: its own coord made the mod's copy (its files as JSON on input); its server restarts on them.
+  try {
+    const { writeOwn } = await import("./machines.js");
+    print(JSON.stringify(writeOwn(JSON.parse(io().input()).files ?? [])));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "hub" && args[0] === "key") {
   const { hubKey } = await import("./machines.js");
   const key = hubKey();
@@ -629,7 +638,14 @@ else if (command === "send") {
       } catch (e) {
         r = { ...r, github: { error: e.message } };
       }
+      // What it lacks, checked there at once.
+      r = { ...r, check: (await import("./work.js")).check(name) };
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
+    else if (sub === "stats") r = await call("stats");
+    // check: what the machine (one agents run on, or the hub's own) lacks, into State; trust: Claude's folder trust
+    // written there, then checked again.
+    else if (sub === "check") r = name ? (await import("./work.js")).check(name) : fail(USAGE, 2);
+    else if (sub === "trust") r = name ? (await import("./work.js")).trust(name) : fail(USAGE, 2);
     else if (sub === "tied") r = name ? (await import("./work.js")).tied({ machine: name }) : fail(USAGE, 2);
     // rm --decided: as the user decided on what tied said (its slots' spaces closed, its worktrees removed with
     // --remove-worktrees, the hub's key taken off it).

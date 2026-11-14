@@ -144,3 +144,19 @@ test("coord stats on a machine gives its memory, and for the Machines panel its 
   assert.ok(r.disk.total > 0 && r.disk.free >= 0 && r.disk.free <= r.disk.total, "the disk holding its home");
   assert.ok(r.load.cores > 0 && r.load.now >= 0, "the last minute's load, and its cores");
 });
+
+test("the Machines panel's readings come from the hub, as its throttle last read each machine: memory, swap, disk and load, or why not", async (t) => {
+  const { hubHome, node } = await import("./helpers.js");
+  const home = hubHome(t);
+  const r = node(home, `const { machineStats } = await import(mod + "/server.js");
+    const { stats } = await import(mod + "/throttle.js");
+    const mine = stats([]);
+    console.log(JSON.stringify(machineStats(["hub", "far", "new"], { hub: mine }, { far: "ssh: connect to host far: refused" })));`);
+  assert.ok(r.hub.reading.memory.total > 0 && r.hub.reading.disk.total > 0 && r.hub.reading.load.cores > 0, "memory, disk and load");
+  assert.ok(r.hub.reading.swap >= 0);
+  assert.deepEqual(r.far, { error: "ssh: connect to host far: refused" });
+  assert.deepEqual(r.new, { error: "not read yet" });
+  // Through the hub's API, a quick request its server answers itself.
+  const { quick } = await import(join(MOD, "api.js"));
+  assert.ok(quick(["machine", "stats"]) && !quick(["machine", "tied", "box"]));
+});

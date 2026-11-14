@@ -187,7 +187,8 @@ test("a space opened with + (no folder) is where its terminal is, as Herdr's Spa
 });
 
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {
-  fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 };
+  // The hub can't run coord yet: what bootstrap.js found there.
+  fake.shared["coordinator.bootCheck"] = { mini: { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 } };
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
@@ -806,7 +807,7 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
 
 test("the setup dialog lists what a hub lacks with its command and Copy", async () => {
   fake.props = { dialog: "check", hub: "mini" };
-  fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it with Homebrew, in a shell there:", cmd: "brew install node" }], at: 0 };
+  fake.shared["coordinator.bootCheck"] = { mini: { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it with Homebrew, in a shell there:", cmd: "brew install node" }], at: 0 } };
   const cx = fakeCx();
   const dialog = new CheckDialog(null, cx);
   const tree = dialog.render(theme);
@@ -1494,7 +1495,7 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
   }
 });
 
-test("Machines: each machine agents run on, read with coord stats there: memory, swap, disk and load as meters, the throttle's lower and upper limits marked on memory and swap, how the throttle stands, its agents; one out of reach says so", async (t) => {
+test("Machines: each machine agents run on, as the hub's throttle reads it: memory, swap, disk and load as meters, the throttle's lower and upper limits marked on memory and swap, how the throttle stands, its agents; one out of reach says so", async (t) => {
   const { MachinesView } = await import(join(MOD, "machines-view.js"));
   const { statRows } = await import(join(MOD, "machine-stats.js"));
   const GB = 1024 ** 3;
@@ -1517,12 +1518,13 @@ test("Machines: each machine agents run on, read with coord stats there: memory,
   await hubWith({ hub: { machines: ["box", "far"] }, throttle: { machines: { box: { level: "soft" } } } });
   fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/x", tabs: [] }];
   fake.agents = [{ address: "box/t4", space: "sb", pane: "p9", status: "working" }];
+  // The hub answers as its throttle last read each machine: box, and far out of reach. No machine is asked itself.
+  const asked = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
+    asked.push([opts?.on ?? null, a]);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("stats")) return opts?.on === "box"
-      ? { code: 0, stdout: JSON.stringify({ sample: { total: 16 * GB, available: 1.9 * GB, swap: 9.1 * GB }, memory: {}, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } }), stderr: "" }
-      : { code: 255, stdout: "", stderr: "ssh: connect to host far: refused" };
+    if (a.includes(" machine stats")) return { code: 0, stdout: JSON.stringify({ box: { reading: { memory: { total: 16 * GB, available: 1.9 * GB }, swap: 9.1 * GB, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } } }, far: { error: "ssh: connect to host far: refused" } }), stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
   const cx = fakeCx();
@@ -1531,6 +1533,7 @@ test("Machines: each machine agents run on, read with coord stats there: memory,
   const text = textOf(view.render(theme));
   for (const want of ["Machines", "box", "Short", "1 agent", "1.9 GB free", "9.1 GB in use", "41.0 GB free", "6.4 on 8 cores", "far", "Out of reach"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Sample"));
+  assert.ok(!asked.some(([on, a]) => on === "box" || on === "far" || / stats$/.test(a)), "only the hub is asked");
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();

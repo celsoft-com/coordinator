@@ -9,7 +9,8 @@ import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "./shared.js";
 import { stepsOn } from "./steps.js";
-import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine } from "./machines.js";
+import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "./machines.js";
+import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "./checks.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
 import { readSlot } from "./records.js";
 import { hubLog } from "./hub-log.js";
@@ -130,6 +131,7 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   const names = repos?.length ? repos : issue.repos;
   if (!names.length) throw new Refusal("Pick the repos it touches first (Edit).", 2);
   const on = machineFor(picked);
+  ready(on);
   if (!admitted && (await admit({ slot: slug, issue: slug, repos: names, on })).held)
     return `held: memory is short on ${on}, so it starts there once it's clear.`;
   const said = [];
@@ -348,4 +350,40 @@ export function removeMachine(machine, shown, { remove = false } = {}) {
 export function removeRepo(full, shown, { remove = false } = {}) {
   clear({ repo: short(full) }, shown, remove);
   return repoList.remove(full);
+}
+
+// Setup checks -------------------------------------------------------------------------------------------------------
+
+// The check run with the PATH the user's own login shell sets there (COORD_SHELL: another shell, for tests), so tools
+// are found as they'd find them.
+const CHECK_HERE = `s="\${COORD_SHELL:-\${SHELL:-/bin/sh}}"; p=$("$s" -lic 'printenv PATH' 2>/dev/null </dev/null | tail -n 1)
+[ -n "$p" ] && PATH="$p:$PATH"; export PATH
+${CHECK}`;
+
+// A machine checked (one agents run on, or the hub's own computer): what it lacks kept in State (`checks`, by
+// machine), and answered: { problems, github, at }. One out of reach is said so.
+export function check(machine) {
+  let problems;
+  try {
+    if (!reaches(machine)) throw new Error(`${machine || "that computer"} doesn't run agents`);
+    problems = problemsOf(valuesOf(shellOn(machine, CHECK_HERE, [devFolder(), TRUSTED])));
+  } catch (e) {
+    problems = [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${String(e.stderr || e.message).trim().split("\n").pop()}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
+  }
+  const kept = checkOf(problems, Date.now());
+  hubLog().append({ type: "checks.read", machine, check: kept });
+  return kept;
+}
+
+// Herdr's worktrees folder trusted in Claude's settings on the machine (the user's click is the answer), then checked
+// again.
+export function trust(machine) {
+  stepsThere(machine).trust();
+  return check(machine);
+}
+
+// The machine checked, refused with what it lacks when that stops agents working there.
+export function ready(machine) {
+  const errors = check(machine).problems.filter((p) => p.level === "error");
+  if (errors.length) throw new Refusal(`${machine} isn't ready: ${errors.map((p) => p.say).join(" ")} Its heading in Coordinator says what to do.`, 3);
 }

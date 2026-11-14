@@ -4,7 +4,7 @@
 // keeps every record. Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -17,6 +17,7 @@ import { coordOn, isSelf } from "./machines.js";
 import { runScript } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import * as secrets from "./secrets.js";
+import { WORKTREES } from "./checks.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
@@ -258,6 +259,17 @@ export const here = {
     const kept = lines.filter((l) => l.trim() !== key.trim());
     if (kept.length !== lines.length) writeFileSync(file, kept.join("\n"));
     return { removed: kept.length !== lines.length };
+  },
+  // Herdr's worktrees folder marked trusted in Claude's own settings here, as answering its question once would.
+  trust() {
+    const file = join(homedir(), ".claude.json");
+    const j = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    const folder = join(homedir(), WORKTREES);
+    j.projects ??= {};
+    j.projects[folder] = { ...(j.projects[folder] ?? {}), hasTrustDialogAccepted: true };
+    writeFileSync(`${file}.coord`, JSON.stringify(j, null, 2));
+    renameSync(`${file}.coord`, file);
+    return { trusted: folder };
   },
   // The repo's settings that apply there, for watching a PR (null when they can't be read).
   settings({ repo, checkout, base, mine }) {

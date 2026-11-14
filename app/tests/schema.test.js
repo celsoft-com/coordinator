@@ -36,6 +36,7 @@ const full = () => ({
   landings: { "web@fix": { url: "u", machine: "far", repo: "web" } },
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
+  checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
   worktrees: { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }, { repo: "org/web", path: "/u/x", branch: null }], far: [{ repo: "org/web", path: "/u/y", branch: "y" }] },
 });
 let seq = 1;
@@ -86,11 +87,12 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
 });
 
-test("each machine's worktrees as the hub read them: a repo off the list takes its own, a machine removed takes all of its, one read naming what isn't there is dropped", () => {
+test("each machine's worktrees and setup check as the hub read them: a repo off the list takes its own worktrees, a machine removed takes all of its, one read naming what isn't there is dropped", () => {
   let s = next(full(), { type: "repos.set", repos: ["org/api"] });
   assert.deepEqual(s.worktrees, { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }], far: [] });
   s = next(full(), { type: "machine.removed", machine: "box" });
   assert.deepEqual(Object.keys(s.worktrees), ["far"]);
+  assert.deepEqual(Object.keys(s.checks), ["hub"], "its setup check with it; the hub's own computer keeps its");
   s = next(full(), { type: "worktrees.read", machine: "far", worktrees: [{ repo: "org/gone", path: "/u/z", branch: "z" }, { repo: "org/web", path: "/u/y", branch: "y" }] });
   assert.deepEqual(s.worktrees.far, [{ repo: "org/web", path: "/u/y", branch: "y" }], "read from a machine: dropped, never refused");
   s = next(full(), { type: "worktrees.read", machine: "gone", worktrees: [] });

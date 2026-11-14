@@ -35,7 +35,14 @@ function workHub(t, { machines = ["m"] } = {}) {
   fake.appHome = join(MOD, "../..");
   fake.shared["coordinator.checks"] = Object.fromEntries(machines.map((m) => [m, { problems: [], at: 0 }]));
   fake.bin = standIns(home);
-  t.after(() => (fake.bin = null));
+  // The user's login shell there: one that runs a command as it is, with the tests' PATH.
+  const shell = process.env.COORD_SHELL;
+  process.env.COORD_SHELL = join(home, ".test-bin/plain-shell");
+  t.after(() => {
+    fake.bin = null;
+    if (shell === undefined) delete process.env.COORD_SHELL;
+    else process.env.COORD_SHELL = shell;
+  });
   return home;
 }
 
@@ -331,4 +338,26 @@ test("removing a repo or a machine: the hub reads what's tied to it, refuses whi
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).machines, [], "forgotten by the hub's herdr-core");
   assert.deepEqual(stateOf(home).hub.machines, ["m"]);
   assert.deepEqual(fake.runs, []);
+});
+
+test("a machine's setup check is the hub's: run there, kept in State by machine, trust written there by the hub, and a start refused on a machine that isn't ready", async (t) => {
+  const home = workHub(t, { machines: ["m", "far"] });
+  const check = await import(join(MOD, "check.js"));
+  const problems = await check.recheck("m", "~/Development");
+  const kept = stateOf(home).checks.m;
+  assert.deepEqual(kept.problems.map((p) => p.id), problems.map((p) => p.id), "in State, by machine");
+  assert.ok(!problems.some((p) => p.level === "error"), problems.map((p) => p.say).join(" "));
+  assert.ok(problems.some((p) => p.id === "trust"), "Claude doesn't trust the worktrees folder yet");
+  await check.trustWorktrees("m");
+  assert.ok(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).projects[join(home, ".herdr/worktrees")].hasTrustDialogAccepted, "written there");
+  assert.ok(!stateOf(home).checks.m.problems.some((p) => p.id === "trust"), "and checked again");
+  // Out of reach: said so in its check, and a start there refused before anything is made.
+  writeFileSync(join(home, ".unreachable-far"), "");
+  hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
+  await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t1", repos: ["demo"] }, { on: "far" }), /far isn't ready: Coordinator couldn't run a check there \(ssh: connect to host far port 22: Connection refused\)/);
+  assert.equal(stateOf(home).checks.far.problems[0].id, "reach");
+  assert.deepEqual(fakeTerminals(home), []);
+  // A machine switched off takes its check with it.
+  setHub(home, { machines: ["m"] });
+  assert.ok(!("far" in stateOf(home).checks));
 });

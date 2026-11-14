@@ -30,7 +30,7 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Talking
 
-1. **Mod to hub:** the hub's API, HTTP over the user's tailnet (which encrypts it), with the user's token; the hub keeps only its hash, and a new one (`coord hub token`, through Herdr) ends the one before. The mod reaches machines through Herdr only for what the hub can't do for itself: installing and updating `coord` on the hub, getting the token, restarting the hub's server on new code, the setup check, and giving a machine the hub's SSH key (with its host keys) when the user switches it on.
+1. **Mod to hub:** the hub's API, HTTP over the user's tailnet (which encrypts it), with the user's token; the hub keeps only its hash, and a new one (`coord hub token`, through Herdr) ends the one before. The mod only asks the hub and draws what its State says: every piece of machine work (starting, resuming, taking on and closing slots and their spaces, worktrees, removals, setup checks, stats) is the hub's. It reaches a machine through Herdr (`bootstrap.js`) only for what no hub can do yet: finding and setting up the hub, putting `coord` there and starting its server while none answers, getting the token, checking the hub can run `coord` at all, and giving a machine the hub's SSH key (with its host keys) when the user switches it on. Once a server answers, the mod sends its own copy of the hub's code through the API (`coord hub code`).
 2. **Agent to hub:** everything an agent does with Coordinator is one MCP tool, `send(type, body)`, on its Port, which calls the hub over the same API with the agent's own token given at launch, so the hub knows which slot is speaking and can cut off one agent alone. Agents never run `coord`; the Port sits beside the user's own MCP servers.
 3. **The hub answering:** its server answers quick requests itself (messages, issues, documents, plans, stage, slot records) and runs slow ones (landing, anything on a machine, gh, Claude drafting an issue) in a process of their own, so nothing holds it up: landings and the watching of their PRs run in processes of their own, delivery and the throttle's actions are handed to herdr-core without waiting, and machines are read asynchronously.
 4. **Hub to machine:** `coord` commands only, run through the hub's own herdr-core, each the machine's local work: `coord slot receive` (a slot's launch file), `coord step <name>` (a landing's git work, pushing a branch, a work PR, a worktree's secrets), `coord stats` (memory, for the throttle), `coord github receive` and `orgs-receive` (the user's accounts). The hub makes a machine's `coord` its own before it first runs it there. The hub also starts and ends agents' terminals there through herdr-core, labelled with the Herdr app's space and tab (`herdr.space`, `herdr.tab`), so the app shows each in the slot's space; the mod never opens or closes an agent's space.
@@ -38,13 +38,13 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Trust
 
-1. **Hub to machine:** the hub's own SSH key, added to each machine by the mod (which reaches every machine through the user's Herdr), and the machine added to the hub's herdr-core.
+1. **Hub to machine:** the hub's own SSH key, added to each machine by the mod (which alone reaches a machine before it has that key, through the user's Herdr), and the machine added to the hub's herdr-core.
 2. **Machine to hub:** only agents' tokens; no machine holds a key to the hub.
-3. **Revoking a machine:** remove its key line and its agents' tokens.
+3. **Revoking a machine:** the hub removes its key line there and forgets it; its agents' tokens go with its slots.
 
 ## Keeping current
 
-The mod installs and updates the hub; the hub installs and updates the commands on every machine before it runs them.
+The mod sends the hub its code through the API (through Herdr only while no server answers); the hub installs and updates the commands on every machine before it runs them.
 
 ## Open
 

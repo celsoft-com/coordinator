@@ -84,6 +84,8 @@ const EVENTS = {
   "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
   // How giving the user's GitHub accounts to machines last went, by machine (never a token).
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
+  // A machine's setup check, as the hub last ran it there.
+  "checks.read": (s, { machine, check }) => ({ ...s, checks: { ...(s.checks ?? {}), [machine]: check } }),
   // The worktrees of the hub's repos on one machine, as the hub last read them there, whole.
   "worktrees.read": (s, { machine, worktrees }) => ({ ...s, worktrees: { ...(s.worktrees ?? {}), [machine]: worktrees } }),
   // A machine agents ran on removed: out of the hub's machines; what named it goes with it (schema.js).

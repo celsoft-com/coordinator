@@ -8,7 +8,6 @@ import { hub as chosenHub } from "./store.js";
 import { sameMachine } from "./machine.js";
 import { slotOf } from "./shared.js";
 import { coordJson } from "./install.js";
-import { ready } from "./check.js";
 import { hubState } from "./hub-state.js";
 
 // Where a space is now, as Herdr's own Spaces list says: its first terminal's live folder, else where it was made
@@ -62,10 +61,10 @@ export const removeSlot = (name, machine, shown, hub) =>
   coordJson(hubOr(hub), ["slot", "close", name, "--on", machine ?? "", "--shown", JSON.stringify(shown)], { timeout: 600000 });
 
 // An agent in each of an issue's repos' slots on its track, on machine `on` (picked by the user, kept as the hub's
-// last pick; else the preset), started by the hub; says what happened in each. `admitted`: the throttle let it.
-export async function startIssue(hubMachine, development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
+// last pick; else the preset), started by the hub once it has checked the machine is ready; says what happened in
+// each. `admitted`: the throttle let it.
+export async function startIssue(hubMachine, _development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
   const on = picked ?? presetMachine(hubState()?.hub);
-  if (on) await ready(on, development);
   const { said } = await coordJson(hubMachine, ["issue", "start", issue.slug, ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(admitted ? ["--admitted"] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
   return said;
 }

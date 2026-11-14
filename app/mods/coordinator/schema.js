@@ -51,6 +51,7 @@ export const REFERENCES = [
   { at: "skillsStatus.*.@", to: "machine", observed: true },
   { at: "given.@", to: "machine", observed: true },
   { at: "worktrees.@", to: "machine", observed: true },
+  { at: "checks.@", to: "machine", observed: true },
   // Repos (the hub's list).
   { at: "issues.*.repos.[]", to: "repo" },
   { at: "issues.*.lead", to: "issueRepo" },
@@ -104,7 +105,7 @@ export const DATA = [
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",
   "throttle.machines.*.ready.[].**",
   "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
-  "worktrees.*.[].path", "worktrees.*.[].branch",
+  "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
 ];
 

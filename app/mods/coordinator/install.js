@@ -1,69 +1,22 @@
-// Puts coord on a machine, at ~/<COORD_HOME>, matching this mod's copy; files
-// already the same are left alone. Agents get its bin/ on their PATH at launch.
+// The hub's API, as the mod reaches it: every coord command on the hub through it, as the user, and the mod's own copy
+// of the hub's code brought there through it. Only before a server answers does bootstrap.js reach the hub itself.
 
-import { readTextFile, appHome } from "herdr";
-import { sh, machineLabel, machineKey } from "./machine.js";
-import { settings, hubOf, writeLocal, publish } from "./store.js";
+import { machineLabel, machineKey } from "./machine.js";
+import { settings, hubOf } from "./store.js";
 import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared.js";
+import { coordFiles, installCoord, connectApi, startServer, coordThere } from "./bootstrap.js";
 
 export { SHIM };
 
-// Writes $2 to $HOME/$1 unless it already holds exactly that.
-const WRITE = `f="$HOME/$1"; mkdir -p "$(dirname "$f")"
-printf %s "$2" | cmp -s - "$f" 2>/dev/null || printf %s "$2" > "$f"
-case "$f" in */bin/*) chmod +x "$f";; esac`;
-
-async function files() {
-  const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js", "turns.js", "state.js", "schema.js", "log.js", "hub-log.js", "imports.js", "draft.js", "hub-settings.js", "derive.js", "hub-run.js", "repo-own.js", "work.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
-}
-
-// Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
-export async function installCoord(machine) {
-  const all = await files();
-  const missing = all.find(([, text]) => text === null);
-  if (missing) throw new Error(`the mod has no ${missing[0]}`);
-  const changed = [];
-  for (const [name, text] of all) {
-    const r = await sh(machine, `f="$HOME/$1"; printf %s "$2" | cmp -s - "$f" 2>/dev/null`, [`${COORD_HOME}/${name}`, text]);
-    if (r.code !== 0) changed.push([name, text]);
-  }
-  if (!changed.length) return;
-  await sh(machine, `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`, [COORD_HOME]);
-  try {
-    for (const [name, text] of changed) {
-      const r = await sh(machine, WRITE, [`${COORD_HOME}/${name}`, text]);
-      if (r.code !== 0) throw new Error(`couldn't install coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
-    }
-  } finally {
-    await sh(machine, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
-  }
-}
-
-const MISSING = 200;
-const runCoord = (machine, args, timeout) =>
-  sh(machine, `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, args, { timeout });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The hub's API, as this computer reaches it: { url, token } for a machine whose hub gave this mod a token.
 const apiOf = (machine) => settings().api?.[machineKey(machine)] ?? null;
 
-// A token from the hub for this mod (through Herdr, coord's own output), kept on this computer.
-async function connectApi(machine) {
-  await installCoord(machine);
-  const r = await runCoord(machine, ["hub", "token"], 30000);
-  if (r.code !== 0) throw new Error(`couldn't connect to ${machineLabel(machine)}'s API: ${r.stderr.trim() || r.stdout.trim()}`);
-  const got = JSON.parse(r.stdout.trim().split("\n").pop());
-  const next = { ...settings(), api: { ...(settings().api ?? {}), [machineKey(machine)]: got } };
-  await writeLocal(next);
-  publish(next);
-  return got;
-}
-
 // One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
-// new one) gets this computer a new one, once. A server restarting on new code (503) or not running at all is
-// waited for by running coord's status there through Herdr, which returns once a server of its code serves; then
-// the call is tried again, once.
-async function callApi(machine, args, timeout, input, again = true, waited = false) {
+// new one) gets this computer a new one, once. A server restarting on new code (503) is waited for, a second at a
+// time, up to a minute; one not answering at all is started (bootstrap.js), once.
+async function callApi(machine, args, timeout, input, again = true, started = false, waits = 0) {
   const api = apiOf(machine);
   let res = null;
   let error = null;
@@ -74,15 +27,30 @@ async function callApi(machine, args, timeout, input, again = true, waited = fal
   }
   if (res?.status === 401 && again) {
     await connectApi(machine);
-    return callApi(machine, args, timeout, input, false, waited);
+    return callApi(machine, args, timeout, input, false, started, waits);
   }
-  if ((error || res?.status === 503) && !waited) {
-    await runCoord(machine, ["status"], 60000);
-    return callApi(machine, args, timeout, input, again, true);
+  if (res?.status === 503 && waits < 60) {
+    await sleep(1000);
+    return callApi(machine, args, timeout, input, again, started, waits + 1);
+  }
+  if (error && !started) {
+    await startServer(machine);
+    return callApi(machine, args, timeout, input, again, true, waits);
   }
   if (error) return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${error?.message ?? error}` };
   if (!res.ok) return { code: 1, stdout: "", stderr: res.status === 503 ? "the hub's server is restarting on new code; try again" : `the hub's API answered ${res.status}` };
   return res.json();
+}
+
+// The hub's coord made this mod's copy: sent through its API (it writes what differs and its server restarts on it);
+// with no hub serving yet, or one too old to take it, put there through Herdr (bootstrap.js).
+async function bringCode(machine) {
+  if (apiOf(machine)) {
+    const all = await coordFiles();
+    const r = await callApi(machine, ["hub", "code"], 120000, JSON.stringify({ files: all.map(([path, text]) => ({ path, text })) }));
+    if (r.code === 0) return;
+  }
+  await installCoord(machine);
 }
 
 // The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so
@@ -90,7 +58,7 @@ async function callApi(machine, args, timeout, input, again = true, waited = fal
 const current = new Map();
 const currentOn = (machine) => {
   const key = machineKey(machine);
-  if (!current.has(key)) current.set(key, installCoord(machine).catch((e) => { current.delete(key); throw e; }));
+  if (!current.has(key)) current.set(key, bringCode(machine).catch((e) => { current.delete(key); throw e; }));
   return current.get(key);
 };
 
@@ -115,24 +83,19 @@ export async function hubUrl(machine) {
   return apiOf(machine).url;
 }
 
-// Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
-// has no token for it), given input on its stdin; on another machine, through Herdr, installing coord there first
-// when it isn't yet.
+// Runs coord with its arguments (within timeout ms) on the hub, through its API (connecting first when this computer
+// has no token for it), given input on its stdin. A machine that isn't the chosen hub yet (one being set up as one)
+// is only asked coord's system work, through Herdr (bootstrap.js).
 export async function coord(machine, args, { timeout = 60000, input } = {}) {
-  if (hubOf(machine)) {
-    await currentOn(machine);
-    if (!apiOf(machine)) await connectApi(machine);
-    return callApi(machine, args, timeout, input);
-  }
-  const r = await runCoord(machine, args, timeout);
-  if (r.code !== MISSING) return r;
-  await installCoord(machine);
-  return runCoord(machine, args, timeout);
+  if (!hubOf(machine)) return coordThere(machine, args, timeout);
+  await currentOn(machine);
+  if (!apiOf(machine)) await connectApi(machine);
+  return callApi(machine, args, timeout, input);
 }
 
-// coord current on the machine and its server running, so it watches its landings even after a restart.
+// coord current on the hub and its server running, so it watches its landings even after a restart.
 export async function keepCurrent(machine) {
-  await installCoord(machine);
+  await bringCode(machine);
   const r = await coord(machine, ["status"]);
   if (r.code !== 0) throw new Error(`coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
 }

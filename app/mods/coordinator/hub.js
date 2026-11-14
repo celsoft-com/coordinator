@@ -1,57 +1,14 @@
-// The hub, as the mod finds and keeps it: the one machine holding everything (issues, messages, settings, the
-// user's logins, in ~/<HUB>), which the user chooses in Settings. A machine is a hub while that folder is there,
-// so every computer with Herdr finds it the same way. Moved or shut down, its folder is kept as hub.off-<time>
-// and comes back if that machine is made the hub again.
+// The hub, as the mod keeps it: the one machine holding everything, which the user chooses in Settings (finding,
+// making and switching one off are bootstrap.js's): its settings changed through its API, and what its server last
+// announced on its terminal.
 
-import { machines, terminals } from "herdr";
-import { sh, machineLabel } from "./machine.js";
-import { LABEL, parseJson, COORD_HOME } from "./shared.js";
+import { terminals } from "herdr";
+import { LABEL } from "./shared.js";
 import { coordJson } from "./install.js";
-
-const HUB = ".local/state/coordinator/hub";
-
-
-
-
-// A hub's own settings, kept on it.
-const DEFAULTS = { development: "~/Development" };
-
-
-// Each ready machine as { machine, hub: null | { ...its settings } }; unreachable ones are left out.
-export async function probeMachines() {
-  const ready = machines().filter((m) => m.layout === "ready").map((m) => m.name);
-  const probed = await Promise.all(
-    ready.map(async (machine) => {
-      // A hub's settings are its State's: coord reads them there (a hub always has coord).
-      const r = await sh(machine, `[ -d "$HOME/${HUB}" ] || exit 9; c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] && exec "$c" hub settings; exit 0`, [], { timeout: 20000 }).catch(() => null);
-      if (!r || (r.code !== 0 && r.code !== 9)) return null;
-      const kept = parseJson(r.stdout.trim()) ?? {};
-      return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false, machines: Array.isArray(kept.machines) ? kept.machines : [] } };
-    }),
-  );
-  return probed.filter(Boolean);
-}
 
 // Changes some of a hub's settings, keeping the rest as they are on the hub: an Event on its log, through coord.
 export async function writeHubSettings(machine, change) {
   await coordJson(machine, ["hub", "settings", "--set", JSON.stringify(change)]);
-}
-
-// On: the hub folder made, or the latest one switched off brought back (true). Off: the folder kept, renamed.
-export async function switchHub(machine, on) {
-  const script = on
-    ? `d="$HOME/${HUB}"; [ -d "$d" ] && { echo kept; exit 0; }; last=$(ls -d "$d".off-* 2>/dev/null | tail -n 1); if [ -n "$last" ]; then mv "$last" "$d" && echo kept; else mkdir -p "$d"; fi`
-    : `d="$HOME/${HUB}"; [ -d "$d" ] || exit 0; mv "$d" "$d.off-$(date +%Y%m%d-%H%M%S)"`;
-  const r = await sh(machine, script);
-  if (r.code !== 0) throw new Error(`couldn't switch ${machineLabel(machine)} ${on ? "on" : "off"} as a hub: ${r.stderr.trim()}`);
-  // Switched on: whether it holds a hub from before (kept), or starts empty.
-  return r.stdout.trim() === "kept";
-}
-
-// A hub shut down: its server stopped and its folder switched off (kept, so it comes back whole if chosen again).
-export async function shutDownHub(machine) {
-  await sh(machine, `command -v hc >/dev/null 2>&1 && hc rm coordinator >/dev/null 2>&1; exit 0`);
-  await switchHub(machine, false);
 }
 
 // What the hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),
