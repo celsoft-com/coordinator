@@ -33,6 +33,7 @@ On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) 
 - **UI first.** A new UI element is shown first (sample data where the real data isn't there yet, marked Sample) for the user to judge, then wired to its implementation.
 - **Pushed as committed.** Each commit on herdr-mod is pushed to origin's herdr-mod at once; never to main, which stays the old coordinator's (a copy of it is kept on origin as v1).
 - **Check before committing.** `mise run app-check` parses every mod file and layout, and `mise run app-test` must pass; a broken file synced to the app is a broken mod.
+- **Found, logged, not fixed.** A problem found outside the work at hand is opened as an issue on the hub (`open` on the bus), never fixed on the spot.
 
 ## Principles
 
