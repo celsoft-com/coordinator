@@ -3,9 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { MOD } from "./helpers.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { MOD, scratch } from "./helpers.js";
 
 const { apply, empty } = await import(join(MOD, "state.js"));
+const { openLog } = await import(join(MOD, "log.js"));
 const { dangling, undeclared, REFERENCES } = await import(join(MOD, "schema.js"));
 
 // State with something of every kind, each naming the others.
@@ -36,7 +38,8 @@ const full = () => ({
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
 });
 let seq = 1;
-const next = (s, event, strict = true) => apply(s, { ...event, seq: s.seq + 1, at: `t${seq++}` }, { strict });
+// An Event as the hub appends it under the schema (marked), applied as the hub does (strict) or as a copy replays it.
+const next = (s, event, strict = true) => apply(s, { ...event, seq: s.seq + 1, at: `t${seq++}`, schema: 1 }, { strict });
 
 test("the State of every kind used here names only what's there, and declares every field it holds", () => {
   assert.deepEqual(dangling(full()), []);
@@ -114,4 +117,26 @@ test("what the hub's own processes write is declared: a throttle as it saves its
   const s = next({ ...full(), hub: { ...full().hub, github_received: ["me"] } }, { type: "throttle.saved", throttle: all.saved() });
   assert.deepEqual(undeclared(s), []);
   assert.deepEqual(s.throttle.machines[""].streak, { mark: "soft", count: 2 }, "the hub's own computer's, kept");
+});
+
+test("Events from before the schema replay exactly as the hub applied them: an issue saved before its repo was listed keeps its repos", (t) => {
+  // The log as an older hub wrote it: the issue first, the repo list after (no schema mark on either).
+  const old = [
+    { seq: 1, at: "t1", type: "issue.saved", slug: "fix", issue: { title: "Fix", repos: ["api"] } },
+    { seq: 2, at: "t2", type: "slot.set", slot: "api@fix", fields: { machine: "box" }, at: "t2" },
+    { seq: 3, at: "t3", type: "repos.set", repos: ["org/api"] },
+    { seq: 4, at: "t4", type: "hub.settings", change: { machines: ["box"] } },
+  ];
+  const replayed = old.reduce((s, e) => apply(s, e), empty());
+  assert.deepEqual(replayed.issues.fix.repos, ["api"]);
+  assert.equal(replayed.slots["api@fix"].machine, "box");
+  // The hub appending under the schema now: nothing it named is gone, so nothing is taken.
+  const dir = join(scratch(t), "log");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "events.jsonl"), old.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const log = openLog(dir);
+  log.append({ type: "message.seen", slot: "api@fix", at: "t5" });
+  assert.deepEqual(log.state().issues.fix.repos, ["api"]);
+  assert.equal(log.after(4)[0].schema, 1, "marked as appended under the schema");
+  assert.deepEqual(openLog(dir).state(), log.state(), "replayed the same");
 });

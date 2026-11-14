@@ -9,6 +9,9 @@
 // Paths: "." between steps; "*" any key; "@" the keys themselves (the reference); "[]" each item of a list; "**" all
 // below. Pure: loaded by Node on the hub and by the mod.
 
+// Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
+export const SCHEMA = 1;
+
 const short = (r) => r.split("/").pop();
 
 // Each kind of target, as a refusal says it.

@@ -3,7 +3,7 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
-import { enforce, undeclared } from "./schema.js";
+import { enforce, undeclared, SCHEMA } from "./schema.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -123,11 +123,12 @@ export function apply(state, event, { strict = false } = {}) {
   if (event.seq !== state.seq + 1) throw Object.assign(new Error(`Event ${event.seq} came after ${state.seq}: the ones between are missing.`), { gap: true });
   const change = EVENTS[event.type];
   if (!change) throw Object.assign(new Error(`There's no Event ${event.type} in this code: it's older than the Hub's.`), { unknown: true });
-  // An area's old files come in as they were (areas come one at a time, so what they name may come after them);
-  // the next Event puts right whatever is still missing then.
-  const imported = event.type === "area.imported";
-  const next = imported ? change(state, event) : enforce(change(state, event), state, { strict });
-  if (strict && !imported) {
+  // Held to the schema only an Event the hub appended under it (`schema`, set as it appends): one from before replays
+  // exactly as the hub applied it then, since what it named may have come only later in the log. An area's old files
+  // come in as they were too (areas come one at a time). The next Event under the schema puts right what's missing.
+  const held = event.schema >= SCHEMA && event.type !== "area.imported";
+  const next = held ? enforce(change(state, event), state, { strict }) : change(state, event);
+  if (strict && held) {
     const had = new Set(undeclared(state));
     const added = undeclared(next).filter((p) => !had.has(p));
     if (added.length) throw Object.assign(new Error(`State would hold ${added.join(", ")}, which its schema (schema.js) doesn't declare.`), { refused: true, code: 2 });

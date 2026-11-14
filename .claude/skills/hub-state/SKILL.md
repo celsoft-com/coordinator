@@ -53,8 +53,11 @@ happened, under the names things had then. Declare them as data. They aren't tak
    schema is what guarantees it; never rely on a hand check alone.
 3. **No apply without the reducer.** State changes only by Events through `apply`; never build or patch State another
    way.
-4. **Old files come in as they were.** `area.imported` isn't enforced (areas arrive one at a time); the next Event puts
-   right what's still missing.
+4. **The past replays as it was.** Only Events the hub appended under the schema (marked `schema`) are enforced: an
+   older Event, or an area's old files (`area.imported`), replays exactly as the hub applied it then, since what it
+   named may come only later in the log. Never enforce on replay what wasn't enforced when written; the next Event
+   under the schema puts right what's still missing. A change to the schema that would treat written Events
+   differently raises `SCHEMA` (schema.js), so only Events written under it are held to it.
 
 ## Removing what has things outside State: decide first
 

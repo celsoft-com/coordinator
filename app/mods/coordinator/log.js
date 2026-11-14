@@ -7,6 +7,7 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { apply, empty } from "./state.js";
+import { SCHEMA } from "./schema.js";
 import { lockedSync } from "./lock.js";
 
 const SAVE_EVERY = 500;
@@ -97,7 +98,7 @@ export function openLog(dir, { seed = empty } = {}) {
   function append(event) {
     const e = withLock(() => {
       catchUp();
-      const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString() };
+      const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString(), schema: SCHEMA };
       const next = apply(state, e, { strict: true });
       const line = `${JSON.stringify(e)}\n`;
       const fd = openSync(LOG, "a");
