@@ -114,6 +114,8 @@ test("a machine removed takes everything tied to it out of the hub's State: its 
   setHub(home, { machines: ["box", "far"], last_machine: "box" });
   node(home, `const { hubLog } = await import(mod + "/hub-log.js");
     const log = hubLog();
+    log.append({ type: "repos.set", repos: ["org/demo"] });
+    log.append({ type: "skills.set", installs: [{ kind: "npx", source: "me/skills" }] });
     log.append({ type: "slot.set", slot: "demo@spike", fields: { machine: "box", stage: "building" }, at: "t" });
     log.append({ type: "slot.set", slot: "demo@other", fields: { machine: "far" }, at: "t" });
     log.append({ type: "throttle.saved", throttle: { machines: { box: { level: "ok" }, far: { level: "ok" } } } });

@@ -3,6 +3,8 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
+import { enforce, undeclared } from "./schema.js";
+
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
@@ -82,16 +84,8 @@ const EVENTS = {
   "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
   // How giving the user's GitHub accounts to machines last went, by machine (never a token).
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
-  // A machine agents ran on removed: out of the hub's machines and its last pick, its throttle, accounts given and
-  // skill installs gone, and each slot started there no longer on it (not started, for a start on another).
-  "machine.removed": (s, { machine }) => {
-    const hub = { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) };
-    if (hub.last_machine === machine) delete hub.last_machine;
-    const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => [k, r.machine === machine ? without(r, "machine") : r]));
-    const skillsStatus = Object.fromEntries(Object.entries(s.skillsStatus ?? {}).map(([k, on]) => [k, without(on, machine)]));
-    const throttle = s.throttle?.machines ? { ...s.throttle, machines: without(s.throttle.machines, machine) } : s.throttle;
-    return { ...s, hub, slots, skillsStatus, throttle, given: without(s.given ?? {}, machine) };
-  },
+  // A machine agents ran on removed: out of the hub's machines; what named it goes with it (schema.js).
+  "machine.removed": (s, { machine }) => ({ ...s, hub: { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) } }),
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
   // A slot's property by name: replaced in place, or taken out with no value.
@@ -120,12 +114,23 @@ const EVENTS = {
 
 export const TYPES = Object.keys(EVENTS);
 
-// State with one more Event applied: unchanged when it's in already; refused when one before it is missing, or of
-// a kind this code doesn't know (newer than it).
-export function apply(state, event) {
+// State with one more Event applied, then held to its schema (schema.js): what named something now gone taken out.
+// Unchanged when it's in already; refused when one before it is missing, or of a kind this code doesn't know (newer
+// than it). `strict` (the hub appending it): also refused when it would make a reference to what isn't there, or
+// hold a field the schema doesn't declare.
+export function apply(state, event, { strict = false } = {}) {
   if (event.seq <= state.seq) return state;
   if (event.seq !== state.seq + 1) throw Object.assign(new Error(`Event ${event.seq} came after ${state.seq}: the ones between are missing.`), { gap: true });
   const change = EVENTS[event.type];
   if (!change) throw Object.assign(new Error(`There's no Event ${event.type} in this code: it's older than the Hub's.`), { unknown: true });
-  return { ...change(state, event), seq: event.seq };
+  // An area's old files come in as they were (areas come one at a time, so what they name may come after them);
+  // the next Event puts right whatever is still missing then.
+  const imported = event.type === "area.imported";
+  const next = imported ? change(state, event) : enforce(change(state, event), state, { strict });
+  if (strict && !imported) {
+    const had = new Set(undeclared(state));
+    const added = undeclared(next).filter((p) => !had.has(p));
+    if (added.length) throw Object.assign(new Error(`State would hold ${added.join(", ")}, which its schema (schema.js) doesn't declare.`), { refused: true, code: 2 });
+  }
+  return { ...next, seq: event.seq };
 }

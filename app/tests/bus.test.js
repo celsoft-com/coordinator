@@ -34,6 +34,7 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   const home = scratch(t);
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
+  for (const r of ["org/coordinator", "org/api", "org/web"]) execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", r], { env: env(home) });
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@herdr-mod": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
@@ -219,6 +220,7 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@fix-login": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/api.js"); a.newToken(); const s = a.listen();
@@ -243,6 +245,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t1": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "One", "--repos", "demo"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};

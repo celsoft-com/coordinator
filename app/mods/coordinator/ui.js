@@ -181,6 +181,15 @@ export const callout = (t, id, s, actions = []) =>
     .child(words(t, s, { grow: true }))
     .children(actions.filter(Boolean));
 
+// A decision before something is removed: what it is (`title`), each thing it touches (`lines`), what each choice
+// does (`about`), and the choices, as buttons.
+export const decision = (t, id, { title, lines = [], about: what, buttons = [] }) =>
+  surface(v_flex().id(id).w_full().min_w(0).gap(10).mt(10).p(14), t, "card")
+    .child(words(t, title, { size: "heading" }))
+    .children(lines.map((l) => words(t, l)))
+    .when(Boolean(what), (el) => el.child(words(t, what, { tone: "dim" })))
+    .child(h_flex().gap(8).pt(4).children(buttons.filter(Boolean)));
+
 // A box of words and actions inside a view (a question about a setting, a code to paste): `tone` card or info.
 export const panel = (t, id, children, { tone = "card" } = {}) => surface(v_flex().id(id).w_full().min_w(0).p(12).gap(8), t, tone).children(children.filter(Boolean));
 

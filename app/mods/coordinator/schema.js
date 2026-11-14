@@ -1,0 +1,208 @@
+// What the hub's State holds, declared once: every field is plain data or a reference to something State keeps (a
+// machine, a repo, an issue, a slot, a profile, a GitHub account, a skill install), and the reducer (state.js)
+// enforces it after every Event, on the hub and in the mod alike, so nothing has to remember to clean up:
+// - a reference whose target is gone is taken out (the field cleared, or what holds it removed, as declared);
+// - a new reference to something that isn't there is refused as the hub appends it, writing nothing (one the hub
+//   only observes, read from a machine or gh, is dropped instead);
+// - a field nothing here declares is refused as the hub appends it, so a new one can't be added without saying
+//   whether it's a reference.
+// Paths: "." between steps; "*" any key; "@" the keys themselves (the reference); "[]" each item of a list; "**" all
+// below. Pure: loaded by Node on the hub and by the mod.
+
+const short = (r) => r.split("/").pop();
+
+// Each kind of target, as a refusal says it.
+const NAMED = {
+  machine: "a machine agents run on", repo: "a repo on the hub's list", repoFull: "a repo on the hub's list", repoAny: "a repo on the hub's list",
+  issue: "an issue", slot: "a slot of a repo on the hub's list", slotOrNone: "a slot of a repo on the hub's list", issueRepo: "one of the issue's repos",
+  profile: "a profile", install: "a skill install on the hub's list", login: "a GitHub account signed in on the hub",
+};
+
+// Whether each kind of target is there; undefined while State can't say (no accounts read yet: nothing is checked).
+const TARGETS = {
+  machine: (s, v) => v === "" || v === s.hub?.self || (s.hub?.machines ?? []).includes(v),
+  repo: (s, v) => (s.repos ?? []).some((r) => short(r) === v),
+  repoFull: (s, v) => (s.repos ?? []).includes(v),
+  repoAny: (s, v) => (s.repos ?? []).some((r) => r === v || short(r) === v),
+  issue: (s, v) => v in (s.issues ?? {}),
+  slot: (s, v) => typeof v === "string" && /^[^@]+@[^@]+$/.test(v) && TARGETS.repo(s, v.split("@")[0]),
+  slotOrNone: (s, v) => v === "" || TARGETS.slot(s, v),
+  // One of the issue's own repos (its lead).
+  issueRepo: (s, v, at) => (s.issues?.[at[1]]?.repos ?? []).includes(v),
+  profile: (s, v) => v in (s.profiles ?? {}) || Object.values(s.repoOwn ?? {}).some((o) => (o.profiles ?? []).some((p) => p.name === v)),
+  install: (s, v) => (s.skills ?? []).some((i) => i.source === v),
+  login: (s, v) => (s.github ? (s.github.accounts ?? []).some((a) => a.login === v) : undefined),
+};
+
+// Every reference: where it is (`at`), what it names (`to`), and what goes when that's gone: the reference itself
+// (a field cleared, a list item or key taken out), or `remove`, what holds it. `observed`: read from the world (a
+// machine, gh), so one naming what isn't there is dropped, never refused.
+export const REFERENCES = [
+  // Machines.
+  { at: "hub.last_machine", to: "machine" },
+  { at: "slots.*.machine", to: "machine" },
+  { at: "landings.*.machine", to: "machine", remove: "landings.*" },
+  { at: "stuck.*.machine", to: "machine", remove: "stuck.*" },
+  { at: "throttle.machines.@", to: "machine", observed: true },
+  { at: "throttle.machines.*.away.[].start.on", to: "machine", remove: "throttle.machines.*.away.[]", observed: true },
+  { at: "skillsStatus.*.@", to: "machine", observed: true },
+  { at: "given.@", to: "machine", observed: true },
+  // Repos (the hub's list).
+  { at: "issues.*.repos.[]", to: "repo" },
+  { at: "issues.*.lead", to: "issueRepo" },
+  { at: "issues.*.follower_requests.[].repo", to: "repo", remove: "issues.*.follower_requests.[]" },
+  { at: "changes.@", to: "repo" },
+  { at: "repoSettings.@", to: "repoAny" },
+  { at: "repoOwn.@", to: "repoFull", observed: true },
+  { at: "landings.*.repo", to: "repo", remove: "landings.*" },
+  { at: "throttle.machines.*.away.[].start.repos.[]", to: "repo", remove: "throttle.machines.*.away.[]", observed: true },
+  // Issues.
+  { at: "issues.*.blocked_by.[]", to: "issue" },
+  { at: "docs.@", to: "issue" },
+  { at: "throttle.machines.*.away.[].start.issue", to: "issue", remove: "throttle.machines.*.away.[]", observed: true },
+  // Slots (a repo on the hub's list, on a track).
+  { at: "slots.@", to: "slot" },
+  { at: "pending.@", to: "slot" },
+  { at: "seen.@", to: "slotOrNone" },
+  { at: "landings.@", to: "slot" },
+  { at: "stuck.*.slot", to: "slot", remove: "stuck.*" },
+  { at: "issues.*.follower_requests.[].by", to: "slot", remove: "issues.*.follower_requests.[]" },
+  { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
+  { at: "throttle.machines.*.away.[].slot", to: "slot", remove: "throttle.machines.*.away.[]", observed: true },
+  { at: "throttle.machines.*.ready.[].slot", to: "slot", remove: "throttle.machines.*.ready.[]", observed: true },
+  // Profiles: a reminder goes with any profile it came from.
+  { at: "slots.*.reminders.[].profiles.[]", to: "profile", remove: "slots.*.reminders.[]" },
+  // Skill installs.
+  { at: "skillsStatus.@", to: "install", observed: true },
+  // GitHub accounts.
+  { at: "hub.orgs.*.login", to: "login", remove: "hub.orgs.*" },
+  { at: "given.*.accounts.@", to: "login", observed: true },
+  { at: "github.orgs.*.login", to: "login", remove: "github.orgs.*", observed: true },
+];
+
+// Everything else State holds, as plain data: history (who did what, kept as it was), text, times, settings.
+export const DATA = [
+  "seq", "imported.**",
+  // History: messages, comments, links, plans, documents, Change Summaries name who and what as they were.
+  "messages.**",
+  "pending.*.[]", "seen.*",
+  "slots.*.slot", "slots.*.updated", "slots.*.stage.**", "slots.*.landing.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**",
+  "slots.*.reminders.[].every", "slots.*.reminders.[].text",
+  "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
+  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.leash", "issues.*.follower_requests.[].at",
+  "docs.*.**", "changes.*.**",
+  "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
+  "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
+  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary", "landings.*.during.**",
+  "stuck.*.checkout", "stuck.*.base", "stuck.*.why", "stuck.*.since",
+  "throttle.machines.*.level", "throttle.machines.*.streak.**", "throttle.machines.*.below.**", "throttle.machines.*.last.**", "throttle.machines.*.lastReturn.**",
+  "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",
+  "throttle.machines.*.ready.[].**",
+  "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
+  "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
+];
+
+const steps = (p) => p.split(".");
+
+// Each place a path pattern reaches in State: { at: [concrete steps], value, key (when the step is "@") }.
+function reach(node, pattern, at = []) {
+  if (!pattern.length) return [{ at, value: node }];
+  const [step, ...rest] = pattern;
+  if (node === null || typeof node !== "object") return [];
+  if (step === "[]") return Array.isArray(node) ? node.flatMap((v, i) => reach(v, rest, [...at, i])) : [];
+  if (Array.isArray(node)) return [];
+  if (step === "@") return Object.keys(node).map((k) => ({ at: [...at, k], value: k, key: true }));
+  if (step === "*") return Object.entries(node).flatMap(([k, v]) => reach(v, rest, [...at, k]));
+  return step in node ? reach(node[step], rest, [...at, step]) : [];
+}
+
+// The references in State naming what isn't there: [{ ref, at, value, remove (the steps to take out) }].
+export function dangling(state) {
+  const out = [];
+  for (const ref of REFERENCES)
+    for (const r of reach(state, steps(ref.at))) {
+      if (r.value === null || r.value === undefined) continue;
+      if (TARGETS[ref.to](state, r.value, r.at) !== false) continue;
+      const depth = ref.remove ? steps(ref.remove).length : r.at.length;
+      out.push({ ref, at: r.at, value: r.value, remove: r.at.slice(0, depth) });
+    }
+  return out;
+}
+
+// State with what's at `at` taken out (a key deleted, a list item spliced), copying only the path to it.
+function removeAt(node, at) {
+  const [step, ...rest] = at;
+  if (node === null || typeof node !== "object" || !(step in node)) return node;
+  if (Array.isArray(node)) return rest.length ? node.map((v, i) => (i === step ? removeAt(v, rest) : v)) : node.filter((_, i) => i !== step);
+  if (rest.length) return { ...node, [step]: removeAt(node[step], rest) };
+  const copy = { ...node };
+  delete copy[step];
+  return copy;
+}
+
+const key = (d) => `${JSON.stringify(d.at)}=${JSON.stringify(d.value)}`;
+
+// State with every reference to what's gone taken out (again until none is left, as one going can take others).
+// `before`: State before the Event, to tell a reference just made (refused when `strict`, unless observed) from one
+// whose target just went.
+export function enforce(state, before, { strict = false } = {}) {
+  let s = state;
+  for (let round = 0; round < 10; round++) {
+    const found = dangling(s);
+    if (!found.length) return s;
+    if (strict && round === 0) {
+      // Made by this Event: not in State before it (one that was had its target taken by this Event).
+      const kept = new Set(REFERENCES.flatMap((ref) => reach(before ?? {}, steps(ref.at)).map((r) => key({ at: r.at, value: r.value }))));
+      const made = found.find((d) => !d.ref.observed && !kept.has(key(d)));
+      if (made) throw Object.assign(new Error(`${made.value} isn't ${NAMED[made.ref.to]} (${made.at.join(".")}).`), { refused: true, code: 2 });
+    }
+    // Deepest first, and list items from the end, so taking one out never moves another.
+    const remove = [...new Map(found.map((d) => [JSON.stringify(d.remove), d.remove])).values()]
+      .sort((a, b) => b.length - a.length || (typeof b.at(-1) === "number" ? b.at(-1) - a.at(-1) : 0));
+    for (const at of remove) s = removeAt(s, at);
+  }
+  return s;
+}
+
+// The paths in State no declaration covers: each leaf (or empty list or object) whose path no pattern matches.
+function matches(pattern, at) {
+  for (let i = 0; i < pattern.length; i++) {
+    const p = pattern[i];
+    if (p === "**") return true;
+    if (i >= at.length) return false;
+    if (p === "[]" ? typeof at[i] !== "number" : p === "*" || p === "@" ? typeof at[i] === "number" : p !== at[i]) return false;
+  }
+  return pattern.length === at.length;
+}
+const covers = (pattern, at) => pattern.length > at.length && matches(pattern.slice(0, at.length), at);
+const DECLARED = [...DATA, ...REFERENCES.map((r) => r.at)].map(steps)
+  // A key reference ("x.@") declares the keys; their values are declared apart.
+  .map((p) => (p.at(-1) === "@" ? [...p.slice(0, -1), "*"] : p));
+
+// Answers by path (list positions as one), worked out once each.
+const remembered = (work) => {
+  const seen = new Map();
+  return (at) => {
+    const k = at.map((x) => (typeof x === "number" ? "#" : `.${x}`)).join("\u0000");
+    if (!seen.has(k)) seen.set(k, work(at));
+    return seen.get(k);
+  };
+};
+const below = remembered((at) => DECLARED.some((p) => p.at(-1) === "**" && matches(p, [...at, "x"])));
+const declared = remembered((at) => DECLARED.some((p) => matches(p, at) || covers(p, at)));
+
+export function undeclared(state) {
+  const out = [];
+  const visit = (node, at) => {
+    if (at.length && below(at)) return;
+    const isObj = node !== null && typeof node === "object";
+    const entries = !isObj ? [] : Array.isArray(node) ? node.map((v, i) => [i, v]) : Object.entries(node);
+    if (!entries.length) {
+      if (at.length && !declared(at)) out.push(at.join("."));
+      return;
+    }
+    for (const [k, v] of entries) visit(v, [...at, k]);
+  };
+  visit(state, []);
+  return out;
+}

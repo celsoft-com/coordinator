@@ -8,6 +8,7 @@ import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from ".
 function hubWithIssue(t) {
   const home = scratch(t);
   makeHub(home);
+  coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
   return home;
 }

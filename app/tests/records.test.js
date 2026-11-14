@@ -7,6 +7,7 @@ test("properties and badges are set by name, replaced in place, and cleared with
   const home = scratch(t);
   const r = node(home, `
     const r = await import(mod + "/records.js");
+    (await import(mod + "/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
     r.setProperty("demo@t1", { name: "Preview", value: "x.example.com", link: "https://x.example.com" });
     r.setProperty("demo@t1", { name: "Version", value: "0.1" });
     r.setProperty("demo@t1", { name: "Preview", value: "y.example.com" });

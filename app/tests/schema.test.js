@@ -1,0 +1,117 @@
+// The hub's State held to its schema by the one reducer: nothing in it names what isn't there, a new reference to
+// what isn't there is refused as the hub appends it, and a field the schema doesn't declare can't be added.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { MOD } from "./helpers.js";
+
+const { apply, empty } = await import(join(MOD, "state.js"));
+const { dangling, undeclared, REFERENCES } = await import(join(MOD, "schema.js"));
+
+// State with something of every kind, each naming the others.
+const full = () => ({
+  ...empty(),
+  seq: 1,
+  repos: ["org/api", "org/web"],
+  hub: { machines: ["box", "far"], self: "hub", last_machine: "box", orgs: { org: { login: "me", name: "Me", email: "me@x" } } },
+  github: { accounts: [{ login: "me", fp: "a", active: true }, { login: "other", fp: "b", active: false }], orgs: { org: { login: "me" } } },
+  profiles: { mine: { on_for: ["*"] } },
+  skills: [{ kind: "npx", source: "me/skills" }],
+  skillsStatus: { "me/skills": { box: { state: "ok" }, far: { state: "ok" } } },
+  issues: {
+    fix: { title: "Fix", repos: ["api", "web"], lead: "api", follower_requests: [{ repo: "web", by: "api@fix", at: "t" }], blocked_by: ["base"] },
+    base: { title: "Base", repos: ["web"] },
+  },
+  docs: { fix: { plan: { title: "Plan" } } },
+  changes: { api: [{ n: 1, title: "x" }], web: [{ n: 1, title: "y" }] },
+  repoSettings: { api: { land: "pr" }, web: { land: "push" } },
+  slots: {
+    "api@fix": { slot: "api@fix", machine: "box", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
+    "web@fix": { slot: "web@fix", machine: "far" },
+  },
+  pending: { "api@fix": ["t"], "web@fix": ["t"] },
+  seen: { "api@fix": "t", "": "t" },
+  landings: { "web@fix": { url: "u", machine: "far", repo: "web" } },
+  throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
+  given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
+});
+let seq = 1;
+const next = (s, event, strict = true) => apply(s, { ...event, seq: s.seq + 1, at: `t${seq++}` }, { strict });
+
+test("the State of every kind used here names only what's there, and declares every field it holds", () => {
+  assert.deepEqual(dangling(full()), []);
+  assert.deepEqual(undeclared(full()), []);
+  for (const r of REFERENCES) assert.ok(r.at && r.to, `${r.at} names what it refers to`);
+});
+
+test("a repo off the hub's list takes everything naming it: from issues (and their lead and requests), its slots and their messages and landings, its settings and history", () => {
+  const s = next(full(), { type: "repos.set", repos: ["org/api"] });
+  assert.deepEqual(s.issues.fix.repos, ["api"]);
+  assert.deepEqual(s.issues.base.repos, []);
+  assert.equal(s.issues.fix.lead, "api", "its lead was another repo");
+  assert.deepEqual(s.issues.fix.follower_requests, []);
+  assert.deepEqual(Object.keys(s.slots), ["api@fix"]);
+  assert.deepEqual(Object.keys(s.pending), ["api@fix"]);
+  assert.deepEqual(Object.keys(s.landings), []);
+  assert.deepEqual(Object.keys(s.changes), ["api"]);
+  assert.deepEqual(Object.keys(s.repoSettings), ["api"]);
+  assert.deepEqual(dangling(s), []);
+  const lead = next(full(), { type: "repos.set", repos: ["org/web"] });
+  assert.equal(lead.issues.fix.lead, undefined, "an issue's lead goes with its repo");
+  assert.deepEqual(lead.throttle.machines.box.away, [], "an agent waiting to come back, gone with its slot");
+});
+
+test("a machine removed, a profile deleted, an install removed, an account signed out: each takes what named it", () => {
+  let s = next(full(), { type: "machine.removed", machine: "box" });
+  assert.equal(s.slots["api@fix"].machine, undefined);
+  assert.equal(s.hub.last_machine, undefined);
+  assert.deepEqual(Object.keys(s.throttle.machines), ["far"]);
+  assert.deepEqual(Object.keys(s.given), ["far"]);
+  assert.deepEqual(Object.keys(s.skillsStatus["me/skills"]), ["far"]);
+  s = next(full(), { type: "machine.removed", machine: "far" });
+  assert.deepEqual(Object.keys(s.landings), [], "a landing watched on it");
+
+  s = next(full(), { type: "profile.saved", name: "mine", profile: null });
+  assert.deepEqual(s.slots["api@fix"].reminders, [], "its reminders stop");
+
+  s = next(full(), { type: "skills.set", installs: [] });
+  assert.deepEqual(s.skillsStatus, {});
+
+  s = next(full(), { type: "github.read", github: { accounts: [{ login: "other", fp: "b", active: true }], orgs: {} } });
+  assert.deepEqual(s.hub.orgs, {}, "an org's choice of a signed-out account");
+  assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
+});
+
+test("as the hub appends: a new reference to what isn't there is refused (what's read from the world is dropped), and so is a field the schema doesn't declare", () => {
+  const refused = (event, why) => assert.throws(() => next(full(), event), why);
+  refused({ type: "slot.set", slot: "api@fix", fields: { machine: "gone" }, at: "t" }, /gone isn't a machine agents run on \(slots\.api@fix\.machine\)/);
+  refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["nope"] } }, /nope isn't a repo on the hub's list \(issues\.new\.repos\.0\)/);
+  refused({ type: "message.sent", message: { at: "t", from: { slot: null }, to: "nope@fix", message: "hi", state: "queued" } }, /nope@fix isn't a slot of a repo on the hub's list/);
+  refused({ type: "hub.settings", change: { orgs: { org: { login: "stranger" } } } }, /stranger isn't a GitHub account signed in on the hub/);
+  refused({ type: "issue.saved", slug: "fix", issue: { ...full().issues.fix, lead: "db" } }, /db isn't one of the issue's repos \(issues\.fix\.lead\)/);
+  refused({ type: "slot.set", slot: "api@fix", fields: { colour: "red" }, at: "t" }, /State would hold slots\.api@fix\.colour, which its schema \(schema\.js\) doesn't declare/);
+  const read = next(full(), { type: "throttle.saved", throttle: { machines: { gone: { level: "ok" }, box: { level: "ok" } } } });
+  assert.deepEqual(Object.keys(read.throttle.machines), ["box"], "read from the machines: dropped, not refused");
+});
+
+test("replaying what was written never refuses: a reference to what's gone is taken out, an unknown field kept", () => {
+  const s = next(full(), { type: "slot.set", slot: "api@fix", fields: { machine: "gone", colour: "red" }, at: "t" }, false);
+  assert.equal(s.slots["api@fix"].machine, undefined);
+  assert.equal(s.slots["api@fix"].colour, "red");
+});
+
+test("State from before the schema with references to what's gone is put right by the next Event, never refused for it", () => {
+  const old = { ...full(), given: { ...full().given, gone: { at: "t", accounts: {} } }, slots: { ...full().slots, "api@fix": { ...full().slots["api@fix"], machine: "gone" } } };
+  const s = next(old, { type: "message.seen", slot: "api@fix", at: "t2" });
+  assert.equal(s.slots["api@fix"].machine, undefined);
+  assert.ok(!("gone" in s.given));
+  assert.deepEqual(dangling(s), []);
+});
+
+test("what the hub's own processes write is declared: a throttle as it saves itself, and the accounts it received", async () => {
+  const { Throttles } = await import(join(MOD, "throttle.js"));
+  const all = new Throttles({ level: "soft", asked: {}, away: [], ready: [], streak: { mark: "soft", count: 2 }, below: 3, last: 4, lastReturn: 5 }, { hc: () => "", tell: () => {}, user: () => {}, on: () => {}, agents: () => [], readings: () => ({}), save: () => {} });
+  const s = next({ ...full(), hub: { ...full().hub, github_received: ["me"] } }, { type: "throttle.saved", throttle: all.saved() });
+  assert.deepEqual(undeclared(s), []);
+  assert.deepEqual(s.throttle.machines[""].streak, { mark: "soft", count: 2 }, "the hub's own computer's, kept");
+});

@@ -10,6 +10,7 @@ const run = (home, code) =>
     const { openLog } = await import(mod + "/log.js");
     const calls = [];
     const hubLog = openLog(process.env.HOME + "/state/log");
+    hubLog.append({ type: "repos.set", repos: ["org/demo", "org/api"] });
     const m = messages({ log: hubLog, agents: () => [{ slot: "demo@t1", address: "t5" }], hc: (...a) => calls.push(a.join(" ")) });
     ${code}`);
 
@@ -82,7 +83,9 @@ test("delivery never waits on the agent's terminal; one that fails is kept for t
   const r = node(home, `
     const { messages } = await import(mod + "/messages.js");
     const later = [];
-    const mail = messages({ log: (await import(mod + "/log.js")).openLog(process.env.HOME + "/state/log"), agents: () => [{ slot: "api@fix", address: "box/t4" }], hc: () => "", deliver: (address, text, failed) => later.push({ address, text, failed }) });
+    const log = (await import(mod + "/log.js")).openLog(process.env.HOME + "/state/log");
+    log.append({ type: "repos.set", repos: ["org/api"] });
+    const mail = messages({ log, agents: () => [{ slot: "api@fix", address: "box/t4" }], hc: () => "", deliver: (address, text, failed) => later.push({ address, text, failed }) });
     const m = mail.send({ from: { name: "the user" }, to: "api@fix", message: "hi" });
     const before = mail.peek({ slot: "api@fix" });
     later[0].failed();

@@ -648,6 +648,7 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
     hubSide = apply(hubSide, ev);
     log.push(ev);
   };
+  append({ type: "repos.set", repos: ["org/api", "org/web", "org/db", "org/x"] });
   append({ type: "message.seen", slot: "api@fix", at: "1" });
   let down = false;
   let gone = false;
@@ -663,7 +664,7 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   const step = () => hs.followHub(() => changes++, { get, wait: async () => {}, forever: false });
   await step();
   assert.deepEqual(hs.hubState().seen, { "api@fix": "1" }, "loaded");
-  assert.deepEqual(asked, ["/state", "/events?after=1"]);
+  assert.deepEqual(asked, ["/state", "/events?after=2"]);
   append({ type: "message.seen", slot: "web@fix", at: "2" });
   await step();
   assert.equal(hs.hubState().seen["web@fix"], "2", "an Event applied");

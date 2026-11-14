@@ -98,7 +98,7 @@ export function openLog(dir, { seed = empty } = {}) {
     const e = withLock(() => {
       catchUp();
       const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString() };
-      const next = apply(state, e);
+      const next = apply(state, e, { strict: true });
       const line = `${JSON.stringify(e)}\n`;
       const fd = openSync(LOG, "a");
       try {

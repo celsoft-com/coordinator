@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotRecord, node } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotRecord, node, setHub } from "./helpers.js";
 
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
@@ -22,6 +22,7 @@ const onMini = (home, code, bin) =>
 test("the hub lands a slot on another machine: its git work is done there, the record kept on the hub", (t) => {
   const home = scratch(t);
   makeHub(home);
+  setHub(home, { machines: ["mini"] });
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t5");
   sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
@@ -41,6 +42,7 @@ test("the hub lands a slot on another machine: its git work is done there, the r
 test("a landing PR of a slot on another machine is watched from the hub, gh asked there", (t) => {
   const home = scratch(t);
   makeHub(home);
+  setHub(home, { machines: ["mini"] });
   makeRepo(home, "demo", "pr");
   const demo = startSlot(home, "demo", "t6");
   sh(home, "git commit -q --allow-empty -m work", demo);
@@ -130,6 +132,7 @@ test("off the hub, coord does its local work and never starts a server; an agent
 test("coord land lands in a process of its own, never the hub's server, and the watcher settles PRs the same way; the store they share keeps every change", async (t) => {
   const home = scratch(t);
   makeHub(home);
+  setHub(home, { machines: ["mini"] });
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t11");
   sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
@@ -148,7 +151,7 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   execFileSync("node", [join(MOD, "hub-run.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
   assert.deepEqual(watched(), {}, "settled and let go");
   // Two processes changing the shared store at once lose nothing.
-  const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "${who}" + i, { i });`;
+  const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "demo@${who}" + i, { url: "u" + i });`;
   await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], { env: env(home) }, (e) => (e ? fail(e) : done())))));
   assert.equal(Object.keys(watched()).length, 50);
 });

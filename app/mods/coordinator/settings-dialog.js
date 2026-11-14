@@ -12,7 +12,7 @@ import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./githu
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
-import { whatsOn, hasWork, removeMachine } from "./machine-removal.js";
+import { whatsTied, hasWork, removeMachine, worktreeLines } from "./removal.js";
 import { setGithubOrg } from "./hub-repos.js";
 import { githubOf } from "./derive.js";
 import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
@@ -21,7 +21,7 @@ import { pairBrowser } from "./hub-issues.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings } from "./skills-view.js";
 import { words, button, link, field, toggle, segmented, surface } from "./ui-controls.js";
-import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navItem, note } from "./ui.js";
+import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navItem, note, decision } from "./ui.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -154,9 +154,9 @@ export class SettingsDialog {
   // its row asks (refused while agents run there).
   switchOff(cx, hub, machine, self) {
     this.act(cx, "machines", `Looking at what's on ${machine}…`, async () => {
-      const found = await whatsOn(hub, machine);
+      const found = await whatsTied(hub, { machine });
       if (found.live.length) throw new Error(`${machine} still has agents running: ${found.live.join(", ")}. Stop them first.`);
-      if (found.reachable && !hasWork(found)) return this.finishRemoval(hub, machine, found, { self });
+      if (!hasWork(found)) return this.finishRemoval(hub, machine, found, { self });
       this.removal = { machine, self, found };
     });
   }
@@ -170,25 +170,19 @@ export class SettingsDialog {
   // What switching a machine off would leave or remove, decided here: its worktrees removed or left there.
   removalPrompt(t, hub) {
     const { machine, self, found } = this.removal;
-    const lost = (st) => [st.dirty ? `${st.dirty} uncommitted file${st.dirty > 1 ? "s" : ""}` : null, st.unpushed ? `${st.unpushed} commit${st.unpushed > 1 ? "s" : ""} on no remote` : null].filter(Boolean).join(", ") || "nothing unsaved";
-    const items = [
-      ...found.slots.map((s) => `${s.slot}: ${lost(s.state)}`),
-      ...found.worktrees.map((w) => `${w.repo.split("/").pop()} ${w.branch ?? w.path} (not a slot): ${lost(w.state)}`),
-    ];
+    const reachable = !found.unreachable.length;
     const go = (remove) => (cx) => this.act(cx, "machines", remove ? "Removing its worktrees…" : "Switching it off…", () => this.finishRemoval(hub, machine, found, { self, remove }));
     const cancel = button(t, "st-off-cancel", "Cancel", (cx) => { this.removal = null; cx.notify(); });
-    return surface(v_flex().w_full().gap(10).mt(10).p(14), t, "card")
-      .child(words(t, `Switch ${machine} off?`, { size: "heading" }))
-      .when(!found.reachable, (el) => el.child(words(t, `${machine} is out of reach, so what's on it can't be read: its worktrees stay there as they are. Its slots will be on no machine, to start on another.`, { tone: "dim" })))
-      .when(found.reachable, (el) => el
-        .children(items.map((line) => words(t, line)))
-        .child(words(t, `Remove these worktrees (uncommitted files are lost; each branch stays in its repo on ${machine}), or leave them there. Either way its slots will be on no machine, to start on another.`, { tone: "dim" })))
-      .child(h_flex().gap(8).pt(4)
-        .when(found.reachable, (el) => el
-          .child(button(t, "st-off-remove", "Remove worktrees", go(true), { kind: "primary" }))
-          .child(button(t, "st-off-leave", "Leave them there", go(false))))
-        .when(!found.reachable, (el) => el.child(button(t, "st-off-go", "Switch off", go(false), { kind: "primary" })))
-        .child(cancel));
+    return decision(t, "st-off", {
+      title: `Switch ${machine} off?`,
+      lines: worktreeLines(found),
+      about: reachable
+        ? `Remove these worktrees (uncommitted files are lost; each branch stays in its repo on ${machine}), or leave them there. Either way its slots will be on no machine, to start on another.`
+        : `${machine} is out of reach, so what's on it can't be read: its worktrees stay there as they are. Its slots will be on no machine, to start on another.`,
+      buttons: reachable
+        ? [button(t, "st-off-remove", "Remove worktrees", go(true), { kind: "primary" }), button(t, "st-off-leave", "Leave them there", go(false)), cancel]
+        : [button(t, "st-off-go", "Switch off", go(false), { kind: "primary" }), cancel],
+    });
   }
 
   // Machines still running a hub that isn't the chosen one, each with Shut down.

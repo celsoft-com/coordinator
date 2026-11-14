@@ -26,16 +26,17 @@ test("an Event applies once and in order: one already in is skipped, one after a
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {
   const dir = join(scratch(t), "log");
   const log = openLog(dir);
+  log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
   log.append({ type: "message.sent", message: { at: "a", from: { slot: "api@fix" }, to: "web@fix", message: "one", state: "queued" } });
   log.append({ type: "message.seen", slot: "api@fix", at: "b" });
   const lines = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(lines.map((e) => [e.seq, e.type]), [[1, "message.sent"], [2, "message.seen"]], "on disk, numbered");
+  assert.deepEqual(lines.map((e) => [e.seq, e.type]), [[1, "repos.set"], [2, "message.sent"], [3, "message.seen"]], "on disk, numbered");
   assert.deepEqual(openLog(dir).state(), log.state(), "replayed from disk: the same State");
-  assert.deepEqual(log.after(0).map((e) => e.seq), [1, 2]);
-  assert.deepEqual(log.after(2), []);
-  const waited = log.wait(2, 2000);
+  assert.deepEqual(log.after(0).map((e) => e.seq), [1, 2, 3]);
+  assert.deepEqual(log.after(3), []);
+  const waited = log.wait(3, 2000);
   log.append({ type: "message.taken", slot: "web@fix" });
-  assert.deepEqual((await waited).map((e) => e.seq), [3], "a waiting asker gets the next Event as it's appended");
+  assert.deepEqual((await waited).map((e) => e.seq), [4], "a waiting asker gets the next Event as it's appended");
   log.save();
   assert.equal(readFileSync(join(dir, "events.jsonl"), "utf8"), "", "saved: older Events dropped");
   assert.equal(log.after(1), null, "Events gone: the asker loads State again");
@@ -101,27 +102,29 @@ test("the hub's API serves State and the Events after a number to the user's tok
     const a = await import(mod + "/api.js"); const made = a.newToken();
     const { openLog } = await import(mod + "/log.js");
     const log = openLog(process.env.HOME + "/hublog");
+    log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
     log.append({ type: "message.seen", slot: "api@fix", at: "a" });
     const s = a.listen(() => {}, () => true, () => ({ hubState: () => ({ seq: log.state().seq, state: log.state() }), events: ({ after }) => log.wait(after, 3000) }));
     const get = (path, token = made.token) => fetch(made.url + path, { headers: { authorization: "Bearer " + token } }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const state = await get("/state");
-    const waiting = get("/events?after=1");
+    const waiting = get("/events?after=2");
     setTimeout(() => log.append({ type: "message.seen", slot: "web@fix", at: "b" }), 100);
     const next = await waiting;
     const old = await get("/events?after=0");
     const nobody = await get("/state", "nope");
     s.forEach((x) => x.close());
     console.log(JSON.stringify({ state, next, old, nobody: nobody.status }));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
-  assert.deepEqual([r.state.status, r.state.body.seq, r.state.body.state.seen], [200, 1, { "api@fix": "a" }]);
-  assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[2, "web@fix"]], "the request waited for the next Event");
-  assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2]);
+  assert.deepEqual([r.state.status, r.state.body.seq, r.state.body.state.seen], [200, 2, { "api@fix": "a" }]);
+  assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[3, "web@fix"]], "the request waited for the next Event");
+  assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2, 3]);
   assert.equal(r.nobody, 401);
 });
 
 test("several processes append at once: one log, every Event numbered once in one order, and a reader sees them all", async (t) => {
   const dir = join(scratch(t), "log");
   const reader = openLog(dir);
-  const waited = reader.wait(0, 20000);
+  reader.append({ type: "repos.set", repos: ["org/w0", "org/w1", "org/w2", "org/w3"] });
+  const waited = reader.wait(1, 20000);
   const writer = (n) =>
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "log.js"))});
@@ -131,8 +134,8 @@ test("several processes append at once: one log, every Event numbered once in on
     });
   await Promise.all([0, 1, 2, 3].map(writer));
   const seqs = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).seq);
-  assert.deepEqual(seqs, Array.from({ length: 100 }, (_, i) => i + 1), "1 to 100, each once, in order");
-  assert.equal(reader.state().seq, 100, "a process opened before them sees every Event");
+  assert.deepEqual(seqs, Array.from({ length: 101 }, (_, i) => i + 1), "1 to 101 (the repos, then theirs), each once, in order");
+  assert.equal(reader.state().seq, 101, "a process opened before them sees every Event");
   assert.ok((await waited).length > 0, "and its waiters hear of them");
   assert.deepEqual(Object.keys(openLog(dir).state().seen).sort(), ["w0@fix", "w1@fix", "w2@fix", "w3@fix"]);
 });
@@ -182,6 +185,8 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     const { changes } = await import(mod + "/changes.js");
     const { logStore } = await import(mod + "/land.js");
     const log = hubLog();
+    repoList.add("org/api");
+    setHubSettings({ machines: ["box"] });
     const m = messages({ log, agents: () => [], hc: () => "" });
     m.send({ from: { slot: "api@fix" }, to: "user", message: "hi" });
     m.markSeen({ slot: "api@fix" });
@@ -191,11 +196,10 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     records.setProperty("api@fix", { name: "PR", value: "7" });
     records.setBadge("api@fix", { name: "b", label: "Busy", tone: "info" });
     setHubSettings({ development: "~/Dev" });
-    repoList.add("org/api");
     profiles.save("mine", { on_for: ["*"] });
     changes().add("api", { summary: "done" });
     logStore().put("landings", "api@fix", { url: "u" });
-    log.append({ type: "throttle.saved", throttle: { box: { level: "ok" } } });
+    log.append({ type: "throttle.saved", throttle: { machines: { box: { level: "ok" } } } });
     log.append({ type: "github.given", given: { box: { at: "now" } } });
     const fs = await import("node:fs");
     const { apply, empty } = await import(mod + "/state.js");

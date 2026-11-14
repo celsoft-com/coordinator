@@ -169,7 +169,7 @@ async function stepHub() {
 
 test("every open view keeps up with the hub's State on its own timer, one request at a time between them, so each redraws when it changes", async () => {
   const { follow, hubState } = await import(join(MOD, "hub-state.js"));
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/x"] };
   fake.hubEvents = [];
   let flying = 0;
   let most = 0;
@@ -606,7 +606,7 @@ test("switching a machine off reads what's there first: its slots' and other wor
   await use({ "demo@t1": { machine: "box" } });
   let [dialog, cx] = await switchOff();
   const text = textOf(dialog.render(theme));
-  for (const want of ["Switch box off?", "demo@t1: 2 uncommitted files, 1 commit on no remote", "demo spike (not a slot): nothing unsaved", "each branch stays in its repo on box"]) assert.ok(text.includes(want), want);
+  for (const want of ["Switch box off?", "demo@t1 on box: 2 uncommitted files, 1 commit on no remote", "demo spike on box (not a slot): nothing unsaved", "each branch stays in its repo on box"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("org/gone"), "only the hub's repos");
   assert.ok(!machineRm() && !removed().length, "nothing changed before the user decides");
   find(dialog.render(theme), "st-off-leave").handlers.on_click(null, cx);
@@ -634,6 +634,44 @@ test("switching a machine off reads what's there first: its slots' and other wor
   find(dialog.render(theme), "st-off-go").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(machineRm() && !removed().length, "out of reach: removed, its worktrees left there");
+});
+
+test("taking a repo off the hub's list reads first what it would take: its issues, history and worktrees on every machine, removed or left as the user decides", async (t) => {
+  const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
+  const kept = { settings: fake.shared["coordinator.settings"], spaces: fake.spaces, agents: fake.agents };
+  t.after(() => {
+    Object.assign(fake, { spaces: kept.spaces, agents: kept.agents, exec: null });
+    fake.shared["coordinator.settings"] = kept.settings;
+  });
+  fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  useIssues([{ slug: "t1", title: "One", repos: ["demo", "api"] }], {}, { repos: ["org/demo", "org/api"], hub: { machines: ["box"] }, slots: { "demo@t1": { machine: "box" }, "api@t1": { machine: "box" } }, changes: { demo: [{ n: 1, at: "2026-11-12T00:00:00Z", slot: "demo@a", title: "A" }, { n: 2, at: "2026-11-13T00:00:00Z", slot: "demo@b", title: "B" }] } });
+  await stepHub();
+  fake.spaces = [];
+  fake.agents = [];
+  const calls = [];
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    calls.push([opts?.on ?? null, a, args]);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("worktree list --porcelain")) return { code: 0, stdout: "org/demo\t/u/elsewhere/spike\tspike\norg/api\t/u/elsewhere/other\tother\n", stderr: "" };
+    if (a.includes("status --porcelain")) {
+      const path = args.at(-1).replace("~", "/u");
+      return { code: 0, stdout: `path\t${path}\ndirty\t${path.endsWith("t1") ? 1 : 0}\nunpushed\t0\nmain\t/u/Development/repos/org/demo\n`, stderr: "" };
+    }
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  fake.props = { dialog: "repo", repo: "org/demo", overlay: "ov-repo" };
+  const cx = fakeCx();
+  const dialog = new RepoDialog(null, cx);
+  find(dialog.render(theme), "rd-remove").handlers.on_click(null, cx);
+  await cx.settle();
+  const text = textOf(dialog.render(theme));
+  for (const want of ["Take demo off the hub's list?", "It comes off issue t1, with its slots there.", "Its 2 landed changes go from Coordinator's history", "demo@t1 on box: 1 uncommitted file", "demo spike on box (not a slot): nothing unsaved"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("api@t1") && !text.includes("other"), "only what's tied to this repo");
+  find(dialog.render(theme), "rd-remove-all").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(calls.filter(([, a]) => a.includes("worktree remove")).map(([, , args]) => args.slice(-2)), [["/u/.herdr/worktrees/demo/t1", ""], ["/u/elsewhere/spike", ""]], "its worktrees removed, branches kept");
+  assert.ok(calls.some(([, a]) => a.includes("repos rm org/demo")));
 });
 
 test("Settings, Hub: a machine still running a hub that isn't the chosen one is shown, with Shut down", () => {
@@ -906,6 +944,11 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --pre-land scripts/check.mjs")));
   find(dialog.render(theme), "rd-remove").handlers.on_click(null, cx);
+  await cx.settle();
+  const asked = textOf(dialog.render(theme));
+  assert.ok(asked.includes("Take demo off the hub's list?") && asked.includes("Its 1 landed change goes from Coordinator's history (the commits stay on GitHub)."), "what it takes, said first");
+  assert.ok(!calls.some((c) => c.includes("repos rm")), "nothing removed before the user says so");
+  find(dialog.render(theme), "rd-remove-go").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repos rm org/demo")));
   hubEvent({ type: "repos.set", repos: list });

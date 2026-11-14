@@ -36,7 +36,8 @@ function add_(text) {
   return { repo, added: true };
 }
 
-// Taken off the list; its clones, issues and history are left as they are.
+// Taken off the list: State takes out everything naming it (its issues' share, its slots, settings and history;
+// schema.js). Its clones stay on the machines; the mod decides on its worktrees first.
 export const remove = (repo) => (existsSync(HUB) ? hubLog().locked(() => remove_(repo)) : remove_(repo));
 function remove_(repo) {
   const now = list();

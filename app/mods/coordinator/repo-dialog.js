@@ -6,13 +6,14 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
-import { addRepo, removeRepo, setRepoSetting } from "./hub-repos.js";
+import { addRepo, setRepoSetting } from "./hub-repos.js";
+import { whatsTied, removeRepo, worktreeLines } from "./removal.js";
 import { repoSettingsOf, actionsOf } from "./derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
 import { openStart } from "./start-dialog.js";
-import { dialogFrame, dialogHeader, intro, label, note, panelRow } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, note, panelRow, decision } from "./ui.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -107,11 +108,44 @@ export class RepoDialog {
     });
   }
 
+  // Remove: what it would take read first (its slots' and other worktrees on the machines), then decided below.
   remove(cx) {
+    this.act(cx, "Looking at what's tied to it…", async () => {
+      const found = await whatsTied(chosenHub(), { repo: this.name });
+      if (found.live.length) throw new Error(`Agents are still running in its slots: ${found.live.join(", ")}. Stop them first.`);
+      this.removal = found;
+    });
+  }
+
+  // Taken off the hub's list as decided: its worktrees removed too, or left on their machines.
+  confirmRemove(cx, remove) {
     this.act(cx, "Removing…", async () => {
-      await removeRepo(this.machine, this.repo);
+      await removeRepo(chosenHub(), this.repo, this.removal, { remove });
       setShared(REPOS_CHANGED, Date.now());
       this.close();
+    });
+  }
+
+  // What taking it off the list would take with it, and the choices.
+  removalPrompt(t) {
+    const found = this.removal;
+    const issues = Object.entries(hubState()?.issues ?? {}).filter(([, i]) => (i.repos ?? []).includes(this.name)).map(([slug]) => slug);
+    const landed = (hubState()?.changes?.[this.name] ?? []).length;
+    const work = found.slots.length + found.worktrees.length > 0;
+    const cancel = button(t, "rd-remove-cancel", "Cancel", (cx) => { this.removal = null; cx.notify(); });
+    return decision(t, "rd-removal", {
+      title: `Take ${this.name} off the hub's list?`,
+      lines: [
+        issues.length ? `It comes off ${issues.length > 1 ? "issues" : "issue"} ${issues.join(", ")}, with its slots there.` : null,
+        landed ? `Its ${landed} landed change${landed > 1 ? "s go" : " goes"} from Coordinator's history (the commits stay on GitHub).` : null,
+        ...worktreeLines(found),
+      ].filter(Boolean),
+      about: work
+        ? "Remove its worktrees too (uncommitted files are lost; each branch stays in the repo there), or leave them on their machines. Its clones stay."
+        : "Its clones stay on their machines.",
+      buttons: work
+        ? [button(t, "rd-remove-all", "Remove worktrees too", (cx) => this.confirmRemove(cx, true), { kind: "primary" }), button(t, "rd-remove-leave", "Leave them there", (cx) => this.confirmRemove(cx, false)), cancel]
+        : [button(t, "rd-remove-go", "Remove", (cx) => this.confirmRemove(cx, false), { kind: "primary" }), cancel],
     });
   }
 
@@ -137,7 +171,9 @@ export class RepoDialog {
         detail: [c.at.slice(0, 10), c.slot.split("@")[1]].filter(Boolean).join(" · "),
         onClick: c.link ? () => openLink(c.link) : null,
       })) : [note(t, "Nothing has landed through Coordinator yet.")])
-      .child(h_flex().pt(16).child(link(t, "rd-remove", "Remove from the hub's list", (_e, cx) => this.remove(cx))));
+      .child(this.removal
+        ? this.removalPrompt(t)
+        : h_flex().pt(16).child(link(t, "rd-remove", "Remove from the hub's list", (_e, cx) => this.remove(cx))));
   }
 
   // Its actions (from the profiles on for it): each opens Start an agent on it, given the action's task and a track

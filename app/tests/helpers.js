@@ -1,6 +1,6 @@
 // Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,9 +80,15 @@ export function sh(home, script, cwd) {
   return execFileSync("sh", ["-c", script], { cwd, env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
+// A hub, its list holding the repos already made here (State names only repos on it).
 export function makeHub(home) {
   mkdirSync(join(home, ".local/state/coordinator/hub"), { recursive: true });
+  const org = join(home, "Development/repos/org");
+  for (const name of existsSync(org) ? readdirSync(org) : []) listRepo(home, name);
 }
+
+// A repo put on the hub's list, as the user adds it in Repos.
+export const listRepo = (home, name) => node(home, `const { add } = await import(mod + "/repo-list.js"); add("org/${name}"); console.log("{}");`);
 
 // A repo in <home>/Development/repos/org/<name>, cloned from a bare origin whose main lands by `land`.
 export function makeRepo(home, name, land = "push") {
@@ -91,6 +97,7 @@ export function makeRepo(home, name, land = "push") {
   mkdirSync(join(checkout, ".coordinator"), { recursive: true });
   writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify({ land }));
   sh(home, "git checkout -q -b main 2>/dev/null; git add .coordinator && git commit -q -m init && git push -q -u origin main 2>/dev/null && git remote set-head origin main", checkout);
+  if (existsSync(join(home, ".local/state/coordinator/hub"))) listRepo(home, name);
   return checkout;
 }
 

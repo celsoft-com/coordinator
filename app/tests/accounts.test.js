@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, coord, json, sh, node, env } from "./helpers.js";
+import { scratch, makeHub, makeRepo, coord, json, sh, node, env, setHub } from "./helpers.js";
 
 function gh(home) {
   env(home);
@@ -59,13 +59,13 @@ else if (cmd === "auth logout") { delete s.accounts[user]; if (s.active === user
 }
 
 test("an account piped in from the hub is given to gh (only on input, only its fingerprint printed), the active one kept; git then signs in through coord, by org, over HTTPS", (t) => {
+  // A machine agents run on (never the hub): the hub gives it the account, and which one acts for each org.
   const home = scratch(t);
-  makeHub(home);
   statefulGh(home, { alice: "tok-alice" }, "alice");
   const demo = makeRepo(home, "demo");
   sh(home, "git remote set-url origin git@github.com:org/demo.git", demo);
-  coord(home, ["github", "set", "org", "--login", "alice-work"]);
   const r = coord(home, ["github", "receive", "alice-work", "--json"], home, "tok-alice-work\n");
+  assert.equal(coord(home, ["github", "orgs-receive", "--json", "--dev", "~/Development"], home, JSON.stringify({ org: { login: "alice-work" } })).code, 0);
   assert.equal(r.code, 0, r.err);
   assert.ok(!r.out.includes("tok-"), "the token is never printed");
   const got = json(home, ["github", "accounts"]);
@@ -141,6 +141,7 @@ test("the hub gives its accounts to a machine: tokens on stdin, only what differ
 test("how giving accounts to machines went is recorded only when it went differently from last time", (t) => {
   const hub = scratch(t);
   makeHub(hub);
+  setHub(hub, { machines: ["box"] });
   const r = node(hub, `
     const { giveAll } = await import(mod + "/accounts.js");
     const { hubLog } = await import(mod + "/hub-log.js");
