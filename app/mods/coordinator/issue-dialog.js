@@ -106,8 +106,8 @@ export class IssueDialog {
     });
   }
 
-  // Claude, on the hub, drafts the track name (one not taken there), title and type from what it's about;
-  // each stays editable.
+  // Claude, on the hub, drafts the track name (one not taken there), title, body, type and priority from what it's
+  // about; each stays editable.
   draft(cx) {
     this.act(cx, "draft", async () => {
       if (!this.hub) throw new Error("No hub yet: choose one in Coordinator's Settings.");
@@ -116,6 +116,8 @@ export class IssueDialog {
       this.slugInput.set_value(d.track);
       this.title.set_value(d.title);
       this.type = d.type;
+      this.priority = d.priority;
+      this.body = this.editor(d.body);
       this.drafted = "claude";
     });
   }
@@ -224,7 +226,7 @@ export class IssueDialog {
           .child(box(t, Editor.new(this.body).size_full()).h(110).flex_none())
           .child(h_flex().pt(8).gap(10).items_center()
             .child(button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", (cx) => this.draft(cx), { size: "dialog" }))
-            .child(words(t, this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type.", { grow: true, size: "small", tone: "dim" })))
+            .child(words(t, this.drafted ? "Claude's draft: change anything below." : "Claude writes its track, title and body, and picks its type and priority.", { grow: true, size: "small", tone: "dim" })))
           .child(label(t, "Track"))
           .child(field(t, Input.new(this.slugInput), this.focused === "track"))
           .when(Boolean(trackWrong), (el) => el.child(warning(t, trackWrong))))

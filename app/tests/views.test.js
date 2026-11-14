@@ -812,7 +812,7 @@ test("the setup dialog lists what a hub lacks with its command and Copy", async 
   await cx.settle();
 });
 
-test("New issue starts from what it's about, and Draft fills in its track, title and type", async () => {
+test("New issue starts from what it's about, and Draft fills in its track, title, body, type and priority", async () => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   fake.props = { dialog: "issue" };
   const cx = fakeCx();
@@ -824,13 +824,15 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   await cx.settle();
   assert.match(dialog.error, /Say what it's about first/);
   dialog.body = { value: () => "Make hub headers stand out" };
-  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ track: "hub-headers", title: "Make hub headers stand out", type: "feature" }), stderr: "" });
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ track: "hub-headers", title: "Make hub headers stand out", body: "Hub headers blend in.\nTests: they stand out.", type: "feature", priority: 2 }), stderr: "" });
   find(dialog.render(theme), "is-draft").handlers.on_click(null, cx);
   await cx.settle();
   tree = dialog.render(theme);
   assert.equal(dialog.slugInput.value(), "hub-headers");
   assert.equal(dialog.title.value(), "Make hub headers stand out");
   assert.equal(dialog.type, "feature");
+  assert.equal(dialog.priority, 2);
+  assert.equal(dialog.body.value(), "Hub headers blend in.\nTests: they stand out.");
   assert.ok(textOf(tree).includes("Draft again"));
   dialog.slugInput.set_value("Bad Name");
   assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));

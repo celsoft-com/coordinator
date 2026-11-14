@@ -1,5 +1,5 @@
-// A new issue's track, title and type drafted by Claude from what it's about. Run by Node on the hub, never loaded
-// by the mod.
+// A new issue drafted by Claude from what it's about: its track, title, body, type and priority, written the one way
+// both the console and Create issue write issues. Run by Node on the hub, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -7,17 +7,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refusal } from "./refusal.js";
 import { HUB, TYPES, takenTracks } from "./issues.js";
-import { trackError, titleError } from "./shared.js";
+import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared.js";
 
-const SCHEMA = { type: "object", properties: { track: { type: "string" }, title: { type: "string" }, type: { type: "string", enum: TYPES } }, required: ["track", "title", "type"] };
+// How an issue is written: the one definition every draft is given.
+export const WRITING = `Write this piece of work as an issue for an issue tracker.
+track: its branch name, 2 to 5 lowercase words joined by single dashes, at most 40 characters, distinctive, saying what the work is.
+title: one line in sentence case, at most 80 characters.
+body: what is wrong or wanted, in the user's own terms, keeping everything they said; then a last line "Tests: " saying how the work is known done.
+type, one of:
+- bug: something that worked, or should, behaves wrongly.
+- feature: something new the user can do or see.
+- task: a change to how something works that is neither.
+- chore: upkeep the user doesn't see: dependencies, cleanup, tooling, docs.
+priority, one of (3 when nothing says otherwise):
+- 1 Urgent: something is broken or blocking work now.
+- 2 High: hurts daily use, or blocks other issues.
+- 3 Medium: wanted, no hurry.
+- 4 Low: nice to have.
+The user can always change the type or priority.`;
 
-// One bare Claude call (Haiku, no tools, MCP servers, skills or saved session, from an empty folder): { track, title, type }.
+const LEVELS = Object.keys(PRIORITIES).map(Number);
+const SCHEMA = { type: "object", properties: { track: { type: "string" }, title: { type: "string" }, body: { type: "string" }, type: { type: "string", enum: TYPES }, priority: { type: "integer", enum: LEVELS } }, required: ["track", "title", "body", "type", "priority"] };
+
+// One bare Claude call (Haiku, no tools, MCP servers, skills or saved session, from an empty folder):
+// { track, title, body, type, priority }.
 function ask(text, taken) {
   const prompt = [
-    "Name this piece of work for an issue tracker.",
-    "track: its branch name, 2 to 5 lowercase words joined by single dashes, at most 40 characters, distinctive, saying what the work is.",
-    "title: one line in sentence case, at most 80 characters.",
-    "type: bug, feature, task or chore.",
+    WRITING,
     taken.size ? `Taken tracks, never use one: ${[...taken].join(", ")}.` : "",
     `The work:\n${text}`,
   ].filter(Boolean).join("\n");
@@ -32,7 +48,8 @@ function ask(text, taken) {
   }
 }
 
-// Claude drafts a new issue's track (one no issue or slot here uses), title and type from what it's about:
+// Claude drafts a new issue's track (one no issue or slot here uses), title, body, type and priority from what it's
+// about:
 // asked again with every taken name when its track is taken or breaks the rule, up to three times, then numbered.
 export function draft(text) {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
@@ -52,6 +69,7 @@ export function draft(text) {
     track = `${base}-${n}`;
   }
   const title = titleError(d.title ?? "") ? text.trim().split("\n")[0].slice(0, 120) : d.title.trim();
-  return { track, title, type: TYPES.includes(d.type) ? d.type : "task" };
+  const body = d.body?.trim() ? d.body.trim() : text.trim();
+  return { track, title, body, type: TYPES.includes(d.type) ? d.type : "task", priority: LEVELS.includes(d.priority) ? d.priority : PRIORITY };
 }
 

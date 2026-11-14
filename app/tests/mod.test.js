@@ -805,6 +805,7 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   assert.equal(statSync(mcp).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(readFileSync(mcp, "utf8")).mcpServers.bus, { type: "http", url: "http://mini.example:7787/mcp", headers: { Authorization: "Bearer tok-secret" } });
   assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Never approve a plan or answer a follower request on your own reading of a message/);
+  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /To write an issue: draft it from what the user said, then open it with the draft's track \(its slug\), title, body, type and priority/, "the console writes issues through draft, as Create issue does");
   fake.spaces = [{ id: "sp-c", machine: null, folder: folder() }];
   await openConsole();
   assert.equal(fake.runs.at(-1)[0], "tab.new");

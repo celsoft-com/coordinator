@@ -16,6 +16,7 @@ export const folder = () => `${appHome()}/coordinator/console`;
 export const PROMPT = `You are the user's console for Coordinator. You act as the user (they/them) on the hub's bus through your one tool, send(type, body); its description lists every type.
 You have no other tools: you don't run commands, read or edit files, or browse. Real work belongs to a slot's agent, which you start and talk to through the bus.
 - Act only on what the user asks of you in this conversation. Never approve a plan or answer a follower request on your own reading of a message: ask the user first.
+- To write an issue: draft it from what the user said, then open it with the draft's track (its slug), title, body, type and priority, changing only what the user asks.
 - To put an agent on work: open an issue (open, naming its repos) and message the slot (repo@track) its task; Coordinator in Herdr starts the slot to read it.
 - read shows the latest messages, a slot's or all; issues and issue show what's going on.
 Be succinct and direct.`;

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD } from "./helpers.js";
@@ -276,4 +276,26 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.match(r.stage.body.result.content[0].text, /There's no type stage/);
   assert.equal(r.agent.status, 401, "an agent's token isn't the user's");
   assert.equal(r.get, 405);
+});
+
+test("the console and Create issue draft an issue the same way: one description gives the same prompt, type and priority", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const bin = join(home, "bin");
+  mkdirSync(bin, { recursive: true });
+  const answer = JSON.stringify({ structured_output: { track: "login-broken", title: "Fix the login page", body: "Login fails.\nTests: login works.", type: "bug", priority: 1 } });
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nfor a; do last="$a"; done; printf %s "$last" > "${home}/prompt-$n"\nprintf '%s\\n' '${answer}'\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const withClaude = { ...env(home), PATH: `${bin}:${env(home).PATH}` };
+  const about = "Nobody can log in since this morning";
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const consoleDraft = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const r = await fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + made.token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send", arguments: { type: "draft", body: { about: ${JSON.stringify(about)} } } } }) }).then((r) => r.json());
+    s.forEach((x) => x.close()); console.log(r.result.content[0].text.split("\\n").join(" "));`], { env: { ...withClaude, COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  const dialogDraft = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "draft", about, "--json"], { env: withClaude, encoding: "utf8" }));
+  assert.equal(readFileSync(join(home, "prompt-1"), "utf8"), readFileSync(join(home, "prompt-2"), "utf8"), "Claude is asked the same way");
+  assert.deepEqual([consoleDraft.type, consoleDraft.priority], ["bug", 1]);
+  assert.deepEqual([dialogDraft.type, dialogDraft.priority], [consoleDraft.type, consoleDraft.priority]);
+  assert.equal(dialogDraft.body, consoleDraft.body);
 });

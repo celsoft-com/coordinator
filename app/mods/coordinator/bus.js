@@ -159,7 +159,7 @@ export const TYPES = {
     args: (b, _me, track) => ["issue", "leash", b.slug ?? track, b.leash, "--json"],
   },
   draft: {
-    about: "A new issue's track (one not taken), title and type, drafted by Claude from what it's about; open it with open.",
+    about: "A new issue's track (one not taken), title, body, type and priority, drafted by Claude from what it's about, written the one way every issue is; open it with open.",
     body: { about: str("what the issue is about") },
     required: ["about"],
     args: (b) => ["issue", "draft", b.about, "--json"],

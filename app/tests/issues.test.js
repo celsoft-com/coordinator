@@ -110,12 +110,13 @@ test("an issue keeps its type", (t) => {
   assert.equal(json(home, ["issue", "edit", "t7", "--type", "chore"]).type, "chore");
 });
 
-// A stand-in claude on PATH answering each call with the next line of answers.json.
+// A stand-in claude on PATH answering each call with the next line of answers.json, its last argument (the prompt)
+// kept in prompt-<n>.
 function fakeClaude(home, answers) {
   const bin = `${home}/bin`;
   sh(home, `mkdir -p "${bin}"`);
   writeFileSync(`${home}/answers.json`, answers.map((a) => JSON.stringify({ structured_output: a })).join("\n") + "\n");
-  writeFileSync(`${bin}/claude`, `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nsed -n "\${n}p" "${home}/answers.json"\n`);
+  writeFileSync(`${bin}/claude`, `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nfor a; do last="$a"; done; printf %s "$last" > "${home}/prompt-$n"\nsed -n "\${n}p" "${home}/answers.json"\n`);
   chmodSync(`${bin}/claude`, 0o755);
   return bin;
 }
@@ -127,11 +128,22 @@ const draft = (home, bin, text) => {
   }
 };
 
-test("Claude drafts a new issue's track, title and type", (t) => {
+test("Claude drafts a new issue's track, title, body, type and priority, told how an issue is written", (t) => {
   const home = scratch(t);
   makeHub(home);
-  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", type: "bug" }]);
-  assert.deepEqual(draft(home, bin, "saying hello is buggy").out, { track: "debug-hello", title: "Debug saying hello", type: "bug" });
+  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 }]);
+  assert.deepEqual(draft(home, bin, "saying hello is buggy").out, { track: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 });
+  const prompt = readFileSync(`${home}/prompt-1`, "utf8");
+  for (const want of ["bug: something that worked, or should, behaves wrongly.", "chore: upkeep the user doesn't see", "1 Urgent: something is broken or blocking work now.", "2 High: hurts daily use, or blocks other issues.", "3 Medium: wanted, no hurry.", "4 Low: nice to have.", 'then a last line "Tests: "', "The work:\nsaying hello is buggy"])
+    assert.ok(prompt.includes(want), want);
+});
+
+test("every draft carries a priority and a body: Medium and the description as given when Claude gives none", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", type: "bug", priority: 9 }]);
+  const d = draft(home, bin, "saying hello is buggy").out;
+  assert.deepEqual([d.priority, d.body], [3, "saying hello is buggy"]);
 });
 
 test("a taken or badly formed track is asked for again, then numbered", (t) => {

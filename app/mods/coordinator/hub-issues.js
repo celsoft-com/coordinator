@@ -9,7 +9,7 @@ import { machineKey, openLink } from "./machine.js";
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
 
-// Claude's draft of a new issue from what it's about: { track, title, type }.
+// Claude's draft of a new issue from what it's about: { track, title, body, type, priority }.
 // Claude may be asked up to three times, a minute each at most.
 export const draftIssue = (machine, text) => coordJson(machine, ["issue", "draft", text], { timeout: 200000 });
 

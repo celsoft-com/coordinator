@@ -230,7 +230,7 @@ async function issue(args) {
     } else if (sub === "draft") {
       const d = (await import("./draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
-      print(`${d.track}\t${d.type}\t${d.title}`);
+      print(`${d.track}\t${d.type}\t${d.priority}\t${d.title}\n\n${d.body}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task", priority: priorityOf(f.priority) ?? PRIORITY }), f.json);
     else if (sub === "edit") {
       const before = issues.show(slug).repos;
