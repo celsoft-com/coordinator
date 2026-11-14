@@ -1,6 +1,6 @@
 ---
 name: plan-page
-description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan that reveals a design in order of importance, its approach, then its data model and mockups, then only what they leave unclear, revisited as planning goes back and forth, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
+description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact), sized to the change: a Short Plan for a small change (its approach, what changes where, how it is tested), else a full plan that reveals a design in order of importance, its approach, then its data model and mockups, then only what they leave unclear, revisited as planning goes back and forth, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
 ---
 
 # Plan page
@@ -16,6 +16,17 @@ importance, getting each part right before spending words on the parts after it.
 priority, not a gate: planning goes back and forth, and when details show an earlier part is wrong,
 fix that part first, then return to the details. No template fixes the sections: the work decides
 them.
+
+A **Short Plan** (the `plan` skill's Size it to the work) is the gist and two sections:
+
+1. **Changes:** one line per change, saying what changes and where (`files`, or a module named in
+   the text), its details nested under it only when they say something the line does not.
+2. **Tests:** one line per test, saying what it runs and what it proves.
+
+Nothing else goes in: no What is not working, Scope, alternatives, term rows, journey, mockups, or
+questions. A section added to it must say something real the two do not, or it is filler.
+
+A full plan is built in order of importance:
 
 1. **The approach first:** the title and gist state the approach, the working theory of how to do
    the work. It stays a theory: rewrite it whenever something learned changes it, and revise
@@ -35,7 +46,7 @@ them.
 5. **Never what the user will get:** a good design shows its own result, so a section describing
    it only repeats the design.
 
-The smallest plan is the approach and one mockup, such as for a rename or a layout change.
+The smallest full plan is the approach and one mockup, such as for a layout change.
 
 ## Rules, then exceptions
 
@@ -120,12 +131,14 @@ cannot.
 
 Read the plan top down, as the user will, and ask:
 
-1. **Stop here:** read alone, is the approach a correct picture of the work?
-2. **Order:** does the data model come before anything that leans on it, and the proof before
+1. **Size:** is it a **Short Plan** for a small change and a full one only where the work needs it,
+   with no section that is only filler?
+2. **Stop here:** read alone, is the approach a correct picture of the work?
+3. **Order:** does the data model come before anything that leans on it, and the proof before
    anything written after it?
-3. **Rules first:** does every section give its rules before its exceptions, with no table of both?
-4. **Earned:** does every section and line say something the plan does not already show?
-5. **Terms:** is every term the repo's own or defined here as new, used the same way throughout?
+4. **Rules first:** does every section give its rules before its exceptions, with no table of both?
+5. **Earned:** does every section and line say something the plan does not already show?
+6. **Terms:** is every term the repo's own or defined here as new, used the same way throughout?
 
 Fix what fails, then publish.
 
@@ -177,9 +190,10 @@ A plan is a page made of two files, published as a document (or an artifact):
 8. **Terms:** a line with `term` shows as three columns, its mark, the term, and its meaning, in
    every word capitalized (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
    that helps: `plus`/`ok`, `pencil`/`warn`, `book`/`muted`, and removed `x`/`bad`; never `sparkle` for new.
-9. **Files:** a plan says what the user gets, never which files change; a line with `files` (paths
-   beside `text`) is for the rare plan where a file is the point. Once they approve, say in chat in
-   a few lines which layers and files you expect to touch, then build.
+9. **Files:** a line's `files` (paths beside `text`) names where it changes. A **Short Plan** names
+   them on its Changes lines; a full plan says what the user gets, never which files change, and
+   uses `files` only where a file is the point. Once a full plan is approved, say in chat in a few
+   lines which layers and files you expect to touch, then build.
 10. **Diagram:** a line's `diagram` draws boxes in rows, top to bottom, with labelled arrows:
     `{ "nodes": [{ "id", "label", "note"?, "row"?, "new"?, "exception"? }], "edges": [{ "from", "to",
     "label", "exception"? }] }`. A node's row is its `row`, else one below whatever points to it;

@@ -29,9 +29,30 @@ anything is built. Never skip it, never pad it.
    version until the work lands: each publish replaces it, and only a publish after a landing adds
    the next.
 
+## Size it to the work
+
+A plan is about the changes it proposes, so its size follows theirs. Judge it from the issue before
+writing anything:
+
+1. **Short Plan:** the change touches a few files, has one clear approach, leaves the user no
+   choice to make, and changes nothing a person sees in a way worth judging. It holds the approach,
+   what changes where, and how it is tested, and nothing else: no rounds, no proof, no mockups, no
+   alternatives, no questions.
+2. **Full plan:** the change spans several areas, has UI to shape, or has a real choice for the
+   user. It is planned as the rest of this skill says.
+
+Exceptions:
+
+1. **Unsure:** start short; when a real choice or a UI to shape turns up, the plan grows into a full
+   one, and the page says so.
+2. **The user asks:** for more or less, they get it.
+
+Either size says what it intends to do and waits for approval when the leash is gated, and neither
+writes a section that would only be filler: leave it out.
+
 ## What comes first
 
-A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
+What follows is the full plan's. A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
 importance, which says what to get right first:
 
 1. **The approach:** the working theory of how to do the work, stated first and kept current as
