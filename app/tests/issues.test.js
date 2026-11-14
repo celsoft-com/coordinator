@@ -1,6 +1,7 @@
 // Issues on a hub: a track across repos, each repo a slot with its status, held once one starts,
 // closed when every slot lands (through the real landing code), or by hand.
 import { test } from "node:test";
+import { createServer } from "node:net";
 import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -372,7 +373,13 @@ test("a lead: set on one of the issue's repos, told in each slot's brief; a mess
 test("the hub's API: coord hub token makes a token (kept only as a hash), and a call with it runs a coord command; without it, or with the old one, refused", async (t) => {
   const home = scratch(t);
   makeHub(home);
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  // A port free now (the system's pick), not a random one another test's server may hold.
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
   const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
   const run = (code) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   const made = run(`const a = await import(mod + "/api.js"); console.log(JSON.stringify(a.newToken()));`);
@@ -398,6 +405,7 @@ test("the hub's API on code that's no longer coord's files answers 503 to comman
   const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
   const answer = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));
+    await Promise.all(s.map((x) => (x.listening ? null : new Promise((ok, no) => { x.once("listening", ok); x.once("error", no); }))));
     const auth = { authorization: "Bearer " + made.token };
     const r = await fetch(made.url + "/coord", { method: "POST", headers: auth, body: JSON.stringify({ args: ["issue", "ls"] }) });
     const state = await fetch(made.url + "/state", { headers: auth });
