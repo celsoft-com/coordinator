@@ -462,8 +462,15 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   const cx = fakeCx();
   const tree = new SettingsDialog(null, cx).render(theme);
   const text = textOf(tree);
-  for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "this computer", "mini", "Development folder", "Signed in: someone.", "Machines"]) assert.ok(text.includes(want), want);
-  assert.ok(find(tree, "st-hub-mini") && find(tree, "st-hub-"), "every machine is a choice for the hub");
+  for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "mini", "Development folder", "Signed in: someone.", "Machines"]) assert.ok(text.includes(want), want);
+  // Which machine is the hub is a big decision: the hub is named, and the choice shown only after Change hub.
+  assert.ok(!find(tree, "st-hub-mini") && !find(tree, "st-hub-"), "no choice of hub until Change hub");
+  const changing = new SettingsDialog(null, cx);
+  find(changing.render(theme), "st-hub-change").handlers.on_click(null, cx);
+  const choosing = changing.render(theme);
+  assert.ok(find(choosing, "st-hub-mini") && find(choosing, "st-hub-") && textOf(choosing).includes("this computer"), "every machine is a choice for the hub");
+  find(choosing, "st-hub-keep").handlers.on_click(null, cx);
+  assert.ok(!find(changing.render(theme), "st-hub-") && find(changing.render(theme), "st-hub-change"), "Keep it hides the choice again");
   assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
   // Pairing a browser for the hub's pages: a code shown here, the hub's page opened to type it.
   assert.ok(text.includes("Pair your browser once to read plans and documents on the hub."));
@@ -513,6 +520,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   };
   const cx = fakeCx();
   const view = new SettingsDialog(null, cx);
+  find(view.render(theme), "st-hub-change").handlers.on_click(null, cx);
   find(view.render(theme), "st-hub-").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(view.render(theme));
@@ -528,6 +536,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   assert.ok(calls.some(([on, a]) => on === "mini" && a.includes("hc rm coordinator")), "the old hub's server stopped");
   assert.ok(calls.some(([on, a]) => on === "mini" && a.includes(".off-")), "its folder switched off, kept");
   assert.ok(calls.some(([on, a]) => on === null && a.includes("mkdir -p")), "this computer made the hub");
+  assert.ok(!find(view.render(theme), "st-hub-") && find(view.render(theme), "st-hub-change"), "once moved, the choice is hidden again");
   assert.equal(JSON.parse(readFileSync(join(fake.appHome, "coordinator/settings.json"), "utf8")).hub, "", "the chosen hub kept on this computer");
   fake.exec = null;
 });

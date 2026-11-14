@@ -123,6 +123,7 @@ export class SettingsDialog {
       await this.saveLocal({ hub: machineKey(machine) });
       await load();
       this.pending = null;
+      this.changingHub = false;
     }, `${machineLabel(machine)} is the hub.${was ? shutDown ? ` ${machineLabel(was.machine)} is shut down; its issues and settings are kept there.` : ` ${machineLabel(was.machine)} is still running a hub.` : ""}`);
   }
 
@@ -255,8 +256,13 @@ export class SettingsDialog {
     return v_flex().w_full()
       .child(sectionHeading(t, "Hub"))
       .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and prepares the work on the machines agents run on."))
-      .child(settingRow(t, "Hub", hub ? null : "None yet: pick the machine that keeps everything.",
-        segmented(t, "st-hub", choices, this.pending ? machineKey(this.pending.machine) : hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx))))
+      // Which machine is the hub is a big decision: with one chosen, the choice is shown only after Change hub.
+      .child(hub && !this.changingHub
+        ? settingRow(t, "Hub", machineLabel(hub.machine), link(t, "st-hub-change", "Change hub", (_e, cx) => { this.changingHub = true; cx.notify(); }))
+        : settingRow(t, "Hub", hub ? "Pick the machine to move the hub to." : "None yet: pick the machine that keeps everything.",
+          h_flex().gap(12).items_center()
+            .child(segmented(t, "st-hub", choices, this.pending ? machineKey(this.pending.machine) : hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx)))
+            .when(Boolean(hub), (el) => el.child(link(t, "st-hub-keep", "Keep it", (_e, cx) => { this.changingHub = false; this.pending = null; cx.notify(); })))))
       .when(Boolean(this.pending), (el) => el.child(this.hubPrompt(t, this.pending?.machine ?? null)))
       .when(Boolean(note), (el) => el.child(div().pt(8).child(note)))
       .when(Boolean(this.runningHubs(t)), (el) => el.child(this.runningHubs(t)))
