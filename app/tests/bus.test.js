@@ -134,7 +134,7 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
     const two = await Promise.all([bus({ type: "message", body: { to: "web@fix", text: "one" } }), user(["send", "api@fix", "two"])]);
     const slow = await user(["github", "accounts", "--json"]);
     s.forEach((x) => x.close());
-    console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "prepare"])] }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "resume"])] }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.msg.code, 0, r.msg.stderr);
   assert.match(r.msg.stdout, /has no agent running|Sent to the user/);
   assert.deepEqual(r.seen.map((p) => [p.from.slot, p.to, p.message]), [["api@fix", "user", "Done."], ["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");

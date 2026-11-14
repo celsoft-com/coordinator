@@ -1,6 +1,6 @@
 // Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +97,8 @@ export function makeRepo(home, name, land = "push") {
   mkdirSync(join(checkout, ".coordinator"), { recursive: true });
   writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify({ land }));
   sh(home, "git checkout -q -b main 2>/dev/null; git add .coordinator && git commit -q -m init && git push -q -u origin main 2>/dev/null && git remote set-head origin main", checkout);
+  // As GitHub's: origin's HEAD is its default branch, so a fresh clone checks it out.
+  sh(home, `git --git-dir="${home}/remotes/${name}.git" symbolic-ref HEAD refs/heads/main`);
   if (existsSync(join(home, ".local/state/coordinator/hub"))) listRepo(home, name);
   return checkout;
 }
@@ -162,8 +164,27 @@ const fs = require("fs"), { spawnSync } = require("child_process"), path = requi
 const file = path.join(process.env.HOME, ".fake-hc.json");
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
 const a = process.argv.slice(2);
+state.terminals ??= [];
+const save = () => fs.writeFileSync(file, JSON.stringify(state));
+fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
-if (a[0] === "ls") { console.log(JSON.stringify({ terminals: [] })); process.exit(0); }
+// Terminals: listed with their labels (as hc with no command lists them), started, labelled and ended.
+if (!a.length || a[0] === "ls" || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ terminals: state.terminals })); process.exit(0); }
+if (a[0] === "run") {
+  if (a.includes("--name") && a[a.indexOf("--name") + 1] === "coordinator") { console.error("no server in tests"); process.exit(1); }
+  const at = a.indexOf("--"), opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};
+  opts.forEach((o, i) => { if (o === "--label") { const [k, ...v] = opts[i + 1].split("="); labels[k] = v.join("="); } });
+  const on = opts.includes("--on") ? opts[opts.indexOf("--on") + 1] : null;
+  state.next = (state.next ?? 0) + 1;
+  const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live" };
+  state.terminals.push(t);
+  save();
+  console.log(JSON.stringify({ address: t.address }));
+  process.exit(0);
+}
+if (a[0] === "get") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify(t)); process.exit(0); }
+if (a[0] === "kill") { state.terminals = state.terminals.filter((t) => t.address !== a[1]); save(); process.exit(0); }
+if (a[0] === "label") { const t = state.terminals.find((t) => t.address === a[1]); for (const kv of a.slice(2)) { const [k, ...v] = kv.split("="); if (t) t.labels[k] = v.join("="); } save(); process.exit(0); }
 if (a[0] === "machine" && a[1] === "add") {
   const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
   if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
@@ -191,10 +212,37 @@ console.error("unknown"); process.exit(1);
 export function hubHome(t) {
   const home = scratch(t);
   makeHub(home);
-  mkdirSync(join(home, ".test-bin"), { recursive: true });
-  writeFileSync(join(home, ".test-bin/hc"), FAKE_HC);
-  chmodSync(join(home, ".test-bin/hc"), 0o755);
+  standIns(home);
   return home;
+}
+
+// A gh that clones org/<name> from this home's bare origins (remotes/<name>.git), wherever it runs.
+const fakeGh = (home) => `#!/bin/sh
+case "$1 $2" in
+  "repo clone") name=$(basename "$3"); exec git clone -q "${home}/remotes/$name.git" "$4" ;;
+  *) exit 1 ;;
+esac
+`;
+
+// The hub's herdr-core and gh as stand-ins in this home's .test-bin (fake.bin, for a test's fake Herdr): terminals
+// kept in a file (<home>/.fake-hc.json, each call logged in <home>/hc.log), other machines as homes of their own.
+export function standIns(home) {
+  const bin = join(home, ".test-bin");
+  mkdirSync(bin, { recursive: true });
+  for (const [name, text] of [["hc", FAKE_HC], ["gh", fakeGh(home)]]) {
+    writeFileSync(join(bin, name), text);
+    chmodSync(join(bin, name), 0o755);
+  }
+  return bin;
+}
+
+// The terminals the stand-in herdr-core has (started by the hub, or put there by a test).
+export const fakeTerminals = (home) => (existsSync(join(home, ".fake-hc.json")) ? JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")).terminals ?? [] : []);
+export function putTerminal(home, t) {
+  const file = join(home, ".fake-hc.json");
+  const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
+  state.terminals = [...(state.terminals ?? []), { labels: {}, status: null, state: "live", ...t }];
+  writeFileSync(file, JSON.stringify(state));
 }
 
 

@@ -48,6 +48,8 @@ function fastForward(checkout, base) {
   return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) === null ? `git won't fast-forward it to origin/${base}` : null;
 }
 
+const expand = (p) => p.replace(/^~(?=$|\/)/, homedir());
+
 export const worktree = (slot) => join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
 const baseOf = (checkout) => (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
 
@@ -158,6 +160,44 @@ export const here = {
   },
   // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
   addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),
+  // The slot's worktree for `repo` (org/repo) on `track`, where Herdr's worktree mod puts it, made when it isn't
+  // there: a branch that exists is checked out, a new one starts from origin's default branch (fetched now), else
+  // HEAD. { folder }, or { missing } when the repo isn't cloned in the development folder here.
+  worktree({ repo, track, development }) {
+    const checkout = join(expand(development), "repos", repo);
+    const folder = worktree({ repo: repo.split("/").pop(), track });
+    if (existsSync(folder)) return { folder };
+    if (!existsSync(join(checkout, ".git"))) return { missing: true };
+    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${track}`) !== null) git(checkout, "worktree", "add", "-q", folder, track);
+    else {
+      tryGit(checkout, "fetch", "-q", "origin");
+      const base = tryGit(checkout, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") ?? "HEAD";
+      git(checkout, "worktree", "add", "-q", "--no-track", "-b", track, folder, base);
+    }
+    return { folder };
+  },
+  // What removing the slot's worktree would lose: { gone }, or its uncommitted files, commits on no remote, commits
+  // not landed (not on origin's default branch, else on no remote), its path and its repo's main checkout.
+  slotState({ name }) {
+    const path = worktree(parseSlot(name));
+    if (!existsSync(path)) return { gone: true };
+    const count = (...args) => (tryGit(path, ...args) ?? "").split("\n").filter(Boolean).length;
+    const base = tryGit(path, "rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD") ? "refs/remotes/origin/HEAD" : "--remotes";
+    return {
+      path,
+      dirty: count("--no-optional-locks", "status", "--porcelain"),
+      unpushed: count("log", "--oneline", "HEAD", "--not", "--remotes"),
+      unlanded: count("log", "--oneline", "HEAD", "--not", base),
+      main: dirname(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")),
+    };
+  },
+  // A worktree removed from its repo's main checkout (`force`: over uncommitted files), and its branch deleted when
+  // `branch` names it.
+  removeWorktree({ main, path, force = false, branch = null }) {
+    git(main, "worktree", "remove", ...(force ? ["--force"] : []), path);
+    if (branch) git(main, "branch", "-D", branch);
+    return { removed: path };
+  },
   // The repo's settings that apply there, for watching a PR (null when they can't be read).
   settings({ repo, checkout, base, mine }) {
     try {

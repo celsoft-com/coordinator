@@ -76,9 +76,9 @@ export function allowed(header) {
 const QUICK = new Set(["send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused"]);
 export const quick = (args) =>
   QUICK.has(args[0]) &&
-  !(args[0] === "issue" && args[1] === "draft") &&
+  !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
-  !(args[0] === "slot" && ["prepare", "receive"].includes(args[1])) &&
+  !(args[0] === "slot" && ["receive", "resume", "lose", "close"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&
   !(args[0] === "repos" && args[1] === "add");
 

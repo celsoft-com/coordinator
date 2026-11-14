@@ -1,6 +1,6 @@
 // The hub's throttles, one per machine agents run on, as the mod sees and serves them: the worst level and each
 // machine's, and the agents ready to come back (a closed or paused slot to resume, or a held start to run on its
-// machine), which only the app can do since it opens Herdr's tabs.
+// machine), each brought back by asking the hub, which opens its space.
 
 import { coordJson } from "./install.js";
 

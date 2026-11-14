@@ -27,7 +27,7 @@ export class CloseDialog {
     this.from = p.slug ? { slug: p.slug } : { space: p.space };
     // Ticked or not, by slot name and "issue"; what the user clicked starts ticked.
     this.ticks = new Map();
-    // What each slot's worktree holds (slots.js slotState), or { error }, by name, read once.
+    // What each slot's worktree holds (read by the hub, slots.js slotState), or { error }, by name, read once.
     this.states = {};
     this.error = null;
     this.busy = false;
@@ -51,7 +51,7 @@ export class CloseDialog {
       this.states[s.name] = null;
       cx.spawn(async (cx) => {
         try {
-          this.states[s.name] = await slotState(s.machine, placeOf(s.space));
+          this.states[s.name] = await slotState(s.name, s.machine, chosenHub()?.machine ?? null);
         } catch (e) {
           this.states[s.name] = { error: String(e?.message ?? e) };
         }

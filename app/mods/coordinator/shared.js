@@ -9,6 +9,13 @@ export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", mess
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";
 
+// The argv a slot's terminal runs: coord's own start for its agent, which works out its brief, profiles, skills and
+// first prompt from its launch file; resuming continues the worktree's latest conversation (or `session`, a Claude
+// taken on), or starts afresh.
+export function agentArgv(resume = false, session = null) {
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
+}
+
 // Run from the user's shell (machine.js) or a bare terminal (an agent's tab); in a bare one, node is looked for
 // on the PATH the user's login shell gives (where version managers such as mise put it).
 export const SHIM = `#!/bin/sh

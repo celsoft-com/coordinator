@@ -196,6 +196,8 @@ case "$1" in
     t8) printf '{"address":"t8","pid":999999}' ;;
     *) echo '{"error":{"message":"no terminal"}}' >&2; exit 1 ;;
   esac ;;
+  "") printf '{"terminals":[{"address":"t7","labels":{"herdr.space":"sp1"},"status":"idle"}]}' ;;
+  run) printf '%s\\n' "$*" >> "${home}/hc.log"; printf '{"address":"t9"}' ;;
   *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
 esac
 `);
@@ -203,12 +205,15 @@ esac
   assert.match(coord(home, ["session", "t8", "--slot", "demo@t4"]).err, /t8 isn't running Claude/);
   assert.match(coord(home, ["session", "t9", "--slot", "demo@t4"]).err, /t9 isn't a terminal here/);
   assert.match(coord(home, ["session", "t7", "--slot", "demo@nope"]).err, /demo@nope has no worktree here/);
-  const r = coord(home, ["adopt", "t7", "--slot", "demo@t4", "--repo", "org/demo", "--on", "m"]);
+  const r = coord(home, ["adopt", "t7", "--slot", "demo@t4", "--on", "m"]);
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(JSON.parse(r.out), { slot: "demo@t4", machine: "m", session: "abc-123", folder: demo });
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t4/launch.json"), "utf8"));
   assert.equal(launch.token.length, 64, "prepared as any start, with a token of its own");
-  assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@track> --repo <org\/repo> --on <machine>/);
+  assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@track> --on <machine>/);
+  const log = readFileSync(join(home, "hc.log"), "utf8");
+  assert.match(log, /^run .*--label herdr\.space=sp1 .*-- sh -c .*--session abc-123$/m, "a new tab in its space, carrying the session on");
+  assert.match(log, /^kill t7$/m, "the old terminal ended");
   // coord agent carries that session on, with everything an agent gets.
   const args = node(home, `
     const { launchArgs } = await import(mod + "/launch.js");

@@ -9,7 +9,7 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 
 ## How it fits together
 
-1. **The mod** is the user's view, in the Herdr app on any computer. It holds nothing but its own settings: it reaches the hub through the hub's API and opens every slot's space in Herdr.
+1. **The mod** is the user's view, in the Herdr app on any computer. It holds nothing but its own settings: it reaches the hub through the hub's API, asks it for every piece of work, and draws what the hub's State says; the hub opens every slot's space in Herdr.
 2. **The hub** is one machine the user chooses in Settings, Hub. It holds everything (issues, messages, slot records, documents, profiles, repos, skills, the user's GitHub accounts) and its server (`coord serve`) runs everything: the API, landings and the PRs they open, the throttle, and giving the user's accounts to machines.
 3. **Machines** are where agents run: those the user switches on in Settings, Hub, Machines, the hub's own computer listed like any other. The hub reaches each through its own herdr-core (with the hub's SSH key) and keeps `coord` there current. A machine has no server: the hub runs `coord` there for each piece of local work (`coord step <name>`: a landing's git work, pushing a branch, a work PR, a worktree's secrets; `coord stats` for the throttle; `coord slot receive` for a launch file).
 4. **Agents** each work in one slot (`repo@track`), on the machine the user picked. Each has one MCP server, the Port, with one tool, `send(type, body)`, beside the user's own MCP servers; every type is a request the hub answers as that slot alone, known by the agent's own token. The hub delivers messages to agents through herdr-core (`hc send`).

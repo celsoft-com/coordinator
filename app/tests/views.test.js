@@ -338,18 +338,16 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
-  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --repo org/coordinator --on mini")), "the slot named, since herdr-core's folder is where the terminal started");
-  const [opened, closed] = fake.runs.slice(-2);
-  assert.deepEqual([opened[0], opened[1].folder, opened[1].argv.slice(-2), closed[0]], ["tab.new", "/Users/u/.herdr/worktrees/coordinator/herdr-mod", ["--session", "s1"], "tab.close"], "its conversation carried on as the slot's agent in its worktree, its old tab closed");
+  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --on mini")), "the slot named, since herdr-core's folder is where the terminal started");
+  assert.ok(!fake.runs.some(([n]) => n === "tab.new" || n === "tab.close"), "the hub opens its tab and closes the old one, never the mod");
   // A Coordinator agent, restarted from its Slot view: its conversation carried on as the slot's agent, the same way.
   fake.terminals = [{ address: "mini/t2", labels: { ...LABELS, "coord.slot": "coordinator@herdr-mod" }, argv: COORD_START, cwd: "/Users/u" }];
   assert.ok(!find(view.render(theme), "slot-adopt"), "no Take it on for Coordinator's own agent");
-  const before = fake.runs.length;
+  const before = calls.length;
   find(view.render(theme), "slot-restart").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
-  const [reopened, reclosed] = fake.runs.slice(before);
-  assert.deepEqual([reopened[0], reopened[1].argv.slice(-2), reclosed[0]], ["tab.new", ["--session", "s1"], "tab.close"], "Restart carries its conversation on as the slot's agent");
+  assert.ok(calls.slice(before).some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --on mini")), "Restart carries its conversation on as the slot's agent, by the hub");
   // An error belongs to the slot it happened on: moving to another slot clears it.
   view.error = "t2 isn't a terminal here.";
   fake.spaces = [...fake.spaces, { ...fake.spaces[0], id: "other", folder: "/Users/u/.herdr/worktrees/api/fix", name: "fix" }];
@@ -496,9 +494,8 @@ test("Issues: a slot started whose agent isn't running is stopped, and Start bri
   assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
   find(tree, "iv-start").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some(([, a]) => a.includes("slot prepare demo@t7") && a.includes("--on box")), view.error?.message ?? "prepared on box");
-  const [name, args] = fake.runs.at(-1);
-  assert.deepEqual([name, args.machine, args.argv.at(-1)], ["space.new", "box", "--resume"], "its space opened on box, carrying its last conversation on");
+  assert.ok(calls.some(([, a]) => a.includes("issue start t7 --on box --repos demo")), view.error?.message ?? "started by the hub on box");
+  assert.ok(!fake.runs.some(([n]) => n === "space.new"), "the hub opens its space, never the mod");
   fake.spaces = [{ id: "sb", machine: "box", folder: "/u/.herdr/worktrees/demo/t7", tabs: [] }];
   fake.agents = [{ address: "box/t1", space: "sb", pane: "p1", status: "working" }];
   const running = view.render(theme);
@@ -895,10 +892,12 @@ async function closePrompt(from, { spaces = [SPACE], held = {} } = {}) {
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("--porcelain")) {
-      const [dirty, unpushed, unlanded] = held[args.find((x) => x.startsWith("/Users/u/.herdr/"))] ?? [0, 0, 0];
-      return { code: 0, stdout: `dirty\t${dirty}\nunpushed\t${unpushed}\nunlanded\t${unlanded}\nmain\t/m\n`, stderr: "" };
+    const lose = / slot lose (\S+)@(\S+)/.exec(a);
+    if (lose) {
+      const [dirty, unpushed, unlanded] = held[`/Users/u/.herdr/worktrees/${lose[1]}/${lose[2]}`] ?? [0, 0, 0];
+      return { code: 0, stdout: JSON.stringify({ dirty, unpushed, unlanded, main: "/m" }), stderr: "" };
     }
+    if (a.includes(" slot close ")) return { code: 0, stdout: "{}", stderr: "" };
     return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: [], slots: [] }), stderr: "" };
   };
   const cx = fakeCx();
@@ -910,7 +909,8 @@ async function closePrompt(from, { spaces = [SPACE], held = {} } = {}) {
   };
   return { dialog, calls, click, text: () => textOf(dialog.render(theme)), has: (id) => Boolean(find(dialog.render(theme), id)) };
 }
-const removed = (calls) => calls.filter((c) => c.includes("worktree remove")).map((c) => c.match(/\/Users\/u\/\.herdr\/worktrees\/(\S+)/)[1]);
+// The slots the hub was asked to close (its space's terminals ended, its worktree removed), as repo/track.
+const removed = (calls) => calls.filter((c) => c.includes(" slot close ")).map((c) => c.match(/ slot close (\S+)@(\S+)/).slice(1).join("/"));
 const issueClosed = (calls) => calls.some((c) => c.includes("issue close herdr-mod"));
 
 test("closing a slot that is its issue's last open slot offers the issue, unticked, and says what work it hasn't landed", async () => {
@@ -923,8 +923,9 @@ test("closing a slot that is its issue's last open slot offers the issue, untick
   await p.click("cl-issue");
   await p.click("cl-close");
   assert.deepEqual(removed(p.calls), ["coordinator/herdr-mod"]);
-  assert.ok(p.calls.findIndex((c) => c.includes("worktree remove")) < p.calls.findIndex((c) => c.includes("issue close herdr-mod")), "the slot first, then the issue");
-  assert.ok(fake.runs.some(([n, a]) => n === "space.close" && a.id === "sp1"));
+  assert.ok(p.calls.findIndex((c) => c.includes(" slot close ")) < p.calls.findIndex((c) => c.includes("issue close herdr-mod")), "the slot first, then the issue");
+  assert.ok(p.calls.some((c) => c.includes("slot close coordinator@herdr-mod --on mini --shown") && c.includes('"dirty":2')), "closed by the hub, over what it showed");
+  assert.ok(!fake.runs.some(([n]) => n === "space.close"), "the mod closes no space itself");
   assert.equal(fake.notes.at(-1).title, "Closed coordinator@herdr-mod, issue herdr-mod");
 });
 
@@ -960,7 +961,6 @@ test("closing an issue lists its open slots, unticked, each with its machine and
   await p.click("cl-close");
   assert.ok(issueClosed(p.calls));
   assert.deepEqual(removed(p.calls), []);
-  assert.ok(!fake.runs.some(([n]) => n === "space.close"), "no space closed");
   // One slot ticked too: that slot closes, then the issue; the other stays.
   useIssues([issue]);
   fake.runs = [];
@@ -969,7 +969,7 @@ test("closing an issue lists its open slots, unticked, each with its machine and
   await p.click("cl-close");
   assert.deepEqual(removed(p.calls), ["api/herdr-mod"]);
   assert.ok(issueClosed(p.calls));
-  assert.deepEqual(fake.runs.filter(([n]) => n === "space.close").map(([, a]) => a.id), ["sp2"]);
+  assert.ok(p.calls.some((c) => c.includes("slot close api@herdr-mod --on box")));
 });
 
 test("the Close Prompt leaves out what doesn't apply, and closes nothing with nothing ticked", async () => {
@@ -1366,6 +1366,8 @@ test("Start an agent on a repo: its issue made for the track, titled by its firs
     const a = args.join(" ");
     calls.push({ a, input: opts?.input });
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    // No machine runs agents in this test: the hub refuses the start.
+    if (a.includes(" issue start ")) return { code: 2, stdout: "", stderr: "No machine runs agents yet: switch one on in Settings, Hub, Machines." };
     return { code: 0, stdout: JSON.stringify({ slug: "fix-login", title: "Fix the login page.", state: "open", repos: ["demo"], slots: [] }), stderr: "" };
   };
   const cx = fakeCx();
@@ -1379,7 +1381,10 @@ test("Start an agent on a repo: its issue made for the track, titled by its firs
   find(dialog.render(theme), "sd-go").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.a.includes("issue new fix-login Fix the login page. --body Fix the login page.\nIt 500s on a bad password. --repos demo")), "its issue, titled by the task's first line");
-  // No machine runs agents in this test: the start is refused, said in the dialog, which stays open.
+  // The hub asked to start it, the task as input, never an argument; its refusal said in the dialog, which stays open.
+  const start = calls.find((c) => c.a.includes(" issue start fix-login"));
+  assert.ok(start && start.a.includes("--repos demo --task") && !start.a.includes("500s"), calls.map((c) => c.a).join("\n"));
+  assert.equal(start.input, "Fix the login page.\nIt 500s on a bad password.");
   assert.match(dialog.error, /No machine runs agents yet/);
 });
 

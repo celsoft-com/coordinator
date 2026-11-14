@@ -1,5 +1,5 @@
 // Closing a slot or an issue, and offering the other: what the Close Prompt lists for either, and closing what the
-// user ticked. Closing a slot is removing it (slots.js: its space closed, its worktree deleted, its branch kept);
+// user ticked. Closing a slot is the hub removing it (its space's terminals ended, its worktree deleted, its branch kept);
 // closing an issue is the hub's.
 
 import { spaces, panes } from "herdr";
@@ -46,7 +46,7 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
 export async function closeTicked(hubMachine, choices, ticked, states) {
   const closed = [];
   for (const s of choices.slots.filter((s) => ticked.has(s.name))) {
-    await removeSlot(s.machine, s.space, states[s.name]);
+    await removeSlot(s.name, s.machine, states[s.name], hubMachine);
     closed.push(s.name);
   }
   if (choices.issue && ticked.has("issue")) {

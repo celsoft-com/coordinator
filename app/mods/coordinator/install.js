@@ -15,7 +15,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js", "turns.js", "state.js", "schema.js", "log.js", "hub-log.js", "imports.js", "draft.js", "hub-settings.js", "derive.js", "hub-run.js", "repo-own.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js", "turns.js", "state.js", "schema.js", "log.js", "hub-log.js", "imports.js", "draft.js", "hub-settings.js", "derive.js", "hub-run.js", "repo-own.js", "work.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
@@ -135,13 +135,6 @@ export async function keepCurrent(machine) {
   await installCoord(machine);
   const r = await coord(machine, ["status"]);
   if (r.code !== 0) throw new Error(`coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
-}
-
-// The argv Herdr runs in a slot's tab: coord's own start for its agent, which works out its brief, profiles,
-// skills and first prompt on the hub; resuming continues the worktree's latest conversation (or `session`, a
-// Claude taken on), or starts afresh.
-export function agentArgv(resume = false, session = null) {
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
 }
 
 // Whether an agent's terminal is Coordinator's, with everything an agent gets: its own start labelled it with its

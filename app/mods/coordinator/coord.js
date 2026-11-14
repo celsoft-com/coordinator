@@ -150,12 +150,16 @@ function me() {
 }
 
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
+// What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its machine has its
+// launch file), and how its agent reaches the hub.
+const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), hub: (await import("./api.js")).reach() });
+
 function flags(args) {
   const out = { rest: [] };
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -240,6 +244,13 @@ async function issue(args) {
         for (const gone of before.filter((r) => !i.repos.includes(r) && r !== i.lead))
           await attempt("send", { from: { name: "the user" }, to: `${i.lead}@${slug}`, about: slug, message: `${gone}@${slug} is off ${slug} now: it no longer follows you.${handlersFor(`${i.lead}@${slug}`, "follower_removed")}` });
       printIssue(i, f.json);
+    }
+    else if (sub === "start") {
+      // An agent in each of its repos' slots (--repos, else all) on the machine picked (--on, else the preset), each
+      // space opened in the user's Herdr by the hub; --task: the user's first task, on stdin.
+      const work = await import("./work.js");
+      const said = await work.startIssue(slug, { on: f.on || null, task: f.task ? io().input().trim() : "", repos: split(f.repos), admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
+      print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
@@ -668,21 +679,14 @@ else if (command === "send") {
   }
 } else if (command === "adopt") {
   // On the hub: a Claude started in a slot's space outside Coordinator (terminal <address> on machine --on), taken
-  // on. The hub prepares the slot there as for any start and answers the Claude session to carry on, which the mod
-  // brings back in the slot's space as its agent, with everything an agent started here gets.
+  // on: the hub prepares the slot there as for any start, opens the same conversation as its agent in a new tab of
+  // that space, and ends the old terminal.
   const f = flags(args);
   const address = f.rest[0];
-  if (!address || !f.slot || !f.repo || !f.on) fail("coord adopt <address> --slot <repo@track> --repo <org/repo> --on <machine>", 2);
-  if (!parseSlot(f.slot)) fail(`${f.slot} isn't a slot (repo@track).`, 2);
+  if (!address || !f.slot || !f.on) fail("coord adopt <address> --slot <repo@track> --on <machine>", 2);
   try {
-    const machines = await import("./machines.js");
-    const { session, folder } = JSON.parse(machines.coordOn(f.on, ["session", address, "--slot", f.slot], 60));
-    const start = await import("./start.js");
-    const api = await import("./api.js");
-    const first = (await attempt("peek", { slot: f.slot })) ?? "";
-    start.prepare({ slot: f.slot, full: f.repo, on: f.on, first, hub: api.reach() });
-    if (first) await attempt("take", { slot: f.slot });
-    print(JSON.stringify({ slot: f.slot, machine: f.on, session, folder }));
+    const work = await import("./work.js");
+    print(JSON.stringify(await work.adopt(address, f.slot, f.on, { kept: await kept() })));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
@@ -758,27 +762,28 @@ else if (command === "send") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
   print(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
-} else if (command === "slot" && (args[0] === "prepare" || args[0] === "receive")) {
-  // prepare (on the hub): a slot's start handed to the machine the user picked. receive (on that machine): its
-  // launch file kept, read from stdin.
+} else if (command === "slot" && args[0] === "receive") {
+  // On a slot's machine: its launch file, prepared by the hub, kept; read from stdin.
   const start = await import("./start.js");
-  const f = flags(args.slice(1));
-  const slot = f.rest[0];
+  const slot = flags(args.slice(1)).rest[0];
   if (!slot) fail(USAGE, 2);
   try {
-    if (args[0] === "receive") print(JSON.stringify(start.receive(STATE, slot, io().input())));
-    else {
-      if (!f.repo || !f.on) fail("coord slot prepare <slot> --repo <org/repo> --on <machine>", 2);
-      const api = await import("./api.js");
-      // The messages kept for it go in its launch file, and stop being kept only once the machine has that; with
-      // --task, the user's first task for it (on stdin) goes before them.
-      const kept = (await attempt("peek", { slot })) ?? "";
-      const task = f.task ? io().input().trim() : "";
-      const first = [task && `Your first task, from the user:\n\n${task}`, kept].filter(Boolean).join("\n\n");
-      const r = start.prepare({ slot, full: f.repo, on: f.on, first, task, hub: api.reach() });
-      if (kept) await attempt("take", { slot });
-      print(JSON.stringify(r, null, 2));
-    }
+    print(JSON.stringify(start.receive(STATE, slot, io().input())));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "slot" && ["resume", "lose", "close"].includes(args[0])) {
+  // On the hub: a slot's agent resumed on its machine; what closing it would lose; or the slot closed (its space's
+  // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON).
+  const work = await import("./work.js");
+  const f = flags(args.slice(1));
+  const slot = f.rest[0];
+  if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@track>`, 2);
+  try {
+    if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
+    else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
+    else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

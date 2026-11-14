@@ -1,7 +1,7 @@
 // A slot's start, prepared by the hub for the machine the user picked: everything the hub alone knows (the user's
 // profiles and settings for the repo, who leads its issue, the messages kept for it, the repo's secrets, an agent
-// token of its own) handed to that machine as one launch file, which `coord agent` there runs. The hub never
-// starts the agent: only the user's Herdr app makes spaces, so the mod opens the slot's there.
+// token of its own) handed to that machine as one launch file, which `coord agent` there runs in the terminal the
+// hub then opens in the slot's space (work.js).
 // Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { createHash, randomBytes } from "node:crypto";
