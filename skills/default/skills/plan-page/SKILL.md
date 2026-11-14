@@ -1,6 +1,6 @@
 ---
 name: plan-page
-description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact), sized to the change: a Short Plan for a small change (its approach, what changes where, how it is tested), else a full plan that reveals a design in order of importance, its approach, then its data model and mockups, then only what they leave unclear, revisited as planning goes back and forth, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
+description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact), sized to what the user needs to see to approve the change: what it will do and how it is tested, plus only the parts their approval rests on (a concern such as security, a data model, mockups, a real choice), revealed in order of importance, revisited as planning goes back and forth, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
 ---
 
 # Plan page
@@ -17,44 +17,36 @@ priority, not a gate: planning goes back and forth, and when details show an ear
 fix that part first, then return to the details. No template fixes the sections: the work decides
 them.
 
-A **Short Plan** (the `plan` skill's Size it to the work) is the gist and at least two sections:
-
-1. **Changes:** one line per change, saying what changes and where (`files`, or a module named in
-   the text), its details nested under it only when they say something the line does not.
-2. **Tests:** one line per test, saying what it runs and what it proves.
-
-That is its floor, not its fence. Think the work through as for any plan, and give each concern it
-raises that the user needs to judge a section of its own, named for it (Security, Data loss,
-Migration, Compatibility, Performance): what could go wrong, how the change prevents it, and which
-test proves that. A concern is never filler, however small the change, but it must be real: harm
-this change could cause, whose prevention the user would weigh. A limit of a test, or a risk the
-change does not add, is not one. What the change itself says (a definition, a prompt's text) is
-nested under its Changes line, not a section of its own.
-
-Leave out what would only be filler: What is not working, Scope, alternatives, term rows, journey,
-mockups, and questions, unless the work needs one.
-
-A full plan is built in order of importance:
+Every part is there because the user's approval rests on it (the `plan` skill's What goes in), in
+order of importance:
 
 1. **The approach first:** the title and gist state the approach, the working theory of how to do
    the work. It stays a theory: rewrite it whenever something learned changes it, and revise
    what rests on it to match.
-2. **Then what is not working:** today's behavior, each line saying what it costs or breaks. Leave
-   it out when the approach already makes it plain.
-3. **Then the proof:** the data model, the mockups, or both, whichever the work needs. They are
+2. **Then what is not working:** today's behavior, each line saying what it costs or breaks, only
+   when the approach does not already make it plain.
+3. **Then the proof,** when the work has one: the data model, the mockups, or both. They are
    authoritative: every other part stays inside the boundaries they set, and when something does not
    work inside them, change them rather than writing an exception around them. When the work
    changes the data model, it comes first, since everything else rests on it. Get these right before the
    details, and revisit them whenever the details show they are wrong.
-4. **Then only what is still unclear:** a behavior the data model and mockups do not make plain.
-   No section after the proof is required; stopping at the mockups is right when they say it all.
-   When the work changes the data model or the UI, the first page holds only the approach and the
-   proof (the `plan` skill's round one); this part is written in round two, as questions are
-   settled one at a time.
-5. **Never what the user will get:** a good design shows its own result, so a section describing
+4. **Then what changes and how it is known done:** one line per change, saying what changes and
+   where when that helps the user judge it, its details nested only when they say something the
+   line does not; one line per test, saying what it runs and what it proves. What the change
+   itself says (a definition, a prompt's text) nests under its line.
+5. **Then each concern,** a section named for it (Security, Data loss, Migration): what could go
+   wrong, how the change prevents it, and which test proves that. A concern is real harm this
+   change could cause, whose prevention the user would weigh; a test's limit, or a risk the change
+   does not add, is not one.
+6. **Then only what is still unclear:** a behavior the parts above do not make plain. When the
+   plan has a round one (the `plan` skill's), its first page holds only the approach and the proof;
+   the rest is written in round two, as questions are settled one at a time.
+7. **Never what the user will get:** a good design shows its own result, so a section describing
    it only repeats the design.
 
-The smallest full plan is the approach and one mockup, such as for a layout change.
+Most plans need only a few of these. A section the user would approve just as well without is
+filler, whatever the size of the work: What is not working, Scope, alternatives, term rows, a
+journey, edge cases and file lists each earn a place only by changing what the user would approve.
 
 ## Rules, then exceptions
 
@@ -131,7 +123,7 @@ cannot.
 
 1. **Journey:** when the work moves between places (Web Page, an agent's session, GitHub) or
    branches; a short sequence in one place reads better as labelled lines, one per step.
-2. **Mockups and screenshots:** whenever the work changes something a person sees (see Mockups).
+2. **Mockups and screenshots:** whenever the work changes what a person sees in a way their approval rests on (see Mockups).
 3. **Nesting:** when a line has parts, options, cases, fields, or a folder's contents.
 4. **Term rows:** when several new ideas are best taught side by side.
 
@@ -139,8 +131,8 @@ cannot.
 
 Read the plan top down, as the user will, and ask:
 
-1. **Size:** is it a **Short Plan** for a small change and a full one only where the work needs it,
-   with no section that is only filler, and does it detail every concern the work raises?
+1. **Approval:** part by part and line by line, would the user decide differently without it? Cut
+   what would not. Is every concern the work raises detailed?
 2. **Stop here:** read alone, is the approach a correct picture of the work?
 3. **Order:** does the data model come before anything that leans on it, and the proof before
    anything written after it?
@@ -198,10 +190,8 @@ A plan is a page made of two files, published as a document (or an artifact):
 8. **Terms:** a line with `term` shows as three columns, its mark, the term, and its meaning, in
    every word capitalized (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
    that helps: `plus`/`ok`, `pencil`/`warn`, `book`/`muted`, and removed `x`/`bad`; never `sparkle` for new.
-9. **Files:** a line's `files` (paths beside `text`) names where it changes. A **Short Plan** names
-   them on its Changes lines; a full plan says what the user gets, never which files change, and
-   uses `files` only where a file is the point. Once a full plan is approved, say in chat in a few
-   lines which layers and files you expect to touch, then build.
+9. **Files:** a line's `files` (paths beside `text`) names where it changes, used where that
+   helps the user judge the line, never as a list for its own sake.
 10. **Diagram:** a line's `diagram` draws boxes in rows, top to bottom, with labelled arrows:
     `{ "nodes": [{ "id", "label", "note"?, "row"?, "new"?, "exception"? }], "edges": [{ "from", "to",
     "label", "exception"? }] }`. A node's row is its `row`, else one below whatever points to it;
@@ -239,7 +229,7 @@ in order, each a card in its place's lane.
 
 ## Mockups
 
-Any plan whose work changes something a person sees shows the change as a live mockup: the repo's
+Any plan whose work changes what a person sees, in a way the user would judge, shows the change as a live mockup: the repo's
 real UI, run on mock data, built into one HTML file the plan page frames, so the user clicks through
 what they approve instead of reading about it.
 

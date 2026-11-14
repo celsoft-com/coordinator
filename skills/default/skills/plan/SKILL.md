@@ -29,31 +29,31 @@ anything is built. Never skip it, never pad it.
    version until the work lands: each publish replaces it, and only a publish after a landing adds
    the next.
 
-## Size it to the work
+## What goes in
 
-A plan is about the changes it proposes, so its size follows theirs. Judge it from the issue before
-writing anything:
+A plan is sized by one question: what does the user need to see to approve this change? It holds
+exactly that, however big or small the work, and nothing that would not change their answer. No
+template and no size decides it; you do, from the issue and the code.
 
-1. **Short Plan:** the change touches a few files, has one clear approach, leaves the user no
-   choice to make, and changes nothing a person sees in a way worth judging. It holds the approach,
-   what changes where, how it is tested, and a section for each concern the work raises that the
-   user needs to judge (security, data loss, a migration, compatibility, performance), reasoned
-   out as in any plan. It skips the full plan's rounds, proof, mockups, alternatives and questions.
-2. **Full plan:** the change spans several areas, has UI to shape, or has a real choice for the
-   user. It is planned as the rest of this skill says.
+1. **Always:** what the change will do, and how it will be known done (its tests).
+2. **When it bears on approval:** each thing that could make the user approve, refuse, or redirect
+   the work gets a part of its own: a real concern (security, data loss, a migration,
+   compatibility, performance), a data model change, UI they should see, a real choice, or where
+   a change lands when that would surprise them.
+3. **As long as the judgment needs:** a big change with one real question is a small plan; a small
+   change with a security concern details that concern as fully as any plan would.
 
 Exceptions:
 
-1. **Unsure:** start short; when a real choice or a UI to shape turns up, the plan grows into a full
-   one, and the page says so.
+1. **Unsure whether a part bears on approval:** ask whether the user would decide differently
+   without it; if not, leave it out.
 2. **The user asks:** for more or less, they get it.
 
-Either size says what it intends to do and waits for approval when the leash is gated, and neither
-writes a section that would only be filler: leave it out.
+Every plan says what it intends to do and waits for approval when the leash is gated.
 
 ## What comes first
 
-What follows is the full plan's. A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
+A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
 importance, which says what to get right first:
 
 1. **The approach:** the working theory of how to do the work, stated first and kept current as
@@ -65,7 +65,8 @@ importance, which says what to get right first:
 3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
    they change.
 
-Work that changes the data model or the UI is planned in two rounds:
+Work whose data model or mockups must be settled before the rest can be judged is planned in two
+rounds:
 
 1. **Round one, the proof:** publish only the approach plus the data model, the mockups, or both,
    and nothing else. Tell the user it is ready to look at, with no approval prompt, and revise and
@@ -75,8 +76,8 @@ Work that changes the data model or the UI is planned in two rounds:
    the whole plan; when a detail shows the data model or a mockup is wrong, change it first and say
    so.
 
-Work that changes neither, such as most bugs and features with a set implementation, skips round
-one: its plan is written whole.
+Any other work, such as most bugs and features with a set implementation, skips round one: its
+plan is written whole.
 
 Approval is asked once, to build, when the plan holds what the work needs and every question in it
 is settled; never ask to pass a part or a round, and never build with a question still open.
