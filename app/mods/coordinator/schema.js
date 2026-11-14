@@ -96,7 +96,7 @@ export const DATA = [
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
-  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary", "landings.*.during.**",
+  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**",
   "stuck.*.checkout", "stuck.*.base", "stuck.*.why", "stuck.*.since",
   "throttle.machines.*.level", "throttle.machines.*.streak.**", "throttle.machines.*.below.**", "throttle.machines.*.last.**", "throttle.machines.*.lastReturn.**",
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",

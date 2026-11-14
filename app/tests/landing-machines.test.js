@@ -129,6 +129,22 @@ test("off the hub, coord does its local work and never starts a server; an agent
   assert.ok(!/^run /m.test(log), "no server started");
 });
 
+test("a landing PR opened on the hub keeps its summary while watched, for the history once it merges", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo", "pr");
+  const demo = startSlot(home, "demo", "t12");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  env(home);
+  writeFileSync(join(home, ".test-bin/gh"), `#!/bin/sh\ncase "$*" in "pr create"*) echo https://github.com/o/demo/pull/12 ;; *) exit 1 ;; esac\n`);
+  chmodSync(join(home, ".test-bin/gh"), 0o755);
+  const r = coord(home, ["land", "--summary", "Does it", "--title", "Do it"], demo);
+  assert.equal(r.code, 0, r.err);
+  const kept = node(home, `const { logStore } = await import(mod + "/land.js"); console.log(JSON.stringify(logStore().get().landings));`)["demo@t12"];
+  assert.equal(kept.url, "https://github.com/o/demo/pull/12");
+  assert.deepEqual(kept.summary, { title: "Do it", summary: "Does it", built: null, challenges: null });
+});
+
 test("coord land lands in a process of its own, never the hub's server, and the watcher settles PRs the same way; the store they share keeps every change", async (t) => {
   const home = scratch(t);
   makeHub(home);
