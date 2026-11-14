@@ -3,11 +3,11 @@
 // knows by its hash (hub/browsers.json), so neither travels in a URL or sits in a process list. Run by Node on the
 // hub, never loaded by the mod.
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { HUB } from "./issues.js";
-import { files } from "./docs.js";
+import { HUB, show } from "./issues.js";
+import { files, list } from "./docs.js";
 
 const CODE_MS = 10 * 60 * 1000;
 const COOKIE = "coord_browser";
@@ -58,16 +58,31 @@ export const cookie = (secret) => `${COOKIE}=${secret}; HttpOnly; SameSite=Stric
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".woff2": "font/woff2" };
 
-// A document's file for /docs/<slug>/<name>/[v<n>/]<path>: { redirect } to add the folder's slash, { file, type },
-// or null when there's no such file. Never anything outside the version's folder.
+// A document's files are read by a key of its own, for one version, never by the cookie: its page runs sandboxed in
+// an origin of its own, which sends no cookie. The key is an HMAC of a secret this server holds in memory alone, so
+// a restart only means opening the page again.
+const SECRET = randomBytes(32);
+export const docKey = (slug, name, n) => createHmac("sha256", SECRET).update(`${slug}/${name}/${n}`).digest("hex");
+const filesUrl = (slug, name, n) => `/doc-files/${docKey(slug, name, n)}/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/v${n}/`;
+
+// Every file served by key is sandboxed by its header, however it's opened (in the hub's page, or alone in a tab).
+export const SANDBOX = "sandbox allow-scripts allow-popups allow-forms allow-downloads";
+
+// A document's file for /doc-files/<key>/<slug>/<name>/v<n>/<path>: { file, type }, or null when the key isn't that
+// version's or there's no such file. Never anything outside the version's folder.
 export function docFile(path) {
-  const m = /^\/docs\/([^/]+)\/([^/]+)(\/(?:v(\d+)\/)?(.*))?$/.exec(decodeURIComponent(path.split("?")[0]));
+  let m;
+  try {
+    m = /^\/doc-files\/([0-9a-f]{64})\/([^/]+)\/([^/]+)\/v(\d+)\/(.*)$/.exec(decodeURIComponent(path.split("?")[0]));
+  } catch {
+    return null;
+  }
   if (!m) return null;
-  const [, slug, name, rest, version, file] = m;
-  if (rest === undefined) return { redirect: `/docs/${slug}/${name}/` };
+  const [, key, slug, name, n, file] = m;
+  if (!same(key, docKey(slug, name, Number(n)))) return null;
   let v;
   try {
-    v = files(slug, name, version ? Number(version) : undefined);
+    v = files(slug, name, Number(n));
   } catch {
     return null;
   }
@@ -76,6 +91,59 @@ export function docFile(path) {
   if (full !== root && !full.startsWith(root + sep)) return null;
   if (!existsSync(full) || statSync(full).isDirectory()) return null;
   return { file: full, type: TYPES[extname(full).toLowerCase()] ?? "application/octet-stream" };
+}
+
+// What /docs/<slug>/<name>/[v<n>/] is to a paired browser: { redirect } to add the folder's slash, { html } the hub's
+// page around that version (the newest without v<n>), or null when there's no such document or path. Nothing
+// deeper: the cookie never serves a document's own files.
+export function docPage(path) {
+  let m;
+  try {
+    m = /^\/docs\/([^/]+)\/([^/]+)(\/(?:v(\d+)\/)?)?$/.exec(decodeURIComponent(path.split("?")[0]));
+  } catch {
+    return null;
+  }
+  if (!m) return null;
+  const [, slug, name, rest, version] = m;
+  if (rest === undefined) return { redirect: `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/` };
+  let doc, issue;
+  try {
+    issue = show(slug);
+    doc = list(slug).find((d) => d.name === name);
+  } catch {
+    return null;
+  }
+  const newest = doc?.versions.at(-1);
+  const shown = version ? doc?.versions.find((v) => v.n === Number(version)) : newest;
+  if (!shown) return null;
+  const plan = (issue.plans ?? []).find((p) => p.doc && p.target === name);
+  const base = `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/`;
+  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, newer: base };
+  return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar }) };
+}
+
+// The plan an approve route names (/docs/<slug>/<name>/approve): { slug, name, plan } (its name), or null.
+export function planOf(path) {
+  let m;
+  try {
+    m = /^\/docs\/([^/]+)\/([^/]+)\/approve$/.exec(decodeURIComponent(path.split("?")[0]));
+  } catch {
+    return null;
+  }
+  if (!m) return null;
+  const [, slug, name] = m;
+  try {
+    const plan = (show(slug).plans ?? []).find((p) => p.doc && p.target === name);
+    return plan ? { slug, name, plan: plan.name } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Where a document's versions stand now, for an approve that was refused: { newest, approved }.
+export function standing(slug, name) {
+  const plan = (show(slug).plans ?? []).find((p) => p.doc && p.target === name);
+  return { newest: list(slug).find((d) => d.name === name)?.versions.at(-1)?.n ?? null, approved: plan?.approved ?? null };
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -90,31 +158,31 @@ button{margin-top:12px;font:inherit;padding:8px 14px;border-radius:6px;border:0;
 ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>' : ""}
 <form method="post" action="/pair"><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"><input type="hidden" name="back" value="${esc(back)}"><button>Pair</button></form></main></body></html>`;
 
-// A document's page in a paired browser: the hub's own frame around it. The document runs sandboxed in its own
-// origin (its files read by a key of its own), so nothing it runs can reach the user's cookie or this page; the
-// frame alone carries a plan's Approve bar. bar: null for a document that isn't a plan, else { plan, version (on
-// screen), newest, approved ({ version } or null), approve (the URL to POST), newer (the newest's URL) }.
+// The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
+// it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
+// { plan (its name), version and at (the version on screen and when it was published), newest (its number),
+// approved ({ version } or null), approve (the URL to POST), newer (the newest's page) }.
 export function shell({ title, frame, bar }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}">
 <span class="name">${esc(bar.plan)}</span>
-<span class="waiting">Waits for your approval.</span><button class="waiting" id="approve">Approve version ${bar.version}</button>
+${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
 <span class="approved badge">Approved · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
-<span class="replaced">Version <b id="newest">${bar.newest}</b> has replaced the version ${bar.version} on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open version <b id="newest-link">${bar.newest}</b></a>
+<span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
 <span class="failed" id="failed"></span>
 </header>
-<script>
+${state !== "waiting" ? "" : `<script>
 const bar = document.getElementById("bar"), btn = document.getElementById("approve");
 btn.onclick = async () => {
-  btn.disabled = true; btn.textContent = "Approving…";
-  const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version} }) }).catch(() => null);
+  btn.disabled = true; btn.textContent = "Approving…"; document.getElementById("failed").textContent = "";
+  const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)} }) }).catch(() => null);
   const a = r && await r.json().catch(() => null);
-  if (r?.ok) { document.getElementById("approved-v").textContent = a.version; bar.dataset.state = "approved"; return; }
-  if (r?.status === 409 && a?.newest) { for (const id of ["newest", "newest-link"]) document.getElementById(id).textContent = a.newest; bar.dataset.state = "replaced"; return; }
+  if (r?.ok || (r?.status === 409 && a?.approved)) { document.getElementById("approved-v").textContent = (a.approved ?? a).version ?? ${bar.version}; bar.dataset.state = "approved"; return; }
+  if (r?.status === 409 && a?.newest) { document.getElementById("newest").textContent = a.newest; bar.dataset.state = "replaced"; return; }
   document.getElementById("failed").textContent = a?.error ?? "The hub didn't answer. Try again.";
   btn.disabled = false; btn.textContent = "Approve version ${bar.version}";
 };
-</script>`;
+</script>`}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <style>html,body{margin:0;height:100%;background:#16181d;color:#e6e6e6;font:14px/1.4 -apple-system,system-ui,sans-serif}
@@ -123,6 +191,6 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 1
 header .name{font-weight:600}header>*{display:none}header .name,header .failed{display:inline}
 header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
 button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
-a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}.replaced{color:#e0b45c}a.replaced{color:#7aa7ff}.failed{color:#ff7a7a}</style></head>
-<body>${strip}<iframe src="${esc(frame)}" sandbox="allow-scripts allow-popups allow-forms allow-downloads" title="${esc(title)}"></iframe></body></html>`;
+a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}span.replaced{color:#e0b45c}.failed{color:#ff7a7a}</style></head>
+<body>${strip}<iframe src="${esc(frame)}" sandbox="${SANDBOX.replace(/^sandbox /, "")}" title="${esc(title)}"></iframe></body></html>`;
 }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from "./helpers.js";
 
 function hubWithIssue(t) {
@@ -119,13 +120,17 @@ test("the hub serves an issue's documents live to a browser paired once with a c
     const ok = await post(code.toLowerCase(), "/docs/fix-login/plan/");
     const again = await post(code, "/docs/fix-login/plan/");
     const cookie = ok.cookie.split(";")[0];
+    const index = await get("/docs/fix-login/plan/", cookie);
+    const frame = /<iframe src="([^"]+)"/.exec(index.body)[1];
     const out = {
-      minutes, unpaired, wrong, ok, again,
-      index: await get("/docs/fix-login/plan/", cookie),
-      json: await get("/docs/fix-login/plan/plan.json", cookie),
-      css: await get("/docs/fix-login/plan/v1/css/a.css", cookie),
+      minutes, unpaired, wrong, ok, again, index, frame,
+      inner: await get(frame),
+      json: await get(frame + "plan.json"),
+      css: await get(frame + "css/a.css"),
+      byCookie: await get("/docs/fix-login/plan/plan.json", cookie),
+      htmlByCookie: await get("/docs/fix-login/plan/v1/index.html", cookie),
       bare: await get("/docs/fix-login/plan", cookie),
-      escape: await get("/docs/fix-login/plan/" + "..%2F".repeat(9) + "secret.txt", cookie),
+      escape: await get(frame + "..%2F".repeat(9) + "secret.txt"),
       landing: await get("/docs/", cookie),
       forged: await get("/docs/fix-login/plan/", "coord_browser=" + "0".repeat(64)),
       offsite: await post(newCode().code, "https://elsewhere.example/"),
@@ -144,9 +149,13 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   assert.equal(r.ok.location, "/docs/fix-login/plan/", "back to the page it came from");
   assert.match(r.ok.cookie, /^coord_browser=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\//);
   assert.equal(r.again.status, 401, "a code works once");
-  assert.deepEqual([r.index.status, r.index.body], [200, "<p>the plan</p>"]);
+  assert.equal(r.index.status, 200);
+  assert.ok(!r.index.body.includes("the plan"), "the hub's page, never the document's own HTML");
+  assert.match(r.frame, /^\/doc-files\/[0-9a-f]{64}\/fix-login\/plan\/v1\/$/);
+  assert.deepEqual([r.inner.status, r.inner.body], [200, "<p>the plan</p>"], "the document in its frame, by its key");
   assert.deepEqual([r.json.type, r.json.body], ["application/json", '{"a":1}']);
-  assert.deepEqual([r.css.status, r.css.body], [200, "p{}"], "a version by number");
+  assert.deepEqual([r.css.status, r.css.body], [200, "p{}"]);
+  assert.deepEqual([r.byCookie.status, r.htmlByCookie.status], [404, 404], "the cookie never serves a document's own files");
   assert.deepEqual([r.bare.status, r.bare.location], [301, "/docs/fix-login/plan/"]);
   assert.equal(r.escape.status, 404, "nothing outside the document");
   assert.equal(r.landing.status, 200);
@@ -155,4 +164,98 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   assert.equal(r.expired, null, "a code over 10 minutes old is refused");
   const kept = readFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), "utf8");
   assert.ok(!kept.includes(r.ok.cookie.split(";")[0].split("=")[1]), "the hub keeps only the cookie's hash");
+});
+
+test("a plan is approved from its page as Herdr approves it, for the version on screen alone, from a paired browser on the hub's own page alone", async (t) => {
+  const home = hubWithIssue(t);
+  coord(home, ["issue", "new", "fix-twin", "Fix login too", "--repos", "demo"]);
+  for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", page(home, "plan.html", "<p>the plan</p>"), "--name", "plan", "--issue", slug]);
+  json(home, ["doc", "publish", page(home, "notes.html", "<p>notes</p>"), "--name", "notes", "--issue", "fix-login"]);
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = node(home, `
+    const a = await import(mod + "/api.js"); const made = a.newToken();
+    const { runHere } = await import(mod + "/coord.js");
+    const sent = [];
+    const methods = { send: async (p) => { sent.push(p); return {}; } };
+    const s = a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
+    const { newCode, pair } = await import(mod + "/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const origin = made.url;
+    const get = (path, c = cookie) => fetch(made.url + path, { headers: { cookie: c } }).then(async (r) => ({ status: r.status, csp: r.headers.get("content-security-policy"), body: await r.text() }));
+    const seenOn = (html) => ({ version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] });
+    const approve = (seen, { c = cookie, o = origin, type = "application/json", slug = "fix-login" } = {}) => fetch(made.url + "/docs/" + slug + "/plan/approve", { method: "POST", headers: { cookie: c, origin: o, "content-type": type }, body: JSON.stringify(seen) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const plan = async (slug) => JSON.parse((await runHere(["issue", slug, "--json"], { methods })).stdout).plans[0];
+    const out = {};
+    out.waiting = await get("/docs/fix-login/plan/");
+    out.notes = await get("/docs/fix-login/notes/");
+    const seen = seenOn(out.waiting.body);
+    out.refused = {
+      none: await approve(seen, { c: "" }),
+      forged: await approve(seen, { c: "coord_browser=" + "0".repeat(64) }),
+      elsewhere: await approve(seen, { o: "https://elsewhere.example" }),
+      frame: await approve(seen, { o: "null" }),
+      form: await approve(seen, { type: "text/plain" }),
+    };
+    out.unapproved = await plan("fix-login");
+    // Republished in place: the same number, a newer page.
+    await new Promise((d) => setTimeout(d, 5));
+    out.republished = await runHere(["doc", "publish", ${JSON.stringify(join(home, "plan.html"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
+    out.inPlace = await approve(seen);
+    out.stillWaiting = await plan("fix-login");
+    out.fresh = await get("/docs/fix-login/plan/");
+    out.ok = await approve(seenOn(out.fresh.body));
+    out.again = await approve(seenOn(out.fresh.body));
+    out.approved = await get("/docs/fix-login/plan/");
+    out.page = { plan: await plan("fix-login"), sent: sent.splice(0) };
+    await runHere(["plan", "approve", "Plan", "--issue", "fix-twin", "--json"], { methods });
+    out.herdr = { plan: await plan("fix-twin"), sent: sent.splice(0) };
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+  assert.match(r.waiting.body, /<button class="waiting" id="approve">Approve version 1<\/button>/);
+  assert.equal(r.waiting.csp, "frame-ancestors 'none'", "no other site frames the hub's page");
+  assert.match(r.waiting.body, /<iframe src="\/doc-files\/[0-9a-f]{64}\/fix-login\/plan\/v1\/" sandbox="allow-scripts allow-popups allow-forms allow-downloads"/);
+  assert.ok(!r.notes.body.includes('id="bar"'), "a document that isn't a plan has no bar");
+  assert.deepEqual(Object.fromEntries(Object.entries(r.refused).map(([k, v]) => [k, v.status])), { none: 401, forged: 401, elsewhere: 403, frame: 403, form: 415 });
+  assert.equal(r.unapproved.approved, null, "nothing refused approved it");
+  assert.equal(r.republished.code, 0, r.republished.stderr);
+  assert.equal(r.inPlace.status, 409, "a version republished in place isn't the one on screen");
+  assert.deepEqual([r.inPlace.body.newest, r.inPlace.body.approved], [1, null]);
+  assert.equal(r.stillWaiting.approved, null);
+  assert.deepEqual([r.ok.status, r.ok.body], [200, { version: 1 }]);
+  assert.equal(r.again.status, 409, "approved already");
+  assert.equal(r.again.body.approved.version, 1);
+  assert.match(r.approved.body, /data-state="approved"/);
+  assert.ok(!r.approved.body.includes('id="approve"'), "an approved plan's page has no Approve button");
+  const same = (x) => ({ plan: { ...x.plan, approved: { ...x.plan.approved, at: "-" }, at: "-", by: x.plan.by.replace(/@.*/, "") }, sent: x.sent.map((m) => ({ ...m, to: m.to.replace(/@.*/, ""), about: "-", message: m.message.replace(/fix-\w+/g, "-") })) });
+  assert.equal(r.page.sent.length, 1, "the slot is told to build");
+  assert.match(r.page.sent[0].message, /Your plan "Plan" on fix-login is approved \(version 1\): build it\./);
+  assert.deepEqual(same(r.page), same(r.herdr), "the same record and message as Herdr's Approve");
+});
+
+test("a plan's page for a version a later one replaced says so instead of approving it, and its approve is refused", async (t) => {
+  const home = hubWithIssue(t);
+  json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--name", "plan", "--issue", "fix-login"]);
+  json(home, ["plan", "plan", "--issue", "fix-login", "--name", "Plan"]);
+  node(home, `const r = await import(mod + "/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
+  await new Promise((d) => setTimeout(d, 1100));
+  assert.equal(json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--name", "plan", "--issue", "fix-login"]).version, 2);
+  const r = node(home, `
+    const { docPage } = await import(mod + "/pages.js");
+    const old = docPage("/docs/fix-login/plan/v1/").html;
+    console.log(JSON.stringify({ old }));`);
+  assert.match(r.old, /data-state="replaced"/);
+  assert.match(r.old, /A newer version, <b id="newest">2<\/b>, has replaced the one on screen\./);
+  assert.ok(!r.old.includes('id="approve"'), "no Approve for a replaced version");
+  const v1 = json(home, ["doc", "ls", "--issue", "fix-login"])[0].versions[0];
+  const refused = coord(home, ["plan", "approve", "Plan", "--issue", "fix-login", "--version", "1", "--at", v1.at]);
+  assert.equal(refused.code, 4);
+  assert.match(refused.err, /Version 1 of Plan was replaced by version 2/);
+  assert.equal(json(home, ["issue", "fix-login"]).plans[0].approved, null);
 });

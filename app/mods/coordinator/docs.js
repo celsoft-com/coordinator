@@ -20,7 +20,7 @@ const now = () => new Date().toISOString();
 // A document's record, as the hub's State keeps it.
 function readDoc(slug, name) {
   const d = hubLog().state().docs?.[slug]?.[name];
-  return d ? { name, ...d } : null;
+  return d ? { ...d, name } : null;
 }
 
 function size(path) {
@@ -101,14 +101,22 @@ export function recordPlan({ slug, target, name = "Plan", by }) {
   return setPlans(slug, plans);
 }
 
-// The user approves a plan (by its target or name): recorded with the version it was given to.
-export function approvePlan({ slug, plan }) {
+// The user approves a plan (by its target or name): recorded with the version it was given to. Given the version
+// they read (seen: { n, at }, its number and when it was published), refused when that isn't still the newest, a
+// publish replacing it in place included, or when the plan is approved already.
+export const approvePlan = (args) => hubLog().locked(() => approvePlan_(args));
+function approvePlan_({ slug, plan, seen }) {
   const issue = show(slug);
   const plans = [...(issue.plans ?? [])];
   const at = plans.findIndex((p) => p.target === plan || p.name === plan);
   if (at < 0) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);
   const p = plans[at];
-  const version = p.doc ? readDoc(slug, p.target)?.versions.at(-1)?.n ?? null : null;
+  const newest = p.doc ? readDoc(slug, p.target)?.versions.at(-1) ?? null : null;
+  const version = newest?.n ?? null;
+  if (seen) {
+    if (p.approved) throw new Refusal(`${p.name} on ${slug} is approved already${p.approved.version ? ` (version ${p.approved.version})` : ""}.`, 4);
+    if (!newest || newest.n !== seen.n || newest.at !== seen.at) throw new Refusal(`Version ${seen.n} of ${p.name} was replaced${newest ? ` by version ${newest.n}, published ${newest.at}` : ""}: read it first.`, 4);
+  }
   plans[at] = { ...p, approved: { at: now(), version } };
   const saved = setPlans(slug, plans);
   return { issue: saved, plan: plans[at], tell: approvalFor(saved, plans[at]) };

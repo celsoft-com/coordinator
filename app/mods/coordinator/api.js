@@ -103,19 +103,63 @@ export function runCoord(args, input, env = {}) {
   });
 }
 
-// A document's file to a paired browser; the pairing page to any other, which comes back here once paired.
+// The hub's page around a document to a paired browser; the pairing page to any other, which comes back here once
+// paired. No other site may frame it.
 function page(req, res) {
   const html = (status, body, headers = {}) => {
-    res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...headers });
+    res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "frame-ancestors 'none'", ...headers });
     res.end(body);
   };
   if (!pages.paired(req.headers.cookie)) return html(401, pages.pairPage(req.url));
   if (req.url === "/docs/") return html(200, "<!doctype html><meta charset=utf-8><title>Paired</title><p style=\"font:15px system-ui\">This browser is paired with the hub. Open a plan or document from Coordinator.</p>");
+  const p = pages.docPage(req.url);
+  if (!p) return html(404, "<!doctype html><p>No such document.</p>");
+  if (p.redirect) return html(301, "", { location: p.redirect });
+  html(200, p.html);
+}
+
+// A document's file by its key, sandboxed by its header however it's opened.
+function docFile(req, res) {
   const f = pages.docFile(req.url);
-  if (!f) return html(404, "<!doctype html><p>No such document.</p>");
-  if (f.redirect) return html(301, "", { location: f.redirect });
-  res.writeHead(200, { "content-type": f.type, "cache-control": "no-store" });
+  if (!f) {
+    res.writeHead(404, { "content-type": "text/plain", "cache-control": "no-store" });
+    return res.end("No such file.");
+  }
+  res.writeHead(200, { "content-type": f.type, "cache-control": "no-store", "content-security-policy": pages.SANDBOX });
   res.end(readFileSync(f.file));
+}
+
+// Approve from a plan's page: a paired browser, from the hub's own page (its Origin; a document's sandboxed frame
+// sends none of its own), sending JSON with the version on screen. Runs Herdr's own `plan approve` as the user,
+// refused (409, with where the plan stands) once that version was replaced or the plan approved.
+function approveFromPage(req, res, methods) {
+  const reply = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+  if (!pages.paired(req.headers.cookie)) return reply(401, { error: "Pair this browser with the hub first." });
+  if (req.headers.origin !== `http://${req.headers.host}`) return reply(403, { error: "Only the hub's own page approves." });
+  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return reply(415, { error: "Send JSON." });
+  let body = "";
+  req.on("data", (c) => {
+    body += c;
+    if (body.length > 4096) req.destroy();
+  });
+  req.on("end", async () => {
+    let seen;
+    try {
+      seen = JSON.parse(body);
+    } catch {
+      return reply(400, { error: "Not JSON." });
+    }
+    if (!Number.isInteger(seen?.version) || typeof seen.at !== "string") return reply(400, { error: "Give the version on screen and when it was published." });
+    const p = pages.planOf(req.url);
+    if (!p) return reply(404, { error: "No such plan." });
+    const r = await answer(["plan", "approve", p.plan, "--issue", p.slug, "--version", String(seen.version), "--at", seen.at, "--json"], undefined, null, methods);
+    if (r.code === 0) return reply(200, { version: JSON.parse(r.stdout).approved.version });
+    if (r.code === 4) return reply(409, { error: r.stderr.trim(), ...pages.standing(p.slug, p.name) });
+    reply(500, { error: r.stderr.trim() || "The hub couldn't approve it." });
+  });
 }
 
 // The pairing form: the code used up, the browser's cookie set, and back to the page it came from (a document's
@@ -166,6 +210,11 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
     };
     // The user's browser: documents for a paired one, the pairing page for any other.
     if (req.method === "GET" && req.url.startsWith("/docs/")) return page(req, res);
+    if (req.method === "GET" && req.url.startsWith("/doc-files/")) return docFile(req, res);
+    if (req.method === "POST" && /^\/docs\/[^/]+\/[^/]+\/approve$/.test(req.url)) {
+      if (stale()) return;
+      return approveFromPage(req, res, methods());
+    }
     if (req.method === "POST" && req.url === "/pair") return pairing(req, res);
     // The hub's State for the user's mod, and the Events after a number (waiting up to 25 seconds for one): the
     // mod keeps its own copy from them. Events gone from the log answer null: load State again.
