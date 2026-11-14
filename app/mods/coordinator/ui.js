@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
-import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter } from "./ui-controls.js";
 import { ROW } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -189,6 +189,25 @@ export const decision = (t, id, { title, lines = [], about: what, buttons = [] }
     .children(lines.map((l) => words(t, l)))
     .when(Boolean(what), (el) => el.child(words(t, what, { tone: "dim" })))
     .child(h_flex().gap(8).pt(4).children(buttons.filter(Boolean)));
+
+// One of a machine's resources: its name, a meter of how much is used with the throttle's lower and upper limits
+// marked on it, and what's left, in one line.
+export const statRow = (t, id, { name, used, value, marks = [], tone }) =>
+  h_flex().id(id).w_full().h(18).gap(8).items_center()
+    .child(words(t, name, { size: "meta", tone: "dim", width: 52, truncate: true }))
+    .child(meter(t, used, { marks, tone }))
+    .child(words(t, value, { size: "meta", tone: "muted", width: 100, truncate: true }));
+
+// A machine and its resources, as a compact card: its name, how it stands (a badge), a word on the right, then a
+// line per resource.
+export const machineCard = (t, id, { name, badge: b, detail, rows }) =>
+  surface(v_flex().id(id).w_full().min_w(0).gap(4).px(10).py(8), t, "card")
+    .child(h_flex().w_full().gap(8).items_center().pb(2)
+      .child(words(t, name, { size: "body", weight: "medium", truncate: true }))
+      .when(Boolean(b), (el) => el.child(b))
+      .child(div().flex_1())
+      .when(Boolean(detail), (el) => el.child(words(t, detail, { size: "meta", tone: "dim", fixed: true }))))
+    .children(rows);
 
 // A box of words and actions inside a view (a question about a setting, a code to paste): `tone` card or info.
 export const panel = (t, id, children, { tone = "card" } = {}) => surface(v_flex().id(id).w_full().min_w(0).p(12).gap(8), t, tone).children(children.filter(Boolean));

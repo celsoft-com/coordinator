@@ -12,6 +12,7 @@ import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
 import { SlotView } from "./slot-view.js";
 import { ReposView } from "./repos-view.js";
+import { MachinesView } from "./machines-view.js";
 import { RemoveDialog } from "./remove-dialog.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { CheckDialog } from "./check-view.js";
@@ -20,7 +21,7 @@ import { StartDialog } from "./start-dialog.js";
 
 const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, remove: RemoveDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog };
-const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, "issues-button": PanelButtons };
+const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {
   init(_props, cx) {

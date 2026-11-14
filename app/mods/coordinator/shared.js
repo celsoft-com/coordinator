@@ -86,3 +86,7 @@ export function parseJson(text) {
     return null;
   }
 }
+
+// The throttle's limits, as shares of a machine's memory: soft holds new starts and closes idle agents, hard asks
+// working ones to stop. Memory available at or below, or swap in use at or above, crosses one.
+export const THROTTLE_LIMITS = { on: true, soft: { available: 0.15, swap: 0.5 }, hard: { available: 0.05, swap: 0.75 } };

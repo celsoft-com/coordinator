@@ -8,9 +8,9 @@
 import { execFileSync } from "node:child_process";
 import { freemem, totalmem } from "node:os";
 import { readFileSync } from "node:fs";
-import { LABEL } from "./shared.js";
+import { LABEL, THROTTLE_LIMITS } from "./shared.js";
 
-export const DEFAULTS = { on: true, soft: { available: 0.15, swap: 0.5 }, hard: { available: 0.05, swap: 0.75 } };
+export const DEFAULTS = THROTTLE_LIMITS;
 const RISE = 2; // samples in a row past a mark before the level rises
 const FALL_MS = 60_000; // below it this long before it falls
 export const PACE_MS = 30_000; // between actions

@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER } from "./ui-scale.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
 
@@ -141,6 +141,13 @@ export function badge(t, label, tone, { id, tooltip } = {}) {
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .child(label);
 }
+
+// A meter: how much of something is used (0 to 1) as a thin bar in a tone, with a mark at each limit (0 to 1).
+const percent = (x) => `${Math.round(Math.min(1, Math.max(0, x)) * 1000) / 10}%`;
+export const meter = (t, used, { marks = [], tone = "accent" } = {}) =>
+  div().relative().flex_1().min_w(0).h(METER.h).rounded(METER.h / 2).bg(t.border)
+    .child(div().h_full().rounded(METER.h / 2).w(percent(used)).bg(t[tone] ?? t.accent))
+    .children(marks.map((m, n) => div().absolute().top(-METER.mark).h(METER.h + 2 * METER.mark).w(n === 0 ? 1 : 2).left(percent(m)).bg(n === 0 ? t.ansi3 : t.blocked)));
 
 // A dot: a status as a small circle, filled or a ring.
 export const dot = (t, tone, { ring = false } = {}) =>

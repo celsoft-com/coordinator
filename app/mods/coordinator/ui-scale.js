@@ -40,3 +40,6 @@ export const FADE = 0.88;
 
 // Text colors by name, from the theme: what each tone means.
 export const TONES = ["foreground", "muted", "dim", "blocked", "accent", "done", "working"];
+
+// A meter's bar: its height, and how far a limit's mark stands out above and below it.
+export const METER = { h: 4, mark: 3 };
