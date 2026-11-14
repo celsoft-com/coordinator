@@ -62,16 +62,18 @@ happened, under the names things had then. Declare them as data. They aren't tak
 ## Removing what has things outside State: decide first
 
 Worktrees, branches and tokens on machines aren't State, so the schema can't take them, and they can't simply go. A
-removal that would leave them behind reads them first and asks (`removal.js`): refused while an agent runs there,
-otherwise each one listed with what removing it would lose, and the user removes them (branches kept), leaves them,
-or cancels. Then the Event. A new removal of this kind adds a scope to `removal.js`'s `whatsTied`, never its own
-reading.
+removal that would leave them behind has the hub read them first and asks (`work.js` `tied`, which the mod's
+`removal.js` asks for): refused while an agent runs there, otherwise each one listed with what removing it would lose,
+and the user removes them (branches kept), leaves them, or cancels. Then the hub does as decided, refusing a worktree
+that now holds more than it showed, and appends the Event. A new removal of this kind adds a scope to `work.js`'s
+`tied`, never its own reading.
 
-## Data the mod keeps beside State
+## What's read from machines
 
-What the mod reads from machines (worktrees, a machine's checks) is kept by the thing it belongs to (by machine, in
-shared state) and joined with State when drawn (`worktrees.js` `looseWorktrees` joins with the machines agents run on),
-so what State no longer has disappears from every view at once. Never filter it in one view.
+Only the hub reads machines. What it reads (each machine's worktrees, its setup check) goes into State by the thing it
+belongs to (`worktrees.<machine>`, observed references to the machine and repo), appended only when it changed, so
+switching a machine off or taking a repo off the list takes it out by the schema, and every view follows at once. The
+mod keeps nothing read from a machine beside State.
 
 ## Testing
 

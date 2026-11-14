@@ -50,6 +50,7 @@ export const REFERENCES = [
   { at: "throttle.machines.*.away.[].start.on", to: "machine", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "skillsStatus.*.@", to: "machine", observed: true },
   { at: "given.@", to: "machine", observed: true },
+  { at: "worktrees.@", to: "machine", observed: true },
   // Repos (the hub's list).
   { at: "issues.*.repos.[]", to: "repo" },
   { at: "issues.*.lead", to: "issueRepo" },
@@ -58,6 +59,7 @@ export const REFERENCES = [
   { at: "repoSettings.@", to: "repoAny" },
   { at: "repoOwn.@", to: "repoFull", observed: true },
   { at: "landings.*.repo", to: "repo", remove: "landings.*" },
+  { at: "worktrees.*.[].repo", to: "repoFull", remove: "worktrees.*.[]", observed: true },
   { at: "throttle.machines.*.away.[].start.repos.[]", to: "repo", remove: "throttle.machines.*.away.[]", observed: true },
   // Issues.
   { at: "issues.*.blocked_by.[]", to: "issue" },
@@ -102,6 +104,7 @@ export const DATA = [
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",
   "throttle.machines.*.ready.[].**",
   "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
+  "worktrees.*.[].path", "worktrees.*.[].branch",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
 ];
 

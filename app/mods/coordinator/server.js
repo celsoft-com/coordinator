@@ -298,6 +298,10 @@ export function serve(path) {
   const readRepos = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readRepos, REPOS_MS);
   setTimeout(readRepos, 5_000).unref?.();
+  // The worktrees of the hub's repos on every machine agents run on, read into State the same way.
+  const readWorktrees = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  setInterval(readWorktrees, REPOS_MS);
+  setTimeout(readWorktrees, 10_000).unref?.();
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {

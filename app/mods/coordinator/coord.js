@@ -159,7 +159,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -588,6 +588,18 @@ else if (command === "send") {
       print(JSON.stringify({ recorded }));
       throw new Exit(0);
     }
+    // tied: what taking a repo off the list would reach on the machines; rm --decided: taken off as the user decided
+    // on that (its slots' spaces closed, its worktrees removed with --remove-worktrees).
+    if (sub === "tied") {
+      const work = await import("./work.js");
+      print(JSON.stringify(work.tied({ repo: (repos.byName(name) ?? name).split("/").pop() })));
+      throw new Exit(0);
+    }
+    if (sub === "rm" && f.decided !== undefined) {
+      const work = await import("./work.js");
+      print(JSON.stringify(work.removeRepo(repos.byName(name) ?? name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) })));
+      throw new Exit(0);
+    }
     const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
     if (sub === "add") (await import("./repo-own.js")).recordOwn([r.repo]);
     print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
@@ -618,9 +630,37 @@ else if (command === "send") {
         r = { ...r, github: { error: e.message } };
       }
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
+    else if (sub === "tied") r = name ? (await import("./work.js")).tied({ machine: name }) : fail(USAGE, 2);
+    // rm --decided: as the user decided on what tied said (its slots' spaces closed, its worktrees removed with
+    // --remove-worktrees, the hub's key taken off it).
+    else if (sub === "rm" && f.decided !== undefined) r = (await import("./work.js")).removeMachine(name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) });
     else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
     else r = { machines: machines.list() };
     print(JSON.stringify(r, null, f.json ? 2 : 0));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "worktrees") {
+  // On the hub: the worktrees of its repos on each machine agents run on (or the one named), read into State.
+  const f = flags(args);
+  if (f.rest[0] === "read") print(JSON.stringify((await import("./work.js")).readWorktrees(f.rest[1] ?? null)));
+  else fail(USAGE, 2);
+} else if (command === "worktree") {
+  // On the hub: one worktree on machine --on taken on as a slot, deleted (over what --shown said it would lose, its
+  // branch too unless --keep-branch), its state, or what a folder there is.
+  const work = await import("./work.js");
+  const f = flags(args);
+  const [sub, path] = f.rest;
+  if (f.on === undefined || !path) fail(`coord worktree ${sub ?? "take|delete|state|what"} <path> --on <machine>`, 2);
+  try {
+    let r;
+    if (sub === "take") r = work.take(f.on, path);
+    else if (sub === "delete") r = work.deleteWorktree(f.on, path, f.shown ? JSON.parse(f.shown) : {}, { keepBranch: Boolean(f["keep-branch"]) });
+    else if (sub === "state") r = work.worktreeState(f.on, path);
+    else if (sub === "what") r = work.whatIs(f.on, path);
+    else fail(USAGE, 2);
+    print(JSON.stringify(r));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

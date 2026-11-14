@@ -3,7 +3,7 @@
 // slot, from the panel); and deleting a worktree with no space. Each says what it will do before the button.
 
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme, notify, run, spaces, agents, settings as appSettings } from "herdr";
+import { closeOverlay, openOverlay, props, theme, notify, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { trackError } from "./shared.js";
 import { agentMachines, presetMachine, startIssue, placeOf } from "./slots.js";
@@ -109,11 +109,10 @@ export class StartDialog {
     return takeOnRefusal(w);
   }
 
-  // The worktree taken on: a space on it closed first (it moves), then it becomes its repo's slot.
+  // The worktree taken on by the hub: a space on it closed first (it moves), then it becomes its repo's slot.
   async adopt() {
     if (this.refusal) throw new Error(this.refusal);
-    if (this.space) run("space.close", { id: this.space.id, confirmed: true });
-    const slot = await takeOn(this.hub?.machine ?? null, this.worktree, hubState()?.issues ?? {});
+    const slot = await takeOn(this.hub?.machine ?? null, this.worktree);
     return `${slot} taken on: Resume starts its agent.`;
   }
 

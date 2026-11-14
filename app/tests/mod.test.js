@@ -410,8 +410,8 @@ test("a hub whose server isn't answering is waited for: coord's status run there
   }
 });
 
-test("machines the user switched on are brought under the hub: the hub's key added there, its host keys given to the hub; one switched off is released", async () => {
-  const { bringUnder, release } = await import(join(MOD, "hub-machines.js"));
+test("machines the user switched on are brought under the hub: the hub's key added there, its host keys given to the hub", async () => {
+  const { bringUnder } = await import(join(MOD, "hub-machines.js"));
   const real = globalThis.fetch;
   fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }, { name: "media", layout: "ready" }];
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: API("hub") } } };
@@ -447,10 +447,6 @@ test("machines the user switched on are brought under the hub: the hub's key add
     assert.ok(onBox.some(([m, a]) => m === "box" && a.includes("authorized_keys") && a.includes("ssh-ed25519 AAAAhub coordinator-hub@hub")), "the hub's key added on the machine");
     assert.ok(!onBox.some(([m]) => m === "hub" || m === "far" || m === "media"), "the hub, machines out of reach, and machines not switched on are left alone");
     assert.deepEqual(calls.find(([c]) => c.startsWith("machine add")), ["machine add box u@box", "ssh-ed25519 AAAAhost root@box\n"]);
-    onBox.length = 0;
-    await release("hub", "box");
-    assert.ok(calls.some(([c]) => c === "machine rm box --json"), "the hub forgets it");
-    assert.ok(onBox.some(([m, a]) => m === "box" && a.includes("grep -vxF") && a.includes("ssh-ed25519 AAAAhub coordinator-hub@hub")), "its key line removed there");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
@@ -527,55 +523,6 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   gone = false;
   assert.equal(hs.hubState().seen["x@fix"], "4", "Events gone from the log: State loaded again");
   assert.ok(changes >= 4);
-});
-
-test("worktrees with no space: found on the machines, taken on as a slot (moved into place, its issue made, its space opened), or deleted with what it would lose said first", async (t) => {
-  // Its real path, as git reports it (the system's temp folder is behind a link on macOS).
-  const home = realpathSync(scratch(t));
-  fake.homes = { m: home };
-  const checkout = makeRepo(home, "demo");
-  agentHub(home);
-  fake.appHome = join(MOD, "../..");
-  machine.forgetPath("m");
-  const wt = await import(join(MOD, "worktrees.js"));
-  const git = (args, cwd = checkout) => execFileSync("git", args, { cwd, env: env(home), encoding: "utf8" });
-  git(["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")]);
-  git(["worktree", "add", "-q", "-b", "open-one", join(home, ".herdr/worktrees/demo/open-one")]);
-  git(["worktree", "add", "-q", "-b", "Bad_Name", join(home, "elsewhere/bad")]);
-  git(["worktree", "add", "-q", "--detach", join(home, "elsewhere/detached")]);
-  fake.spaces = [{ id: "sp-open", machine: "m", folder: join(home, ".herdr/worktrees/demo/open-one") }];
-  fake.exec = null;
-  const hub = { machine: "hub", machines: ["m"], development: "~/Development" };
-  await wt.readWorktrees(hub);
-  const loose = wt.looseWorktrees(hub, ["org/demo"]);
-  assert.deepEqual(loose.map((w) => [w.repo, w.path.replace(home, "~"), w.branch]).sort(), [["org/demo", "~/elsewhere/bad", "Bad_Name"], ["org/demo", "~/elsewhere/detached", null], ["org/demo", "~/elsewhere/spike", "spike"]], "every worktree but the main checkout and one open as a space");
-  assert.deepEqual(wt.looseWorktrees(hub, ["org/other"]), [], "only the hub's repos");
-  assert.deepEqual(wt.looseWorktrees({ ...hub, machines: [] }, ["org/demo"]), [], "a machine switched off takes its worktrees with it");
-  assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
-  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Its branch Bad_Name can't be a track/);
-  fake.runs = [];
-  const spike = loose.find((w) => w.branch === "spike");
-  assert.equal(await wt.takeOn("m", spike, {}), "demo@spike");
-  assert.ok(existsSync(join(home, ".herdr/worktrees/demo/spike/.git")) && !existsSync(join(home, "elsewhere/spike")), "moved into the slot's place");
-  assert.deepEqual(fake.runs.at(-1), ["space.new", { folder: join(home, ".herdr/worktrees/demo/spike"), machine: "m" }], "its space, with no agent");
-  assert.deepEqual(JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "spike", "--json"], { env: env(home), encoding: "utf8" })).repos, ["demo"], "its issue, made for the track");
-  const bad = loose.find((w) => w.branch === "Bad_Name");
-  writeFileSync(join(bad.path, "notes.txt"), "unsaved");
-  const state = await wt.worktreeState(bad);
-  assert.deepEqual([state.dirty, state.unpushed], [1, 0]);
-  await wt.deleteWorktree(bad, state);
-  assert.ok(!existsSync(bad.path), "the worktree gone");
-  assert.equal(git(["branch", "--list", "Bad_Name"]).trim(), "", "and its branch");
-  // Removed when its machine is switched off: its branch kept in the repo there; found by ~, as a slot's is.
-  git(["worktree", "add", "-q", "-b", "keep-me", join(home, ".herdr/worktrees/demo/keep-me")]);
-  const kept = await wt.worktreeState({ machine: "m", path: "~/.herdr/worktrees/demo/keep-me" });
-  assert.equal(kept.path, join(home, ".herdr/worktrees/demo/keep-me"));
-  await wt.deleteWorktree({ machine: "m", path: "~/.herdr/worktrees/demo/keep-me" }, kept, { branch: false });
-  assert.ok(!existsSync(kept.path) && git(["branch", "--list", "keep-me"]).trim(), "the worktree gone, its branch kept");
-  assert.deepEqual(await wt.whatIs("m", checkout), { machine: "m", repo: "org/demo", path: checkout, branch: "main", main: true }, "a main checkout says so");
-  assert.equal((await wt.whatIs("m", join(home, ".herdr/worktrees/demo/spike"))).branch, "spike");
-  assert.equal(await wt.whatIs("m", home), null, "not a git repo");
-  fake.spaces = [];
 });
 
 test("the console: opened on this computer in a space of its own, its Claude with no tools but the bus as the user, the token in a private file and never an argument; focused when it runs, carried on when it doesn't", async (t) => {

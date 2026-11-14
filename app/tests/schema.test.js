@@ -36,6 +36,7 @@ const full = () => ({
   landings: { "web@fix": { url: "u", machine: "far", repo: "web" } },
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
+  worktrees: { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }, { repo: "org/web", path: "/u/x", branch: null }], far: [{ repo: "org/web", path: "/u/y", branch: "y" }] },
 });
 let seq = 1;
 // An Event as the hub appends it under the schema (marked), applied as the hub does (strict) or as a copy replays it.
@@ -83,6 +84,17 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   s = next(full(), { type: "github.read", github: { accounts: [{ login: "other", fp: "b", active: true }], orgs: {} } });
   assert.deepEqual(s.hub.orgs, {}, "an org's choice of a signed-out account");
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
+});
+
+test("each machine's worktrees as the hub read them: a repo off the list takes its own, a machine removed takes all of its, one read naming what isn't there is dropped", () => {
+  let s = next(full(), { type: "repos.set", repos: ["org/api"] });
+  assert.deepEqual(s.worktrees, { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }], far: [] });
+  s = next(full(), { type: "machine.removed", machine: "box" });
+  assert.deepEqual(Object.keys(s.worktrees), ["far"]);
+  s = next(full(), { type: "worktrees.read", machine: "far", worktrees: [{ repo: "org/gone", path: "/u/z", branch: "z" }, { repo: "org/web", path: "/u/y", branch: "y" }] });
+  assert.deepEqual(s.worktrees.far, [{ repo: "org/web", path: "/u/y", branch: "y" }], "read from a machine: dropped, never refused");
+  s = next(full(), { type: "worktrees.read", machine: "gone", worktrees: [] });
+  assert.ok(!("gone" in s.worktrees), "a machine agents don't run on keeps none");
 });
 
 test("as the hub appends: a new reference to what isn't there is refused (what's read from the world is dropped), and so is a field the schema doesn't declare", () => {

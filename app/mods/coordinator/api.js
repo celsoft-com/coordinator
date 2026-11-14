@@ -80,7 +80,8 @@ export const quick = (args) =>
   !(args[0] === "doc" && args.includes("--from-slot")) &&
   !(args[0] === "slot" && ["receive", "resume", "lose", "close"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&
-  !(args[0] === "repos" && args[1] === "add");
+  !(args[0] === "repos" && ["add", "tied"].includes(args[1])) &&
+  !(args[0] === "repos" && args[1] === "rm" && args.includes("--decided"));
 
 // One coord command for the API: { code, stdout, stderr }. A quick one is answered here, in this server, with its
 // own `methods`; the rest run in a process of their own.

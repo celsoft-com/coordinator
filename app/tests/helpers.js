@@ -172,7 +172,7 @@ if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines
 if (!a.length || a[0] === "ls" || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ terminals: state.terminals })); process.exit(0); }
 if (a[0] === "run") {
   if (a.includes("--name") && a[a.indexOf("--name") + 1] === "coordinator") { console.error("no server in tests"); process.exit(1); }
-  const at = a.indexOf("--"), opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};
+  const at = a.includes("--") ? a.indexOf("--") : a.length, opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};
   opts.forEach((o, i) => { if (o === "--label") { const [k, ...v] = opts[i + 1].split("="); labels[k] = v.join("="); } });
   const on = opts.includes("--on") ? opts[opts.indexOf("--on") + 1] : null;
   state.next = (state.next ?? 0) + 1;

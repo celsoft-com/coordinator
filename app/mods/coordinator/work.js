@@ -7,11 +7,12 @@
 import { randomBytes } from "node:crypto";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
-import { parseSlot, slotOfTerminal, slotName, agentArgv } from "./shared.js";
+import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "./shared.js";
 import { stepsOn } from "./steps.js";
-import { coordOn, isSelf, agentMachines } from "./machines.js";
+import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine } from "./machines.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
 import { readSlot } from "./records.js";
+import { hubLog } from "./hub-log.js";
 import * as repoList from "./repo-list.js";
 import * as issues from "./issues.js";
 import * as start from "./start.js";
@@ -47,7 +48,7 @@ export const agentRunning = (slot, machine, all = listing()) => slotTerminals(sl
 // of its own; the Herdr app shows it. Its address.
 export function open(slot, machine, folder, argv, space = null) {
   const r = JSON.parse(hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
-    "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0", "--", ...argv));
+    "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0", ...(argv.length ? ["--", ...argv] : [])));
   return r.address ?? r.terminal ?? null;
 }
 
@@ -116,6 +117,7 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
   const space = spaceOf(slot, on, all);
   await prepare(slot, full, on, task, kept);
   open(slot, on, folder, agentArgv(before || Boolean(space)), space);
+  readWorktrees(on);
   if (space) return "resumed";
   return before ? `resumed on ${on}` : `started on ${on}`;
 }
@@ -183,5 +185,167 @@ export function close(slot, shown, on = null) {
     throw new Refusal(`${slot}'s worktree changed since you looked: it holds ${COUNTS.map((k) => `${state[k]} ${k}`).join(", ")} now. Look again before closing it.`, 3);
   const ended = closeSpace(slot, state.machine);
   if (!state.gone) stepsOn(state.machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
+  readWorktrees(state.machine);
   return { slot, machine: state.machine, ended, removed: !state.gone };
+}
+
+// Worktrees ---------------------------------------------------------------------------------------------------------
+
+const short = (full) => full.split("/").pop();
+// Whether the hub reaches a machine: one agents run on, or its own computer.
+const reaches = (machine) => Boolean(machine) && (agentMachines().includes(machine) || isSelf(machine));
+
+// The worktrees of the hub's repos on each machine agents run on (or `only` that one), read there and kept in State
+// when they changed; a machine that can't be read keeps what it had. { [machine]: how many | { error } }.
+export function readWorktrees(only = null) {
+  const out = {};
+  const listed = new Set(repoList.list());
+  for (const m of only ? [only] : agentMachines()) {
+    try {
+      const worktrees = stepsOn(m).worktrees({ development: devFolder() }).filter((w) => listed.has(w.repo));
+      if (JSON.stringify(hubLog().state().worktrees?.[m] ?? null) !== JSON.stringify(worktrees)) hubLog().append({ type: "worktrees.read", machine: m, worktrees });
+      out[m] = worktrees.length;
+    } catch (e) {
+      out[m] = { error: e.message };
+    }
+  }
+  return out;
+}
+
+// What a folder on a machine is ({ repo, path, branch, main }), or null when it isn't in a git repo or the hub
+// doesn't reach that machine.
+export const whatIs = (machine, folder) => (reaches(machine) ? stepsOn(machine).whatIs({ folder }) : null);
+
+// The machine's steps, when the hub reaches it.
+function stepsThere(machine) {
+  if (!reaches(machine)) throw new Refusal(`${machine || "That computer"} doesn't run agents, so the hub doesn't reach it: switch it on in Settings, Hub, Machines.`, 2);
+  return stepsOn(machine);
+}
+
+// What deleting a worktree would lose: { gone } or { path, dirty, unpushed, main }.
+export const worktreeState = (machine, path) => stepsThere(machine).worktreeState({ path });
+
+// The terminals on `machine` working in a folder (started there, or in a space one of them is in).
+function terminalsIn(machine, path, all = listing()) {
+  const here = all.filter(onMachine(machine));
+  const inside = (t) => [t.cwd, t.foreground?.cwd].some((c) => c && (c === path || c.startsWith(`${path}/`)));
+  const spaces = new Set(here.filter(inside).map((t) => t.labels?.[SPACE]).filter(Boolean));
+  return here.filter((t) => inside(t) || spaces.has(t.labels?.[SPACE]));
+}
+
+// Why a worktree can't be taken on, or null when it can.
+function takeOnRefusal(w) {
+  if (!w.branch) return `${w.path} has no branch checked out (a detached HEAD): check one out there first.`;
+  const wrong = trackError(w.branch);
+  return wrong ? `Its branch ${w.branch} can't be a track: ${wrong}` : null;
+}
+
+// A worktree on `machine` taken on as its repo's slot on its branch's track: any shell in its space ended, moved into
+// the slot layout, its issue made for the track (or the repo brought onto it), and its space opened there with a
+// shell, no agent until Resume. Refused while a program runs in it. Its slot.
+export function take(machine, path) {
+  const w = whatIs(machine, path);
+  if (!w) throw new Refusal(`${path} isn't in a git repo on ${machine}: only a worktree of one of the hub's repos can be a slot.`, 2);
+  if (w.main) throw new Refusal(`${w.path} is ${short(w.repo)}'s main checkout: a slot has a worktree of its own. Start an agent on ${short(w.repo)} from Repos instead.`, 2);
+  if (!repoList.list().includes(w.repo)) throw new Refusal(`${w.repo} isn't on the hub's list of repos: add it in Repos first.`, 2);
+  const refused = takeOnRefusal(w);
+  if (refused) throw new Refusal(refused, 2);
+  const inIt = terminalsIn(machine, w.path);
+  if (inIt.some((t) => t.status))
+    throw new Refusal("A program is running in it: end it first. Its worktree moves into the slot's place, and a Claude there couldn't carry its conversation over.", 3);
+  for (const t of inIt) hc("kill", t.address);
+  const name = short(w.repo);
+  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, track: w.branch });
+  let issue = null;
+  try {
+    issue = issues.show(w.branch);
+  } catch {}
+  if (!issue) issues.create({ slug: w.branch, title: w.branch, repos: [name] });
+  else if (!issue.repos.includes(name)) issues.update(w.branch, { repos: [...issue.repos, name] });
+  const slot = slotName(name, w.branch);
+  open(slot, machine, folder, []);
+  readWorktrees(machine);
+  return { slot, machine, folder };
+}
+
+// A worktree with no space open deleted, forced over what the user was shown would be lost and refused when it holds
+// more now, its branch deleted with it unless `keepBranch`.
+export function deleteWorktree(machine, path, shown, { keepBranch = false } = {}) {
+  const state = worktreeState(machine, path);
+  if (state.gone) return { removed: false };
+  if (terminalsIn(machine, state.path).length) throw new Refusal(`${path} is open in a space: close it first.`, 3);
+  if ((state.dirty ?? 0) > (shown?.dirty ?? 0) || (state.unpushed ?? 0) > (shown?.unpushed ?? 0))
+    throw new Refusal(`${path} changed since you looked: it holds ${state.dirty} uncommitted, ${state.unpushed} unpushed now. Look again before deleting it.`, 3);
+  const branch = keepBranch ? null : whatIs(machine, state.path)?.branch ?? null;
+  stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: true, branch });
+  readWorktrees(machine);
+  return { removed: true };
+}
+
+// Removing a machine or a repo ---------------------------------------------------------------------------------------
+
+// What a removal reaches: a machine's ({ machine }) or a repo's ({ repo: its short name }).
+const within = (scope) => ({
+  slot: (key, r) => Boolean(r.machine) && ("machine" in scope ? r.machine === scope.machine : key.split("@")[0] === scope.repo),
+  worktree: (w) => ("machine" in scope ? repoList.list().includes(w.repo) : short(w.repo) === scope.repo),
+});
+const startedIn = (scope) => Object.entries(hubLog().state().slots ?? {}).filter(([k, r]) => within(scope).slot(k, r));
+
+// { live: [slot], unreachable: [machine], slots: [{ slot, machine, path, state }], worktrees: [{ machine, repo, path,
+// branch, state }] }: its slots whose agents run, else each of its started slots' worktrees and its other worktrees on
+// the machines it reaches, with what removing each would lose (a machine out of reach: none read there).
+export function tied(scope) {
+  const all = listing();
+  const live = startedIn(scope).filter(([k, r]) => agentRunning(k, r.machine, all)).map(([k]) => k);
+  if (live.length) return { live, unreachable: [], slots: [], worktrees: [] };
+  const machines = "machine" in scope ? [scope.machine] : agentMachines();
+  const read = Object.fromEntries(machines.map((m) => {
+    try {
+      return [m, stepsOn(m).worktrees({ development: devFolder() })];
+    } catch {
+      return [m, null];
+    }
+  }));
+  const unreachable = machines.filter((m) => !read[m]);
+  const slots = startedIn(scope).filter(([, r]) => !unreachable.includes(r.machine)).map(([slot, r]) => {
+    const [repo, track] = slot.split("@");
+    const path = `~/.herdr/worktrees/${repo}/${track}`;
+    return { slot, machine: r.machine, path, state: worktreeState(r.machine, path) };
+  }).filter((s) => !s.state.gone);
+  const taken = new Set(slots.map((s) => `${s.machine}|${s.state.path}`));
+  const worktrees = machines.flatMap((m) => (read[m] ?? []).map((w) => ({ machine: m, ...w })))
+    .filter((w) => within(scope).worktree(w) && !taken.has(`${w.machine}|${w.path}`))
+    .map((w) => ({ ...w, state: worktreeState(w.machine, w.path) })).filter((w) => !w.state.gone);
+  return { live, unreachable, slots, worktrees };
+}
+
+// Its slots' spaces closed and, when `remove`, the worktrees the user was shown (`shown`, as tied said) removed,
+// branches kept: refused while an agent runs, or when one holds more than it showed, before anything changes.
+function clear(scope, shown, remove) {
+  const all = listing();
+  const live = startedIn(scope).filter(([k, r]) => agentRunning(k, r.machine, all)).map(([k]) => k);
+  if (live.length) throw new Refusal(`Agents are still running: ${live.join(", ")}. Stop them first.`, 3);
+  const going = remove ? [...(shown?.slots ?? []), ...(shown?.worktrees ?? [])].map((w) => ({ w, now: worktreeState(w.machine, w.path) })).filter(({ now }) => !now.gone) : [];
+  const more = going.find(({ w, now }) => now.dirty > (w.state?.dirty ?? 0) || now.unpushed > (w.state?.unpushed ?? 0));
+  if (more) throw new Refusal(`${more.w.path} on ${more.w.machine} changed since you looked. Look again before removing it.`, 3);
+  for (const [slot, r] of startedIn(scope)) closeSpace(slot, r.machine);
+  for (const { w, now } of going) stepsOn(w.machine).removeWorktree({ main: now.main, path: now.path, force: true });
+}
+
+// A machine agents run on removed, as decided on what `shown` (tied) said: its slots' spaces closed, its worktrees
+// removed when `remove`, the hub's key taken off it (never the hub's own computer), and then forgotten by the hub.
+export function removeMachine(machine, shown, { remove = false } = {}) {
+  clear({ machine }, shown, remove);
+  if (!isSelf(machine)) {
+    try {
+      stepsOn(machine).unauthorize({ key: hubKey() });
+    } catch {}
+  }
+  return forgetMachine(machine);
+}
+
+// A repo (org/repo) taken off the hub's list, as decided on what `shown` said.
+export function removeRepo(full, shown, { remove = false } = {}) {
+  clear({ repo: short(full) }, shown, remove);
+  return repoList.remove(full);
 }

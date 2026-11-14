@@ -4,7 +4,7 @@
 // keeps every record. Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -197,6 +197,67 @@ export const here = {
     git(main, "worktree", "remove", ...(force ? ["--force"] : []), path);
     if (branch) git(main, "branch", "-D", branch);
     return { removed: path };
+  },
+  // Every linked worktree of the repos in the development folder here (repos/<org>/<repo>), a main checkout never
+  // one: [{ repo (org/repo), path, branch (null when detached) }].
+  worktrees({ development }) {
+    const root = join(expand(development), "repos");
+    const out = [];
+    for (const org of existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()) : [])
+      for (const name of readdirSync(join(root, org.name), { withFileTypes: true }).filter((d) => d.isDirectory())) {
+        const checkout = join(root, org.name, name.name);
+        if (!existsSync(join(checkout, ".git"))) continue;
+        const listed = (tryGit(checkout, "worktree", "list", "--porcelain") ?? "").split("\n\n").map((block) => {
+          const lines = block.split("\n");
+          const path = lines.find((l) => l.startsWith("worktree "))?.slice(9);
+          const branch = lines.find((l) => l.startsWith("branch refs/heads/"))?.slice(18) ?? null;
+          return path ? { repo: `${org.name}/${name.name}`, path, branch } : null;
+        }).filter(Boolean);
+        out.push(...listed.slice(1));
+      }
+    return out;
+  },
+  // What deleting a worktree (`path`, ~ for this machine's home) would lose: { gone }, or { path, dirty, unpushed,
+  // main }.
+  worktreeState({ path }) {
+    const at = expand(path);
+    if (!existsSync(at)) return { gone: true };
+    const count = (...args) => (tryGit(at, ...args) ?? "").split("\n").filter(Boolean).length;
+    return {
+      path: git(at, "rev-parse", "--show-toplevel"),
+      dirty: count("--no-optional-locks", "status", "--porcelain"),
+      unpushed: count("log", "--oneline", "HEAD", "--not", "--remotes"),
+      main: dirname(git(at, "rev-parse", "--path-format=absolute", "--git-common-dir")),
+    };
+  },
+  // A worktree moved into the slot layout (~/.herdr/worktrees/<repo>/<track>) unless it's there: { folder }.
+  moveWorktree({ path, repo, track }) {
+    const folder = worktree({ repo, track });
+    const from = expand(path);
+    if (resolve(from) === folder) return { folder };
+    if (existsSync(folder)) throw new Refusal(`${folder} is there already.`, 3);
+    mkdirSync(dirname(folder), { recursive: true });
+    git(from, "worktree", "move", from, folder);
+    return { folder };
+  },
+  // What a folder is, read with git here: { repo (its checkout's org/repo folder), path, branch, main (a repo's main
+  // checkout) }, or null when it isn't in a git repo.
+  whatIs({ folder }) {
+    const at = expand(folder);
+    if (!existsSync(at)) return null;
+    const top = tryGit(at, "rev-parse", "--show-toplevel");
+    if (!top) return null;
+    const common = dirname(git(at, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+    return { repo: `${basename(dirname(common))}/${basename(common)}`, path: top, branch: tryGit(at, "symbolic-ref", "-q", "--short", "HEAD") || null, main: top === common };
+  },
+  // A key line taken out of ~/.ssh/authorized_keys here (the hub's, as a machine leaves it).
+  unauthorize({ key }) {
+    const file = join(homedir(), ".ssh", "authorized_keys");
+    if (!existsSync(file)) return { removed: false };
+    const lines = readFileSync(file, "utf8").split("\n");
+    const kept = lines.filter((l) => l.trim() !== key.trim());
+    if (kept.length !== lines.length) writeFileSync(file, kept.join("\n"));
+    return { removed: kept.length !== lines.length };
   },
   // The repo's settings that apply there, for watching a PR (null when they can't be read).
   settings({ repo, checkout, base, mine }) {

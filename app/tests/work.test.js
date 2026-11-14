@@ -23,7 +23,8 @@ const AGENT = 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord
 // A hub on machine "m" (agents run there too), reached by the mod through its API, with the stand-in herdr-core
 // and gh on its PATH, and repo demo on its list.
 function workHub(t, { machines = ["m"] } = {}) {
-  const home = scratch(t);
+  // Its real path, as git reports it (the system's temp folder is behind a link on macOS).
+  const home = realpathSync(scratch(t));
   fake.homes = { m: home };
   makeRepo(home, "demo");
   makeHub(home);
@@ -219,5 +220,115 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   assert.ok(!existsSync(path));
   assert.match(execFileSync("git", ["-C", shown.main, "branch", "--list", "t8"], { encoding: "utf8" }), /t8/);
   assert.deepEqual(await slots.slotState("demo@t8", "m", "m"), { machine: "m", gone: true });
+  assert.deepEqual(fake.runs, []);
+});
+
+// The hub's State, as the mod's copy would have it.
+const stateOf = (home) => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
+
+test("worktrees with no space: read by the hub into State, taken on as a slot (moved into place, its issue made, its space opened), or deleted over what it would lose", async (t) => {
+  const home = workHub(t);
+  const checkout = join(home, "Development/repos/org/demo");
+  const wt = await import(join(MOD, "worktrees.js"));
+  const git = (args, cwd = checkout) => execFileSync("git", args, { cwd, env: env(home), encoding: "utf8" });
+  git(["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")]);
+  git(["worktree", "add", "-q", "-b", "open-one", join(home, ".herdr/worktrees/demo/open-one")]);
+  git(["worktree", "add", "-q", "-b", "Bad_Name", join(home, "elsewhere/bad")]);
+  git(["worktree", "add", "-q", "--detach", join(home, "elsewhere/detached")]);
+  fake.spaces = [{ id: "sp-open", machine: "m", folder: join(home, ".herdr/worktrees/demo/open-one") }];
+  t.after(() => (fake.spaces = []));
+  const hub = { machine: "m", machines: ["m"], development: "~/Development" };
+  await wt.readWorktrees(hub);
+  const state = stateOf(home);
+  assert.equal(state.worktrees.m.length, 4, "every linked worktree of the hub's repos, in State");
+  const loose = wt.looseWorktrees(hub, ["org/demo"], state);
+  assert.deepEqual(loose.map((w) => [w.repo, w.path.replace(home, "~"), w.branch]).sort(), [["org/demo", "~/elsewhere/bad", "Bad_Name"], ["org/demo", "~/elsewhere/detached", null], ["org/demo", "~/elsewhere/spike", "spike"]], "every worktree but the main checkout and one open as a space");
+  assert.deepEqual(wt.looseWorktrees(hub, ["org/other"], state), [], "only the hub's repos");
+  assert.deepEqual(wt.looseWorktrees({ ...hub, machines: [] }, ["org/demo"], { ...state, hub: { ...state.hub, machines: [] } }), [], "a machine switched off takes its worktrees with it");
+  assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
+  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Its branch Bad_Name can't be a track/);
+  // Taken on: a program running in its space refuses it; a shell there ends with it.
+  const spike = loose.find((w) => w.branch === "spike");
+  putTerminal(home, { address: "t30", cwd: spike.path, argv: ["claude"], status: "idle", labels: { "herdr.space": "spx", "herdr.tab": "tbx" } });
+  await assert.rejects(wt.takeOn("m", spike), /A program is running in it/);
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals[0].status = null;
+  writeFileSync(file, JSON.stringify(kept));
+  assert.equal(await wt.takeOn("m", spike), "demo@spike");
+  const moved = join(home, ".herdr/worktrees/demo/spike");
+  assert.ok(existsSync(join(moved, ".git")) && !existsSync(spike.path), "moved into the slot's place");
+  const terms = fakeTerminals(home);
+  assert.ok(!terms.some((x) => x.address === "t30"), "the shell in its old space ended");
+  assert.deepEqual([terms.at(-1).cwd, terms.at(-1).argv, terms.at(-1).labels["coord.slot"]], [moved, [], "demo@spike"], "its space, a shell with no agent");
+  assert.deepEqual(JSON.parse(hubRun(home, "issue", "spike", "--json")).repos, ["demo"], "its issue, made for the track");
+  assert.ok(stateOf(home).worktrees.m.some((w) => w.path === moved), "State has where it is now");
+  // Deleted over what it would lose: more than shown is refused; then gone with its branch.
+  const bad = loose.find((w) => w.branch === "Bad_Name");
+  writeFileSync(join(bad.path, "notes.txt"), "unsaved");
+  const shown = await wt.worktreeState(bad);
+  assert.deepEqual([shown.dirty, shown.unpushed], [1, 0]);
+  writeFileSync(join(bad.path, "more.txt"), "more");
+  await assert.rejects(wt.deleteWorktree(bad, shown), /changed since you looked/);
+  await wt.deleteWorktree(bad, await wt.worktreeState(bad));
+  assert.ok(!existsSync(bad.path), "the worktree gone");
+  assert.equal(git(["branch", "--list", "Bad_Name"]).trim(), "", "and its branch");
+  assert.ok(!stateOf(home).worktrees.m.some((w) => w.path === bad.path), "and out of State");
+  // Found by ~, as a slot's is, and deleted with its branch kept.
+  git(["worktree", "add", "-q", "-b", "keep-me", join(home, ".herdr/worktrees/demo/keep-me")]);
+  const keep = { machine: "m", path: "~/.herdr/worktrees/demo/keep-me" };
+  const keepState = await wt.worktreeState(keep);
+  assert.equal(keepState.path, join(home, ".herdr/worktrees/demo/keep-me"));
+  await wt.deleteWorktree(keep, keepState, { branch: false });
+  assert.ok(!existsSync(keepState.path) && git(["branch", "--list", "keep-me"]).trim(), "the worktree gone, its branch kept");
+  assert.deepEqual(await wt.whatIs("m", checkout), { machine: "m", repo: "org/demo", path: checkout, branch: "main", main: true }, "a main checkout says so");
+  assert.equal((await wt.whatIs("m", moved)).branch, "spike");
+  assert.equal(await wt.whatIs("m", home), null, "not a git repo");
+  assert.equal(await wt.whatIs("elsewhere", checkout), null, "a machine the hub doesn't reach");
+  assert.deepEqual(fake.runs, [], "the mod opens and closes nothing");
+});
+
+test("removing a repo or a machine: the hub reads what's tied to it, refuses while an agent runs, then closes its slots' spaces and removes the worktrees shown, branches kept; a machine loses the hub's key", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  const removal = await import(join(MOD, "removal.js"));
+  const hub = { machine: "m" };
+  hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
+  await slots.startIssue("m", "~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
+  const checkout = join(home, "Development/repos/org/demo");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")], { cwd: checkout, env: env(home) });
+  writeFileSync(join(home, ".herdr/worktrees/demo/t1/notes.txt"), "unsaved");
+  // Its agent running: only that is said.
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals[0].status = "working";
+  writeFileSync(file, JSON.stringify(kept));
+  assert.deepEqual((await removal.whatsTied(hub, { repo: "demo" })).live, ["demo@t1"]);
+  kept.terminals[0].status = null;
+  writeFileSync(file, JSON.stringify(kept));
+  const found = await removal.whatsTied(hub, { repo: "demo" });
+  assert.deepEqual(found.slots.map((s) => [s.slot, s.machine, s.state.dirty]), [["demo@t1", "m", 1]]);
+  assert.deepEqual(found.worktrees.map((w) => [w.machine, w.branch]), [["m", "spike"]]);
+  assert.deepEqual(removal.worktreeLines(found).slice(0, 2), ["demo@t1 on m: 1 uncommitted file", "demo spike on m (not a slot): nothing unsaved"]);
+  await removal.removeRepo(hub, "org/demo", found, { remove: true });
+  assert.deepEqual(fakeTerminals(home), [], "its slot's space closed");
+  assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t1")) && !existsSync(join(home, "elsewhere/spike")), "its worktrees removed");
+  assert.ok(execFileSync("git", ["branch", "--list", "t1", "spike"], { cwd: checkout, encoding: "utf8" }).includes("spike"), "branches kept");
+  const after = stateOf(home);
+  assert.deepEqual(after.repos, [], "off the hub's list");
+  assert.deepEqual(after.worktrees.m ?? [], [], "its worktrees out of State with it");
+  // A machine: the hub's key taken off it, forgotten by the hub's herdr-core, out of State.
+  const key = hubRun(home, "hub", "key").trim();
+  const mini = join(home, "m/mini");
+  execFileSync("mkdir", ["-p", join(mini, ".ssh")]);
+  writeFileSync(join(mini, ".ssh/authorized_keys"), `ssh-ed25519 AAAAother other\n${key}\n`);
+  const hc = JSON.parse(readFileSync(file, "utf8"));
+  hc.machines = [{ name: "mini", target: "mini", via: null }];
+  writeFileSync(file, JSON.stringify(hc));
+  const tiedMini = await removal.whatsTied(hub, { machine: "mini" });
+  assert.deepEqual([tiedMini.live, tiedMini.slots, tiedMini.worktrees, tiedMini.unreachable], [[], [], [], []]);
+  await removal.removeMachine(hub, "mini", tiedMini);
+  assert.equal(readFileSync(join(mini, ".ssh/authorized_keys"), "utf8"), "ssh-ed25519 AAAAother other\n", "only the hub's key line gone");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).machines, [], "forgotten by the hub's herdr-core");
+  assert.deepEqual(stateOf(home).hub.machines, ["m"]);
   assert.deepEqual(fake.runs, []);
 });

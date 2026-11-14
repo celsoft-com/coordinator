@@ -3,7 +3,6 @@
 
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { shared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
 import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
@@ -29,7 +28,8 @@ export class ReposView {
   constructor(_view, cx) {
     this.error = null;
     this.hovered = null;
-    // The hub's repos' worktrees on each machine agents run on: read now and every 30 seconds.
+    // The hub's repos' worktrees on each machine agents run on, from State: the hub asked to read them again now,
+    // and every 30 seconds while shown.
     follow(cx);
     this.readLoose(cx);
     cx.timer.every(LOOSE_MS, (cx) => this.readLoose(cx));

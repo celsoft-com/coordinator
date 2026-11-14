@@ -10,20 +10,20 @@ import { MOD } from "./helpers.js";
 // Changing something on the hub (its answer comes back as State's Events).
 const ACTIONS = new Set([
   "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser",
-  "addLink", "removeLink", "addComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "release", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
+  "addLink", "removeLink", "addComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
   "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills", "admit", "broughtBack",
   "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree", "removeMachine", "removeRepo",
+  "readWorktrees",
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {
   secretsOf: "a slot's secrets' names, on its machine",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
   checkSignIn: "a GitHub sign-in while it's in progress",
-  readWorktrees: "the hub's repos' worktrees on each machine agents run on, kept by machine",
   readStats: "each machine's memory, swap, disk and load, on the machines (coord stats)",
-  whatsTied: "what removing a machine or repo would leave or remove, on the machines",
-  whatIs: "what a space's folder is, by git on its machine",
-  worktreeState: "what deleting a worktree would lose, on its machine",
+  whatsTied: "what removing a machine or repo would leave or remove, read by the hub on the machines",
+  whatIs: "what a space's folder is, read by the hub with git on its machine",
+  worktreeState: "what deleting a worktree would lose, read by the hub on its machine",
   probeMachines: "which machines run a hub, before one is chosen",
   serverLabels: "Herdr's live labels on the hub's terminal",
   changeStamps: "Herdr's live labels on the hub's terminal",
