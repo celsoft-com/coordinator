@@ -820,12 +820,18 @@ function keepPlace() {
   addEventListener("scroll", () => { window.name = PLACE + Math.round(scrollY); }, { passive: true });
 }
 
+// The coordinator's page around this one holds its Approve button back until it hears the plan rendered.
+const tellAround = (word, error) => { if (parent !== window) parent.postMessage({ "coord-plan-page": word, error }, "*"); };
+
 (async () => {
   try {
-    PLAN = await (await fetch("plan.json", { cache: "no-cache" })).json();
+    const answer = await fetch("plan.json", { cache: "no-cache" });
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+    PLAN = await answer.json();
     PLAN.sections = Array.isArray(PLAN.sections) ? PLAN.sections : [];
   } catch (error) {
-    return notice("Could not read plan.json: " + error.message);
+    notice("Could not read plan.json: " + error.message);
+    return tellAround("failed", "Could not read plan.json: " + error.message);
   }
   if (PLAN.title) { document.getElementById("title").textContent = PLAN.title; document.title = PLAN.title; }
   document.getElementById("eyebrow").textContent = PLAN.eyebrow || "";
@@ -846,7 +852,13 @@ function keepPlace() {
   }
   const bad = problems();
   if (bad) notice(bad);
-  render();
+  try {
+    render();
+  } catch (error) {
+    tellAround("failed", "Could not show the plan: " + error.message);
+    throw error;
+  }
+  tellAround("rendered");
   keepPlace();
   document.fonts?.ready.then(() => { fitTerms(); report(); });
   wireComments();

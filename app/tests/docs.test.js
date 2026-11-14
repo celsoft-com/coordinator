@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from "./helpers.js";
+import { chromePath } from "./chrome.js";
 
 function hubWithIssue(t) {
   const home = scratch(t);
@@ -112,7 +113,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   const r = node(home, `
     const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
     const { newCode, pair } = await import(mod + "/pages.js");
-    const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), body: await r.text() }));
+    const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), cors: [r.headers.get("access-control-allow-origin"), r.headers.get("access-control-allow-credentials")], body: await r.text() }));
     const post = (code, back) => fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, back }).toString() }).then(async (r) => ({ status: r.status, location: r.headers.get("location"), cookie: r.headers.get("set-cookie"), body: await r.text() }));
     const unpaired = await get("/docs/fix-login/plan/");
     const { code, minutes } = newCode();
@@ -154,6 +155,9 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   assert.match(r.frame, /^\/doc-files\/[0-9a-f]{64}\/fix-login\/plan\/v1\/$/);
   assert.deepEqual([r.inner.status, r.inner.body], [200, "<p>the plan</p>"], "the document in its frame, by its key");
   assert.deepEqual([r.json.type, r.json.body], ["application/json", '{"a":1}']);
+  assert.deepEqual(r.json.cors, ["*", null], "the document's own sandboxed origin reads its files by key, never with credentials");
+  assert.deepEqual(r.escape.cors, ["*", null], "and sees a missing file as missing");
+  assert.deepEqual(r.index.cors, [null, null], "the hub's own page is read by no other origin");
   assert.deepEqual([r.css.status, r.css.body], [200, "p{}"]);
   assert.deepEqual([r.byCookie.status, r.htmlByCookie.status], [404, 404], "the cookie never serves a document's own files");
   assert.deepEqual([r.bare.status, r.bare.location], [301, "/docs/fix-login/plan/"]);
@@ -219,6 +223,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
     s.forEach((x) => x.close());
     console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
   assert.match(r.waiting.body, /<button class="waiting" id="approve">Approve version 1<\/button>/);
+  assert.match(r.waiting.body, /data-load="rendered"/, "a page that can't say it rendered is approved as it is");
   assert.equal(r.waiting.csp, "frame-ancestors 'none'", "no other site frames the hub's page");
   assert.match(r.waiting.body, /<iframe src="\/doc-files\/[0-9a-f]{64}\/fix-login\/plan\/v1\/" sandbox="allow-scripts allow-popups allow-forms allow-downloads"/);
   assert.ok(!r.notes.body.includes('id="bar"'), "a document that isn't a plan has no bar");
@@ -258,4 +263,70 @@ test("a plan's page for a version a later one replaced says so instead of approv
   assert.equal(refused.code, 4);
   assert.match(refused.err, /Version 1 of Plan was replaced by version 2/);
   assert.equal(json(home, ["issue", "fix-login"]).plans[0].approved, null);
+});
+
+test("a plan's page renders its plan.json in real Chrome and only then offers Approve; one that fails shows why, with no Approve", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
+  const home = hubWithIssue(t);
+  const renderer = readFileSync(new URL("../../skills/default/skills/plan-page/assets/index.html", import.meta.url), "utf8");
+  const plans = { "fix-login": '{"title":"Sign in again","sections":[]}', "fix-twin": "not json{", "fix-quiet": null };
+  for (const [slug, planJson] of Object.entries(plans)) {
+    if (slug !== "fix-login") coord(home, ["issue", "new", slug, "Fix login too", "--repos", "demo"]);
+    const dir = join(home, slug);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "index.html"), planJson === null ? '<p>Never says "coord-plan-page".</p>' : renderer);
+    if (planJson !== null) writeFileSync(join(dir, "plan.json"), planJson);
+    json(home, ["doc", "publish", dir, "--name", "plan", "--issue", slug]);
+    json(home, ["plan", "plan", "--issue", slug, "--name", "Plan"]);
+  }
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = node(home, `
+    const a = await import(mod + "/api.js"); const made = a.newToken();
+    const { chrome } = await import(${JSON.stringify(new URL("./chrome.js", import.meta.url).href)});
+    const methods = { send: async () => ({}) };
+    const s = a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    const { newCode, pair } = await import(mod + "/pages.js");
+    const b = await chrome();
+    const out = {};
+    try {
+      await b.send("Network.setCookie", { name: "coord_browser", value: pair(newCode().code), url: made.url });
+      const bar = () => b.evaluate('(() => { const bar = document.getElementById("bar"), btn = document.getElementById("approve"); return { state: bar.dataset.state, load: bar.dataset.load, approve: btn ? getComputedStyle(btn).display !== "none" : false, failed: document.getElementById("failed").textContent }; })()');
+      const open = async (path) => { await b.send("Page.navigate", { url: made.url + path }); await b.until('document.readyState === "complete" && !!document.getElementById("bar")'); };
+      const frameOf = () => b.evaluate('document.querySelector("iframe").src');
+      for (const slug of ["fix-login", "fix-twin"]) {
+        await open("/docs/" + slug + "/plan/");
+        await b.until('document.getElementById("bar").dataset.load !== "loading"');
+        out[slug] = { bar: await bar(), frame: await frameOf() };
+      }
+      await open("/docs/fix-quiet/plan/");
+      await b.evaluate('postMessage({ "coord-plan-page": "rendered" }, "*")');
+      await new Promise((d) => setTimeout(d, 300));
+      out.forged = await bar();
+      await open("/docs/fix-login/plan/");
+      await b.until('getComputedStyle(document.getElementById("approve")).display !== "none"');
+      await b.evaluate('document.getElementById("approve").click()');
+      out.approved = await b.until('document.getElementById("bar").dataset.state === "approved" && document.getElementById("approved-v").textContent');
+      for (const slug of ["fix-login", "fix-twin"]) {
+        await b.send("Page.navigate", { url: out[slug].frame });
+        out[slug].inFrame = await b.until('document.getElementById("title")?.textContent === "Sign in again" ? "Sign in again" : document.getElementById("notice")?.hidden === false && document.getElementById("notice").textContent');
+      }
+    } finally {
+      await b.close();
+      s.forEach((x) => x.close());
+    }
+    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+  assert.deepEqual(r["fix-login"].bar, { state: "waiting", load: "rendered", approve: true, failed: "" }, "the plan rendered, so Approve is offered");
+  assert.equal(r["fix-login"].inFrame, "Sign in again", "the renderer read plan.json in its sandboxed frame");
+  assert.equal(r["fix-twin"].bar.approve, false, "no Approve for a plan that didn't load");
+  assert.equal(r["fix-twin"].bar.load, "failed");
+  assert.match(r["fix-twin"].bar.failed, /^Could not read plan\.json: .+[^.]\. It can't be approved until it loads\.$/);
+  assert.match(r["fix-twin"].inFrame, /^Could not read plan\.json: /);
+  assert.deepEqual([r.forged.load, r.forged.approve], ["loading", false], "only the bar's own frame says the plan rendered");
+  assert.equal(r.approved, "1", "approved from real Chrome");
+  assert.equal(json(home, ["issue", "fix-login"]).plans[0].approved.version, 1);
 });

@@ -118,14 +118,16 @@ function page(req, res) {
   html(200, p.html);
 }
 
-// A document's file by its key, sandboxed by its header however it's opened.
+// A document's file by its key, sandboxed by its header however it's opened. Its sandbox gives the document an
+// origin of its own, so its own fetches of its files are cross-origin: any origin may read them, without credentials,
+// since the key in the path is all that reading one takes.
 function docFile(req, res) {
   const f = pages.docFile(req.url);
   if (!f) {
-    res.writeHead(404, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.writeHead(404, { "content-type": "text/plain", "cache-control": "no-store", "access-control-allow-origin": "*" });
     return res.end("No such file.");
   }
-  res.writeHead(200, { "content-type": f.type, "cache-control": "no-store", "content-security-policy": pages.SANDBOX });
+  res.writeHead(200, { "content-type": f.type, "cache-control": "no-store", "content-security-policy": pages.SANDBOX, "access-control-allow-origin": "*" });
   res.end(readFileSync(f.file));
 }
 

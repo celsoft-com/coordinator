@@ -118,8 +118,18 @@ export function docPage(path) {
   if (!shown) return null;
   const plan = (issue.plans ?? []).find((p) => p.doc && p.target === name);
   const base = `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/`;
-  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, newer: base };
+  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, newer: base, reports: reports(slug, name, shown.n) };
   return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar }) };
+}
+
+// Whether a version's page tells the page around it once it rendered (the plan-page renderer does), so its Approve
+// waits for that; a page that doesn't can't say, and is approved as it is.
+function reports(slug, name, n) {
+  try {
+    return readFileSync(join(files(slug, name, n).folder, "index.html"), "utf8").includes('"coord-plan-page"');
+  } catch {
+    return false;
+  }
 }
 
 // The plan an approve route names (/docs/<slug>/<name>/approve): { slug, name, plan } (its name), or null.
@@ -161,18 +171,25 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 // The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
 // it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
 // { plan (its name), version and at (the version on screen and when it was published), newest (its number),
-// approved ({ version } or null), approve (the URL to POST), newer (the newest's page) }.
+// approved ({ version } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
+// says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }.
 export function shell({ title, frame, bar }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
-  const strip = !bar ? "" : `<header id="bar" data-state="${state}">
+  const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
 <span class="name">${esc(bar.plan)}</span>
-${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
+${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
 <span class="approved badge">Approved · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
 <span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
 <span class="failed" id="failed"></span>
 </header>
 ${state !== "waiting" ? "" : `<script>
 const bar = document.getElementById("bar"), btn = document.getElementById("approve");
+addEventListener("message", (e) => {
+  const word = e.data?.["coord-plan-page"];
+  if (e.source !== document.querySelector("iframe").contentWindow || bar.dataset.load !== "loading" || !word) return;
+  if (word === "failed") document.getElementById("failed").textContent = String(e.data.error || "The plan didn't load").replace(/\.?$/, ".") + " It can't be approved until it loads.";
+  bar.dataset.load = word === "rendered" ? "rendered" : "failed";
+});
 btn.onclick = async () => {
   btn.disabled = true; btn.textContent = "Approving…"; document.getElementById("failed").textContent = "";
   const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)} }) }).catch(() => null);
@@ -190,6 +207,7 @@ body{display:flex;flex-direction:column}iframe{flex:1;border:0;width:100%;backgr
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px;background:#1d2026;border-bottom:1px solid #2c3038}
 header .name{font-weight:600}header>*{display:none}header .name,header .failed{display:inline}
 header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
+header[data-state=waiting][data-load=loading] .loading{display:inline-block}header[data-load=loading] #approve,header[data-load=failed] #approve{display:none}
 button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
 a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}span.replaced{color:#e0b45c}.failed{color:#ff7a7a}</style></head>
 <body>${strip}<iframe src="${esc(frame)}" sandbox="${SANDBOX.replace(/^sandbox /, "")}" title="${esc(title)}"></iframe></body></html>`;
