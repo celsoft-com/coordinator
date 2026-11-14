@@ -63,6 +63,53 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(find(view.render(cx), "start-ns-mini-herdr-mod-api"), "Start on hover");
 });
 
+test("the console is always first in the panel: stopped, a placeholder that starts it; running, focused and shut down from its row, back to the placeholder", async (t) => {
+  const { folder } = await import(join(MOD, "console.js"));
+  const { realExec } = await import("herdr");
+  // Only the console's own files are made for real; nothing else reaches a machine.
+  fake.exec = async (cmd, args, opts) => (args.join(" ").includes("umask 077") ? realExec(cmd, args, opts) : { code: 1, stdout: "", stderr: "not in this test" });
+  fake.runs = [];
+  fake.notes = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  // Shut down: no space of its own, still first, stopped.
+  let tree = view.render(cx);
+  assert.equal(find(tree, "co-list").kids[0]._id, "console", "first, above the hub's band");
+  assert.ok(textOf(find(tree, "console")).includes("stopped"));
+  assert.ok(!find(tree, "co-console"), "no Console button in the header: its row does that");
+  find(tree, "console").handlers.on_hover(true, cx);
+  tree = view.render(cx);
+  assert.ok(find(tree, "console-start") && !find(tree, "console-shut"), "Start on hover; nothing to shut down");
+  // Started: its space opened on this computer with its Claude in it.
+  find(tree, "console-start").handlers.on_click(null, cx);
+  for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(fake.notes, [], "started without a complaint");
+  const [name, args] = fake.runs.at(-1);
+  assert.deepEqual([name, args.folder, args.machine], ["space.new", folder(), ""], "a real space, in its folder on this computer");
+  assert.match(args.argv.join(" "), /claude --tools ""/, "with Claude started in it");
+  fake.spaces = [...fake.spaces, { id: "sp-c", machine: null, folder: folder(), name: "console", status: "idle", active: true }];
+  fake.agents = [...fake.agents, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }];
+  tree = view.render(cx);
+  assert.equal(find(tree, "co-list").kids[0]._id, "console", "still first");
+  assert.ok(!find(tree, "s-sp-c"), "its space isn't listed again under Other");
+  assert.ok(!textOf(find(tree, "console")).includes("stopped"));
+  fake.runs = [];
+  find(tree, "console").handlers.on_click();
+  assert.deepEqual(fake.runs.at(-1), ["pane.focus", { pane: "p-c" }], "running: a click focuses its Claude");
+  assert.ok(!find(tree, "console-start") && find(tree, "console-shut"), "Shut down on hover; nothing to start");
+  // Shut down: its space closed (its Claude with it), and the placeholder left in place.
+  find(tree, "console-shut").handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs.at(-1), ["space.close", { id: "sp-c", confirmed: true }]);
+  fake.spaces = fake.spaces.filter((s) => s.id !== "sp-c");
+  fake.agents = fake.agents.filter((a) => a.space !== "sp-c");
+  find(tree, "console").handlers.on_hover(false, cx);
+  tree = view.render(cx);
+  assert.equal(find(tree, "co-list").kids[0]._id, "console", "the placeholder, still first");
+  assert.ok(textOf(find(tree, "console")).includes("stopped"));
+  await cx.settle();
+});
+
 test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
   const view = new Coordinator();
   const cx = fakeCx();

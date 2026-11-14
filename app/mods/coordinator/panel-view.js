@@ -1,5 +1,6 @@
-// The Coordinator panel in the sidebar: the hub (a band, with its setup notes and a new space there), its
-// started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
+// The Coordinator panel in the sidebar: the console first (stopped or running, started and shut down from its
+// row), the hub (a band, with its setup notes and a new space there),
+// its started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
 // repo, latest message, stage and status; Resume on hover). Everything it shows comes from Herdr
 // live, and from the hub's issues, read when the hub says they changed. A watch loop does what drawing mustn't:
 // reading, keeping hubs working, and telling the user when a stage moves on.
@@ -23,10 +24,10 @@ import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn } from "./start-dialog.js";
-import { openConsole } from "./console.js";
+import { openConsole, shutDownConsole, consoleSpace } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
-import { words, link, iconButton, badge, surface } from "./ui-controls.js";
+import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
 import { hubHeader, note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 
 const WATCH_MS = 1000;
@@ -239,6 +240,34 @@ export class PanelView {
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
   }
 
+  // The console, first in the list whether or not it runs: stopped, a placeholder that starts it (its space and its
+  // Claude, carrying its last conversation on); running, focused on a click and shut down from here (its Claude and
+  // space closed), back to the placeholder.
+  consoleRow(t) {
+    const { space, agent } = consoleSpace();
+    const hovered = this.hovered === "console";
+    const start = () => act("Couldn't start the console", () => openConsole());
+    return surface(h_flex().id("console").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(space?.active), hover: true })
+      .on_click(() => (agent ? run("pane.focus", { pane: agent.pane }) : start()))
+      .on_hover((on, cx) => {
+        if (on) this.hovered = "console";
+        else if (this.hovered === "console") this.hovered = null;
+        cx.notify();
+      })
+      .child(icon(t, "mods/coordinator/console.svg", { size: "row", tone: agent ? "foreground" : "dim" }))
+      .child(words(t, "Console", { size: "body", grow: true, truncate: true, tone: agent ? "foreground" : "muted" }))
+      .when(hovered && !agent, (el) => el.child(link(t, "console-start", "Start", (_e, cx) => {
+        cx.stop_propagation();
+        start();
+      })))
+      .when(hovered && Boolean(space), (el) => el.child(link(t, "console-shut", "Shut down", (_e, cx) => {
+        cx.stop_propagation();
+        shutDownConsole();
+      })))
+      .when(!hovered && !agent, (el) => el.child(words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" })))
+      .when(!hovered && Boolean(agent), (el) => el.child(agentStatus(t, space?.status || "idle")));
+  }
+
   // A repo on a started issue whose slot isn't started yet: dim, with Start on hover.
   unstartedRow(t, h, issue, repo) {
     const id = `ns-${machineKey(h.machine)}-${issue.slug}-${repo}`;
@@ -264,8 +293,10 @@ export class PanelView {
     // Every slot on the machines agents run on, wherever it is; other spaces on those machines under Other.
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const many = on.size > 1;
+    // The console has its own row, first.
+    const own = consoleSpace().space?.id;
     const list = spaces()
-      .filter((s) => on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine))
+      .filter((s) => s.id !== own && (on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine)))
       .map((s) => {
         const slot = slotOfSpace(s);
         return { s, h, many, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
@@ -304,11 +335,9 @@ export class PanelView {
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
-        // The console: the user's own Claude on this computer, on the bus as them; opened, or focused when it runs.
-        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console", false, () => act("Couldn't open the console", () => openConsole())),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
-      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t)).children(rows));
   }
 }

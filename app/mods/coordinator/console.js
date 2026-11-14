@@ -47,15 +47,27 @@ async function prepare() {
   return { mcp, prompt: `${dir}/console.md`, before };
 }
 
+// Its space on this computer and the Claude in it, as Herdr has them now; either may be missing.
+export function consoleSpace() {
+  const dir = folder();
+  const space = spaces().find((s) => !s.machine && (placeOf(s) ?? "").replace(/\/$/, "") === dir) ?? null;
+  return { space, agent: (space && agents().find((a) => a.space === space.id)) ?? null };
+}
+
 // The console shown: its Claude focused when it runs, else started (carrying on its last conversation) in its space
 // on this computer, which is opened when there isn't one.
 export async function openConsole() {
   const dir = folder();
-  const space = spaces().find((s) => !s.machine && (placeOf(s) ?? "").replace(/\/$/, "") === dir);
-  const agent = space && agents().find((a) => a.space === space.id);
+  const { space, agent } = consoleSpace();
   if (agent) return run("pane.focus", { pane: agent.pane });
   const { mcp, prompt, before } = await prepare();
   const argv = ["sh", "-c", START, "sh", mcp, prompt, before ? "--continue" : ""];
   if (space) return run("tab.new", { space: space.id, folder: dir, argv });
   run("space.new", { folder: dir, machine: "", argv });
+}
+
+// The console shut down: its space closed, and its Claude with it; its conversation stays, to carry on next time.
+export function shutDownConsole() {
+  const { space } = consoleSpace();
+  if (space) run("space.close", { id: space.id, confirmed: true });
 }
