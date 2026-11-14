@@ -26,7 +26,10 @@ A **Short Plan** (the `plan` skill's Size it to the work) is the gist and at lea
 That is its floor, not its fence. Think the work through as for any plan, and give each concern it
 raises that the user needs to judge a section of its own, named for it (Security, Data loss,
 Migration, Compatibility, Performance): what could go wrong, how the change prevents it, and which
-test proves that. A concern is never filler, however small the change.
+test proves that. A concern is never filler, however small the change, but it must be real: harm
+this change could cause, whose prevention the user would weigh. A limit of a test, or a risk the
+change does not add, is not one. What the change itself says (a definition, a prompt's text) is
+nested under its Changes line, not a section of its own.
 
 Leave out what would only be filler: What is not working, Scope, alternatives, term rows, journey,
 mockups, and questions, unless the work needs one.
