@@ -10,6 +10,7 @@ import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
 import { openStart, openTakeOn, openDeleteWorktree } from "./start-dialog.js";
 import { looseWorktrees } from "./worktrees.js";
 import { agentMachines } from "./slots.js";
+import { sameMachine } from "./machine.js";
 import { iconButton } from "./ui-controls.js";
 import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
@@ -89,9 +90,12 @@ export class ReposView {
     }).relative().on_hover(this.hovering(id));
   }
 
-  // Each repo, then its worktrees with no space open.
+  // Each repo, then its worktrees with no space open, on the machines agents run on now (one switched off since the
+  // last read is gone at once).
   repoRows(t, repos) {
-    return repos.flatMap((r) => [this.row(t, r), ...this.loose.filter((w) => w.repo === r).map((w) => this.looseRow(t, r, w))]);
+    const on = agentMachines(this.hub());
+    const loose = this.loose.filter((w) => on.some((m) => sameMachine(m, w.machine)));
+    return repos.flatMap((r) => [this.row(t, r), ...loose.filter((w) => w.repo === r).map((w) => this.looseRow(t, r, w))]);
   }
 
   render(t) {

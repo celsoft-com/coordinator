@@ -1086,6 +1086,9 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
     const text = textOf(view.render(theme));
     assert.ok(text.includes("spike") && text.includes("box · not a slot"), "under its repo");
     assert.ok(!text.includes("org/gone"), "only the hub's repos");
+    // The machine switched off: its worktrees gone at once, not at the next read.
+    fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: [] })) };
+    assert.ok(!textOf(view.render(theme)).includes("box · not a slot"), "a machine switched off takes its worktrees with it");
     fake.props = { dialog: "start", mode: "adopt", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
     let d = new StartDialog(null, fakeCx());
     assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, with an issue of the same name\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
