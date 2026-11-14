@@ -6,8 +6,8 @@
 // loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { freemem, totalmem } from "node:os";
-import { readFileSync } from "node:fs";
+import { availableParallelism, cpus, freemem, homedir, loadavg, totalmem } from "node:os";
+import { readFileSync, statfsSync } from "node:fs";
 import { LABEL, THROTTLE_LIMITS } from "./shared.js";
 
 export const DEFAULTS = THROTTLE_LIMITS;
@@ -262,7 +262,23 @@ export class Throttles {
 
 // This machine's reading for the hub (coord stats): its memory now, and each of its agents' (by its terminal's
 // address here, summed over the agent's process tree). terminals: herdr-core's own here, [{ address, pid }].
+// Also its disk (the volume holding its home: free and total bytes) and load (the last minute's, and its cores), for
+// the Machines panel.
 export function stats(terminals) {
   const tree = treeMemory();
-  return { sample: sample(), memory: Object.fromEntries(terminals.filter((t) => t.pid && !String(t.address).includes("/")).map((t) => [t.address, tree.of(t.pid)])) };
+  return {
+    sample: sample(),
+    memory: Object.fromEntries(terminals.filter((t) => t.pid && !String(t.address).includes("/")).map((t) => [t.address, tree.of(t.pid)])),
+    disk: disk(),
+    load: { now: loadavg()[0], cores: availableParallelism?.() ?? cpus().length },
+  };
+}
+
+function disk() {
+  try {
+    const f = statfsSync(homedir());
+    return { free: f.bavail * f.bsize, total: f.blocks * f.bsize };
+  } catch {
+    return null;
+  }
 }

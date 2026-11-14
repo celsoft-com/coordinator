@@ -136,3 +136,11 @@ test("a hub's server counts only its own machine's terminals, never those of mac
   assert.equal(ownTerminal({ address: "t7" }), true);
   assert.equal(ownTerminal({ address: "seans-mac-mini/t2" }), false);
 });
+
+test("coord stats on a machine gives its memory, and for the Machines panel its disk and load", async (t) => {
+  const { hubHome, json } = await import("./helpers.js");
+  const r = json(hubHome(t), ["stats"]);
+  assert.ok(r.sample.total > 0 && r.sample.available >= 0, "memory");
+  assert.ok(r.disk.total > 0 && r.disk.free >= 0 && r.disk.free <= r.disk.total, "the disk holding its home");
+  assert.ok(r.load.cores > 0 && r.load.now >= 0, "the last minute's load, and its cores");
+});

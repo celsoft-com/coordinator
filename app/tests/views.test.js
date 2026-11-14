@@ -1253,7 +1253,7 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
   }
 });
 
-test("Machines: each machine's memory, swap, disk and load as meters, the throttle's lower and upper limits marked on memory and swap, and how it stands (Sample)", async () => {
+test("Machines: each machine agents run on, read with coord stats there: memory, swap, disk and load as meters, the throttle's lower and upper limits marked on memory and swap, how the throttle stands, its agents; one out of reach says so", async (t) => {
   const { MachinesView } = await import(join(MOD, "machines-view.js"));
   const { statRows } = await import(join(MOD, "machine-stats.js"));
   const GB = 1024 ** 3;
@@ -1265,6 +1265,33 @@ test("Machines: each machine's memory, swap, disk and load as meters, the thrott
     ["Load", "6.4 on 8 cores", [], "accent"],
   ], "past the lower limit: the warning tone; the limits are the throttle's own");
   assert.equal(statRows({ memory: { total: 16 * GB, available: 0.5 * GB } })[0].tone, "blocked", "past the upper limit");
-  const text = textOf(new MachinesView(null, fakeCx()).render(theme));
-  for (const want of ["Machines", "Sample", "2026-mac-mini", "3 agents", "seans-mac-mini", "Short", "Memory", "1.9 GB free", "9.1 GB in use", "6.4 on 8 cores"]) assert.ok(text.includes(want), want);
+  assert.deepEqual(statRows({ memory: { total: 16 * GB, available: 0.5 * GB } }, null)[0].marks, [], "the throttle off: no limits marked");
+
+  const kept = { settings: fake.shared["coordinator.settings"], spaces: fake.spaces, agents: fake.agents };
+  t.after(() => {
+    Object.assign(fake, { spaces: kept.spaces, agents: kept.agents, exec: null });
+    fake.shared["coordinator.settings"] = kept.settings;
+  });
+  fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box", "far"] })) };
+  await hubWith({ hub: { machines: ["box", "far"] }, throttle: { machines: { box: { level: "soft" } } } });
+  fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/x", tabs: [] }];
+  fake.agents = [{ address: "box/t4", space: "sb", pane: "p9", status: "working" }];
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("stats")) return opts?.on === "box"
+      ? { code: 0, stdout: JSON.stringify({ sample: { total: 16 * GB, available: 1.9 * GB, swap: 9.1 * GB }, memory: {}, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } }), stderr: "" }
+      : { code: 255, stdout: "", stderr: "ssh: connect to host far: refused" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new MachinesView(null, cx);
+  await cx.settle();
+  const text = textOf(view.render(theme));
+  for (const want of ["Machines", "box", "Short", "1 agent", "1.9 GB free", "9.1 GB in use", "41.0 GB free", "6.4 on 8 cores", "far", "Out of reach"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("Sample"));
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
+  await stepHub();
+  assert.ok(!textOf(view.render(theme)).includes("far"), "a machine switched off is gone at once");
 });

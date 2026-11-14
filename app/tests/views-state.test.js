@@ -20,6 +20,7 @@ const READS = {
   skillsOf: "the shipped groups and each machine's installs, on the machines",
   checkSignIn: "a GitHub sign-in while it's in progress",
   readWorktrees: "the hub's repos' worktrees on each machine agents run on, kept by machine",
+  readStats: "each machine's memory, swap, disk and load, on the machines (coord stats)",
   whatsTied: "what removing a machine or repo would leave or remove, on the machines",
   whatIs: "what a space's folder is, by git on its machine",
   worktreeState: "what deleting a worktree would lose, on its machine",
@@ -28,9 +29,9 @@ const READS = {
   changeStamps: "Herdr's live labels on the hub's terminal",
 };
 // Plain helpers that reach nothing.
-const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "hubState", "hubStatus", "follow", "followHub"]);
+const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "statRows", "levelBadge", "statsOf", "hubState", "hubStatus", "follow", "followHub"]);
 // The modules that reach the hub; and what no view may take from anywhere: the hub's API or a machine's shell.
-const REACHING = ["hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js", "removal.js"];
+const REACHING = ["hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js", "removal.js", "machine-stats.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);
 
 const views = readdirSync(MOD).filter((f) => /-(view|dialog)\.js$/.test(f) || ["profile-form.js", "main.js"].includes(f));
