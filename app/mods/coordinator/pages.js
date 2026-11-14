@@ -89,3 +89,40 @@ button{margin-top:12px;font:inherit;padding:8px 14px;border-radius:6px;border:0;
 <body><main><h1>Pair this browser</h1><p>In Coordinator, open Settings, Hub, and press Pair a browser for a code.</p>
 ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>' : ""}
 <form method="post" action="/pair"><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"><input type="hidden" name="back" value="${esc(back)}"><button>Pair</button></form></main></body></html>`;
+
+// A document's page in a paired browser: the hub's own frame around it. The document runs sandboxed in its own
+// origin (its files read by a key of its own), so nothing it runs can reach the user's cookie or this page; the
+// frame alone carries a plan's Approve bar. bar: null for a document that isn't a plan, else { plan, version (on
+// screen), newest, approved ({ version } or null), approve (the URL to POST), newer (the newest's URL) }.
+export function shell({ title, frame, bar }) {
+  const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
+  const strip = !bar ? "" : `<header id="bar" data-state="${state}">
+<span class="name">${esc(bar.plan)}</span>
+<span class="waiting">Waits for your approval.</span><button class="waiting" id="approve">Approve version ${bar.version}</button>
+<span class="approved badge">Approved · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
+<span class="replaced">Version <b id="newest">${bar.newest}</b> has replaced the version ${bar.version} on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open version <b id="newest-link">${bar.newest}</b></a>
+<span class="failed" id="failed"></span>
+</header>
+<script>
+const bar = document.getElementById("bar"), btn = document.getElementById("approve");
+btn.onclick = async () => {
+  btn.disabled = true; btn.textContent = "Approving…";
+  const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version} }) }).catch(() => null);
+  const a = r && await r.json().catch(() => null);
+  if (r?.ok) { document.getElementById("approved-v").textContent = a.version; bar.dataset.state = "approved"; return; }
+  if (r?.status === 409 && a?.newest) { for (const id of ["newest", "newest-link"]) document.getElementById(id).textContent = a.newest; bar.dataset.state = "replaced"; return; }
+  document.getElementById("failed").textContent = a?.error ?? "The hub didn't answer. Try again.";
+  btn.disabled = false; btn.textContent = "Approve version ${bar.version}";
+};
+</script>`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+<style>html,body{margin:0;height:100%;background:#16181d;color:#e6e6e6;font:14px/1.4 -apple-system,system-ui,sans-serif}
+body{display:flex;flex-direction:column}iframe{flex:1;border:0;width:100%;background:#fff}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px;background:#1d2026;border-bottom:1px solid #2c3038}
+header .name{font-weight:600}header>*{display:none}header .name,header .failed{display:inline}
+header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
+button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
+a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}.replaced{color:#e0b45c}a.replaced{color:#7aa7ff}.failed{color:#ff7a7a}</style></head>
+<body>${strip}<iframe src="${esc(frame)}" sandbox="allow-scripts allow-popups allow-forms allow-downloads" title="${esc(title)}"></iframe></body></html>`;
+}
