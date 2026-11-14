@@ -17,14 +17,19 @@ priority, not a gate: planning goes back and forth, and when details show an ear
 fix that part first, then return to the details. No template fixes the sections: the work decides
 them.
 
-A **Short Plan** (the `plan` skill's Size it to the work) is the gist and two sections:
+A **Short Plan** (the `plan` skill's Size it to the work) is the gist and at least two sections:
 
 1. **Changes:** one line per change, saying what changes and where (`files`, or a module named in
    the text), its details nested under it only when they say something the line does not.
 2. **Tests:** one line per test, saying what it runs and what it proves.
 
-Nothing else goes in: no What is not working, Scope, alternatives, term rows, journey, mockups, or
-questions. A section added to it must say something real the two do not, or it is filler.
+That is its floor, not its fence. Think the work through as for any plan, and give each concern it
+raises that the user needs to judge a section of its own, named for it (Security, Data loss,
+Migration, Compatibility, Performance): what could go wrong, how the change prevents it, and which
+test proves that. A concern is never filler, however small the change.
+
+Leave out what would only be filler: What is not working, Scope, alternatives, term rows, journey,
+mockups, and questions, unless the work needs one.
 
 A full plan is built in order of importance:
 
@@ -132,7 +137,7 @@ cannot.
 Read the plan top down, as the user will, and ask:
 
 1. **Size:** is it a **Short Plan** for a small change and a full one only where the work needs it,
-   with no section that is only filler?
+   with no section that is only filler, and does it detail every concern the work raises?
 2. **Stop here:** read alone, is the approach a correct picture of the work?
 3. **Order:** does the data model come before anything that leans on it, and the proof before
    anything written after it?

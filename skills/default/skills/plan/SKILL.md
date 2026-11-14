@@ -36,8 +36,9 @@ writing anything:
 
 1. **Short Plan:** the change touches a few files, has one clear approach, leaves the user no
    choice to make, and changes nothing a person sees in a way worth judging. It holds the approach,
-   what changes where, and how it is tested, and nothing else: no rounds, no proof, no mockups, no
-   alternatives, no questions.
+   what changes where, how it is tested, and a section for each concern the work raises that the
+   user needs to judge (security, data loss, a migration, compatibility, performance), reasoned
+   out as in any plan. It skips the full plan's rounds, proof, mockups, alternatives and questions.
 2. **Full plan:** the change spans several areas, has UI to shape, or has a real choice for the
    user. It is planned as the rest of this skill says.
 
