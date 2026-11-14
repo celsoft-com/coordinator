@@ -21,8 +21,10 @@ You have no other tools: you don't run commands, read or edit files, or browse. 
 Be succinct and direct.`;
 
 // Claude, as the console starts it: the bus alone, the user's own settings left out, its instructions appended, and
-// its last conversation carried on when it has one.
-const START = `exec claude --tools "" --strict-mcp-config --mcp-config "$1" --allowedTools mcp__bus__send --setting-sources project,local --append-system-prompt-file "$2" $3`;
+// its last conversation carried on when it has one (a fresh one when there's none to carry on, as when it ended
+// before saving any).
+const CLAUDE = `claude --tools "" --strict-mcp-config --mcp-config "$1" --allowedTools mcp__bus__send --setting-sources project,local --append-system-prompt-file "$2"`;
+const START = `[ "$3" = --continue ] && ${CLAUDE} --continue && exit 0; exec ${CLAUDE}`;
 
 // The console's files: its MCP config (the hub's /mcp with this computer's token, private to the user) and its
 // instructions. Says whether it has talked before (its conversation to carry on).

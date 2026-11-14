@@ -806,6 +806,15 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   await openConsole();
   assert.equal(fake.runs.at(-1)[0], "tab.new");
   assert.equal(fake.runs.at(-1)[1].argv.at(-1), "--continue", "its last conversation carried on");
+  // Run as Herdr runs it, with no conversation to carry on (the last start ended before saving one): a fresh one.
+  const bin = join(fake.appHome, "bin");
+  mkdirSync(bin, { recursive: true });
+  const log = join(fake.appHome, "claude.log");
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$*" | grep -o -- '--continue' >> "${log}" || echo fresh >> "${log}"\ncase "$*" in *--continue*) echo "No conversation found to continue" >&2; exit 1 ;; esac\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const [cmd, ...rest] = fake.runs.at(-1)[1].argv;
+  execFileSync(cmd, rest, { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: "ignore" });
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["--continue", "fresh"], "tried to carry on, then started afresh");
   fake.agents = [{ space: "sp-c", pane: "p-c", address: "t9" }];
   await openConsole();
   assert.deepEqual(fake.runs.at(-1), ["pane.focus", { pane: "p-c" }], "running: focused");
