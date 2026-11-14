@@ -1317,7 +1317,8 @@ test("Issues: the list is by repo, an issue on several repos under each with the
   // The button: the panel hidden, opened again at the list, not the issue last shown.
   fake.layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "issues", children: [] }] }] };
   showIssues();
-  view.watch(cx);
-  assert.equal(view.open, null);
-  assert.ok(textOf(view.render(theme)).includes("Speed up"), "the list");
+  assert.ok(textOf(view.render(theme)).includes("Speed up") && view.open === null, "the list, on the very next draw");
+  // A track's heading: its issue shown on the very next draw, with no waiting for a check.
+  showIssues({ machine: "mini", slug: "speed-up" });
+  assert.ok(textOf(view.render(theme)).includes("Slots") && view.open?.slug === "speed-up", "the issue at once");
 });

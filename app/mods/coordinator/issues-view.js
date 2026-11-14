@@ -20,7 +20,6 @@ import { machineKey } from "./machine.js";
 import { words, icon, button, link, field, inputField, segmented, badge, surface } from "./ui-controls.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
-const WATCH_MS = 500;
 
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
@@ -56,7 +55,6 @@ export class IssuesView {
     this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
     this.waitInput = input("wait", "Another issue's track", (cx) => this.waitOn(cx));
     follow(cx);
-    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
   }
 
   // The hub's issues as this copy's State has them ([{ machine, ...issue }]), or null before it has State.
@@ -305,15 +303,14 @@ export class IssuesView {
   }
 
 
-  // What changed since the last look: an issue asked to be shown (from a track's heading), the hubs, or the view
-  // opened again; each read at once.
-  watch(cx) {
+  // An issue asked to be shown (a track's heading) or the list (the Issues button), taken as it's drawn: Herdr draws
+  // every view again the moment one is asked, so it shows at once.
+  watch() {
     const asked = shared(SHOW);
     if (asked && asked.at !== this.asked) {
       this.asked = asked.at;
       this.open = asked.list ? null : { machine: asked.machine ?? null, slug: asked.slug };
       this.error = null;
-      cx.notify();
     }
   }
 
@@ -323,6 +320,7 @@ export class IssuesView {
   }
 
   render(t) {
+    this.watch();
     const i = this.shownIssue();
     const state = i && (i.state === "closed" ? [i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral"] : i.state === "held" ? ["Held", "info"] : ["Open", "neutral"]);
     return panelFrame(t, "issues", i ? i.title : "Issues", i ? this.detail(t, i) : this.list(t), {
