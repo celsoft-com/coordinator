@@ -12,7 +12,7 @@ import { knownTargets, enroll } from "./bootstrap.js";
 export const underHub = async (hub) => (await coordJson(hub, ["machine", "ls"])).machines ?? [];
 
 // Each machine switched on (wanted: names) and ready in the user's Herdr brought under the hub, or coord made
-// current there when it is already. { [name]: { added, changed } | { error } }.
+// current there when it is already. { [name]: { added, version, changed } | { error } }.
 export async function bringUnder(hub, wanted) {
   const want = new Set(wanted ?? []);
   const ready = machines().filter((m) => m.name && want.has(m.name) && !sameMachine(m.name, hub) && m.layout === "ready").map((m) => m.name);

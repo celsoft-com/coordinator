@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { RUN_INSTALL } from "../../mods/coordinator/shared.js";
 
 export const fake = {
   shared: {},
@@ -20,7 +21,7 @@ export const fake = {
   props: {},
   // A test may replace exec, or answer some calls itself and pass the rest to realExec.
   exec: null,
-  // Machines whose coord already matches the mod's: its install there finds every file the same.
+  // Machines whose coord already matches the mod's: its install there answered at once.
   coordCurrent: [],
   knownAgents: null,
   // A folder of a test's own stand-ins (its own hc), put before the refusing one.
@@ -32,10 +33,12 @@ export const fake = {
 const STAND_IN = mkdtempSync(join(tmpdir(), "coord-test-hc-"));
 writeFileSync(join(STAND_IN, "hc"), "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n");
 chmodSync(join(STAND_IN, "hc"), 0o755);
-process.on("exit", () => rmSync(STAND_IN, { recursive: true, force: true }));
+// The home of a machine a test gives none: never the user's own, where coord's real install lives.
+const NO_HOME = mkdtempSync(join(tmpdir(), "coord-test-home-"));
+process.on("exit", () => [STAND_IN, NO_HOME].forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 export function realExec(cmd, args = [], { on = null, timeout = 30000, input } = {}) {
-  const home = fake.homes[on ?? ""];
+  const home = fake.homes[on ?? ""] ?? NO_HOME;
   const first = fake.bin ? `${fake.bin}:${STAND_IN}` : STAND_IN;
   // machine.js runs commands as `sh -c '…PATH="$1:$PATH"…' sh <the user's PATH> …`: the stand-in goes first there too.
   const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${first}:${args[3] ?? ""}`, ...args.slice(4)] : args;
@@ -47,9 +50,11 @@ export function realExec(cmd, args = [], { on = null, timeout = 30000, input } =
   }
 }
 
-const SAME = 'f="$HOME/$1"; printf %s "$2" | cmp -s - "$f" 2>/dev/null';
+// bootstrap.js installCoord's steps (staging, each file, the install), answered at once on a machine whose coord is
+// already the mod's.
+const installing = (args) => (args ?? []).some((a) => a === RUN_INSTALL || /^mkdir -p "\$HOME\/\$1" && mktemp -d |^printf %s "\$2" > "\$1(\/\.manifest)?"$/.test(String(a)));
 export const exec = async (cmd, args, opts) => {
-  if (fake.coordCurrent.includes(opts?.on) && (args ?? []).includes(SAME)) return { code: 0, stdout: "", stderr: "" };
+  if (fake.coordCurrent.includes(opts?.on) && installing(args)) return { code: 0, stdout: "/staged\n", stderr: "" };
   return (fake.exec ?? realExec)(cmd, args, opts ?? {});
 };
 export const hc = async (args) => (fake.hc ? fake.hc(args) : { code: 0, stdout: "", stderr: "" });

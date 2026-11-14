@@ -1,7 +1,7 @@
 // The machines under the hub: added to its herdr-core with their host keys, coord kept there as the hub has it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, coord, json, node, MOD, hubHome, setHub } from "./helpers.js";
 
@@ -29,33 +29,45 @@ test("a machine is added with its host keys trusted for its host, and gets coord
 
   const r = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
   assert.equal(r.added, true);
-  assert.ok(r.changed.includes("coord.js") && r.changed.includes("machines.js"));
+  assert.equal(r.changed, true);
   assert.match(readFileSync(join(home, ".ssh/known_hosts"), "utf8"), /^box ssh-ed25519 AAAAC3Nzabc\nbox ecdsa-sha2-nistp256 AAAAE2Vjabc\n$/);
   const there = join(home, "m/box/.local/share/coordinator");
-  assert.equal(readFileSync(join(there, "coord.js"), "utf8"), readFileSync(join(MOD, "coord.js"), "utf8"));
-  assert.ok(!existsSync(join(there, ".installing")));
+  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`, "the hub's Version, whole");
+  assert.equal(readFileSync(join(there, "current/coord.js"), "utf8"), readFileSync(join(MOD, "coord.js"), "utf8"));
   assert.deepEqual(json(home, ["machine", "ls"]).machines.map((m) => m.name), ["box"]);
 
-  // Again: nothing to add or write; known_hosts not repeated.
+  // Again: nothing to add or install; known_hosts not repeated.
   const again = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
-  assert.deepEqual([again.added, again.changed], [false, []]);
+  assert.deepEqual([again.added, again.changed, again.version], [false, false, r.version]);
   assert.equal(readFileSync(join(home, ".ssh/known_hosts"), "utf8").split("\n").filter(Boolean).length, 2);
 
-  // A file changed there is put back; only it.
-  writeFileSync(join(there, "shared.js"), "changed");
-  assert.deepEqual(json(home, ["machine", "update"]), { box: { changed: ["shared.js"] } });
+  // Another Version current there (an older one) is replaced by the hub's.
+  older(there, "shared.js");
+  assert.deepEqual(json(home, ["machine", "update"]), { box: { version: r.version, changed: true } });
+  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`);
 
   // Before the hub runs coord there, it makes it the hub's: an older copy never runs a step it doesn't have.
-  writeFileSync(join(there, "steps.js"), "export const here = {};\n");
+  older(there, "steps.js");
   const step = coord(home, ["github", "give", "box", "--json"]);
-  assert.equal(readFileSync(join(there, "steps.js"), "utf8"), readFileSync(join(MOD, "steps.js"), "utf8"), step.err);
+  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`, step.err);
 });
+
+// An older Version made current on a machine (`there`, its coord home): the current one with `file` changed.
+function older(there, file) {
+  const old = join(there, "versions/old");
+  rmSync(old, { recursive: true, force: true });
+  cpSync(realpathSync(join(there, "current")), old, { recursive: true });
+  writeFileSync(join(old, file), `${readFileSync(join(old, file), "utf8")}\n// older\n`);
+  rmSync(join(there, "current"));
+  symlinkSync("versions/old", join(there, "current"));
+}
 
 test("reading a machine for the throttle makes its coord the hub's first, without holding anything up", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const there = join(home, "m/box/.local/share/coordinator");
-  writeFileSync(join(there, "throttle.js"), "export const stats = () => ({});\n");
+  const hubs = readlinkSync(join(there, "current"));
+  older(there, "throttle.js");
   const r = node(home, `
     const { coordOnAsync } = await import(mod + "/machines.js");
     let ticks = 0;
@@ -65,7 +77,7 @@ test("reading a machine for the throttle makes its coord the hub's first, withou
     console.log(JSON.stringify({ total: out.sample.total, ticks }));`);
   assert.ok(r.total > 0, "the current coord's stats");
   assert.ok(r.ticks > 0, "the process went on meanwhile");
-  assert.equal(readFileSync(join(there, "throttle.js"), "utf8"), readFileSync(join(MOD, "throttle.js"), "utf8"));
+  assert.equal(readlinkSync(join(there, "current")), hubs);
 });
 
 test("a refusal on a machine reaches the hub whole, with its code", (t) => {

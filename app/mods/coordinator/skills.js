@@ -16,6 +16,7 @@ import { Refusal } from "./refusal.js";
 import { hubLog, hubState } from "./hub-log.js";
 import * as machines from "./machines.js";
 import { exclusive, waitWhile } from "./lock.js";
+import { liveDir } from "./install-code.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIPPED = { default: "Default", extra: "Extra" };
@@ -138,7 +139,7 @@ function remove_(source) {
   if (!install) throw new Refusal(`${source} isn't on the hub's list of skills.`, 3);
   save(list().filter((i) => i.source !== source));
   setStatus(source, null, null);
-  spawn(process.execPath, [join(HERE, "hub-run.js"), "skills", "uninstall-everywhere", JSON.stringify(install)], { detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [join(liveDir(HERE), "hub-run.js"), "skills", "uninstall-everywhere", JSON.stringify(install)], { detached: true, stdio: "ignore" }).unref();
   return { install, removed: true };
 }
 
@@ -238,5 +239,5 @@ export function uninstallEverywhere(install) {
 
 // sync() in a process of its own, so the call that asked returns at once; one at a time.
 export function syncSoon() {
-  spawn(process.execPath, [join(HERE, "hub-run.js"), "skills", "sync"], { detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [join(liveDir(HERE), "hub-run.js"), "skills", "sync"], { detached: true, stdio: "ignore" }).unref();
 }

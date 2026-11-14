@@ -3,16 +3,16 @@
 // Run by Node on the hub, never loaded by the mod.
 
 import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings } from "./hub-settings.js";
 import { hubLog } from "./hub-log.js";
-import { SHIM } from "./shared.js";
+import { COORD_FILES, PACKAGE, RECEIVE } from "./shared.js";
+import { codeId, liveDir } from "./install-code.js";
 import { HUB } from "./issues.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -94,54 +94,34 @@ export function remove(name) {
   return { name, removed: true };
 }
 
-// The files coord is: every one in the hub's own copy, by path under it, with its hash.
-export function files() {
-  const out = [];
-  const walk = (dir) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, e.name);
-      if (e.isDirectory()) walk(path);
-      else if (e.name !== ".installing") out.push(relative(HERE, path));
-    }
-  };
-  walk(HERE);
-  const files = out.filter((p) => p !== "bin/coord" && p !== "package.json").sort().map((path) => ({ path, text: readFileSync(join(HERE, path), "utf8") }));
-  // coord's launcher and its package, always, whatever the hub's own copy holds.
-  return [...files, { path: "bin/coord", text: SHIM }, { path: "package.json", text: '{ "type": "module" }\n' }].map((f) => ({ ...f, sum: createHash("sha256").update(f.text).digest("hex") }));
-}
+// coord's files as the hub's own copy holds them ([{ path, text }]): its whole Version.
+export const files = () => [...COORD_FILES.map((path) => ({ path, text: readFileSync(join(HERE, path), "utf8") })), { path: "package.json", text: PACKAGE }];
 
-// A file of coord's, as the mod names one: a module or data file beside coord.js, its launcher, or its package.
-const CODE_FILE = /^(bin\/coord|package\.json|[a-z0-9-]+\.(js|json))$/;
+// The hub's own Version's id: what a machine's `current` is compared with.
+const ownId = () => codeId(files());
 
-// The hub's own coord made the mod's copy (`sent`: [{ path, text }], the mod's whole copy, from its input): each file
-// that differs written, marked installing meanwhile, so the hub's server sees new code and restarts on it at its next
-// request. { changed: [paths] }.
-export function writeOwn(sent) {
-  const bad = sent.find((f) => !CODE_FILE.test(f.path ?? "") || typeof f.text !== "string");
-  if (bad) throw new Refusal(`${bad.path} isn't one of coord's files.`, 2);
-  const mine = new Map(files().map((f) => [f.path, f.text]));
-  const changed = sent.filter((f) => mine.get(f.path) !== f.text);
-  if (!changed.length) return { changed: [] };
-  const mark = join(HERE, ".installing");
-  writeFileSync(mark, "");
+// A copy of coord ([{ path, text }]) installed in the coord home on this computer, whole or not at all
+// (install-code.js): { version, changed }. How the hub takes the mod's copy (`coord hub code`); its server sees a new
+// Version current and restarts on it at its next request.
+export function receive(sent) {
   try {
-    for (const f of changed) {
-      mkdirSync(dirname(join(HERE, f.path)), { recursive: true });
-      writeFileSync(join(HERE, f.path), f.text, { mode: f.path.startsWith("bin/") ? 0o755 : 0o644 });
-    }
-  } finally {
-    rmSync(mark, { force: true });
+    return result(execFileSync("sh", ["-c", RECEIVE, "sh", COORD_HOME], { encoding: "utf8", input: JSON.stringify({ files: sent }), stdio: ["pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 }));
+  } catch (e) {
+    throw refused(e);
   }
-  return { changed: changed.map((f) => f.path) };
 }
 
-// Prints "sum path" for each file of coord there (shasum or sha256sum, whichever it has).
-const SUMS = `cd "$HOME/$1" 2>/dev/null || exit 0
-for f in $(find . -type f ! -name .installing | sed 's|^\\./||'); do
-  s=$( (command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f") | cut -d' ' -f1); echo "$s $f"
-done`;
-// Writes stdin to $HOME/$1/$2 (a bin/ file runnable).
-const WRITE = `f="$HOME/$1/$2"; mkdir -p "$(dirname "$f")" && cat > "$f" && case "$2" in bin/*) chmod +x "$f";; esac`;
+const result = (stdout) => {
+  const { id, changed } = JSON.parse(stdout.trim().split("\n").pop());
+  return { version: id, changed };
+};
+const refused = (e) => {
+  const said = String(e.stderr || e.message).trim();
+  return said.startsWith("Not installed:") ? new Refusal(said, 2) : new Error(said);
+};
+
+// The id of the Version current on a machine (nothing when it has none yet).
+const CURRENT = `l=$(readlink "$HOME/$1/current" 2>/dev/null) && basename "$l"; exit 0`;
 
 const on = (name, script, args, input) => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], input);
 
@@ -160,38 +140,27 @@ const onAsync = (name, script, args, input) =>
     if (input !== undefined) child.stdin.end(input);
   });
 
-// What differs between the hub's coord and a machine's, from the machine's sums ("sum path" lines).
-const differing = (sums) => {
-  const have = new Map(sums.split("\n").filter(Boolean).map((l) => l.split(" ").reverse()));
-  return files().filter((f) => have.get(f.path) !== f.sum);
-};
-const MARK = `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`;
-const UNMARK = `rm -f "$HOME/$1/.installing"`;
-
-// coord there made exactly the hub's: changed files written, marked installing meanwhile. { changed: [paths] }.
+// coord there made exactly the hub's: the hub's Version installed there when another is current (one compare, then
+// the whole copy at once). { version, changed }.
 export function update(name) {
-  const changed = differing(on(name, SUMS, [COORD_HOME]));
-  if (!changed.length) return { changed: [] };
-  on(name, MARK, [COORD_HOME]);
+  const id = ownId();
+  if (on(name, CURRENT, [COORD_HOME]).trim() === id) return { version: id, changed: false };
   try {
-    for (const f of changed) on(name, WRITE, [COORD_HOME, f.path], f.text);
-  } finally {
-    on(name, UNMARK, [COORD_HOME]);
+    return result(on(name, RECEIVE, [COORD_HOME], JSON.stringify({ files: files() })));
+  } catch (e) {
+    throw refused(e);
   }
-  return { changed: changed.map((f) => f.path) };
 }
 
 // The same, never holding up the process that asks (the hub's server).
 async function updateAsync(name) {
-  const changed = differing(await onAsync(name, SUMS, [COORD_HOME]));
-  if (!changed.length) return { changed: [] };
-  await onAsync(name, MARK, [COORD_HOME]);
+  const id = ownId();
+  if ((await onAsync(name, CURRENT, [COORD_HOME])).trim() === id) return { version: id, changed: false };
   try {
-    for (const f of changed) await onAsync(name, WRITE, [COORD_HOME, f.path], f.text);
-  } finally {
-    await onAsync(name, UNMARK, [COORD_HOME]).catch(() => null);
+    return result(await onAsync(name, RECEIVE, [COORD_HOME], JSON.stringify({ files: files() })));
+  } catch (e) {
+    throw refused(e);
   }
-  return { changed: changed.map((f) => f.path) };
 }
 
 // coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first:
@@ -209,7 +178,7 @@ function makeCurrent(name) {
 export function coordOn(name, args, timeoutSeconds = 600, input) {
   if (isSelf(name)) {
     try {
-      return execFileSync(process.execPath, [join(HERE, "coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
+      return execFileSync(process.execPath, [join(liveDir(HERE), "coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
     } catch (e) {
       throw Object.assign(new Error(String(e.stderr || e.message).trim()), { code: e.status ?? 1 });
     }

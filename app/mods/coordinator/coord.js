@@ -13,8 +13,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY } from "./shared.js";
-import { SOCKET, STATE, codeVersion, serve } from "./server.js";
-import { exclusive, waitWhile } from "./lock.js";
+import { SOCKET, STATE, liveCode, live, serve } from "./server.js";
+import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
 import { hubLog } from "./hub-log.js";
@@ -43,8 +43,6 @@ coord hub key                   the hub's public SSH key
 coord hub settings [--set <json>]  this machine's hub settings, if it's the hub (how the mod finds and sets up the hub)
 coord remind                   nothing (agents' hooks from before the hub sent reminders still run it)`;
 const NAME = "coordinator";
-// Present while the mod writes coord's files here (install.js).
-const INSTALLING = join(dirname(fileURLToPath(import.meta.url)), ".installing");
 
 // Where a run writes, reads and acts: this process (run as a command), or one request the hub's server answers
 // itself (runHere), each its own even when several run at once.
@@ -86,14 +84,12 @@ function request(method, params) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// A server running this code: the one there is, else one started now in a hidden terminal of herdr-core's. Never
-// while the mod is installing (half the files new), and one restart at a time: a call that finds another
-// restarting waits for its server.
+// A server running the current Version: the one there is, else one started now in a hidden terminal of herdr-core's,
+// one restart at a time: a call that finds another restarting waits for its server.
 async function ready() {
   // Only the hub has a server: anywhere else, coord does its local work and nothing more.
   if (!existsSync(issues.HUB)) throw new Error("This machine isn't the hub: Coordinator's server runs only there.");
-  await waitWhile(INSTALLING);
-  const want = codeVersion();
+  const want = liveCode();
   const serving = async () => {
     for (let i = 0; i < 50; i++) {
       if ((await request("hello").catch(() => null))?.version === want) return true;
@@ -109,8 +105,7 @@ async function ready() {
     try {
       execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
     } catch {}
-    const self = fileURLToPath(import.meta.url);
-    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
+    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, live("coord.js"), "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
     await serving();
   }, serving);
   if ((await request("hello").catch(() => null))?.version !== want) throw new Error("The coordinator server didn't start; `hc read coordinator` shows why.");
@@ -293,7 +288,7 @@ else if (command === "send") {
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
   // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
   const w = m.state === "queued" ? (await import("./work.js")).wakeFor(to) : null;
-  if (w?.how) spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  if (w?.how) spawn(process.execPath, [live("hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
   else if (m.state !== "queued") print("Sent to the user.");
@@ -620,10 +615,11 @@ else if (command === "send") {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "hub" && args[0] === "code") {
-  // On the hub: its own coord made the mod's copy (its files as JSON on input); its server restarts on them.
+  // On the hub: the mod's copy (its files as JSON on input) installed as a whole Version, or refused; its server
+  // restarts on it. bin/coord is the install's own, whatever a mod sends.
   try {
-    const { writeOwn } = await import("./machines.js");
-    print(JSON.stringify(writeOwn(JSON.parse(io().input()).files ?? [])));
+    const { receive } = await import("./machines.js");
+    print(JSON.stringify(receive((JSON.parse(io().input()).files ?? []).filter((f) => f.path !== "bin/coord"))));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

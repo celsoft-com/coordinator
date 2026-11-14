@@ -44,7 +44,7 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Keeping current
 
-The mod sends the hub its code through the API (through Herdr only while no server answers); the hub installs and updates the commands on every machine before it runs them.
+The mod sends the hub its code through the API (through Herdr whenever that fails, as when no server answers or coord there can't start); the hub installs and updates the commands on every machine before it runs them. Every install is one whole Version (`install-code.js`): staged, refused unless it's exactly what its manifest names and every module links, then put in `versions/<id>/` and made current by renaming a `current` link over the old one, so no process ever runs part of one Version and part of another. The mod reads its own copy only while Mod sync isn't writing it.
 
 ## Open
 

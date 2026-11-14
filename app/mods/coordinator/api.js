@@ -18,11 +18,14 @@ import { slotOfToken } from "./start.js";
 import { catalog, handle as ask, handleUser, USER_TYPES, USER_SHORT } from "./bus.js";
 import { mcpAnswer, compactTool } from "./port.js";
 import * as pages from "./pages.js";
+import { liveDir } from "./install-code.js";
 
 const FILE = () => join(HUB, "api.json");
 export const PORT = 7787;
-const COORD = join(dirname(fileURLToPath(import.meta.url)), "coord.js");
-const HUB_RUN = join(dirname(fileURLToPath(import.meta.url)), "hub-run.js");
+// coord's files in the current Version (install-code.js), for the processes this server starts.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const COORD = () => join(liveDir(HERE), "coord.js");
+const HUB_RUN = () => join(liveDir(HERE), "hub-run.js");
 const BODY_MAX = 4 * 1024 * 1024;
 
 const sha = (text) => createHash("sha256").update(text).digest();
@@ -97,7 +100,7 @@ export async function answer(args, input, as = null, methods = null) {
 export function runCoord(args, input, env = {}) {
   return new Promise((resolve) => {
     // From the home folder, so no slot is worked out from where the server happens to run.
-    const child = execFile(process.execPath, [HUB_RUN, ...args], { cwd: homedir(), env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
+    const child = execFile(process.execPath, [HUB_RUN(), ...args], { cwd: homedir(), env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
       resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
@@ -204,7 +207,7 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
       if (current()) return false;
       if (!restarting) {
         restarting = true;
-        const child = spawn(process.execPath, [COORD, "status"], { detached: true, stdio: "ignore" });
+        const child = spawn(process.execPath, [COORD(), "status"], { detached: true, stdio: "ignore" });
         child.on("exit", () => { restarting = false; });
         child.unref();
       }

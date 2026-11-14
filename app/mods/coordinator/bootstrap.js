@@ -9,44 +9,51 @@
 import { readTextFile, appHome, machines, hc, shared, setShared } from "herdr";
 import { sh, machineLabel, machineKey } from "./machine.js";
 import { settings, writeLocal, publish } from "./store.js";
-import { COORD_HOME, SHIM, parseJson } from "./shared.js";
+import { COORD_HOME, COORD_FILES, PACKAGE, RUN_INSTALL, parseJson } from "./shared.js";
+import { SYNCING, syncing } from "./sync.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf } from "./checks.js";
 
 const HUB = ".local/state/coordinator/hub";
 const DEFAULTS = { development: "~/Development" };
 
-// coord's files, as this mod's copy has them: [[path, text]].
+// coord's files, as this mod's copy has them: [[path, text]]. Never read while Mod sync writes them, so the copy is
+// one Version whole, never part old and part new: read again when a sync ran meanwhile.
 export async function coordFiles() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js", "turns.js", "state.js", "schema.js", "log.js", "hub-log.js", "imports.js", "draft.js", "hub-settings.js", "derive.js", "hub-run.js", "repo-own.js", "work.js", "checks.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  for (let i = 0; i < 240; i++) {
+    const before = shared(SYNCING)?.gen ?? 0;
+    if (!syncing()) {
+      const all = [...(await Promise.all(COORD_FILES.map(own))), ["package.json", PACKAGE]];
+      if (!syncing() && (shared(SYNCING)?.gen ?? 0) === before) return all;
+    }
+    await sleep(250);
+  }
+  throw new Error("Mod sync is still writing the mod's files; coord's code goes to the hub once it's done.");
 }
 
-// Writes $2 to $HOME/$1 unless it already holds exactly that.
-const WRITE = `f="$HOME/$1"; mkdir -p "$(dirname "$f")"
-printf %s "$2" | cmp -s - "$f" 2>/dev/null || printf %s "$2" > "$f"
-case "$f" in */bin/*) chmod +x "$f";; esac`;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// coord's files put on a machine at ~/<COORD_HOME>, those already the same left alone, marked installing meanwhile so
-// coord there never runs half of them: before the hub's server answers, the only way they get there.
+// Makes a folder to stage a copy in, in the coord home ~/$1: its path.
+const STAGE = `mkdir -p "$HOME/$1" && mktemp -d "$HOME/$1/.staging-XXXXXX"`;
+
+// This mod's copy of coord installed on a machine through Herdr, whole or not at all (install-code.js): staged a file
+// at a time, then installed by the copy's own installer, which refuses it unless it's whole and links. Before the
+// hub's server answers, or when coord there can't start, the only way it gets there.
 export async function installCoord(machine) {
   const all = await coordFiles();
   const missing = all.find(([, text]) => text === null);
   if (missing) throw new Error(`the mod has no ${missing[0]}`);
-  const changed = [];
+  const fail = (r) => new Error(`couldn't install coord on ${machineLabel(machine)}: ${(r.stderr || r.stdout).trim()}`);
+  const made = await sh(machine, STAGE, [COORD_HOME]);
+  if (made.code !== 0) throw fail(made);
+  const staged = made.stdout.trim();
   for (const [name, text] of all) {
-    const r = await sh(machine, `f="$HOME/$1"; printf %s "$2" | cmp -s - "$f" 2>/dev/null`, [`${COORD_HOME}/${name}`, text]);
-    if (r.code !== 0) changed.push([name, text]);
+    const r = await sh(machine, `printf %s "$2" > "$1"`, [`${staged}/${name}`, text]);
+    if (r.code !== 0) throw fail(r);
   }
-  if (!changed.length) return;
-  await sh(machine, `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`, [COORD_HOME]);
-  try {
-    for (const [name, text] of changed) {
-      const r = await sh(machine, WRITE, [`${COORD_HOME}/${name}`, text]);
-      if (r.code !== 0) throw new Error(`couldn't install coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
-    }
-  } finally {
-    await sh(machine, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
-  }
+  await sh(machine, `printf %s "$2" > "$1/.manifest"`, [staged, JSON.stringify(all.map(([name]) => name))]);
+  const r = await sh(machine, RUN_INSTALL, [COORD_HOME, staged], { timeout: 120000 });
+  if (r.code !== 0) throw fail(r);
 }
 
 const MISSING = 200;

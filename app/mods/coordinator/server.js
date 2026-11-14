@@ -7,8 +7,7 @@
 
 import { createServer } from "node:net";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +23,7 @@ import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc, HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
+import { liveDir, liveVersion, versionOf } from "./install-code.js";
 import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
@@ -51,11 +51,12 @@ export const machineStats = (machines, readings, unread = {}) => Object.fromEntr
 }));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
-export function codeVersion() {
-  const h = createHash("sha256");
-  for (const f of readdirSync(HERE).filter((f) => f.endsWith(".js")).sort()) h.update(readFileSync(join(HERE, f)));
-  return h.digest("hex").slice(0, 12);
-}
+// The Version this process runs, and the one that's current (install-code.js): a server whose isn't current any
+// more restarts on the current one.
+export const codeVersion = () => versionOf(HERE);
+export const liveCode = () => liveVersion(HERE);
+// One of coord's files in the current Version, for a process the server starts.
+export const live = (file) => join(liveDir(HERE), file);
 
 
 // This machine's own terminals only: herdr-core also lists those of the machines it reaches (machine/t7), and a
@@ -280,7 +281,7 @@ export function serve(path) {
   const landingStore = logStore();
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
-  const fresh = () => !existsSync(join(HERE, ".installing")) && codeVersion() === version;
+  const fresh = () => liveVersion(HERE) === version;
   let api_ = api.listen((m) => console.error(m), fresh, () => methods);
   const methods = {
     hello: () => ({ version, pid: process.pid }),
@@ -357,22 +358,22 @@ export function serve(path) {
   });
   server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
   // Landings watched from a process of its own (coord landings watch), never in this one.
-  const watch = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const watch = () => spawn(process.execPath, [live("hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
   // Each repo's own settings and profiles read again now and then, from a process of its own, into State when they
   // say something new (a landing changed them, a teammate pushed).
-  const readRepos = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const readRepos = () => spawn(process.execPath, [live("hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readRepos, REPOS_MS);
   setTimeout(readRepos, 5_000).unref?.();
   // The worktrees of the hub's repos on every machine agents run on, read into State the same way.
-  const readWorktrees = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const readWorktrees = () => spawn(process.execPath, [live("hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readWorktrees, REPOS_MS);
   setTimeout(readWorktrees, 10_000).unref?.();
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {
     if (!existsSync(HUB)) return;
-    spawn(process.execPath, [join(HERE, "hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
+    spawn(process.execPath, [live("hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();

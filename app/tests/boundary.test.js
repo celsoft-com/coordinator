@@ -1,12 +1,11 @@
 // The mod only asks the hub and draws: the hub alone does machine work and changes State. Held here: no mod file runs
-// anything on a machine, or opens or closes an agent's space, but those named, each for a reason; and the hub takes
-// the mod's code through its API.
+// anything on a machine, or opens or closes an agent's space, but those named, each for a reason.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MOD, scratch, node } from "./helpers.js";
+import { MOD } from "./helpers.js";
+import { COORD_FILES } from "../mods/coordinator/shared.js";
 
 // The mod files that may reach a machine themselves, each for a reason.
 const ALLOWED = {
@@ -17,8 +16,8 @@ const ALLOWED = {
   "sync.js": "Mod sync, the mod's own code",
 };
 
-// coord's files, run by Node on the hub and machines (bootstrap.js lists them), never loaded by the mod.
-const hubSide = () => new Set([...readFileSync(join(MOD, "bootstrap.js"), "utf8").matchAll(/"([a-z0-9-]+\.js)"/g)].map((m) => m[1]));
+// coord's files, run by Node on the hub and machines (shared.js lists them), never loaded by the mod.
+const hubSide = () => new Set(COORD_FILES);
 const modFiles = () => readdirSync(MOD).filter((f) => f.endsWith(".js") && !hubSide().has(f));
 
 test("only the files named here reach a machine themselves: no other mod file takes Herdr's exec or hc, or the shell", () => {
@@ -43,20 +42,4 @@ test("no mod file opens or closes an agent's space but the console's own: a plai
       assert.ok(name === "space.new" && !/\b(argv|task)\b/.test(args), `${f}: ${call}…: the hub opens and closes agents' spaces (work.js), the mod never`);
     }
   }
-});
-
-test("the hub takes the mod's code through its API: only coord's own files, only those that differ written, marked installing meanwhile", (t) => {
-  // A copy of coord, as the hub has it at ~/.local/share/coordinator, so the test never writes the checkout's files.
-  const home = scratch(t);
-  const copy = join(home, "coord");
-  execFileSync("cp", ["-R", MOD, copy]);
-  const run = (sent) => node(home, `const { writeOwn } = await import(${JSON.stringify(join(copy, "machines.js"))});
-    try { console.log(JSON.stringify(writeOwn(${JSON.stringify(sent)}))); } catch (e) { console.log(JSON.stringify({ refused: e.message })); }`);
-  const same = readFileSync(join(copy, "work.js"), "utf8");
-  assert.deepEqual(run([{ path: "work.js", text: same }]), { changed: [] }, "the same: nothing written");
-  assert.deepEqual(run([{ path: "work.js", text: same }, { path: "notes.json", text: "{}\n" }]), { changed: ["notes.json"] });
-  assert.equal(readFileSync(join(copy, "notes.json"), "utf8"), "{}\n");
-  assert.ok(!readdirSync(copy).includes(".installing"), "unmarked after");
-  assert.match(run([{ path: "../escape.js", text: "x" }]).refused, /isn't one of coord's files/);
-  assert.match(run([{ path: "sub/x.js", text: "x" }]).refused, /isn't one of coord's files/);
 });
