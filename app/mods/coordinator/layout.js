@@ -84,13 +84,16 @@ export function showPanel(id) {
 }
 
 // Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it, opening on its list.
+// Each ask told apart from the last, even two in the same millisecond.
+const ask = (what) => setShared(SHOW, { ...what, at: Math.max(Date.now(), (shared(SHOW)?.at ?? 0) + 1) });
+
 export function showIssues(issue) {
   if (!issue) {
-    if (!panelShown("issues")) setShared(SHOW, { list: true, at: Date.now() });
+    if (!panelShown("issues")) ask({ list: true });
     return showPanel("issues");
   }
   ensureLayout();
-  setShared(SHOW, { ...issue, at: Date.now() });
+  ask(issue);
   run("layout.select", { stack: "panel-body", child: "issues" });
   run("layout.show", { id: "panel" });
 }
