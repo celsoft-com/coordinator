@@ -842,7 +842,7 @@ test("an issue's comments, links, what it waits on, and its order are shown and 
   await cx.settle();
   assert.ok(textOf(view.render(theme)).includes("Blocked"));
   // Its order, on hover in the list.
-  find(view.render(theme), "iv-mini-t3").handlers.on_hover(true, cx);
+  find(view.render(theme), "iv-mini--t3").handlers.on_hover(true, cx);
   find(view.render(theme), "iv-move-t3-top").handlers.on_click(null, cx);
   await cx.settle();
   view.open = { machine: "mini", slug: "t3" };
@@ -1294,4 +1294,30 @@ test("Machines: each machine agents run on, read with coord stats there: memory,
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();
   assert.ok(!textOf(view.render(theme)).includes("far"), "a machine switched off is gone at once");
+});
+
+test("Issues: the list is by repo, an issue on several repos under each with the others named; the Issues button always opens on the list", async () => {
+  const { showIssues } = await import(join(MOD, "layout.js"));
+  useIssues([
+    { slug: "fix-login", title: "Fix login", state: "open", repos: ["web", "api"], slots: [] },
+    { slug: "speed-up", title: "Speed up", state: "open", repos: ["api"], slots: [] },
+    { slug: "loose", title: "Loose", state: "open", repos: [], slots: [] },
+  ]);
+  await stepHub();
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  const at = (s) => text.indexOf(s);
+  assert.ok(at("with web") < at("Speed up") && at("Speed up") < at("with api") && at("with api") < at("No repo") && at("No repo") < at("Loose"), "api's, then web's, then those with no repo");
+  assert.ok(find(tree, "iv-mini-api-fix-login") && find(tree, "iv-mini-web-fix-login"), "under each of its repos");
+  assert.ok(text.includes("fix-login · with web") && text.includes("fix-login · with api"));
+  view.open = { machine: "mini", slug: "fix-login" };
+  assert.ok(textOf(view.render(theme)).includes("Slots"), "an issue shown");
+  // The button: the panel hidden, opened again at the list, not the issue last shown.
+  fake.layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "issues", children: [] }] }] };
+  showIssues();
+  view.watch(cx);
+  assert.equal(view.open, null);
+  assert.ok(textOf(view.render(theme)).includes("Speed up"), "the list");
 });

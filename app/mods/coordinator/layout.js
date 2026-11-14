@@ -83,9 +83,12 @@ export function showPanel(id) {
   run("layout.show", { id: "panel" });
 }
 
-// Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it.
+// Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it, opening on its list.
 export function showIssues(issue) {
-  if (!issue) return showPanel("issues");
+  if (!issue) {
+    if (!panelShown("issues")) setShared(SHOW, { list: true, at: Date.now() });
+    return showPanel("issues");
+  }
   ensureLayout();
   setShared(SHOW, { ...issue, at: Date.now() });
   run("layout.select", { stack: "panel-body", child: "issues" });
@@ -111,6 +114,6 @@ export class PanelButtons {
 
   render(t) {
     return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
-      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))));
+      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => (p.id === "issues" ? showIssues() : showPanel(p.id)))));
   }
 }

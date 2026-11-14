@@ -25,6 +25,14 @@ const WATCH_MS = 500;
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
+// The issues by repo, repos in order and those with none last: [[repo or null, issues]]; one on several repos is
+// under each.
+const byRepo = (issues) => {
+  const groups = new Map();
+  for (const i of issues) for (const r of i.repos.length ? i.repos : [null]) groups.set(r, [...(groups.get(r) ?? []), i]);
+  return [...groups].sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b), undefined, { sensitivity: "base" }));
+};
+
 export class IssuesView {
   constructor(_view, cx) {
     this.open = null; // { machine, slug }
@@ -79,9 +87,10 @@ export class IssuesView {
     });
   }
 
-  row(t, i) {
+  // An issue under one of its repos (`repo`): its other repos named beside its track.
+  row(t, i, repo = null) {
     const started = i.state === "held";
-    const id = `iv-${machineKey(i.machine)}-${i.slug}`;
+    const id = `iv-${machineKey(i.machine)}-${repo ?? ""}-${i.slug}`;
     const hovered = this.hoveredRow === id;
     const waits = i.state !== "closed" && (i.plans ?? []).some((p) => !p.approved);
     const landed = i.slots.filter((x) => x.status === "landed").length;
@@ -95,7 +104,7 @@ export class IssuesView {
       .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
       .child(v_flex().flex_1().min_w(0)
         .child(words(t, i.title, { size: "body", truncate: true }))
-        .child(words(t, [i.slug, i.repos.join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, size: "tiny", tone: "dim" })))
+        .child(words(t, [i.slug, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, size: "tiny", tone: "dim" })))
       // Its place among the open ones, on hover: the order they're started in.
       .when(hovered && i.state === "open", (el) => el.children(["top", "up", "down"].map((w) => link(t, `iv-move-${i.slug}-${w}`, w === "top" ? "Top" : w === "up" ? "Up" : "Down", (_e, cx) => {
         cx.stop_propagation();
@@ -128,7 +137,7 @@ export class IssuesView {
             .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
         else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
-        else out.push(...mine.map((i) => this.row(t, i)));
+        else out.push(...byRepo(mine).flatMap(([repo, issues]) => [panelSection(t, repo ?? "No repo"), ...issues.map((i) => this.row(t, i, repo))]));
       }
     return v_flex().flex_1().min_h(0)
       .child(h_flex().px(10).pt(8).pb(4).gap(8).items_center()
@@ -302,7 +311,8 @@ export class IssuesView {
     const asked = shared(SHOW);
     if (asked && asked.at !== this.asked) {
       this.asked = asked.at;
-      this.open = { machine: asked.machine ?? null, slug: asked.slug };
+      this.open = asked.list ? null : { machine: asked.machine ?? null, slug: asked.slug };
+      this.error = null;
       cx.notify();
     }
   }
