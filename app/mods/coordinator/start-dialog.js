@@ -58,7 +58,7 @@ export class StartDialog {
   }
 
   close() {
-    closeOverlay();
+    closeOverlay(props().overlay);
   }
 
   // Runs one of its actions, showing what failed and staying open; closes once done.

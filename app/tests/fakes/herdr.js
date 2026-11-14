@@ -87,7 +87,12 @@ export const openOverlay = (spec) => {
   fake.overlays.push(spec);
   return "overlay";
 };
-export const closeOverlay = () => null;
+// As Herdr's: the overlay to close is required.
+export const closeOverlay = (...args) => {
+  if (!args.length) throw new Error("`herdr.closeOverlay`: argument 1 is missing; 0 were passed");
+  fake.closed = [...(fake.closed ?? []), args[0]];
+  return null;
+};
 export const knownAgents = async (o) => (fake.knownAgents ? fake.knownAgents(o) : []);
 export const watchFolder = () => Promise.reject(new Error("no watching in tests"));
 export const readTextFile = async (path) => {

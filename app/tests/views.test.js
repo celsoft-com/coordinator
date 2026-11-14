@@ -1115,6 +1115,31 @@ test("Start an agent on a repo: its issue made for the track, titled by its firs
   assert.match(dialog.error, /No machine runs agents yet/);
 });
 
+test("Start an agent and the worktree dialogs close their own overlay: on Cancel, and once their action is done", async (t) => {
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  t.after(() => { fake.exec = null; });
+  await hubWith({ repos: ["org/demo"] });
+  fake.closed = [];
+  fake.props = { dialog: "start", mode: "start", repo: "org/demo", overlay: "ov-start" };
+  const cx = fakeCx();
+  find(new StartDialog(null, cx).render(theme), "sd-cancel").handlers.on_click(null, cx);
+  assert.deepEqual(fake.closed, ["ov-start"]);
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("status --porcelain")) return { code: 0, stdout: "path\t/u/elsewhere/spike\ndirty\t0\nunpushed\t0\nmain\t/u/Development/repos/org/demo\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  fake.props = { dialog: "start", mode: "delete", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" }, overlay: "ov-delete" };
+  const dcx = fakeCx();
+  const d = new StartDialog(null, dcx);
+  await dcx.settle();
+  find(d.render(theme), "sd-go").handlers.on_click(null, dcx);
+  await dcx.settle();
+  assert.equal(d.error, null, "done, with nothing failing after");
+  assert.deepEqual(fake.closed, ["ov-start", "ov-delete"]);
+});
+
 test("Actions: on a slot, the action's task told to its agent; on a repo, Start an agent given its task and a track named for it; none, no row", async () => {
   const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
   const actions = { mine: { on_for: ["*"], actions: [{ label: "Cut Release", task: "Cut a release." }] } };
