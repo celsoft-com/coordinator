@@ -13,6 +13,7 @@ import { ready } from "./check.js";
 import { listRepos, cloneRepo } from "./repos.js";
 import { reposOf } from "./hub-repos.js";
 import { admit } from "./hub-throttle.js";
+import { hubState } from "./hub-state.js";
 
 // Where a space is now, as Herdr's own Spaces list says: its first terminal's live folder, else where it was made
 // (a space opened with + starts at home, folder empty, and is where its terminal went). `ps`: panes(), when read once.
@@ -34,12 +35,16 @@ else
   git -C "$repo" worktree add -q --no-track -b "$branch" "$path" "$base" >&2
 fi && echo "$path"`;
 
+// The hub's settings as its State has them, else as the hub last said (before this copy has State).
+const settingsOf = (hub) => ({ ...(hub ?? {}), ...(hubState()?.hub ?? {}) });
+
 // The machines agents run on (switched on in Settings, Hub, Machines), and the one a start presets: the last
 // picked, else the first. The hub itself is never a choice.
-export const agentMachines = (hub) => hub?.machines ?? [];
+export const agentMachines = (hub) => settingsOf(hub).machines ?? [];
 export const presetMachine = (hub) => {
   const all = agentMachines(hub);
-  return all.includes(hub?.last_machine) ? hub.last_machine : all[0] ?? null;
+  const last = settingsOf(hub).last_machine;
+  return all.includes(last) ? last : all[0] ?? null;
 };
 
 // The hub prepares the slot on its machine (start.js: its launch file, token, secrets, kept messages), then the
@@ -127,7 +132,7 @@ export async function startIssue(hubMachine, development, issue, { admitted = fa
   const on = picked ?? presetMachine(hub);
   if (!on) throw new Error("No machine runs agents yet: switch one on in Settings, Hub, Machines.");
   if (!agentMachines(hub).includes(on)) throw new Error(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`);
-  if (picked && picked !== hub?.last_machine) await writeHubSettings(hubMachine, { last_machine: picked });
+  if (picked && picked !== settingsOf(hub).last_machine) await writeHubSettings(hubMachine, { last_machine: picked });
   await ready(on, development);
   // Held while memory is short on the machine it's going to: it starts there once it's clear (the panel runs it then).
   if (!admitted && (await admit(hubMachine, { slot: issue.slug, issue: issue.slug, repos: issue.repos, on })).held)

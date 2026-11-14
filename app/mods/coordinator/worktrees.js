@@ -1,12 +1,16 @@
 // Worktrees on the machines agents run on, as the mod finds and takes them on: those of the hub's repos with no
 // space open (Repos lists them, to take on as slots or delete), and what a space's folder is (the panel's Take it on).
-// A worktree is a fact of its machine, read there through Herdr, never kept on the hub.
+// A worktree is a fact of its machine, read there through Herdr, never kept on the hub: what each machine had when
+// last read is kept by machine in shared state, and shown only for the machines agents run on now, so a machine
+// switched off takes its worktrees with it.
 
-import { run, spaces } from "herdr";
-import { sh, sameMachine } from "./machine.js";
-import { placeOf } from "./slots.js";
+import { run, spaces, shared, setShared } from "herdr";
+import { sh, sameMachine, machineKey } from "./machine.js";
+import { placeOf, agentMachines } from "./slots.js";
 import { trackError } from "./shared.js";
 import { createIssue, editIssue } from "./hub-issues.js";
+
+const KEY = "coordinator.worktrees";
 
 // Every linked worktree of the repos in $1/repos (each org/repo): "org/repo<TAB>path<TAB>branch" (branch empty when
 // detached). A repo's main checkout is never one.
@@ -20,20 +24,33 @@ for r in */*/; do
     END { if (n >= 2) print repo "\\t" path "\\t" branch }'
 done`;
 
-// The worktrees of the hub's repos (`repos`: org/repo) on each machine with no space open on them:
-// [{ machine, repo, path, branch }].
-export async function looseWorktrees(machines, development, repos) {
-  const listed = new Set(repos);
-  const found = await Promise.all(machines.map(async (machine) => {
-    const r = await sh(machine, LIST, [development], { timeout: 30000 }).catch(() => null);
-    if (!r || r.code !== 0) return [];
-    return r.stdout.split("\n").filter(Boolean).map((l) => {
-      const [repo, path, branch] = l.split("\t");
-      return { machine, repo, path, branch: branch || null };
-    });
-  }));
+// The worktrees on one machine: [{ machine, repo, path, branch }], or null when it can't be read.
+export async function worktreesOf(machine, development) {
+  const r = await sh(machine, LIST, [development], { timeout: 30000 }).catch(() => null);
+  if (!r || r.code !== 0) return null;
+  return r.stdout.split("\n").filter(Boolean).map((l) => {
+    const [repo, path, branch] = l.split("\t");
+    return { machine, repo, path, branch: branch || null };
+  });
+}
+
+// Each machine agents run on read again, and kept by machine (one that can't be read keeps what it had; one switched
+// off is dropped).
+export async function readWorktrees(hub) {
+  const machines = agentMachines(hub);
+  const kept = shared(KEY) ?? {};
+  const read = await Promise.all(machines.map((m) => worktreesOf(m, hub?.development ?? "~/Development")));
+  setShared(KEY, Object.fromEntries(machines.map((m, n) => [machineKey(m), read[n] ?? kept[machineKey(m)] ?? []])));
+}
+
+// The worktrees of the hub's repos (`repos`: org/repo) with no space open on them, on the machines agents run on now,
+// as last read: [{ machine, repo, path, branch }].
+export function looseWorktrees(hub, repos) {
+  const kept = shared(KEY) ?? {};
+  const listed = new Set(repos ?? []);
   const open = spaces().map((s) => [s.machine ?? null, (placeOf(s) ?? "").replace(/\/$/, "")]);
-  return found.flat().filter((w) => listed.has(w.repo) && !open.some(([m, f]) => sameMachine(m, w.machine) && f === w.path));
+  return agentMachines(hub).flatMap((m) => kept[machineKey(m)] ?? [])
+    .filter((w) => listed.has(w.repo) && !open.some(([m, f]) => sameMachine(m, w.machine) && f === w.path));
 }
 
 // What can't be taken on, said why; null when it can.
@@ -66,8 +83,11 @@ export async function takeOn(hub, w, issues = {}) {
   return `${name}@${w.branch}`;
 }
 
-// What deleting a worktree would lose: uncommitted files and commits on no remote. { dirty, unpushed, main }.
-const STATE = `cd "$1" 2>/dev/null || { echo "gone"; exit 0; }
+// What deleting a worktree ($1, ~ for its machine's home) would lose: uncommitted files and commits on no remote.
+// { dirty, unpushed, main, path }.
+const STATE = `d="$1"; case "$d" in "~"*) d="$HOME\${d#"~"}";; esac
+cd "$d" 2>/dev/null || { echo "gone"; exit 0; }
+printf 'path\\t%s\\n' "$(pwd)"
 printf 'dirty\\t%s\\n' "$(git --no-optional-locks status --porcelain | wc -l | tr -d ' ')"
 printf 'unpushed\\t%s\\n' "$(git log --oneline HEAD --not --remotes 2>/dev/null | wc -l | tr -d ' ')"
 printf 'main\\t%s\\n' "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`;
@@ -76,13 +96,14 @@ export async function worktreeState(w) {
   if (r.code !== 0) throw new Error(`couldn't look at ${w.path}: ${r.stderr.trim()}`);
   if (r.stdout.trim() === "gone") return { gone: true };
   const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => l.split("\t")));
-  return { dirty: Number(v.dirty), unpushed: Number(v.unpushed), main: v.main };
+  return { dirty: Number(v.dirty), unpushed: Number(v.unpushed), main: v.main, path: v.path };
 }
 
-// The worktree and its branch deleted, forced over what the user was shown would be lost.
-export async function deleteWorktree(w, state) {
+// The worktree deleted, forced over what the user was shown would be lost, and its branch with it unless `branch` is
+// false (kept in its repo there).
+export async function deleteWorktree(w, state, { branch = true } = {}) {
   if (state.gone) return;
-  const r = await sh(w.machine, 'git -C "$1" worktree remove --force "$2" && { [ -z "$3" ] || git -C "$1" branch -D "$3"; }', [state.main, w.path, w.branch ?? ""], { timeout: 600000 });
+  const r = await sh(w.machine, 'git -C "$1" worktree remove --force "$2" && { [ -z "$3" ] || git -C "$1" branch -D "$3"; }', [state.main, state.path ?? w.path, branch ? w.branch ?? "" : ""], { timeout: 600000 });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "git worktree remove failed.");
 }
 

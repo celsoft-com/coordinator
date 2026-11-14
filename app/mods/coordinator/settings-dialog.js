@@ -3,8 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { machines, spaces, agents, closeOverlay, props, settings as appSettings } from "herdr";
-import { slotOfSpace } from "./slots.js";
+import { machines, closeOverlay, props, settings as appSettings } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, hub as chosenHub } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
@@ -13,7 +12,7 @@ import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./githu
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
-import { release } from "./hub-machines.js";
+import { whatsOn, hasWork, removeMachine } from "./machine-removal.js";
 import { setGithubOrg } from "./hub-repos.js";
 import { githubOf } from "./derive.js";
 import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
@@ -151,6 +150,47 @@ export class SettingsDialog {
         .child(cancel));
   }
 
+  // A machine switched off: what's on it read first; with nothing to decide it goes at once, else the prompt below
+  // its row asks (refused while agents run there).
+  switchOff(cx, hub, machine, self) {
+    this.act(cx, "machines", `Looking at what's on ${machine}…`, async () => {
+      const found = await whatsOn(hub, machine);
+      if (found.live.length) throw new Error(`${machine} still has agents running: ${found.live.join(", ")}. Stop them first.`);
+      if (found.reachable && !hasWork(found)) return this.finishRemoval(hub, machine, found, { self });
+      this.removal = { machine, self, found };
+    });
+  }
+
+  async finishRemoval(hub, machine, found, { self, remove = false }) {
+    await removeMachine(hub, machine, found, { self, remove });
+    this.removal = null;
+    await load();
+  }
+
+  // What switching a machine off would leave or remove, decided here: its worktrees removed or left there.
+  removalPrompt(t, hub) {
+    const { machine, self, found } = this.removal;
+    const lost = (st) => [st.dirty ? `${st.dirty} uncommitted file${st.dirty > 1 ? "s" : ""}` : null, st.unpushed ? `${st.unpushed} commit${st.unpushed > 1 ? "s" : ""} on no remote` : null].filter(Boolean).join(", ") || "nothing unsaved";
+    const items = [
+      ...found.slots.map((s) => `${s.slot}: ${lost(s.state)}`),
+      ...found.worktrees.map((w) => `${w.repo.split("/").pop()} ${w.branch ?? w.path} (not a slot): ${lost(w.state)}`),
+    ];
+    const go = (remove) => (cx) => this.act(cx, "machines", remove ? "Removing its worktrees…" : "Switching it off…", () => this.finishRemoval(hub, machine, found, { self, remove }));
+    const cancel = button(t, "st-off-cancel", "Cancel", (cx) => { this.removal = null; cx.notify(); });
+    return surface(v_flex().w_full().gap(10).mt(10).p(14), t, "card")
+      .child(words(t, `Switch ${machine} off?`, { size: "heading" }))
+      .when(!found.reachable, (el) => el.child(words(t, `${machine} is out of reach, so what's on it can't be read: its worktrees stay there as they are. Its slots will be on no machine, to start on another.`, { tone: "dim" })))
+      .when(found.reachable, (el) => el
+        .children(items.map((line) => words(t, line)))
+        .child(words(t, `Remove these worktrees (uncommitted files are lost; each branch stays in its repo on ${machine}), or leave them there. Either way its slots will be on no machine, to start on another.`, { tone: "dim" })))
+      .child(h_flex().gap(8).pt(4)
+        .when(found.reachable, (el) => el
+          .child(button(t, "st-off-remove", "Remove worktrees", go(true), { kind: "primary" }))
+          .child(button(t, "st-off-leave", "Leave them there", go(false))))
+        .when(!found.reachable, (el) => el.child(button(t, "st-off-go", "Switch off", go(false), { kind: "primary" })))
+        .child(cancel));
+  }
+
   // Machines still running a hub that isn't the chosen one, each with Shut down.
   runningHubs(t) {
     const running = settings().running;
@@ -231,21 +271,19 @@ export class SettingsDialog {
     };
     const flip = (m) => (_e, cx) => {
       const name = nameOf(m);
-      this.act(cx, "machines", on.has(name) ? "Releasing…" : "Getting it ready…", async () => {
-        // Never while a slot there has a live agent: it would lose the hub.
-        const live = on.has(name) ? spaces().filter((sp) => sameMachine(sp.machine ?? null, m.name ?? null) && slotOfSpace(sp) && agents().some((a) => a.space === sp.id)) : [];
-        if (live.length) throw new Error(`${name} still has agents running: ${live.map((sp) => `${slotOfSpace(sp).repo}@${slotOfSpace(sp).track}`).join(", ")}. Stop them first.`);
-        const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
-        if (on.has(name) && !self(m)) await release(hub.machine, name);
-        await writeHubSettings(hub.machine, { machines: next, self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
+      if (on.has(name)) return this.switchOff(cx, hub, name, self(m));
+      this.act(cx, "machines", "Getting it ready…", async () => {
+        await writeHubSettings(hub.machine, { machines: [...on, name], self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
         await load();
-        if (!on.has(name)) await upkeep(hubOf(hub.machine));
+        await upkeep(hubOf(hub.machine));
       });
     };
     return v_flex().w_full().pt(18)
       .child(sectionHeading(t, "Machines"))
       .child(about(t, "Where agents run, each switched on here: Coordinator's agent server is installed there and kept current. Machines come from Herdr's Settings, Machines."))
-      .children(all.map((m) => settingRow(t, nameOf(m), line(m), toggle(t, `st-m-${nameOf(m)}`, on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines))))
+      .children(all.map((m) => v_flex().w_full()
+        .child(settingRow(t, nameOf(m), line(m), toggle(t, `st-m-${nameOf(m)}`, on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines && !this.removal)))
+        .when(this.removal?.machine === nameOf(m) && Boolean(this.removal?.found), (el) => el.child(this.removalPrompt(t, hub)))))
       .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
   }
 

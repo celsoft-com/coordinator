@@ -164,6 +164,11 @@ if (a[0] === "machine" && a[1] === "add") {
   fs.writeFileSync(file, JSON.stringify(state));
   process.exit(0);
 }
+if (a[0] === "machine" && a[1] === "rm") {
+  state.machines = state.machines.filter((m) => m.name !== a[2]);
+  fs.writeFileSync(file, JSON.stringify(state));
+  process.exit(0);
+}
 if (a[0] === "exec") {
   const timeout = a.includes("--timeout") ? Number(a[a.indexOf("--timeout") + 1]) : 60;
   if (!(timeout > 0 && timeout <= 600)) { console.error(JSON.stringify({ error: { kind: "invalid_params", message: "timeout must be more than 0 and at most 600 seconds" } })); process.exit(2); }

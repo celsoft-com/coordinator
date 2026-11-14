@@ -82,6 +82,16 @@ const EVENTS = {
   "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
   // How giving the user's GitHub accounts to machines last went, by machine (never a token).
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
+  // A machine agents ran on removed: out of the hub's machines and its last pick, its throttle, accounts given and
+  // skill installs gone, and each slot started there no longer on it (not started, for a start on another).
+  "machine.removed": (s, { machine }) => {
+    const hub = { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) };
+    if (hub.last_machine === machine) delete hub.last_machine;
+    const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => [k, r.machine === machine ? without(r, "machine") : r]));
+    const skillsStatus = Object.fromEntries(Object.entries(s.skillsStatus ?? {}).map(([k, on]) => [k, without(on, machine)]));
+    const throttle = s.throttle?.machines ? { ...s.throttle, machines: without(s.throttle.machines, machine) } : s.throttle;
+    return { ...s, hub, slots, skillsStatus, throttle, given: without(s.given ?? {}, machine) };
+  },
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
   // A slot's property by name: replaced in place, or taken out with no value.

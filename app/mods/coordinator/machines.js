@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings } from "./hub-settings.js";
+import { hubLog } from "./hub-log.js";
 import { SHIM } from "./shared.js";
 import { HUB } from "./issues.js";
 
@@ -85,9 +86,11 @@ export function add(name, target, hostKeys) {
   return { name, added: !there, ...update(name) };
 }
 
-// The machine forgotten by the hub's herdr-core (its terminals keep running there).
+// A machine agents run on removed: forgotten by the hub's herdr-core (its terminals keep running there; the hub's
+// own computer is never in it), and out of the hub's State with everything tied to it (state.js machine.removed).
 export function remove(name) {
   if (!isSelf(name) && list().some((m) => m.name === name)) run(["machine", "rm", name]);
+  hubLog().append({ type: "machine.removed", machine: name });
   return { name, removed: true };
 }
 

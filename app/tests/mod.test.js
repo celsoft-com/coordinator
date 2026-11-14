@@ -700,9 +700,12 @@ test("worktrees with no space: found on the machines, taken on as a slot (moved 
   git(["worktree", "add", "-q", "--detach", join(home, "elsewhere/detached")]);
   fake.spaces = [{ id: "sp-open", machine: "m", folder: join(home, ".herdr/worktrees/demo/open-one") }];
   fake.exec = null;
-  const loose = await wt.looseWorktrees(["m"], "~/Development", ["org/demo"]);
+  const hub = { machine: "hub", machines: ["m"], development: "~/Development" };
+  await wt.readWorktrees(hub);
+  const loose = wt.looseWorktrees(hub, ["org/demo"]);
   assert.deepEqual(loose.map((w) => [w.repo, w.path.replace(home, "~"), w.branch]).sort(), [["org/demo", "~/elsewhere/bad", "Bad_Name"], ["org/demo", "~/elsewhere/detached", null], ["org/demo", "~/elsewhere/spike", "spike"]], "every worktree but the main checkout and one open as a space");
-  assert.deepEqual(await wt.looseWorktrees(["m"], "~/Development", ["org/other"]), [], "only the hub's repos");
+  assert.deepEqual(wt.looseWorktrees(hub, ["org/other"]), [], "only the hub's repos");
+  assert.deepEqual(wt.looseWorktrees({ ...hub, machines: [] }, ["org/demo"]), [], "a machine switched off takes its worktrees with it");
   assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
   assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Its branch Bad_Name can't be a track/);
   fake.runs = [];
@@ -718,6 +721,12 @@ test("worktrees with no space: found on the machines, taken on as a slot (moved 
   await wt.deleteWorktree(bad, state);
   assert.ok(!existsSync(bad.path), "the worktree gone");
   assert.equal(git(["branch", "--list", "Bad_Name"]).trim(), "", "and its branch");
+  // Removed when its machine is switched off: its branch kept in the repo there; found by ~, as a slot's is.
+  git(["worktree", "add", "-q", "-b", "keep-me", join(home, ".herdr/worktrees/demo/keep-me")]);
+  const kept = await wt.worktreeState({ machine: "m", path: "~/.herdr/worktrees/demo/keep-me" });
+  assert.equal(kept.path, join(home, ".herdr/worktrees/demo/keep-me"));
+  await wt.deleteWorktree({ machine: "m", path: "~/.herdr/worktrees/demo/keep-me" }, kept, { branch: false });
+  assert.ok(!existsSync(kept.path) && git(["branch", "--list", "keep-me"]).trim(), "the worktree gone, its branch kept");
   assert.deepEqual(await wt.whatIs("m", checkout), { machine: "m", repo: "org/demo", path: checkout, branch: "main", main: true }, "a main checkout says so");
   assert.equal((await wt.whatIs("m", join(home, ".herdr/worktrees/demo/spike"))).branch, "spike");
   assert.equal(await wt.whatIs("m", home), null, "not a git repo");

@@ -8,9 +8,7 @@ import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
 import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
 import { openStart, openTakeOn, openDeleteWorktree } from "./start-dialog.js";
-import { looseWorktrees } from "./worktrees.js";
-import { agentMachines } from "./slots.js";
-import { sameMachine } from "./machine.js";
+import { looseWorktrees, readWorktrees } from "./worktrees.js";
 import { iconButton } from "./ui-controls.js";
 import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
@@ -31,8 +29,7 @@ export class ReposView {
   constructor(_view, cx) {
     this.error = null;
     this.hovered = null;
-    // The hub's repos' worktrees with no space open, on each machine agents run on: read now and every 30 seconds.
-    this.loose = [];
+    // The hub's repos' worktrees on each machine agents run on: read now and every 30 seconds.
     follow(cx);
     this.readLoose(cx);
     cx.timer.every(LOOSE_MS, (cx) => this.readLoose(cx));
@@ -43,7 +40,7 @@ export class ReposView {
     if (!hub || this.reading || !this.repos) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      this.loose = await looseWorktrees(agentMachines(hub), hub.development ?? "~/Development", this.repos).catch(() => this.loose);
+      await readWorktrees(hub).catch(() => null);
       this.reading = false;
       cx.notify();
     });
@@ -90,11 +87,9 @@ export class ReposView {
     }).relative().on_hover(this.hovering(id));
   }
 
-  // Each repo, then its worktrees with no space open, on the machines agents run on now (one switched off since the
-  // last read is gone at once).
+  // Each repo, then its worktrees with no space open.
   repoRows(t, repos) {
-    const on = agentMachines(this.hub());
-    const loose = this.loose.filter((w) => on.some((m) => sameMachine(m, w.machine)));
+    const loose = looseWorktrees(this.hub(), repos);
     return repos.flatMap((r) => [this.row(t, r), ...loose.filter((w) => w.repo === r).map((w) => this.looseRow(t, r, w))]);
   }
 

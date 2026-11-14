@@ -33,8 +33,10 @@ export async function bringUnder(hub, wanted) {
 }
 
 // A machine taken from under the hub: the hub forgets it, and its key line goes from the machine (when it's in reach).
-export async function release(hub, name) {
+// The hub's own computer (`self`) is never under its herdr-core and keeps its key: only its slots and settings go.
+export async function release(hub, name, { self = false } = {}) {
   await coordJson(hub, ["machine", "rm", name]);
+  if (self) return;
   const { key } = await coordJson(hub, ["hub", "key"]);
   await sh(name, UNAUTHORIZE, [key]).catch(() => null);
 }

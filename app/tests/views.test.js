@@ -561,6 +561,81 @@ test("a machine with agents still running can't be switched off, naming them", a
   }
 });
 
+test("switching a machine off reads what's there first: its slots' and other worktrees, each with what it would lose, removed (branches kept) or left as the user decides; nothing there, it goes at once", async (t) => {
+  fake.props = { dialog: "settings" };
+  const kept = { settings: fake.shared["coordinator.settings"], machines: fake.machines, spaces: fake.spaces, agents: fake.agents };
+  t.after(() => {
+    Object.assign(fake, { machines: kept.machines, spaces: kept.spaces, agents: kept.agents, exec: null });
+    fake.shared["coordinator.settings"] = kept.settings;
+  });
+  fake.machines = [...kept.machines, { name: "box", layout: "ready" }];
+  fake.agents = [];
+  let there = { list: "org/demo\t/u/elsewhere/spike\tspike\norg/gone\t/u/x\tx\n", code: 0 };
+  const calls = [];
+  const use = async (slots) => {
+    // As the hub was before each switch (the last one's reload read the stand-in hub's settings).
+    fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+    await hubWith({ repos: ["org/demo"], hub: { machines: ["box"] }, slots });
+    fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/.herdr/worktrees/demo/t1", tabs: [] }];
+    fake.runs = [];
+    calls.length = 0;
+    fake.exec = async (_cmd, args, opts) => {
+      const a = args.join(" ");
+      calls.push([opts?.on ?? null, a, args]);
+      if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+      if (a.includes("worktree list --porcelain")) return { code: there.code, stdout: there.list, stderr: "" };
+      if (a.includes("status --porcelain")) {
+        const path = args.at(-1).replace("~", "/u");
+        const dirty = path.endsWith("t1") ? "dirty\t2\nunpushed\t1\n" : "dirty\t0\nunpushed\t0\n";
+        return { code: 0, stdout: `path\t${path}\n${dirty}main\t/u/Development/repos/org/demo\n`, stderr: "" };
+      }
+      if (a.includes("hub key")) return { code: 0, stdout: JSON.stringify({ key: "ssh-ed25519 AAAAhub hub" }), stderr: "" };
+      return { code: 0, stdout: "{}", stderr: "" };
+    };
+  };
+  const removed = () => calls.filter(([, a]) => a.includes("worktree remove")).map(([, , args]) => args.slice(-3));
+  const machineRm = () => calls.some(([, a]) => a.includes("machine rm box"));
+  const switchOff = async () => {
+    const cx = fakeCx();
+    const dialog = new SettingsDialog(null, cx);
+    find(dialog.render(theme), "st-m-box").handlers.on_click(null, cx);
+    await cx.settle();
+    return [dialog, cx];
+  };
+
+  await use({ "demo@t1": { machine: "box" } });
+  let [dialog, cx] = await switchOff();
+  const text = textOf(dialog.render(theme));
+  for (const want of ["Switch box off?", "demo@t1: 2 uncommitted files, 1 commit on no remote", "demo spike (not a slot): nothing unsaved", "each branch stays in its repo on box"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("org/gone"), "only the hub's repos");
+  assert.ok(!machineRm() && !removed().length, "nothing changed before the user decides");
+  find(dialog.render(theme), "st-off-leave").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(machineRm(), "the hub removes it");
+  assert.deepEqual(removed(), [], "Leave them there: no worktree touched");
+  assert.ok(fake.runs.some(([n, a]) => n === "space.close" && a.id === "sb"), "its slot's space closed (its agent isn't running)");
+
+  await use({ "demo@t1": { machine: "box" } });
+  [dialog, cx] = await switchOff();
+  find(dialog.render(theme), "st-off-remove").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(removed(), [["/u/Development/repos/org/demo", "/u/.herdr/worktrees/demo/t1", ""], ["/u/Development/repos/org/demo", "/u/elsewhere/spike", ""]], "both worktrees removed, no branch deleted");
+  assert.ok(machineRm());
+
+  there = { list: "", code: 0 };
+  await use({});
+  [dialog, cx] = await switchOff();
+  assert.ok(machineRm() && !textOf(dialog.render(theme)).includes("Switch box off?"), "nothing there: it goes at once");
+
+  there = { list: "", code: 255 };
+  await use({ "demo@t1": { machine: "box" } });
+  [dialog, cx] = await switchOff();
+  assert.ok(textOf(dialog.render(theme)).includes("box is out of reach, so what's on it can't be read") && !machineRm());
+  find(dialog.render(theme), "st-off-go").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(machineRm() && !removed().length, "out of reach: removed, its worktrees left there");
+});
+
 test("Settings, Hub: a machine still running a hub that isn't the chosen one is shown, with Shut down", () => {
   fake.props = { dialog: "settings" };
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], running: ["old"] };

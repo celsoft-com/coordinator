@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, coord, json, node, MOD, hubHome } from "./helpers.js";
+import { scratch, coord, json, node, MOD, hubHome, setHub } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\necdsa-sha2-nistp256 AAAAE2Vjabc root@box\n";
 
@@ -106,4 +106,30 @@ test("the hub's repos: one list, added by org/repo or URL, two orgs' repos of on
   assert.deepEqual(json(home, ["repos"]).repos, ["org/api", "org/web"]);
   assert.equal(json(home, ["repos", "rm", "api"]).repo, "org/api");
   assert.deepEqual(json(home, ["repos"]).repos, ["org/web"]);
+});
+
+test("a machine removed takes everything tied to it out of the hub's State: its switch, last pick, slots, throttle, accounts given and skill installs", (t) => {
+  const home = hubHome(t);
+  coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
+  setHub(home, { machines: ["box", "far"], last_machine: "box" });
+  node(home, `const { hubLog } = await import(mod + "/hub-log.js");
+    const log = hubLog();
+    log.append({ type: "slot.set", slot: "demo@spike", fields: { machine: "box", stage: "building" }, at: "t" });
+    log.append({ type: "slot.set", slot: "demo@other", fields: { machine: "far" }, at: "t" });
+    log.append({ type: "throttle.saved", throttle: { machines: { box: { level: "ok" }, far: { level: "ok" } } } });
+    log.append({ type: "github.given", given: { box: { ok: true }, far: { ok: true } } });
+    log.append({ type: "skills.status", source: "me/skills", machine: "box", state: "ok" });
+    log.append({ type: "skills.status", source: "me/skills", machine: "far", state: "ok" });
+    console.log("{}");`);
+  assert.deepEqual(json(home, ["machine", "rm", "box"]), { name: "box", removed: true });
+  assert.deepEqual(json(home, ["machine", "ls"]).machines, [], "the hub's herdr-core forgets it");
+  const s = node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
+  assert.deepEqual(s.hub.machines, ["far"]);
+  assert.equal(s.hub.last_machine, undefined, "never preset again");
+  assert.deepEqual(s.slots["demo@spike"].machine, undefined, "its slot is on no machine: not started, for a start on another");
+  assert.equal(s.slots["demo@spike"].stage, "building", "the rest of its record kept");
+  assert.equal(s.slots["demo@other"].machine, "far", "another machine's slot untouched");
+  assert.deepEqual(Object.keys(s.throttle.machines), ["far"]);
+  assert.deepEqual(Object.keys(s.given), ["far"]);
+  assert.deepEqual(s.skillsStatus["me/skills"], { far: "ok" });
 });
