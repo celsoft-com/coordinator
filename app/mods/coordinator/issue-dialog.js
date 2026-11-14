@@ -9,7 +9,7 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
-import { trackError, titleError } from "./shared.js";
+import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared.js";
 import { draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";
@@ -40,6 +40,7 @@ export class IssueDialog {
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     this.type = "task";
+    this.priority = PRIORITY;
     this.leash = "gated";
     // What's wrong with the track or title as typed, shown under each (only once something is typed).
     this.slugInput.on("change", (_e, cx) => cx.notify());
@@ -77,6 +78,7 @@ export class IssueDialog {
       this.issue = issue;
       this.title.set_value(issue.title);
       this.type = issue.type ?? "task";
+      this.priority = issue.priority ?? PRIORITY;
       this.leash = issue.leash ?? "gated";
       this.chosen = new Set(issue.repos);
       this.body = this.editor(issue.body);
@@ -126,7 +128,7 @@ export class IssueDialog {
   async write() {
     const wrong = this.problem();
     if (wrong) throw new Error(wrong);
-    const change = { title: this.title.value().trim(), body: this.body.value(), repos: [...this.chosen], type: this.type };
+    const change = { title: this.title.value().trim(), body: this.body.value(), repos: [...this.chosen], type: this.type, priority: this.priority };
     this.issue = this.slug ? await editIssue(this.machine, this.slug, change) : await createIssue(this.machine, this.slugInput.value().trim(), change);
     this.slug = this.issue.slug;
     if ((this.issue.leash ?? "gated") !== this.leash) this.issue = await setLeash(this.machine, this.slug, this.leash);
@@ -224,6 +226,8 @@ export class IssueDialog {
         .when(Boolean(titleWrong), (el) => el.child(warning(t, titleWrong)))
         .child(label(t, "Type"))
         .child(h_flex().child(segmented(t, "is-type", TYPES.map((x) => [x, x.charAt(0).toUpperCase() + x.slice(1)]), this.type, (v, cx) => { this.type = v; cx.notify(); })))
+        .child(label(t, "Priority"))
+        .child(h_flex().child(segmented(t, "is-priority", Object.entries(PRIORITIES).map(([n, w]) => [Number(n), w]), this.priority, (v, cx) => { this.priority = v; cx.notify(); })))
         .child(label(t, "Agents"))
         .child(h_flex().gap(12).items_center()
           .child(segmented(t, "is-leash", [["gated", "Gated"], ["free", "Free"]], this.leash, (v, cx) => { this.leash = v; cx.notify(); }))

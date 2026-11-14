@@ -17,10 +17,13 @@ import { lacks, closeIssue, reopenIssue, approvePlan, setLeash, setLead, answerF
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
-import { words, icon, button, link, field, inputField, segmented, badge, surface } from "./ui-controls.js";
+import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
+import { PRIORITIES } from "./shared.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 
+
+const MOVES = [["top", "Move to the top of its priority"], ["up", "Move up"], ["down", "Move down"]];
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
@@ -92,7 +95,7 @@ export class IssuesView {
     const hovered = this.hoveredRow === id;
     const waits = i.state !== "closed" && (i.plans ?? []).some((p) => !p.approved);
     const landed = i.slots.filter((x) => x.status === "landed").length;
-    return surface(h_flex().id(id).px(8).py(5).gap(9).items_center(), t, "row", { hover: true })
+    return surface(h_flex().id(id).px(8).py(5).gap(9).items_start(), t, "row", { hover: true })
       .on_hover((on, cx) => {
         if (on) this.hoveredRow = id;
         else if (this.hoveredRow === id) this.hoveredRow = null;
@@ -100,14 +103,15 @@ export class IssuesView {
       })
       .on_click((_e, cx) => { this.open = { machine: i.machine, slug: i.slug }; this.error = null; cx.notify(); })
       .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
-      .child(v_flex().flex_1().min_w(0)
-        .child(words(t, i.title, { size: "body", truncate: true }))
-        .child(words(t, [i.slug, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, size: "tiny", tone: "dim" })))
-      // Its place among the open ones, on hover: the order they're started in.
-      .when(hovered && i.state === "open", (el) => el.children(["top", "up", "down"].map((w) => link(t, `iv-move-${i.slug}-${w}`, w === "top" ? "Top" : w === "up" ? "Up" : "Down", (_e, cx) => {
-        cx.stop_propagation();
-        this.act(cx, "move", () => moveIssue(i.machine, i.slug, w));
-      }))))
+      // Its whole title, wrapped; under it, one line that never wraps, so what shows on hover never moves the title.
+      .child(v_flex().flex_1().min_w(0).gap(3)
+        .child(words(t, i.title, { size: "body" }))
+        .child(h_flex().id(`${id}-meta`).gap(6).items_center().min_w(0)
+          .child(typeChip(t, i.type ?? "task"))
+          .child(priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)))
+          .child(words(t, [i.slug, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, grow: true, size: "tiny", tone: "dim" }))
+          // Its place among the open ones of its priority, on hover: the order they're started in.
+          .when(hovered && i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${i.slug}-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.machine, i.slug, w))))))))
       .when(waits, (el) => el.child(badge(t, "Plan waits", "warning", { tooltip: "A plan waits for your approval" })))
       .when(!waits && (i.blocked ?? []).length > 0, (el) => el.child(badge(t, "Blocked", "warning", { tooltip: `Waits on ${(i.blocked ?? []).join(", ")}` })))
       .when(!waits && started, (el) => el.child(badge(t, "Held", "info")))
@@ -223,7 +227,7 @@ export class IssuesView {
     });
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const meta = [i.slug, i.type ?? "task", i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
+    const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
     const leash = i.leash ?? "gated";
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)

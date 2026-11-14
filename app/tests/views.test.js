@@ -486,7 +486,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   await cx.settle();
   const tree = view.render(theme);
   const detail = textOf(tree);
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start other", "demo", "landed · abc123", "other", "not started", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
+  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start other", "demo", "landed · abc123", "other", "not started", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
   find(tree, "iv-lead-other").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("issue lead t1 other")));
@@ -1176,6 +1176,34 @@ test("an issue opened to edit fills in from State as soon as this copy has it", 
   await stepHub();
   assert.equal(dialog.title.value(), "Ninth");
   assert.deepEqual([dialog.type, dialog.leash, [...dialog.chosen]], ["bug", "free", ["demo"]]);
+  assert.equal(dialog.priority, 3, "an issue saved before priorities is Medium");
+  fake.props = {};
+});
+
+test("the issue dialog sets a priority: Medium preset, and Save sends the one picked", async () => {
+  useIssues([{ slug: "t9", title: "Ninth", state: "open", type: "bug", priority: 4, repos: ["demo"], slots: [], body: "" }], {}, { repos: ["org/demo"] });
+  await stepHub();
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ slug: "t9", title: "Ninth", state: "open", leash: "gated", repos: ["demo"], slots: [] }), stderr: "" };
+  };
+  fake.props = { dialog: "issue" };
+  const cx = fakeCx();
+  const fresh = new IssueDialog(null, cx);
+  assert.equal(fresh.priority, 3, "a new issue starts Medium");
+  fake.props = { dialog: "issue", slug: "t9", machine: "mini" };
+  const dialog = new IssueDialog(null, cx);
+  assert.equal(dialog.priority, 4, "an issue's own priority, to edit");
+  const tree = dialog.render(theme);
+  for (const w of ["Urgent", "High", "Medium", "Low"]) assert.ok(textOf(find(tree, `is-priority-${{ Urgent: 1, High: 2, Medium: 3, Low: 4 }[w]}`)).includes(w), w);
+  find(tree, "is-priority-1").handlers.on_click(null, cx);
+  find(dialog.render(theme), "is-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue edit t9") && c.includes("--priority 1")), dialog.error ?? calls.join("\n"));
   fake.props = {};
 });
 
@@ -1341,6 +1369,46 @@ test("Machines: each machine agents run on, read with coord stats there: memory,
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();
   assert.ok(!textOf(view.render(theme)).includes("far"), "a machine switched off is gone at once");
+});
+
+// The element drawing exactly this text, or null.
+const drawing = (node, text) => (node.texts.includes(text) ? node : node.kids.map((k) => drawing(k, text)).find(Boolean) ?? null);
+
+test("Issues: each row shows its whole title wrapped, its type as a chip in the type's color, and its priority; Urgent first, move's order kept within a priority", async () => {
+  const long = "Signing in on a second machine loops back to the sign-in page instead of finishing, every single time";
+  useIssues([
+    { slug: "m-second", title: "Second medium", type: "chore", order: 1, state: "open", repos: ["demo"], slots: [] },
+    { slug: "low-one", title: "Low one", type: "task", priority: 4, state: "open", repos: ["demo"], slots: [] },
+    { slug: "m-first", title: "First medium", type: "feature", order: 0, state: "open", repos: ["demo"], slots: [] },
+    { slug: "fix-login", title: long, type: "bug", priority: 1, state: "open", repos: ["demo"], slots: [] },
+    { slug: "high-one", title: "High one", type: "feature", priority: 2, state: "open", repos: ["demo"], slots: [] },
+  ]);
+  await stepHub();
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  const at = (s) => text.indexOf(s);
+  assert.ok(at(long) < at("High one") && at("High one") < at("First medium") && at("First medium") < at("Second medium") && at("Second medium") < at("Low one"), "Urgent, High, Medium in move's order, then Low");
+  const title = drawing(tree, long);
+  assert.ok(title && !title.truncated, "the whole title, wrapping");
+  const row = (slug) => find(tree, `iv-mini-demo-${slug}-meta`);
+  for (const [slug, label, color] of [["fix-login", "Bug", "#ansi1"], ["m-first", "Feature", "#ansi5"], ["low-one", "Task", "#ansi4"], ["m-second", "Chore", "#muted"]])
+    assert.equal(drawing(row(slug), label)?.color, color, `${slug}: its ${label} chip`);
+  for (const [slug, word, color] of [["fix-login", "Urgent", "#blocked"], ["high-one", "High", "#ansi3"], ["m-first", "Medium", "#dim"], ["low-one", "Low", "#dim"]])
+    assert.equal(drawing(row(slug), word)?.color, color, `${slug}: ${word}`);
+  // The move icons show on hover, on the line under the title, and move it among its priority's.
+  find(tree, "iv-mini-demo-m-second").handlers.on_hover(true, cx);
+  const hovered = view.render(theme);
+  assert.ok(find(find(hovered, "iv-mini-demo-m-second-meta"), "iv-move-m-second-up"), "on the line under the title");
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return { code: 0, stdout: args.join(" ").includes("printenv") ? "/bin/zsh\n/usr/bin\n" : "{}", stderr: "" };
+  };
+  find(hovered, "iv-move-m-second-up").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue move m-second up")), calls.join("\n"));
 });
 
 test("Issues: the list is by repo, an issue on several repos under each with the others named; the Issues button always opens on the list", async () => {

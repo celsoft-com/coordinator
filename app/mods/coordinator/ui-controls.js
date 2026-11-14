@@ -134,13 +134,20 @@ export const tabs = (t, id, items, current, onPick) =>
 // Badge tones, as agents name them, in the theme's colors; none is neutral.
 const TONE = { neutral: null, info: "working", success: "done", warning: "ansi3", danger: "blocked" };
 
-// A badge: a short label in a tone.
-export function badge(t, label, tone, { id, tooltip } = {}) {
-  const color = TONE[tone ?? "neutral"] ?? null;
+// A badge: a short label in a tone, or in a theme color by name (`color`) where it names a kind, not a state.
+export function badge(t, label, tone, { id, tooltip, color: named } = {}) {
+  const color = named ?? TONE[tone ?? "neutral"] ?? null;
   return div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(RADIUS.badge).bg((color ? t[color] : t.dim) + "26").text_size(TYPE.badge).font_semibold().text_color(color ? t[color] : t.muted).flex().items_center()
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .child(label);
 }
+
+// An issue's type as a chip, each type its own color, apart from the state badges' tones beside it.
+const TYPE_COLOR = { bug: "ansi1", feature: "ansi5", task: "ansi4", chore: null };
+export const typeChip = (t, type) => badge(t, type.charAt(0).toUpperCase() + type.slice(1), "neutral", { color: TYPE_COLOR[type] ?? null });
+
+// An issue's priority as its word: Urgent red and High yellow, both bold; Medium and Low dim.
+export const priorityWords = (t, n, word) => words(t, word, { size: "tiny", tone: n === 1 ? "blocked" : n === 2 ? "ansi3" : "dim", weight: n <= 2 ? "bold" : undefined, fixed: true });
 
 // A meter: how much of something is used (0 to 1) as a thin bar in a tone, with a mark at each limit (0 to 1).
 const percent = (x) => `${Math.round(Math.min(1, Math.max(0, x)) * 1000) / 10}%`;
