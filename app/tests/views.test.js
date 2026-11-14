@@ -387,6 +387,9 @@ test("the Slot view says when the focused space isn't a slot", () => {
 test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {
   const issues = [{ slug: "t3", title: "Led", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t3", status: "working", lead: true, machine: "box" }], follower_requests: [{ repo: "web", by: "demo@t3" }], body: "" }];
   useIssues(issues);
+  const kept = { spaces: fake.spaces, agents: fake.agents };
+  fake.spaces = [{ id: "sb", machine: "box", folder: "/u/.herdr/worktrees/demo/t3", tabs: [] }];
+  fake.agents = [{ address: "box/t1", space: "sb", pane: "p1", status: "working" }];
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -409,6 +412,50 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("issue follower-answer t3 web no")));
   fake.exec = null;
+  Object.assign(fake, kept);
+});
+
+test("Issues: a slot started whose agent isn't running is stopped, and Start brings it back on its own machine", async (t) => {
+  const kept = { spaces: fake.spaces, agents: fake.agents };
+  t.after(() => Object.assign(fake, { ...kept, exec: null }));
+  const issues = [{ slug: "t7", title: "Seven", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t7", status: "working", machine: "box" }], body: "" }];
+  useIssues(issues, {}, { hub: { machines: ["box", "mini"] }, repos: ["org/demo"] });
+  const checks = fake.shared["coordinator.checks"];
+  t.after(() => { fake.shared["coordinator.checks"] = checks; });
+  fake.shared["coordinator.checks"] = { ...(checks ?? {}), box: { problems: [], at: Date.now() } };
+  fake.spaces = [];
+  fake.agents = [];
+  const calls = [];
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    calls.push([opts?.on ?? null, a]);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    if (a.includes(" repos --json")) return { code: 0, stdout: JSON.stringify({ repos: ["org/demo"] }), stderr: "" };
+    if (a.includes('echo "$d/repos"')) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
+    if (a.includes("worktree add -q")) return { code: 0, stdout: "/u/.herdr/worktrees/demo/t7\n", stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const current = fake.coordCurrent;
+  t.after(() => { fake.coordCurrent = current; });
+  fake.coordCurrent = [...(current ?? []), "box"];
+  fake.runs = [];
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  await cx.settle();
+  view.open = { machine: "mini", slug: "t7" };
+  const tree = view.render(theme);
+  assert.ok(textOf(tree).includes("stopped · box"), "its agent closed: stopped, on its machine");
+  assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
+  find(tree, "iv-start").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some(([, a]) => a.includes("slot prepare demo@t7") && a.includes("--on box")), view.error?.message ?? "prepared on box");
+  const [name, args] = fake.runs.at(-1);
+  assert.deepEqual([name, args.machine, args.argv.at(-1)], ["space.new", "box", "--resume"], "its space opened on box, carrying its last conversation on");
+  fake.spaces = [{ id: "sb", machine: "box", folder: "/u/.herdr/worktrees/demo/t7", tabs: [] }];
+  fake.agents = [{ address: "box/t1", space: "sb", pane: "p1", status: "working" }];
+  const running = view.render(theme);
+  assert.ok(textOf(running).includes("working · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
 });
 
 test("Issues lists a hub's issues, held first, and opens one with its slots, leash, plans and documents", async () => {

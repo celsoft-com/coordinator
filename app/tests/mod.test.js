@@ -170,6 +170,14 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
   const record = slotRecord(home, "demo@t1");
   assert.deepEqual(record.reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }], "the hub keeps the reminders its profiles give, to send");
+  // Its space closed, started again: the same worktree, its last conversation carried on.
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  fake.hubState = node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
+  fake.hubEvents = [];
+  await followHub(() => {}, { forever: false, wait: async () => {} });
+  fake.spaces = [];
+  assert.equal(await slots.startSlot("m", base, "org/demo", "t1", "m"), "resumed on m");
+  assert.deepEqual(fake.runs.at(-1)[1].argv.at(-1), "--resume");
 });
 
 test("an agent started with a first task begins with it, and the task is never on a command line", async (t) => {

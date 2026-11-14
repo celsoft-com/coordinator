@@ -23,6 +23,16 @@ export function placeOf(space, ps = panes()) {
 }
 export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
 
+// Whether the slot repo@track has its agent running on `machine`: a space of the slot's there, with an agent in it.
+export function agentRunning(machine, repo, track) {
+  const ps = panes();
+  return spaces().some((s) => {
+    if (!sameMachine(s.machine ?? null, machine)) return false;
+    const slot = slotOfSpace(s, ps);
+    return slot?.repo === repo && slot.track === track && agents().some((a) => a.space === s.id);
+  });
+}
+
 // The slot's worktree for repo $1 on track $2, made when it isn't there; prints its path. A branch that exists
 // is checked out; a new one starts from the latest default branch on origin (fetched now), else from HEAD.
 const WORKTREE = `repo="$1"; branch="$2"; path="$HOME/.herdr/worktrees/$(basename "$repo")/$branch"
@@ -56,10 +66,12 @@ async function prepare(hub, on, repo, track, task = "") {
 }
 
 // An agent in the slot of repo (org/repo under base) on track, on machine `on`: its space opened, or a tab added
-// to it when it has no agent; nothing when it already has one. Says which it did.
+// to it when it has no agent; nothing when it already has one. A slot started before carries its last conversation
+// on (a fresh one when there's none). Says which it did.
 export async function startSlot(on, base, repo, track, hub, task = "") {
   await installCoord(on);
   const name = repo.split("/").pop();
+  const before = Boolean(hubState()?.slots?.[`${name}@${track}`]?.machine);
   const r = await sh(on, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
   if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree on ${on}: ${r.stderr.trim()}`);
   const folder = r.stdout.trim();
@@ -70,8 +82,8 @@ export async function startSlot(on, base, repo, track, hub, task = "") {
     run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
     return "resumed";
   }
-  run("space.new", { folder, machine: on ?? "", argv: agentArgv() });
-  return `started on ${on}`;
+  run("space.new", { folder, machine: on ?? "", argv: agentArgv(before) });
+  return before ? `resumed on ${on}` : `started on ${on}`;
 }
 
 // A slot's agent brought back in its space, on the space's machine, prepared afresh by the hub.
