@@ -789,23 +789,20 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
   Object.assign(fake, kept);
 });
 
-test("a slot of the repo Mod sync syncs from presets Mod sync's machine, and a warning shows while another is picked: in Issues, the issue dialog and the +", async (t) => {
+test("a slot of the repo Mod sync syncs from presets Mod sync's machine, as the hub has it, and a warning shows while another is picked: in Issues, the issue dialog and the +", async (t) => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));
   const kept = { spaces: fake.spaces, agents: fake.agents, props: fake.props, coordCurrent: fake.coordCurrent };
-  const shared = { settings: fake.shared["coordinator.settings"], sync: fake.shared["coordinator.sync"], checks: fake.shared["coordinator.checks"] };
+  const checks = fake.shared["coordinator.checks"];
   t.after(() => {
     Object.assign(fake, { ...kept, exec: null });
-    fake.shared["coordinator.settings"] = shared.settings;
-    fake.shared["coordinator.sync"] = shared.sync;
-    fake.shared["coordinator.checks"] = shared.checks;
+    fake.shared["coordinator.checks"] = checks;
   });
   const fresh = (slug, repo) => ({ slug, title: slug, state: "open", leash: "free", repos: [repo], slots: [{ repo, slot: `${repo}@${slug}`, status: "not started" }], body: "" });
-  useIssues([fresh("t8", "coordinator"), fresh("t9", "web")], {}, { hub: { machines: ["mini", "laptop"], last_machine: "laptop" }, repos: ["org/coordinator", "org/web"] });
+  // Mod sync syncs from mini, out of the checkout of org/coordinator there, as the user's app told the hub.
+  const MOD_SYNC = { machine: "mini", folder: "~/Development/repos/org/coordinator/app/mods" };
+  useIssues([fresh("t8", "coordinator"), fresh("t9", "web")], {}, { hub: { machines: ["mini", "laptop"], last_machine: "laptop", development: "~/Development", mod_sync: MOD_SYNC }, repos: ["org/coordinator", "org/web"] });
   await stepHub();
-  // Mod sync syncs from mini, out of a checkout of org/coordinator.
-  fake.shared["coordinator.settings"] = { ...shared.settings, sync: { machine: "mini", folder: "~/dev/app/mods" } };
-  fake.shared["coordinator.sync"] = { from: "mini:~/dev/app/mods", at: null, error: null, mods: {}, repo: "org/coordinator" };
   fake.shared["coordinator.checks"] = { mini: { problems: [], at: Date.now() }, laptop: { problems: [], at: Date.now() } };
   fake.coordCurrent = [...(kept.coordCurrent ?? []), "mini", "laptop"];
   fake.spaces = [];
@@ -819,7 +816,7 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, and a w
     if (a.includes(" issue start ")) return { code: 0, stdout: JSON.stringify({ said: "started" }), stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
-  const WARN = "Mod sync syncs from mini: coordinator started on laptop won't reach your Herdr.";
+  const WARN = "Mod sync syncs coordinator from mini: started on laptop, its work won't reach your Herdr.";
 
   // Issues: coordinator presets mini, not the last pick; laptop picked shows the warning, and Start still starts there.
   const cx = fakeCx();
@@ -836,14 +833,14 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, and a w
   assert.ok(textOf(tree).includes(WARN), "warned before starting it elsewhere");
   find(tree, "iv-start").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((a) => a.includes("issue start t8 --on laptop --repos coordinator")), "Start still works");
+  assert.ok(calls.some((a) => a.includes("issue start t8 --on laptop --repos coordinator")), "Start still works: the hub starts it there, warning");
   find(view.render(theme), "iv-on-mini").handlers.on_click(null, cx);
   assert.ok(!textOf(view.render(theme)).includes(WARN), "back on mini: no warning");
   // Another repo: the last pick, no warning.
   view.on = null;
   view.open = { machine: "mini", slug: "t9" };
   tree = view.render(theme);
-  assert.ok(!textOf(tree).includes("Mod sync syncs from"));
+  assert.ok(!textOf(tree).includes("Mod sync syncs"));
   find(tree, "iv-start").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((a) => a.includes("issue start t9 --on laptop --repos web")), calls.join("\n"));
@@ -870,7 +867,7 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, and a w
   assert.ok(textOf(plus.render(theme)).includes(WARN));
 
   // Mod sync's machine doesn't run agents: with one machine nothing is asked, and the warning still shows.
-  useIssues([], {}, { hub: { machines: ["laptop"] }, repos: ["org/coordinator", "org/web"] });
+  useIssues([], {}, { hub: { machines: ["laptop"], mod_sync: MOD_SYNC }, repos: ["org/coordinator", "org/web"] });
   await stepHub();
   fake.props = { dialog: "start", mode: "start", repo: "org/coordinator" };
   const one = textOf(new StartDialog(null, fakeCx()).render(theme));
@@ -1026,6 +1023,38 @@ test("Settings, Mod sync: when a mod was last updated here, and Sync now says wh
     fake.shared[STATUS] = kept.status;
     syncer.tick = kept.tick;
   }
+});
+
+test("Mod sync tells the hub where it syncs from: as the machine or folder is saved, and as the hub is kept, only when the hub has it otherwise", async (t) => {
+  const { tellModSync } = await import(join(MOD, "upkeep.js"));
+  const kept = { settings: fake.shared["coordinator.settings"], machines: fake.machines, props: fake.props };
+  t.after(() => Object.assign(fake, { machines: kept.machines, props: kept.props, exec: null }) && (fake.shared["coordinator.settings"] = kept.settings));
+  const sets = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("hub settings --set")) sets.push(JSON.parse(args[args.indexOf("--set") + 1]));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  fake.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
+  await hubWith({ hub: { machines: ["mini"] } });
+  fake.shared["coordinator.settings"] = { ...kept.settings, sync: { machine: null, folder: "~/Development/repos/org/coordinator/app/mods" } };
+  fake.props = { dialog: "settings" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  dialog.section = "sync";
+  find(dialog.render(theme), "st-sm-box").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(sets.at(-1), { mod_sync: { machine: "box", folder: "~/Development/repos/org/coordinator/app/mods" } }, "picked: told");
+  // The hub has it so: the hub's upkeep tells it nothing.
+  await hubWith({ hub: { machines: ["mini"], mod_sync: { machine: "box", folder: "~/Development/repos/org/coordinator/app/mods" } } });
+  const n = sets.length;
+  await tellModSync();
+  assert.equal(sets.length, n, "the same on the hub: nothing written");
+  // Mod sync off here: the hub is told it's gone.
+  fake.shared["coordinator.settings"] = { ...kept.settings, sync: { machine: null, folder: "" } };
+  await tellModSync();
+  assert.deepEqual(sets.at(-1), { mod_sync: null });
 });
 
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {

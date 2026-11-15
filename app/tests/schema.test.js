@@ -15,7 +15,7 @@ const full = () => ({
   ...empty(),
   seq: 1,
   repos: ["org/api", "org/web"],
-  hub: { machines: ["box", "far"], self: "hub", last_machine: "box", orgs: { org: { login: "me", name: "Me", email: "me@x" } } },
+  hub: { machines: ["box", "far"], self: "hub", last_machine: "box", orgs: { org: { login: "me", name: "Me", email: "me@x" } }, mod_sync: { machine: "box", folder: "~/Development/repos/org/web/app/mods" } },
   github: { accounts: [{ login: "me", fp: "a", active: true }, { login: "other", fp: "b", active: false }], orgs: { org: { login: "me" } } },
   profiles: { mine: { on_for: ["*"] } },
   skills: [{ kind: "npx", source: "me/skills" }],
@@ -168,4 +168,23 @@ test("each slot's agent as the hub read it: a machine removed takes its agents, 
   assert.deepEqual(Object.keys(s.agents), ["web@fix"]);
   s = next(full(), { type: "agents.read", agents: { "api@fix": { machine: "gone", address: "gone/t1", status: "working" }, "nope@fix": { machine: "box", address: "box/t3", status: "idle" }, "web@fix": { machine: "far", address: "far/t2", status: "working" } } });
   assert.deepEqual(s.agents, { "web@fix": { machine: "far", address: "far/t2", status: "working" } }, "read from herdr-core: dropped, never refused");
+});
+
+test("where Mod sync syncs from, as the user's app tells the hub: kept as given, its repo worked out from where the hub keeps its repos on that machine", async () => {
+  const { modSyncOf, modSyncMachine } = await import(join(MOD, "shared/derive.js"));
+  // A main checkout under the hub's development folder.
+  assert.deepEqual(modSyncOf(full()), { machine: "box", folder: "~/Development/repos/org/web/app/mods", repo: "org/web" });
+  assert.equal(modSyncMachine(full(), "web"), "box");
+  assert.equal(modSyncMachine(full(), "org/web"), "box");
+  assert.equal(modSyncMachine(full(), "api"), null, "another repo: no machine of its own");
+  const at = (folder, more = {}) => modSyncOf({ ...full(), hub: { ...full().hub, mod_sync: { machine: "box", folder }, ...more } })?.repo ?? null;
+  assert.equal(at("/u/Development/repos/org/web/app/mods"), "org/web", "the same checkout, its path absolute");
+  assert.equal(at("~/.herdr/worktrees/api/herdr-mod/app/mods"), "org/api", "a slot's worktree");
+  assert.equal(at("/u/elsewhere/spike/app/mods"), "org/api", "another worktree the hub read on that machine");
+  assert.equal(at("~/Code/repos/org/web/app/mods", { development: "~/Code" }), "org/web", "the hub's own development folder");
+  assert.equal(at("~/somewhere/app/mods"), null, "in none of the hub's repos");
+  assert.equal(modSyncOf({ ...full(), hub: { ...full().hub, mod_sync: null } }), null, "not told");
+  // A machine that isn't under the hub is kept as told: it's where Mod sync syncs from all the same.
+  const s = next(full(), { type: "hub.settings", change: { mod_sync: { machine: "laptop", folder: "~/Development/repos/org/web/app/mods" } } });
+  assert.deepEqual(s.hub.mod_sync, { machine: "laptop", folder: "~/Development/repos/org/web/app/mods" });
 });

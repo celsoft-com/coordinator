@@ -1,5 +1,5 @@
 // A hub kept working: checked for whether it can run coord at all (bootstrap.js), then coord current there and its
-// server running, its own name among the machines told to it, the hub's check of itself, then the machines the user
+// server running, its own name among the machines told to it, where Mod sync syncs from told to it, the hub's check of itself, then the machines the user
 // switched on brought under it (hub-machines.js), what came of that shared for Settings, and the hub's skill installs
 // made wherever they're missing.
 
@@ -10,6 +10,7 @@ import { recheck } from "./check.js";
 import { bringUnder } from "./hub-machines.js";
 import { writeHubSettings } from "./hub.js";
 import { hubState } from "./hub-state.js";
+import { settings } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { timed } from "./timing.js";
 
@@ -18,6 +19,14 @@ const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatu
 
 // { error, machines: { [name]: { added, changed } | { error } } } as last brought under the hub.
 export const machinesStatus = () => shared(MACHINES) ?? null;
+
+// Where this computer's Mod sync syncs from, told to the hub (hub.mod_sync), which starts the slots of that folder's
+// repo there; only when the hub has it otherwise.
+export async function tellModSync() {
+  const { machine: from, folder } = settings().sync;
+  const mine = from && folder ? { machine: from, folder } : null;
+  if (JSON.stringify(hubState()?.hub?.mod_sync ?? null) !== JSON.stringify(mine)) await writeHubSettings({ mod_sync: mine });
+}
 
 // Says what the hub lacks (its check's problems).
 export async function upkeep(hub) {
@@ -29,6 +38,7 @@ export async function upkeep(hub) {
     // The hub's own computer, by the name the user's Herdr gives it, so it checks and reaches itself.
     const self = machineLabel(hub.machine);
     if (hubState()?.hub?.self !== self) await timed("upkeep: the hub's own name", () => writeHubSettings({ self }));
+    await tellModSync();
     problems = await timed("upkeep: the hub's check of itself", () => recheck(hub.machine, hub.development));
     keep({ error: null, machines: await timed("upkeep: machines brought under the hub", () => bringUnder(hub.machines)) });
     // Every install made wherever it's missing, a machine just switched on included; in the background there.

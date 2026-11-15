@@ -4,8 +4,7 @@
 // to draw them.
 
 import { panes } from "herdr";
-import { settings } from "./store.js";
-import { syncStatus } from "./sync.js";
+import { modSyncMachine } from "./shared/derive.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
@@ -21,14 +20,9 @@ export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
 // The hub's settings as its State has them, else as the hub last said (before this copy has State).
 const settingsOf = (hub) => ({ ...(hub ?? {}), ...(hubState()?.hub ?? {}) });
 
-// The machine Mod sync syncs from, when one of `repos` (short or org/name) is the repo it syncs from, whose work reaches
-// this app's Herdr only from there; else null.
-export function syncMachine(repos = []) {
-  const { machine, folder } = settings().sync;
-  const s = syncStatus();
-  if (!machine || !s?.repo || s.from !== `${machine}:${folder}`) return null;
-  return repos.some((r) => r === s.repo || r === s.repo.split("/").pop()) ? machine : null;
-}
+// Mod sync's machine, as the hub has it, when one of `repos` (short or org/repo) is the repo it syncs from, whose
+// work reaches this app's Herdr only from there; else null.
+const syncMachine = (repos = []) => repos.map((r) => modSyncMachine(hubState() ?? {}, r)).find(Boolean) ?? null;
 
 // The machines agents run on (switched on in Settings, Hub, Machines), and the one a start of `repos` presets: Mod
 // sync's machine for the repo it syncs from, else the last picked, else the first. The hub itself is never a choice.
@@ -45,7 +39,8 @@ export const presetMachine = (hub, repos = []) => {
 export function offSync(repos, on) {
   const sync = syncMachine(repos);
   if (!sync || !on || on === sync) return null;
-  return `Mod sync syncs from ${sync}: ${syncStatus().repo.split("/").pop()} started on ${on} won't reach your Herdr.`;
+  const repo = repos.find((r) => modSyncMachine(hubState() ?? {}, r));
+  return `Mod sync syncs ${repo.split("/").pop()} from ${sync}: started on ${on}, its work won't reach your Herdr.`;
 }
 
 const slotKey = (slot) => `${slot.repo}@${slot.track}`;

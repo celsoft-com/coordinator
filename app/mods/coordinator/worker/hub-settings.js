@@ -12,10 +12,12 @@ const isHub = () => existsSync(join(homedir(), ".local/state/coordinator/hub"));
 
 export const hubSettings = () => (isHub() ? hubLog().state().hub ?? {} : {});
 
-// Some settings changed (a null takes one out), the rest kept; says them all after.
+// Some settings changed (a null takes one out), the rest kept; says them all after. Nothing is written when none differ.
 export function setHubSettings(change) {
   if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
-  hubLog().append({ type: "hub.settings", change });
+  const now = hubSettings();
+  const differs = Object.entries(change).some(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(now[k] ?? null));
+  if (differs) hubLog().append({ type: "hub.settings", change });
   return hubSettings();
 }
 

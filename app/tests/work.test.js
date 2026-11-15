@@ -254,6 +254,38 @@ test("an issue started with no machine named: refused naming the machines when s
   assert.match(r.stdout, /demo: started on mini/);
 });
 
+test("the repo Mod sync syncs from starts on Mod sync's machine when none is named; named elsewhere, it starts there with a warning, said and kept on the slot", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  hubRun(home, "issue", "new", "t3", "Slow down", "--repos", "demo,web");
+  setHub(home, { last_machine: "m", mod_sync: { machine: "mini", folder: "~/Development/repos/org/demo/app/mods" } });
+  // Told the same again: nothing written.
+  const seq = () => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(hubLog().state().seq);`);
+  const before = seq();
+  setHub(home, { mod_sync: { machine: "mini", folder: "~/Development/repos/org/demo/app/mods" } });
+  assert.equal(seq(), before, "unchanged settings append no Event");
+  const start = (...more) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(${JSON.stringify(["issue", "start", ...more])}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify(out));`);
+  const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
+  // A message to its slot that hasn't started: on Mod sync's machine, though two machines run agents and none was asked.
+  assert.deepEqual(wakeFor("demo@t2"), { how: "start", on: "mini" });
+  assert.deepEqual(wakeFor("web@t3"), { why: "it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues" }, "another repo still waits to be asked");
+  // No machine named: Mod sync's, not the last pick, and no warning.
+  const r = start("t2");
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "demo: started on mini");
+  assert.equal(slotRecord(home, "demo@t2").machine, "mini");
+  assert.deepEqual(slotRecord(home, "demo@t2").badges ?? [], []);
+  // Named elsewhere: started there, warned, and the warning kept on the slot.
+  const elsewhere = start("t3", "--on", "m", "--repos", "demo");
+  assert.equal(elsewhere.code, 0, elsewhere.stderr);
+  assert.equal(elsewhere.stdout.trim(), "demo: started on m. Warning: Mod sync syncs demo from mini, so its slots belong there; on m, its work won't reach the user's Herdr.");
+  assert.equal(slotRecord(home, "demo@t3").machine, "m");
+  assert.deepEqual(slotRecord(home, "demo@t3").badges.map((b) => [b.name, b.label, b.tone]), [["mod-sync", "belongs on mini", "warning"]]);
+});
+
 test("a track's slots on different machines: started on m, a slot already on mini starts there, and only the one on no machine starts on m", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   makeRepo(home, "web");

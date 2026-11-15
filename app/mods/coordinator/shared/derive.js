@@ -158,3 +158,25 @@ export function actionsOf(state, repos) {
 // GitHub on the hub as it last read it: { accounts: [login], signedIn: [{ login, fp, active }], orgs: { org: { login,
 // name, email, ssh, from } } }; null before it has.
 export const githubOf = (state) => (state.github ? { accounts: state.github.accounts.map((a) => a.login), signedIn: state.github.accounts, orgs: state.github.orgs ?? {} } : null);
+
+// Where the user's Mod sync syncs from (hub.mod_sync, as their app tells the hub) and the repo that folder is in, worked
+// out from where the hub keeps its repos on that machine: a main checkout (<development>/repos/<org>/<repo>), a slot's
+// worktree (~/.herdr/worktrees/<repo>/<track>), or another worktree the hub read there. { machine, folder, repo
+// (org/repo) }, or null when it isn't set or its folder is in none of the hub's repos. That repo's slots run only on
+// that machine, so its work reaches the user's Herdr.
+export function modSyncOf(state) {
+  const { machine, folder } = state.hub?.mod_sync ?? {};
+  if (!machine || !folder) return null;
+  const rel = (p) => String(p).replace(/^~\/?/, "").replace(/\/+$/, "");
+  const at = `/${rel(folder)}/`;
+  const dev = rel(state.hub?.development ?? "~/Development");
+  const repo = (state.repos ?? []).find((full) => at.includes(`/${dev}/repos/${full}/`) || at.includes(`/.herdr/worktrees/${full.split("/").pop()}/`))
+    ?? (state.worktrees?.[machine] ?? []).find((w) => at.includes(`/${rel(w.path)}/`))?.repo;
+  return repo ? { machine, folder, repo } : null;
+}
+
+// Mod sync's machine when `repo` (short or org/repo) is the repo it syncs from, else null.
+export function modSyncMachine(state, repo) {
+  const m = modSyncOf(state);
+  return m && (repo === m.repo || repo === m.repo.split("/").pop()) ? m.machine : null;
+}

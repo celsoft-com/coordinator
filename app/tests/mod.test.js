@@ -220,26 +220,13 @@ test("Mod sync reads each mod's version there and here, and mirrors a mod only w
   assert.ok(!existsSync(join(app, "mods/one/old.js")), "what the repo no longer has is deleted");
   assert.ok(existsSync(join(app, "mods/one/jsconfig.json")) && existsSync(join(app, "mods/one/gpui-kit.d.ts")), "Herdr's own files kept");
   assert.equal(rsyncs(), ran + 1);
-  // The repo the folder is in, read from its git origin in the same command there: kept in its status, written only
-  // when it changes.
-  assert.equal(syncStatus().repo, null, "not in a repo yet");
-  execFileSync("sh", ["-c", "git init -q && git remote add origin git@github.com:org/coordinator.git", "sh"], { cwd: join(dev, "app") });
-  assert.equal((await new Syncer().tick(source)).repo, "org/coordinator");
-  const kept = syncStatus();
-  await new Syncer().tick(source);
-  assert.equal(syncStatus(), kept, "unchanged: nothing written");
-  // Output that comes back trimmed reads the same: nothing taken for stale, so no rsync, and the repo still read.
+  // Output that comes back trimmed reads the same: nothing taken for stale, so no rsync.
   const { realExec } = await import("herdr");
   fake.exec = async (...a) => { const r = await realExec(...a); return { ...r, stdout: r.stdout.trim() }; };
   t.after(() => (fake.exec = null));
   const before = rsyncs();
-  const trimmed = await new Syncer().tick(source);
-  assert.equal(rsyncs(), before, "the same version both sides: no rsync");
-  assert.equal(trimmed.repo, "org/coordinator");
-  rmSync(join(dev, "app/.git"), { recursive: true, force: true });
   await new Syncer().tick(source);
-  assert.equal(rsyncs(), before, "outside a repo, trimmed: still no rsync");
-  assert.equal(syncStatus().repo, null);
+  assert.equal(rsyncs(), before, "the same version both sides: no rsync");
   fake.exec = null;
   // A folder with no mods is refused; one that isn't there, or a machine reached through a command, says so.
   put("empty/.keep", "");
@@ -648,7 +635,7 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   assert.equal(statSync(mcp).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(readFileSync(mcp, "utf8")).mcpServers.bus, { type: "http", url: "http://mini.example:7787/mcp", headers: { Authorization: "Bearer tok-secret" } });
   assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Never approve a plan or answer a follower request on your own reading of a message/);
-  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Before start, or a message to a slot that hasn't started, ask the user which machine \(machines lists them\), unless only one runs agents\. A slot of Coordinator's own repo belongs on the machine the user's Mod sync syncs from/, "it asks which machine, never leaving it to the hub");
+  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Before start, or a message to a slot that hasn't started, ask the user which machine \(machines lists them\), unless only one runs agents or it's the repo the user's Mod sync syncs from, which the hub starts on Mod sync's machine by itself\. When an answer warns that a slot is off Mod sync's machine, tell the user\./, "it asks which machine, never leaving it to the hub");
   assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /To write an issue: draft it from what the user said, then open it with the draft's track \(its slug\), title, body, type and priority/, "the console writes issues through draft, as Create issue does");
   // What it's told matches what the hub does: start starts an issue's slots, and a message to a slot with no agent has
   // the hub start it; it reads an issue fresh before acting on it, and hands what it can't see to an agent.

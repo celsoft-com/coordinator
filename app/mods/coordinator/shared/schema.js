@@ -101,6 +101,8 @@ export const DATA = [
   "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash", "issues.*.follower_requests.[].at",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
+  // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.
+  "hub.mod_sync.machine", "hub.mod_sync.folder",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
   "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**",
   "stuck.*.checkout", "stuck.*.base", "stuck.*.why", "stuck.*.since",

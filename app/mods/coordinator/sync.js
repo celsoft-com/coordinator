@@ -11,23 +11,16 @@ export const STATUS = "coordinator.sync";
 export const SYNCING = "coordinator.syncing";
 export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
 
-// "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line; and
-// "/origin<TAB>url", the folder's git origin, when it's in a repo (no folder's name starts with "/"). Read by what each
-// line says, never by where it is, since output may come trimmed.
+// "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line.
 const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
-o=$(git remote get-url origin 2>/dev/null) && printf '/origin\t%s\n' "$o"
 for d in */; do [ -d "$d" ] || continue; printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
-const lines = (out) => out.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split("\t"));
-const versions = (out) => Object.fromEntries(lines(out).filter(([name]) => !name.startsWith("/")));
-// The repo (org/name) the folder's git origin names, or null.
-const repoOf = (out) => (lines(out).find(([name]) => name === "/origin")?.[1] ?? "").replace(/\.git$/, "").split(/[:/]/).slice(-2).filter(Boolean).join("/") || null;
+const versions = (out) => Object.fromEntries(out.split("\n").filter(Boolean).map((l) => l.split("\t")));
 // Herdr writes jsconfig.json and its typings into each mod as it loads it: those are the app's, never synced or
 // deleted. Folder times are left alone (-O): putting a folder's time back would count as a change and make Herdr load
 // the mod again.
 const RSYNC = ["-a", "-O", "-c", "--delete", "--exclude=/jsconfig.json", "--exclude=/*.d.ts", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
 
-// { from: "machine:folder", at, error, mods: { name: changedAt | null }, repo: the repo (org/name) the folder is in, or
-// null } as last synced.
+// { from: "machine:folder", at, error, mods: { name: changedAt | null } } as last synced.
 export const syncStatus = () => shared(STATUS) ?? null;
 
 // The SSH target this computer's herdr-core reaches a machine by.
@@ -59,12 +52,11 @@ export class Syncer {
     const from = `${source.machine}:${source.folder}`;
     const was = syncStatus();
     const mods = was?.from === from ? { ...was.mods } : {};
-    const found = { repo: was?.from === from ? was.repo ?? null : null };
     try {
-      const changed = await this.sync(source, mods, found);
-      this.publish({ from, at: changed ? Date.now() : was?.at ?? null, error: null, mods, repo: found.repo });
+      const changed = await this.sync(source, mods);
+      this.publish({ from, at: changed ? Date.now() : was?.at ?? null, error: null, mods });
     } catch (e) {
-      this.publish({ from, at: was?.at ?? null, error: String(e?.message ?? e), mods, repo: found.repo });
+      this.publish({ from, at: was?.at ?? null, error: String(e?.message ?? e), mods });
     } finally {
       this.busy = false;
     }
@@ -75,12 +67,11 @@ export class Syncer {
     if (JSON.stringify(status) !== JSON.stringify(syncStatus())) setShared(STATUS, status);
   }
 
-  async sync({ machine, folder }, mods, found) {
+  async sync({ machine, folder }, mods) {
     const target = await targetOf(machine);
     const there = folder.replace(/^~\/?/, "") || ".";
     const r = await exec("sh", ["-c", VERSIONS, "sh", there], { on: machine, timeout: 15000 });
     if (r.code !== 0) throw new Error(r.stderr.trim() || `reading versions failed (${r.code})`);
-    found.repo = repoOf(r.stdout);
     const theirs = versions(r.stdout);
     const names = Object.keys(theirs);
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);

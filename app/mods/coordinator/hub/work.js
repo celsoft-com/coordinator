@@ -12,12 +12,12 @@ import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
-import { readSlot, writeSlot } from "../worker/records.js";
+import { readSlot, writeSlot, setBadge } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as start from "../worker/start.js";
-import { issueOf } from "../shared/derive.js";
+import { issueOf, modSyncMachine } from "../shared/derive.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -98,6 +98,21 @@ export function machineFor(picked) {
 }
 const orList = (all) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all[0]);
 
+// The repo Mod sync syncs from has its slots on Mod sync's machine, so their work reaches the user's Herdr. A slot of it
+// started on `on`, another machine, gets a warning: said after what happened, and kept on the slot as a badge until
+// it starts there. Says the warning, or "".
+const OFF_SYNC = "mod-sync";
+function offSync(slot, repo, on) {
+  const m = modSyncMachine(hubLog().state(), repo);
+  const had = (readSlot(slot)?.badges ?? []).some((b) => b.name === OFF_SYNC);
+  if (!m || m === on) {
+    if (had) setBadge(slot, { name: OFF_SYNC, label: "" });
+    return "";
+  }
+  setBadge(slot, { name: OFF_SYNC, label: `belongs on ${m}`, tone: "warning" });
+  return `. Warning: Mod sync syncs ${repo} from ${m}, so its slots belong there; on ${on}, its work won't reach the user's Herdr.`;
+}
+
 // What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, taken once its
 // agent is up, by settle). Says whether any were waiting.
 async function prepare(slot, full, on, task, kept) {
@@ -166,17 +181,22 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
 }
 
 // An agent in each of an issue's repos' slots (`repos`, else all of them) on its track: a slot already on a machine
-// on that one, the rest on machine `on` (else the preset); each machine's held while memory is short there unless
-// `admitted` ({ admit }: the throttle's). Says what happened.
+// on that one, the rest on machine `on`, else (none given) the repo Mod sync syncs from on Mod sync's machine and the
+// others on the one machine that runs agents (machineFor); each machine's held while memory is short there unless
+// `admitted` ({ admit }: the throttle's). Says what happened, warning of a slot of Mod sync's repo started elsewhere.
 export async function startIssue(slug, { on: picked = null, task = "", repos = null, admitted = false, kept, admit }) {
   const issue = issues.show(slug);
   if (issue.blocked?.length) throw new Refusal(`${slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   const names = repos?.length ? repos : issue.repos;
   if (!names.length) throw new Refusal("Pick the repos it touches first (Edit).", 2);
-  const on = machineFor(picked);
+  const state = hubLog().state();
+  let on = null;
+  const pick = () => (on ??= machineFor(picked));
+  if (picked) pick();
   const groups = new Map();
   for (const name of names) {
-    const at = readSlot(slotName(name, slug))?.machine ?? on;
+    const sync = picked ? null : modSyncMachine(state, name);
+    const at = readSlot(slotName(name, slug))?.machine ?? (sync && agentMachines().includes(sync) ? sync : pick());
     groups.set(at, [...(groups.get(at) ?? []), name]);
   }
   for (const at of groups.keys()) ready(at);
@@ -190,7 +210,8 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
     }
     for (const name of group) {
       try {
-        said.push(`${name}: ${await startSlot(name, slug, at, { task, kept })}`);
+        const how = await startSlot(name, slug, at, { task, kept });
+        said.push(`${name}: ${how}${how === "running" ? "" : offSync(slotName(name, slug), name, at)}`);
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
         failed = true;
@@ -203,9 +224,10 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
 }
 
 // What the hub does for a message kept for `slot` of an open issue, with no agent running and not landed: { how:
-// "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (on its
-// lead's machine, else the only machine that runs agents), { why } when it waits for something else (with several
-// machines, the user says which), or null when nothing starts it.
+// "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (the
+// repo Mod sync syncs from on Mod sync's machine, else on its lead's machine, else the only machine that runs agents),
+// { why } when it waits for something else (with several machines, the user says which), or null when nothing
+// starts it.
 export function wakeFor(slot, state = hubLog().state()) {
   const s = parseSlot(slot);
   if (!s || state.agents?.[slot]) return null;
@@ -217,6 +239,8 @@ export function wakeFor(slot, state = hubLog().state()) {
     return { why: "memory is short on its machine, so it comes back once that clears" };
   if (mine.machine) return agentMachines().includes(mine.machine) ? { how: "resume", on: mine.machine } : { why: `${mine.machine} doesn't run agents now: start it from Issues on another machine` };
   if (issue.blocked.length) return { why: `${s.track} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
+  const sync = modSyncMachine(state, s.repo);
+  if (sync && agentMachines().includes(sync)) return { how: "start", on: sync };
   const lead = issue.lead && issue.lead !== s.repo ? state.slots?.[slotName(issue.lead, s.track)]?.machine : null;
   if (lead && agentMachines().includes(lead)) return { how: "start", on: lead };
   if (agentMachines().length > 1) return { why: `it hasn't started and more than one machine runs agents (${orList(agentMachines())}): start it with start, naming one, or from Issues` };
@@ -243,7 +267,7 @@ export async function resume(slot, { kept }) {
   const { folder, waiting } = await prepare(slot, fullOf(s.repo), on, "", kept);
   const address = open(slot, on, folder, agentArgv(true), spaceOf(slot, on, all));
   await settle(slot, on, address, kept, waiting);
-  return `resumed on ${on}`;
+  return `resumed on ${on}${offSync(slot, s.repo, on)}`;
 }
 
 // A Claude started in a slot's space outside Coordinator (terminal `local` on machine `on`), taken on: the hub

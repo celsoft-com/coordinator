@@ -282,8 +282,8 @@ export const USER_TYPES = {
   leash: asUser("leash", ["slug"]),
   draft: TYPES.draft,
   start: {
-    about: "Starts an issue's slots: an agent in each of its repos (or those given) with none running, on the machine given (needed when more than one machine runs agents: ask the user which), each opening with the task; a slot whose agent already runs gets the task as a message.",
-    body: { slug: str("the issue"), repos: str("its repos to start, comma-separated (optional; default: all)"), machine: str("the machine (needed when more than one runs agents: ask the user which)"), task: str("the first task (optional)") },
+    about: "Starts an issue's slots: an agent in each of its repos (or those given) with none running, on the machine given (needed when more than one machine runs agents: ask the user which; the repo Mod sync syncs from defaults to Mod sync's machine, and the answer warns when it's started elsewhere), each opening with the task; a slot whose agent already runs gets the task as a message.",
+    body: { slug: str("the issue"), repos: str("its repos to start, comma-separated (optional; default: all)"), machine: str("the machine (needed when more than one runs agents, but for Mod sync's repo: ask the user which)"), task: str("the first task (optional)") },
     required: ["slug"],
     input: (b) => b.task,
     args: (b) => ["issue", "start", b.slug, ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],

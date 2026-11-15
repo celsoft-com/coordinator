@@ -12,7 +12,7 @@ import { githubStatus, startSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings } from "./hub.js";
 import { switchHub, shutDownHub } from "./bootstrap.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
-import { machinesStatus, upkeep } from "./upkeep.js";
+import { machinesStatus, upkeep, tellModSync } from "./upkeep.js";
 import { whatsTied, hasWork, removeMachine, worktreeLines } from "./removal.js";
 import { setGithubOrg } from "./hub-repos.js";
 import { githubOf } from "./shared/derive.js";
@@ -234,6 +234,7 @@ export class SettingsDialog {
     if (JSON.stringify(sync) === JSON.stringify(settings().sync)) return;
     this.act(cx, "sync", "Saving…", async () => {
       await this.saveLocal({ sync });
+      if (chosenHub()) await tellModSync();
     }, sync.machine && sync.folder ? "Syncing from there." : null);
   }
 
@@ -512,6 +513,7 @@ export class SettingsDialog {
     const others = machines().filter((m) => m.name);
     const pickMachine = (name) => (_e, cx) => this.act(cx, "sync", "Saving…", async () => {
       await this.saveLocal({ sync: { ...s.sync, machine: name } });
+      if (chosenHub()) await tellModSync();
     });
     return v_flex().w_full()
       .child(sectionHeading(t, "Mod sync"))
