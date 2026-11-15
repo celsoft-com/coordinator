@@ -188,9 +188,9 @@ export class IssuesView {
     return i.repos.length && hubState() ? actionsOf(hubState(), i.repos) : [];
   }
 
-  // The slot's space on its hub, when it has one: a click on its row goes to its agent.
+  // The slot's space, on whichever machine it runs, when this app shows it: a click on its row goes to its agent.
   goTo(i, repo) {
-    const space = spaces().find((s) => machineKey(s.machine) === machineKey(i.machine) && slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.track === i.slug);
+    const space = spaces().find((s) => slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.track === i.slug);
     if (!space) return false;
     const a = agents().find((x) => x.space === space.id);
     if (a) run("pane.focus", { pane: a.pane });

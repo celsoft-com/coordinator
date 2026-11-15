@@ -697,6 +697,10 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   fake.runs = [];
   find(view.render(theme), "iv-slot-demo").handlers.on_click(null, cx);
   assert.deepEqual(fake.runs.at(-1), ["space.select", { id: "sp9" }]);
+  // A slot running on a machine other than the hub's: its space there.
+  fake.spaces = [{ id: "sp10", machine: "laptop", folder: "/u/.herdr/worktrees/demo/t1" }];
+  find(view.render(theme), "iv-slot-demo").handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs.at(-1), ["space.select", { id: "sp10" }]);
   find(view.render(theme), "iv-leash").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("issue leash t1 free")));
