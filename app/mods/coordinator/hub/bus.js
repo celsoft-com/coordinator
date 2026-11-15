@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
+import { compactTool } from "../worker/port.js";
 
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
@@ -233,6 +234,15 @@ export const TYPES = {
   },
 };
 
+// Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
+// only at its start.
+const catalogType = (user) => ({
+  about: "Every bus type as it is now, with its body; or one's (type). Coordinator changes while you run, and your tool's description was read at your start: read this when told a type changed, or when one doesn't do what you expect.",
+  body: { type: str("one type (optional)") },
+  args: (b) => ["catalog", ...(user ? ["--user"] : []), ...(b.type ? [b.type] : [])],
+});
+TYPES.catalog = catalogType(false);
+
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
@@ -244,7 +254,7 @@ export const OFF_BUS = {
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the mod's Close",
-  "landings watch": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
+  "landings watch": "the hub's server", "fingerprint check": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
 
@@ -302,7 +312,56 @@ export const USER_TYPES = {
   hub: TYPES.hub,
   github: TYPES.github,
   changes: TYPES.changes,
+  catalog: catalogType(true),
 };
+
+// Each agent's type in a few words, for its tool's description (port.js compactTool): Claude Code keeps only 4,096
+// characters of a tool loaded up front, so each type is one short line there and `catalog` gives it in full.
+export const SHORT = {
+  message: "message a slot or the user",
+  read: "your slot's latest messages",
+  stage: "say which part of the work you're in",
+  issue: "an issue (default: yours) as it stands now",
+  issues: "the open and held issues",
+  open: "open an issue for work that isn't yours now",
+  comment: "comment on an issue",
+  doc: "publish an HTML page into your issue",
+  plan: "record a plan (a document or URL) on your issue",
+  property: "set or clear a value shown on your slot",
+  badge: "set or clear a label shown on your slot",
+  follower: "as lead, ask to bring a repo onto your issue",
+  land: "land your committed work",
+  push: "push your branch, landing nothing",
+  pr: "open a PR that's part of the work, not a landing",
+  secrets: "your worktree's secret names and whether filled",
+  secret: "add a secret your work needs, by name",
+  paused: "stop, when the throttle asked",
+  edit: "change an issue's title, body, repos, type or priority",
+  close: "close an issue, or reopen it",
+  link: "add or remove a link on an issue",
+  block: "make an issue wait on another, or stop waiting",
+  move: "move an open issue top, up or down",
+  lead: "set an issue's lead repo, or none",
+  leash: "set an issue's leash: gated or free",
+  draft: "draft an issue from what it's about",
+  docs: "an issue's documents, or one's files",
+  github: "which GitHub account acts for each org",
+  slot: "a slot's record (default: yours)",
+  agents: "the agents running, by slot",
+  repos: "the hub's repos; add or remove one",
+  repo: "how a repo lands; change a setting",
+  profiles: "profiles; save or delete one (JSON)",
+  skills: "skill installs; add, remove or sync",
+  throttle: "memory throttles and agents away",
+  machines: "the machines and which run agents",
+  hub: "the hub's settings; set some (JSON)",
+  changes: "what landed in a repo, newest first",
+  catalog: "every type in full as it is now, or one's",
+};
+
+// The tools' descriptions, short: each type on one line, its full description from `catalog`.
+export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. Send catalog for any type's full description before you first use it.");
+export const USER_TOOL = () => compactTool(catalog(USER_TYPES), USER_SHORT, "Everything you do with Coordinator, as the user. Send catalog for any type's full description before you first use it.");
 
 // Each console type in a few words, for its tool's description (port.js compactTool), which lists every type on one
 // line so it isn't cut off.
@@ -336,6 +395,7 @@ export const USER_SHORT = {
   hub: "the hub's settings; set some (JSON)",
   github: "which GitHub account acts for each org",
   changes: "what landed in a repo, newest first",
+  catalog: "every type in full as it is now, or one's",
 };
 
 // The catalog a caller is shown: each type, when to use it, and its body.

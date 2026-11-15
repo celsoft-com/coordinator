@@ -25,8 +25,11 @@ async function ask(type, body) {
 
 // The one tool, `send`, described with a catalog of types ([{ type, about, body }]); `what`: what the caller does with
 // it, in a line.
+// One type as the tool's description lists it, and as `catalog` on the bus gives it.
+export const typeLine = (t) => `- ${t.type}: ${t.about} Body: ${JSON.stringify(t.body.properties)}${t.body.required.length ? `, required ${t.body.required.join(", ")}` : ""}.`;
+
 export function sendTool(types, what = "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines.") {
-  const listed = types.map((t) => `- ${t.type}: ${t.about} Body: ${JSON.stringify(t.body.properties)}${t.body.required.length ? `, required ${t.body.required.join(", ")}` : ""}.`).join("\n");
+  const listed = types.map(typeLine).join("\n");
   return {
     name: "send",
     description: `${what} One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
@@ -58,14 +61,14 @@ export async function mcpAnswer(msg, { describe, ask }) {
   return reply({ content: [{ type: "text", text }], isError: r.code !== 0 });
 }
 
-// The agent's tool, described with the hub's catalog of types, read once at start.
+// The agent's tool as the hub describes it, read once at start.
 async function tool() {
-  const r = await ask("catalog");
-  let types = [];
+  const r = await ask("tool");
   try {
-    types = JSON.parse(r.stdout);
-  } catch {}
-  return sendTool(types);
+    return JSON.parse(r.stdout);
+  } catch {
+    return sendTool([]);
+  }
 }
 
 // Serves MCP on stdin and stdout for the agent whose launch file is at `file`.

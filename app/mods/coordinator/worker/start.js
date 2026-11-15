@@ -44,13 +44,22 @@ function secretsOf(full) {
 
 // The reminders the slot's profiles give its agent (the user's, and the repo's own from its default branch where the
 // hub has a clone), each text and pace once (reminders.js), which the hub's server sends.
-export function remindersFor(repo, full) {
+export const remindersFor = (repo, full) => gather(givenFor(repo, full).reminders);
+
+// What the slot's profiles give its agent, combined as its start combines them: the user's, and the repo's own from
+// its default branch where the hub has a clone, with the Default skills unless the repo's settings turn them off.
+export function givenFor(repo, full) {
   const checkout = cloneOf(full);
+  const at = existsSync(checkout) ? checkout : null;
   let base = "main";
   try {
     base = execFileSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().replace(/^origin\//, "");
   } catch {}
-  return gather(profiles.combine(profiles.forRepo(repo, existsSync(checkout) ? checkout : null, base, { full })).reminders);
+  let defaults = true;
+  try {
+    defaults = repoSettings.effective(repo, at, base).defaults;
+  } catch {}
+  return profiles.combine(profiles.forRepo(repo, at, base, { full }), { defaults });
 }
 
 // The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and

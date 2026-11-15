@@ -66,13 +66,25 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const call = (token, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
-    const catalog = await call("agent-token", { type: "catalog" });
+    const tool = await call("agent-token", { type: "tool" });
+    const catalog = await call("agent-token", { type: "catalog", body: {} });
+    const one = await call("agent-token", { type: "catalog", body: { type: "land" } });
     const user = await call(made.token, { type: "catalog" });
     const nobody = await call("nope", { type: "catalog" });
     const bad = await call("agent-token", { type: "message", body: { to: "user" } });
-    s.forEach((x) => x.close()); console.log(JSON.stringify({ catalog, user: user.status, nobody: nobody.status, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
-  assert.equal(r.catalog.status, 200);
-  assert.ok(JSON.parse(r.catalog.body.stdout).some((c) => c.type === "message"));
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ tool, catalog, one, user: user.status, nobody: nobody.status, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  // The Port's own ask: its tool, every type on one short line, well within what Claude Code keeps of a tool.
+  const tool = JSON.parse(r.tool.body.stdout);
+  assert.equal(tool.name, "send");
+  assert.match(tool.description, /- land\(summary, built\?, challenges\?, title\?, more\?\): land your committed work/);
+  assert.match(tool.description, /- catalog\(type\?\): /);
+  assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
+  // catalog on the bus: every type's full description, or one's.
+  assert.equal(r.catalog.body.code, 0);
+  assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@track\) or to the user\./m);
+  assert.match(r.catalog.body.stdout, /^- changes: What landed in a repo before, newest first\. Body: /m);
+  assert.match(r.one.body.stdout, /^- land: Lands your committed work/);
+  assert.equal(r.one.body.stdout.trim().split("\n").length, 1);
   assert.deepEqual([r.user, r.nobody], [401, 401]);
   assert.match(r.bad.body.stderr, /message needs text/);
 });
@@ -87,7 +99,7 @@ test("the Port speaks MCP: one tool, send, described with the hub's catalog; a c
       const call = JSON.parse(body);
       seen.push({ auth: req.headers.authorization, ...call });
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(call.type === "catalog" ? { code: 0, stdout: JSON.stringify([{ type: "message", about: "A message.", body: { properties: { to: {}, text: {} }, required: ["to", "text"] } }]), stderr: "" } : { code: 0, stdout: "kept for the user", stderr: "" }));
+      res.end(JSON.stringify(call.type === "tool" ? { code: 0, stdout: JSON.stringify({ name: "send", description: "One request, typed:\n- message(to, text): a message", inputSchema: { type: "object", properties: { type: { type: "string", enum: ["message"] }, body: { type: "object" } }, required: ["type"] } }), stderr: "" } : { code: 0, stdout: "kept for the user", stderr: "" }));
     });
   }).listen(0, "127.0.0.1");
   t.after(() => hub.close());
@@ -111,7 +123,7 @@ test("the Port speaks MCP: one tool, send, described with the hub's catalog; a c
   assert.equal((await ask(1, "initialize", { protocolVersion: "2025-06-18" })).result.serverInfo.name, "bus");
   const tools = (await ask(2, "tools/list")).result.tools;
   assert.deepEqual(tools.map((x) => x.name), ["send"], "one tool, ever");
-  assert.match(tools[0].description, /- message: A message\./);
+  assert.match(tools[0].description, /- message\(to, text\): a message/, "described as the hub describes it");
   const r = (await ask(3, "tools/call", { name: "send", arguments: { type: "message", body: { to: "user", text: "hi" } } })).result;
   assert.deepEqual([r.content[0].text, r.isError], ["kept for the user", false]);
   assert.deepEqual(seen.at(-1), { auth: "Bearer agent-token", type: "message", body: { to: "user", text: "hi" } });

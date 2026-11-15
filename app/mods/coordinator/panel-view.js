@@ -24,7 +24,7 @@ import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn } from "./start-dialog.js";
-import { openConsole, shutDownConsole, consoleSpace } from "./console.js";
+import { openConsole, shutDownConsole, consoleSpace, tellConsole as tellTheConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
@@ -51,6 +51,12 @@ export class PanelView {
     this.checking = new Set();
     followSettings(cx, (cx) => this.onHubs(cx));
     follow(cx, () => this.onState());
+    this.tellConsole();
+  }
+
+  // The console told what changed for it (console.js), as the mod loads and as State changes.
+  tellConsole() {
+    tellTheConsole(hubState()).catch((e) => notify({ title: "Couldn't tell the console", body: String(e?.message ?? e), level: "error" }));
   }
 
   // The hubs as Settings has them: one newly chosen or newly reached kept working.
@@ -97,6 +103,7 @@ export class PanelView {
         notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
     this.mailSeen = lastSeenTimes(mail);
     this.bringThrottled();
+    this.tellConsole();
   }
 
   // Each slot's agent as the hub has it, with its stage from the slot's record, and its pane here when this app shows it.

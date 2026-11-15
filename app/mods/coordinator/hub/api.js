@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { HUB } from "../worker/issues.js";
 import { Refusal } from "../worker/refusal.js";
 import { slotOfToken } from "../worker/start.js";
-import { catalog, handle as ask, handleUser, USER_TYPES, USER_SHORT } from "./bus.js";
-import { mcpAnswer, compactTool } from "../worker/port.js";
+import { handle as ask, handleUser, AGENT_TOOL, USER_TOOL } from "./bus.js";
+import { mcpAnswer } from "../worker/port.js";
 import * as pages from "./pages.js";
 import { live } from "../worker/install-code.js";
 
@@ -75,7 +75,7 @@ export function allowed(header) {
 // The commands the hub's server answers itself: quick, and only this machine's own files and herdr-core. The
 // rest (landing, reaching machines, gh, Claude drafting an issue, installing skills) run in a process of their
 // own, so a slow one never holds up the server.
-const QUICK = new Set(["send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused"]);
+const QUICK = new Set(["catalog", "send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused"]);
 export const quick = (args) =>
   QUICK.has(args[0]) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
@@ -251,7 +251,7 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
           return reply(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Not JSON." } });
         }
         const answered = await mcpAnswer(msg, {
-          describe: () => compactTool(catalog(USER_TYPES), USER_SHORT, "Everything you do with Coordinator, as the user."),
+          describe: USER_TOOL,
           ask: (type, body) => handleUser(type, body, (args, _env, input) => answer(args, input, null, methods())),
         });
         if (!answered) {
@@ -281,7 +281,8 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
         return reply(400, { error: "not JSON" });
       }
       if (agent) {
-        if (call.type === "catalog") return reply(200, { code: 0, stdout: JSON.stringify(catalog()), stderr: "" });
+        // The Port's own ask, as its agent starts: the types its tool is described with.
+        if (call.type === "tool") return reply(200, { code: 0, stdout: JSON.stringify(AGENT_TOOL()), stderr: "" });
         return reply(200, await ask(agent, call.type, call.body, (args, env) => answer(args, undefined, env.COORD_AS_SLOT, methods())));
       }
       if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return reply(400, { error: "args is a list of strings" });
