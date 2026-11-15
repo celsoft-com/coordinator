@@ -2,7 +2,7 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { RUN_INSTALL } from "../mods/coordinator/shared/shared.js";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
@@ -203,6 +203,16 @@ test("Mod sync pulls each mod and the layouts with rsync only when the folder th
   await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
   assert.ok(existsSync(join(app, "mods/one/jsconfig.json")), "never Mod sync's to delete");
+  // The app loading again, Herdr writing into the mod as it loads it: the sync on load changes nothing, not even the
+  // mod folder's time, so it never makes Herdr load the mod again.
+  const folder = join(app, "mods/one");
+  utimesSync(folder, new Date(2000, 1, 1), new Date(2000, 1, 1));
+  writeFileSync(join(folder, "jsconfig.json"), "{ }");
+  const touched = statSync(folder).mtimeMs;
+  const was = syncStatus().mods.one;
+  const onLoad = await new Syncer().tick({ machine: "dev", folder: "~/app/mods" });
+  assert.equal(onLoad.mods.one, was, "not a change");
+  assert.equal(statSync(folder).mtimeMs, touched, "the folder's time left alone");
   // This app's copy damaged: put right when the app loads again (a new Syncer syncs once).
   writeFileSync(join(app, "mods/one/main.js"), "broken");
   await new Syncer().tick({ machine: "dev", folder: "~/app/mods" });

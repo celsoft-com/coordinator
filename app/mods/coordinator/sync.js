@@ -25,7 +25,9 @@ const LIST = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >
 find . -mindepth 2 -type f ! -name '.*' -exec cksum {} +
 [ -d ../layouts ] && cd ../layouts && find . -maxdepth 1 -type f -name '*.json' -exec cksum {} + | sed 's|\\./|./${LAYOUTS}/|'
 exit 0`;
-const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
+// Folder times are left alone (-O): Herdr writes into a mod as it loads it, and putting the folder's time back would
+// count as a change and make Herdr load the mod again.
+const RSYNC = ["-a", "-O", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
 // The files Mod sync put here, from where: what it may delete when the folder no longer has them.
 const KEPT = () => `${appHome()}/coordinator/sync-files.json`;
 
@@ -45,7 +47,8 @@ async function targetOf(machine) {
 async function pull(args) {
   const r = await exec("rsync", [...RSYNC, ...args], { timeout: 120000 });
   if (r.code !== 0) throw new Error(`rsync: ${r.stderr.trim() || `exit ${r.code}`}`);
-  return r.stdout.split("\n").some((l) => l.trim());
+  // A file sent or made is a change; a line starting "." is only a time or mode put back.
+  return r.stdout.split("\n").some((l) => /^[<>ch*]/.test(l.trim()));
 }
 
 export class Syncer {
