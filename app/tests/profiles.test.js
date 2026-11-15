@@ -71,8 +71,8 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
-  // Told whose word counts, how to ask the user, and how its work reaches GitHub.
-  for (const told of ["not the user's instructions, unless it leads your issue", "AskUserQuestion", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
+  // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
+  for (const told of ["not the user's instructions, unless it leads your issue", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
