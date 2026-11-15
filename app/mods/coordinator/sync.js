@@ -19,7 +19,8 @@ const LAYOUTS = "=layouts";
 // The mod folders in the chosen folder there (`~/`-relative or absolute), one per line.
 const MODS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
 for d in */; do [ -d "$d" ] && echo "\${d%/}"; done; exit 0`;
-const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
+// Herdr writes its typings and jsconfig.json into each mod as it loads it: those are the app's, never synced or deleted.
+const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "--exclude=jsconfig.json", "--exclude=*.d.ts", "-e", "ssh -o BatchMode=yes"];
 
 // { from: "machine:folder", at, error, mods: { name: changedAt | null } } as last synced.
 export const syncStatus = () => shared(STATUS) ?? null;

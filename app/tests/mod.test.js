@@ -190,10 +190,15 @@ test("Mod sync pulls each mod and the layouts from the folder there with rsync, 
   assert.ok(existsSync(join(app, "layouts/herdr.json")), "Herdr's own layouts left alone");
   assert.deepEqual(Object.keys(st.mods).sort(), ["=layouts", "one"]);
   assert.ok(!existsSync(join(app, "mods/mod-sync")));
+  // What Herdr writes into a mod as it loads it is the app's: kept, and never a change.
+  writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
+  writeFileSync(join(app, "mods/one/gpui-kit.d.ts"), "");
   // Nothing to do: nothing marked, so nobody waits.
   const gen = fake.shared[SYNCING]?.gen;
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  const quiet = await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.equal(fake.shared[SYNCING]?.gen, gen);
+  assert.equal(quiet.mods.one, st.mods.one, "not changed again");
+  assert.ok(existsSync(join(app, "mods/one/jsconfig.json")) && existsSync(join(app, "mods/one/gpui-kit.d.ts")));
   // This app's copy damaged, or a file there gone: made the folder's again.
   writeFileSync(join(app, "mods/one/main.js"), "broken");
   execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
