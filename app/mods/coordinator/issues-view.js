@@ -12,7 +12,7 @@ import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, docsOf, actionsOf } from "./shared/derive.js";
+import { issuesOf, docsOf, actionsOf, approvalOf } from "./shared/derive.js";
 import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
@@ -278,7 +278,7 @@ export class IssuesView {
           glyph: fileGlyph(t),
           name: p.name,
           detail: "plan",
-          right: badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"),
+          right: badge(t, approvalOf(p) ?? "Waiting for you", p.approved ? "success" : "warning"),
           onClick: openPlan(p),
         })))
         .children(docs.filter((d) => !(i.plans ?? []).some((p) => p.doc && p.target === d.name)).map((d, n) => panelRow(t, `iv-doc-open-${n}`, {

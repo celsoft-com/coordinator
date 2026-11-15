@@ -9,7 +9,7 @@ import { LABEL, sender } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf } from "./shared/derive.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
@@ -112,7 +112,7 @@ export class SlotView {
         glyph: fileGlyph(t),
         name: p.name,
         detail: "plan",
-        right: badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"),
+        right: badge(t, approvalOf(p) ?? "Waiting for you", p.approved ? "success" : "warning"),
         onClick: open(p),
       })),
     };

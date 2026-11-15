@@ -670,6 +670,8 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
       { name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null },
       { name: "API plan", target: "https://example.com/api", doc: false, by: "api@herdr-mod", approved: null },
+      { name: "Phase 0", target: "phase-0", doc: true, by: "coordinator@herdr-mod", approved: { at: "t", version: 2 } },
+      { name: "Phase 1", target: "phase-1", doc: true, by: "coordinator@herdr-mod", approved: { at: "t", version: 1, session: { by: "coordinator@herdr-mod", words: "approved" } } },
     ] },
   });
   const cx = fakeCx();
@@ -677,7 +679,8 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["A plan waits for your approval: Rebuild plan. Open it to read it; Approve lets the agent build it.", "Plans", "Waiting for you"]) assert.ok(text.includes(want), want);
+  for (const want of ["A plan waits for your approval: Rebuild plan. Open it to read it; Approve lets the agent build it.", "Plans", "Waiting for you", "Approved · v2", "Approved in the session · v1"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("A plan waits for your approval: Phase"), "a plan approved in the session waits no more");
   assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
   find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();

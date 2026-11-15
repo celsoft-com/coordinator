@@ -171,14 +171,14 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 // The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
 // it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
 // { plan (its name), version and at (the version on screen and when it was published), newest (its number),
-// approved ({ version } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
+// approved ({ version, session? } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
 // says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }.
 export function shell({ title, frame, bar }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
 <span class="name">${esc(bar.plan)}</span>
 ${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
-<span class="approved badge">Approved · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
+<span class="approved badge">Approved${bar.approved?.session ? " in the session" : ""} · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
 <span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
 <span class="failed" id="failed"></span>
 </header>

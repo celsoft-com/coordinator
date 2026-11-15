@@ -103,23 +103,27 @@ export function recordPlan({ slug, target, name = "Plan", by }) {
 
 // The user approves a plan (by its target or name): recorded with the version it was given to. Given the version
 // they read (seen: { n, at }, its number and when it was published), refused when that isn't still the newest, a
-// publish replacing it in place included, or when the plan is approved already.
+// publish replacing it in place included, or when the plan is approved already. One the user gave in an agent's own
+// session (session: { by, words }, the slot recording it and what the user said) is the same record noting both,
+// only for a plan that slot recorded, and for a document only with the version the user read (seen: { n }).
 export const approvePlan = (args) => hubLog().locked(() => approvePlan_(args));
-function approvePlan_({ slug, plan, seen }) {
+function approvePlan_({ slug, plan, seen, session }) {
   const issue = show(slug);
   const plans = [...(issue.plans ?? [])];
   const at = plans.findIndex((p) => p.target === plan || p.name === plan);
   if (at < 0) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);
   const p = plans[at];
+  if (session && p.by !== session.by) throw new Refusal(`${p.name} on ${slug} isn't ${session.by}'s plan: only the slot that recorded a plan records the user's approval of it from its session.`, 4);
+  if (session && p.doc && !seen) throw new Refusal(`Give the version of ${p.name} the user read.`, 2);
   const newest = p.doc ? readDoc(slug, p.target)?.versions.at(-1) ?? null : null;
   const version = newest?.n ?? null;
   if (seen) {
     if (p.approved) throw new Refusal(`${p.name} on ${slug} is approved already${p.approved.version ? ` (version ${p.approved.version})` : ""}.`, 4);
-    if (!newest || newest.n !== seen.n || newest.at !== seen.at) throw new Refusal(`Version ${seen.n} of ${p.name} was replaced${newest ? ` by version ${newest.n}, published ${newest.at}` : ""}: read it first.`, 4);
-  }
-  plans[at] = { ...p, approved: { at: now(), version } };
+    if (!newest || newest.n !== seen.n || (seen.at !== undefined && newest.at !== seen.at)) throw new Refusal(`Version ${seen.n} of ${p.name} was replaced${newest ? ` by version ${newest.n}, published ${newest.at}` : ""}: read it first.`, 4);
+  } else if (session && p.approved) throw new Refusal(`${p.name} on ${slug} is approved already${p.approved.version ? ` (version ${p.approved.version})` : ""}.`, 4);
+  plans[at] = { ...p, approved: { at: now(), version, ...(session ? { session } : {}) } };
   const saved = setPlans(slug, plans);
-  return { issue: saved, plan: plans[at], tell: approvalFor(saved, plans[at]) };
+  return { issue: saved, plan: plans[at], tell: session ? null : approvalFor(saved, plans[at]) };
 }
 
 // Who hears a plan is approved: the slot that made it, never the whole track; one the user recorded goes to the

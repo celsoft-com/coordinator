@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from "./helpers.js";
 import { chromePath } from "./chrome.js";
 
@@ -242,6 +243,72 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
   assert.equal(r.page.sent.length, 1, "the slot is told to build");
   assert.match(r.page.sent[0].message, /Your plan "Plan" on fix-login is approved \(version 1\): build it\./);
   assert.deepEqual(same(r.page), same(r.herdr), "the same record and message as Herdr's Approve");
+});
+
+test("an approval the user gave in the agent's own session is recorded on the bus as Herdr's, noting the session and their words; the plan's page then shows it approved", async (t) => {
+  const home = hubWithIssue(t);
+  coord(home, ["issue", "new", "fix-twin", "Fix login too", "--repos", "demo"]);
+  for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", page(home, "plan.html", "<p>the plan</p>"), "--name", "plan", "--issue", slug]);
+  json(home, ["doc", "publish", page(home, "other.html", "<p>theirs</p>"), "--name", "other", "--issue", "fix-login"]);
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@fix-login": createHash("sha256").update("agent-token").digest("hex") }));
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = node(home, `
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const methods = { send: async (p) => { sent.push(p); return {}; } };
+    const s = a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
+    await runHere(["plan", "other", "--issue", "fix-login", "--name", "Theirs"], { as: "web@fix-login", methods });
+    const bus = (type, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const get = (path) => fetch(made.url + path, { headers: { cookie } }).then((r) => r.text());
+    const plans = async (slug) => JSON.parse((await runHere(["issue", slug, "--json"], { methods })).stdout).plans;
+    const out = {};
+    out.refused = {
+      theirs: await bus("approved", { plan: "Theirs", version: 1, words: "approved" }),
+      replaced: await bus("approved", { plan: "Plan", version: 2, words: "approved" }),
+      noVersion: await bus("approved", { plan: "Plan", words: "approved" }),
+      noWords: await bus("approved", { plan: "Plan", version: 1, words: "  " }),
+      otherIssue: await bus("approved", { slug: "fix-twin", plan: "Plan", version: 1, words: "approved" }),
+    };
+    out.unapproved = await plans("fix-login");
+    out.ok = await bus("approved", { plan: "Plan", version: 1, words: "Approve (Recommended)" });
+    out.again = await bus("approved", { plan: "Plan", version: 1, words: "yes" });
+    out.session = { plan: (await plans("fix-login"))[0], sent: sent.splice(0) };
+    out.page = await get("/docs/fix-login/plan/");
+    out.text = (await runHere(["issue", "fix-login"], { methods })).stdout;
+    await runHere(["plan", "approve", "Plan", "--issue", "fix-twin", "--json"], { methods });
+    out.herdr = { plan: (await plans("fix-twin"))[0], sent: sent.splice(0) };
+    out.twinPage = await get("/docs/fix-twin/plan/");
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+  assert.match(r.refused.theirs.stderr, /isn't demo@fix-login's plan/, "only the slot that recorded a plan");
+  assert.match(r.refused.replaced.stderr, /Version 2 of Plan was replaced by version 1/, "only the version the user read, the newest");
+  assert.match(r.refused.noVersion.stderr, /Give the version of Plan the user read/);
+  assert.match(r.refused.noWords.stderr, /Give the user's words/);
+  assert.match(r.refused.otherIssue.stderr, /approved takes plan, version, words; not slug/, "only its own issue");
+  assert.ok(Object.values(r.refused).every((x) => x.code !== 0));
+  assert.ok(r.unapproved.every((p) => p.approved === null), "nothing refused approved it");
+  assert.equal(r.ok.code, 0, r.ok.stderr);
+  assert.match(r.again.stderr, /approved already \(version 1\)/);
+  assert.deepEqual(r.session.plan.approved.session, { by: "demo@fix-login", words: "Approve (Recommended)" });
+  assert.deepEqual(r.session.sent, [], "the agent that recorded it builds it: no one is told to");
+  const record = ({ session, ...rest }) => ({ ...rest, at: "-" });
+  assert.deepEqual(record(r.session.plan.approved), record(r.herdr.plan.approved), "the same record as Herdr's Approve");
+  assert.equal(r.herdr.plan.approved.session, undefined);
+  assert.match(r.page, /data-state="approved"/);
+  assert.ok(!r.page.includes('id="approve"'), "no Approve button once it's approved");
+  assert.match(r.page, /Approved in the session · version <b id="approved-v">1<\/b>/);
+  assert.match(r.twinPage, /Approved · version <b id="approved-v">1<\/b>/, "Herdr's approval doesn't say session");
+  assert.match(r.text, /plan "Plan": plan, approved in the session \(version 1\)/);
 });
 
 test("a plan's page for a version a later one replaced says so instead of approving it, and its approve is refused", async (t) => {

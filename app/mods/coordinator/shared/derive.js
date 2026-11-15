@@ -74,6 +74,9 @@ export function inboxOf(state) {
 // An issue's documents: each record with its name.
 export const docsOf = (state, slug) => Object.entries(state.docs?.[slug] ?? {}).map(([name, d]) => ({ name, ...d }));
 
+// How a plan's approval reads: where it was given (an agent's session, else Herdr or its page) and its version.
+export const approvalOf = (plan) => (plan.approved ? `Approved${plan.approved.session ? " in the session" : ""}${plan.approved.version ? ` · v${plan.approved.version}` : ""}` : null);
+
 // The throttles as the hub reports them: the worst level, what's away, ready to come back and asked, overall and by
 // machine ("" the hub's own computer).
 export function throttleOf(state) {

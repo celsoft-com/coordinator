@@ -22,8 +22,11 @@ anything is built. Never skip it, never pad it.
    publish it, naming its part of the work (`Phase 2: the page`). Elsewhere, comment the link on
    the repo's issue tracker.
 4. **Ask for approval:** `message` the user that it waits for their approval; build only once they
-   have. The user approves in Coordinator, which records it on the issue and tells you; `issue`
-   shows each plan and whether it is approved.
+   have and it is recorded. The user approves in Coordinator, which records it on the issue and
+   tells you; or in your own session, in words or through AskUserQuestion, which you record on
+   the bus with `approved` (the plan, the version they read, their words) before building. When
+   their reply is ambiguous, ask before recording. Never build on a plan the hub has not recorded
+   approved; `issue` shows each plan and whether it is approved.
 5. **Change means ask again:** when the user asks for changes, revise the plan, republish it under
    the same name (a document) or at the same link (an artifact), and ask again. A document keeps one
    version until the work lands: each publish replaces it, and only a publish after a landing adds

@@ -204,7 +204,7 @@ function printIssue(i, json) {
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}: ${c.text}`);
-  for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
+  for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   for (const r of i.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} on, following it`);
   if (!i.slots.length) print("  no repos yet");
@@ -440,14 +440,18 @@ else if (command === "send") {
   }
 } else if (command === "plan") {
   const docs = await import("../hub/docs.js");
-  const approving = args[0] === "approve";
+  const approving = args[0] === "approve" || args[0] === "approved";
   const f = flags(approving ? args.slice(1) : args);
   const slug = f.issue ?? slotOf(cwd())?.track;
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {
     if (approving) {
+      // approved: the user's approval given in an agent's own session, recorded by that slot with what they said.
+      const session = args[0] === "approved" ? { by: me().slot, words: f.words ?? "" } : undefined;
+      if (session && !session.by) fail("Only a slot's agent records an approval the user gave in its session.", 2);
+      if (session && !session.words.trim()) fail("Give the user's words: what they said, or the answer they chose.", 2);
       const seen = f.version !== undefined ? { n: Number(f.version), at: f.at } : undefined;
-      const { plan, tell } = docs.approvePlan({ slug, plan: f.rest[0], seen });
+      const { plan, tell } = docs.approvePlan({ slug, plan: f.rest[0], seen, session });
       if (tell) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(tell, "plan_approved")}` });
       print(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
