@@ -1,11 +1,6 @@
-// Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there is pulled into
-// this app with rsync over SSH, as this computer's herdr-core reaches that machine, only when the folder there
-// changed: each tick lists its files with their checksums (one command there), and when that listing is new, this
-// app's copy is listed the same way; rsync runs only for a mod with a file that differs. Never otherwise, since rsync
-// touches every file it compares and Herdr then loads every copy of the mod again, which starts Mod sync again.
-// It writes nothing but the changed mods' files: no record of its own, no deletes, no layouts (a layout in this app is
-// the person's, and Herdr writes it). Polled, since Herdr's folder watching is local only. Run from the Coordinator
-// panel's buttons; its status is shared for Settings.
+// Mod sync, for developing these mods on another machine: each tick reads every mod's version there and here
+// (`shared/version.json`, the one version the whole mod has, as the hub and machines read it), and rsyncs a mod over
+// SSH only when they differ. Nothing else is compared or written.
 
 import { exec, hc, appHome, shared, setShared } from "herdr";
 
@@ -16,10 +11,10 @@ export const STATUS = "coordinator.sync";
 export const SYNCING = "coordinator.syncing";
 export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
 
-// "sum size ./mod/file" for every file of each mod in the chosen folder there (`~/`-relative or absolute).
-const LIST = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
-find . -mindepth 2 -type f ! -name '.*' -exec cksum {} +
-exit 0`;
+// "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line.
+const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
+for d in */; do printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
+const versions = (out) => Object.fromEntries(out.split("\n").filter(Boolean).map((l) => l.split("\t")));
 // Folder times are left alone (-O): Herdr writes into a mod as it loads it, and putting the folder's time back would
 // count as a change and make Herdr load the mod again.
 const RSYNC = ["-a", "-O", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
@@ -47,8 +42,6 @@ async function pull(args) {
 export class Syncer {
   constructor() {
     this.busy = false;
-    // The folder's listing as last seen: none yet after a load, so the first tick only takes it.
-    this.listing = null;
   }
 
   // One sync from `source` ({ machine, folder }), unless one is running; says what it found.
@@ -76,22 +69,15 @@ export class Syncer {
   async sync({ machine, folder }, mods) {
     const target = await targetOf(machine);
     const there = folder.replace(/^~\/?/, "") || ".";
-    const r = await exec("sh", ["-c", LIST, "sh", there], { on: machine, timeout: 15000 });
-    if (r.code !== 0) throw new Error(r.stderr.trim() || `listing failed (${r.code})`);
-    const listing = r.stdout.split("\n").filter(Boolean).sort().join("\n");
-    const files = listing.split("\n").map((l) => l.replace(/^\S+ \S+ \.\//, "")).filter(Boolean);
-    const names = [...new Set(files.map((f) => f.split("/")[0]))];
+    const r = await exec("sh", ["-c", VERSIONS, "sh", there], { on: machine, timeout: 15000 });
+    if (r.code !== 0) throw new Error(r.stderr.trim() || `reading versions failed (${r.code})`);
+    const theirs = versions(r.stdout);
+    const names = Object.keys(theirs);
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
-    const from = `${machine}:${folder}`;
-    // Unchanged there since a tick that found this app's copy the same: nothing to look at here.
-    if (this.listing === `${from}\n${listing}`) return false;
-    // This app's copy listed the same way: only the mods with a file there that isn't here, byte for byte, are pulled.
-    const here = await exec("sh", ["-c", LIST, "sh", `${appHome()}/mods`], { timeout: 15000 });
-    const mine = new Set(here.stdout.split("\n").filter(Boolean));
-    const stale = names.filter((mod) => listing.split("\n").some((l) => l.includes(` ./${mod}/`) && !mine.has(l)));
-    this.listing = `${from}\n${listing}`;
+    const mine = versions((await exec("sh", ["-c", VERSIONS, "sh", `${appHome()}/mods`], { timeout: 15000 })).stdout);
+    const stale = names.filter((mod) => theirs[mod] !== mine[mod]);
     if (!stale.length) return false;
-    console.log(`coordinator: Mod sync syncing ${stale.join(", ")} (different from the folder there)`);
+    console.log(`coordinator: Mod sync syncing ${stale.join(", ")} (its version differs)`);
     const gen = shared(SYNCING)?.gen ?? 0;
     let coordinator = false;
     setShared(SYNCING, { gen, busy: Date.now() });

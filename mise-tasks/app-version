@@ -1,17 +1,21 @@
 #!/usr/bin/env zsh
-#MISE description="Record coord's version in app/mods/coordinator/shared/version.json: its folders' hashes, the number raised when they changed (--check: fail while it's stale)"
+#MISE description="Record the coordinator mod's one version in app/mods/coordinator/shared/version.json: the hashes of its files and coord's folders, the number raised when any changed (--check: fail while it's stale)"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT/app/mods/coordinator"
 exec node --input-type=module -e '
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 const { folderHash, FOLDERS } = await import(process.cwd() + "/worker/install-code.js");
 const file = "shared/version.json";
 const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { version: 0, hashes: {} };
-const hashes = Object.fromEntries(FOLDERS.map((f) => [f, folderHash(f)]));
-const same = FOLDERS.every((f) => was.hashes?.[f] === hashes[f]);
+// The mods own files (its views and logic, beside the folders coord runs).
+const h = createHash("sha256");
+for (const n of readdirSync(".").filter((n) => !n.startsWith(".") && statSync(n).isFile()).sort()) h.update(`${n}\0${readFileSync(n)}\0`);
+const hashes = { mod: h.digest("hex").slice(0, 16), ...Object.fromEntries(FOLDERS.map((f) => [f, folderHash(f)])) };
+const same = Object.keys(hashes).every((k) => was.hashes?.[k] === hashes[k]);
 if (process.argv[1] === "--check") {
-  if (!same) { console.error("app: coord changed since its version was recorded: run mise run app-version"); process.exit(1); }
-  console.log(`app: coord is version ${was.version}`);
-} else if (same) console.log(`coord is version ${was.version}, unchanged`);
-else { writeFileSync(file, JSON.stringify({ version: was.version + 1, hashes }, null, 2) + "\n"); console.log(`coord is version ${was.version + 1}`); }
+  if (!same) { console.error("app: the coordinator mod changed since its version was recorded: run mise run app-version"); process.exit(1); }
+  console.log(`app: the coordinator mod is version ${was.version}`);
+} else if (same) console.log(`the coordinator mod is version ${was.version}, unchanged`);
+else { writeFileSync(file, JSON.stringify({ version: was.version + 1, hashes }, null, 2) + "\n"); console.log(`the coordinator mod is version ${was.version + 1}`); }
 ' -- "${1:-}"
