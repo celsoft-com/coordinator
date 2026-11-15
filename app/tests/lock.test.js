@@ -5,7 +5,7 @@ import { mkdirSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, MOD } from "./helpers.js";
 
-const { exclusive, waitWhile } = await import(join(MOD, "lock.js"));
+const { exclusive, waitWhile } = await import(join(MOD, "worker/lock.js"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("two at once: one does the work, the other waits for it instead", async (t) => {

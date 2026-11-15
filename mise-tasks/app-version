@@ -1,0 +1,17 @@
+#!/usr/bin/env zsh
+#MISE description="Record coord's version in app/mods/coordinator/shared/version.json: its folders' hashes, the number raised when they changed (--check: fail while it's stale)"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT/app/mods/coordinator"
+exec node --input-type=module -e '
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+const { folderHash, FOLDERS } = await import(process.cwd() + "/worker/install-code.js");
+const file = "shared/version.json";
+const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { version: 0, hashes: {} };
+const hashes = Object.fromEntries(FOLDERS.map((f) => [f, folderHash(f)]));
+const same = FOLDERS.every((f) => was.hashes?.[f] === hashes[f]);
+if (process.argv[1] === "--check") {
+  if (!same) { console.error("app: coord changed since its version was recorded: run mise run app-version"); process.exit(1); }
+  console.log(`app: coord is version ${was.version}`);
+} else if (same) console.log(`coord is version ${was.version}, unchanged`);
+else { writeFileSync(file, JSON.stringify({ version: was.version + 1, hashes }, null, 2) + "\n"); console.log(`coord is version ${was.version + 1}`); }
+' -- "${1:-}"

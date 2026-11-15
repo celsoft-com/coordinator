@@ -31,7 +31,7 @@ function script(home, checkout, path, body) {
 
 const land = (home, cwd) =>
   node(home, `
-    const { Landings } = await import(mod + "/land.js");
+    const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
     let result = null, error = null;
     try { result = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)} }); } catch (e) { error = e.message; }
@@ -81,7 +81,7 @@ test("a during-landing script runs while its PR is open, its last run kept", (t)
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in "pr create"*) echo https://github.com/o/demo/pull/1 ;; "pr view https://"*) echo '{"state":"OPEN"}' ;; *) exit 1 ;; esac\n`);
   chmodSync(join(bin, "gh"), 0o755);
   const out = execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { Landings } = await import(${JSON.stringify(MOD + "/hub/land.js")});
     const store = { landings: {}, save() {} };
     const l = new Landings(store, { hc: () => "", tell: () => {}, addressOf: () => null });
     l.land({ cwd: ${JSON.stringify(demo)} });
@@ -97,9 +97,9 @@ test("a repo's own settings and profiles are read by the hub into State when the
   makeHub(home);
   const checkout = makeRepo(home, "demo", "push");
   coord(home, ["repos", "add", "org/demo"]);
-  const own = () => node(home, `const { hubState } = await import(mod + "/hub-log.js"); const d = await import(mod + "/derive.js");
+  const own = () => node(home, `const { hubState } = await import(mod + "/worker/hub-log.js"); const d = await import(mod + "/shared/derive.js");
     const s = hubState(); console.log(JSON.stringify({ own: s.repoOwn?.["org/demo"] ?? null, settings: d.repoSettingsOf(s, "demo"), actions: d.actionsOf(s, ["demo"]) }));`);
-  const events = () => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().after(0).filter((e) => e.type === "repo.own").length));`);
+  const events = () => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().after(0).filter((e) => e.type === "repo.own").length));`);
   let r = own();
   assert.deepEqual([r.own.settings, r.settings.land, r.settings.from.land], [{ land: "push" }, "push", "repo"], "read when added");
   assert.deepEqual(JSON.parse(coord(home, ["repo", "demo", "--json"]).out).from, r.settings.from, "the same as the hub works it out");

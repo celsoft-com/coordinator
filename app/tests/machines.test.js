@@ -8,7 +8,7 @@ import { scratch, coord, json, node, MOD, hubHome, setHub } from "./helpers.js";
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\necdsa-sha2-nistp256 AAAAE2Vjabc root@box\n";
 
 test("known_hosts names a target's host as ssh does", (t) => {
-  const r = node(scratch(t), `const m = await import(mod + "/machines.js"); console.log(JSON.stringify(["box", "u@box", "u@box:22", "u@box:2222", "u@[fd00::1]:2222", ""].map(m.hostOf)));`);
+  const r = node(scratch(t), `const m = await import(mod + "/worker/machines.js"); console.log(JSON.stringify(["box", "u@box", "u@box:22", "u@box:2222", "u@[fd00::1]:2222", ""].map(m.hostOf)));`);
   assert.deepEqual(r, ["box", "box", "box", "[box]:2222", "[fd00::1]:2222", null]);
 });
 
@@ -33,43 +33,39 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   assert.match(readFileSync(join(home, ".ssh/known_hosts"), "utf8"), /^box ssh-ed25519 AAAAC3Nzabc\nbox ecdsa-sha2-nistp256 AAAAE2Vjabc\n$/);
   const there = join(home, "m/box/.local/share/coordinator");
   assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`, "the hub's Version, whole");
-  assert.equal(readFileSync(join(there, "current/coord.js"), "utf8"), readFileSync(join(MOD, "coord.js"), "utf8"));
+  assert.equal(readFileSync(join(there, "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
+  assert.ok(existsSync(join(there, "current/shared/state.js")) && !existsSync(join(there, "current/hub")), "shared/ and worker/, never the hub's own code");
   assert.deepEqual(json(home, ["machine", "ls"]).machines.map((m) => m.name), ["box"]);
 
-  // Again: nothing to add or install; known_hosts not repeated.
+  // Again: nothing to add or copy; known_hosts not repeated.
   const again = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
   assert.deepEqual([again.added, again.changed, again.version], [false, false, r.version]);
   assert.equal(readFileSync(join(home, ".ssh/known_hosts"), "utf8").split("\n").filter(Boolean).length, 2);
 
-  // Another Version current there (an older one) is replaced by the hub's.
-  older(there, "shared.js");
-  assert.deepEqual(json(home, ["machine", "update"]), { box: { version: r.version, changed: true } });
-  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`);
+  // A damaged copy there is made whole again.
+  damage(there, "shared.js");
+  json(home, ["machine", "update"]);
+  assert.equal(readFileSync(join(there, "current/shared/shared.js"), "utf8"), readFileSync(join(MOD, "shared/shared.js"), "utf8"));
 
-  // Before the hub runs coord there, it makes it the hub's: an older copy never runs a step it doesn't have.
-  older(there, "steps.js");
+  // Before the hub runs coord there, it makes it the hub's: a damaged copy never runs a step.
+  damage(there, "steps.js");
   const step = coord(home, ["github", "give", "box", "--json"]);
-  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`, step.err);
+  assert.equal(readFileSync(join(there, "current/worker/steps.js"), "utf8"), readFileSync(join(MOD, "worker/steps.js"), "utf8"), step.err);
 });
 
-// An older Version made current on a machine (`there`, its coord home): the current one with `file` changed.
-function older(there, file) {
-  const old = join(there, "versions/old");
-  rmSync(old, { recursive: true, force: true });
-  cpSync(realpathSync(join(there, "current")), old, { recursive: true });
-  writeFileSync(join(old, file), `${readFileSync(join(old, file), "utf8")}\n// older\n`);
-  rmSync(join(there, "current"));
-  symlinkSync("versions/old", join(there, "current"));
+// A file of the Version current on a machine (`there`, its coord home) changed, as a damaged copy would be.
+function damage(there, file) {
+  const path = ["shared.js", "state.js", "schema.js", "derive.js", "checks.js"].includes(file) ? `current/shared/${file}` : `current/worker/${file}`;
+  writeFileSync(join(there, path), `${readFileSync(join(there, path), "utf8")}\n// damaged\n`);
 }
 
 test("reading a machine for the throttle makes its coord the hub's first, without holding anything up", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const there = join(home, "m/box/.local/share/coordinator");
-  const hubs = readlinkSync(join(there, "current"));
-  older(there, "throttle.js");
+  damage(there, "throttle.js");
   const r = node(home, `
-    const { coordOnAsync } = await import(mod + "/machines.js");
+    const { coordOnAsync } = await import(mod + "/worker/machines.js");
     let ticks = 0;
     const timer = setInterval(() => ticks++, 1);
     const out = JSON.parse(await coordOnAsync("box", ["stats"], 30));
@@ -77,14 +73,14 @@ test("reading a machine for the throttle makes its coord the hub's first, withou
     console.log(JSON.stringify({ total: out.sample.total, ticks }));`);
   assert.ok(r.total > 0, "the current coord's stats");
   assert.ok(r.ticks > 0, "the process went on meanwhile");
-  assert.equal(readlinkSync(join(there, "current")), hubs);
+  assert.equal(readFileSync(join(there, "current/worker/throttle.js"), "utf8"), readFileSync(join(MOD, "worker/throttle.js"), "utf8"), "made whole first");
 });
 
 test("a refusal on a machine reaches the hub whole, with its code", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const r = node(home, `
-    const { coordOn } = await import(mod + "/machines.js");
+    const { coordOn } = await import(mod + "/worker/machines.js");
     try { coordOn("box", ["no-such-command"]); } catch (e) { console.log(JSON.stringify({ message: e.message, code: e.code })); }`);
   assert.equal(r.code, 2);
   assert.ok(r.message.split("\n").length > 3, "every line, not the last alone");
@@ -124,7 +120,7 @@ test("a machine removed takes everything tied to it out of the hub's State: its 
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   setHub(home, { machines: ["box", "far"], last_machine: "box" });
-  node(home, `const { hubLog } = await import(mod + "/hub-log.js");
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
     const log = hubLog();
     log.append({ type: "repos.set", repos: ["org/demo"] });
     log.append({ type: "skills.set", installs: [{ kind: "npx", source: "me/skills" }] });
@@ -137,7 +133,7 @@ test("a machine removed takes everything tied to it out of the hub's State: its 
     console.log("{}");`);
   assert.deepEqual(json(home, ["machine", "rm", "box"]), { name: "box", removed: true });
   assert.deepEqual(json(home, ["machine", "ls"]).machines, [], "the hub's herdr-core forgets it");
-  const s = node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
+  const s = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
   assert.deepEqual(s.hub.machines, ["far"]);
   assert.equal(s.hub.last_machine, undefined, "never preset again");
   assert.deepEqual(s.slots["demo@spike"].machine, undefined, "its slot is on no machine: not started, for a start on another");

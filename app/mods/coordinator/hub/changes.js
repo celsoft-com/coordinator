@@ -5,8 +5,8 @@
 
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { announce } from "./records.js";
-import { hubLog } from "./hub-log.js";
+import { announce } from "../worker/records.js";
+import { hubLog } from "../worker/hub-log.js";
 
 export function changes() {
   const all = (repo) => hubLog().state().changes?.[repo] ?? [];

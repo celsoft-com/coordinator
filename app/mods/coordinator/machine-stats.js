@@ -4,7 +4,7 @@
 // machine in shared state, shown only for the machines agents run on now.
 
 import { shared, setShared } from "herdr";
-import { THROTTLE_LIMITS } from "./shared.js";
+import { THROTTLE_LIMITS } from "./shared/shared.js";
 import { machineKey } from "./machine.js";
 import { coordJson } from "./install.js";
 import { agentMachines } from "./slots.js";

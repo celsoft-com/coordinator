@@ -15,8 +15,8 @@ import { announce } from "./records.js";
 import { hubLog, hubState } from "./hub-log.js";
 import { checkoutOf } from "./repo-settings.js";
 import { byName } from "./repo-list.js";
-import { onFor } from "./shared.js";
-import { combine } from "./derive.js";
+import { onFor } from "../shared/shared.js";
+import { combine } from "../shared/derive.js";
 import { groups } from "./skills.js";
 
 // The moments handlers are told at: agent_started in the agent's system prompt, the rest as messages.

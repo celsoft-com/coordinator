@@ -6,7 +6,7 @@
 
 import { hc } from "./hc.js";
 import { hubLog } from "./hub-log.js";
-import { parseSlot, LABEL } from "./shared.js";
+import { parseSlot, LABEL } from "../shared/shared.js";
 
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
 

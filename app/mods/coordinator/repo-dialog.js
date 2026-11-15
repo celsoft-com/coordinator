@@ -8,7 +8,7 @@ import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, setRepoSetting } from "./hub-repos.js";
 import { whatsTied, removeRepo, worktreeLines } from "./removal.js";
-import { repoSettingsOf, actionsOf } from "./derive.js";
+import { repoSettingsOf, actionsOf } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";

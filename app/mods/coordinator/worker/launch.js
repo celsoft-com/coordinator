@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { brief, slotName, COORD_HOME } from "./shared.js";
+import { brief, slotName, COORD_HOME } from "../shared/shared.js";
 import { leadBrief } from "./issues.js";
 import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";

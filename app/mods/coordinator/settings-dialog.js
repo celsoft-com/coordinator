@@ -15,7 +15,7 @@ import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { whatsTied, hasWork, removeMachine, worktreeLines } from "./removal.js";
 import { setGithubOrg } from "./hub-repos.js";
-import { githubOf } from "./derive.js";
+import { githubOf } from "./shared/derive.js";
 import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { hubState, follow } from "./hub-state.js";
 import { pairBrowser } from "./hub-issues.js";

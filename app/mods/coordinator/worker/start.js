@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { HUB, leadBrief, workBrief } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { development } from "./hub-settings.js";
-import { parseSlot } from "./shared.js";
+import { parseSlot } from "../shared/shared.js";
 import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";

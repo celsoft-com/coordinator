@@ -5,7 +5,7 @@
 
 import { appHome, readTextFile } from "herdr";
 import * as fs from "fs/promises";
-import { apply } from "./state.js";
+import { apply } from "./shared/state.js";
 import { hub } from "./store.js";
 import { hubGet } from "./install.js";
 import { machineKey } from "./machine.js";

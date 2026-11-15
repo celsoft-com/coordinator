@@ -5,10 +5,10 @@
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, openOverlay, props, theme, notify, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
-import { trackError } from "./shared.js";
+import { trackError } from "./shared/shared.js";
 import { agentMachines, presetMachine, startIssue, placeOf } from "./slots.js";
 import { createIssue, editIssue } from "./hub-issues.js";
-import { issueOf } from "./derive.js";
+import { issueOf } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";

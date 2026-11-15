@@ -8,7 +8,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileS
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, node } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node } from "./helpers.js";
 
 const slots = await import(join(MOD, "slots.js"));
 const close = await import(join(MOD, "close.js"));
@@ -17,7 +17,7 @@ beforeEach(() => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [], bin: null });
 });
 
-const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub-run.js"), ...args], { env: env(home), encoding: "utf8" });
+const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { env: env(home), encoding: "utf8" });
 const AGENT = 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh';
 
 // A hub on machine "m" (agents run there too), reached by the mod through its API, with the stand-in herdr-core
@@ -35,6 +35,7 @@ function workHub(t, { machines = ["m"] } = {}) {
   fake.appHome = join(MOD, "../..");
   fake.shared["coordinator.checks"] = Object.fromEntries(machines.map((m) => [m, { problems: [], at: 0 }]));
   fake.bin = standIns(home);
+  for (const m of machines.filter((m) => m !== "m")) putMachine(home, m);
   // The user's login shell there: one that runs a command as it is, with the tests' PATH.
   const shell = process.env.COORD_SHELL;
   process.env.COORD_SHELL = join(home, ".test-bin/plain-shell");
@@ -96,7 +97,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
 test("a start's first task goes before the messages kept for its slot, which are taken once its machine has them", (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t9", "Speed up", "--repos", "demo", "--body", "Make it fast.");
-  const r = node(home, `const { runHere } = await import(mod + "/coord.js"); const taken = [];
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const taken = [];
     const out = await runHere(["issue", "start", "t9", "--on", "m", "--task"], { input: "Make it fast.", methods: { admit: () => ({ held: false }), peek: () => "Messages came for this slot while no agent was running here:\\n\\nAlso check the docs.", take: (p) => taken.push(p.slot) } });
     console.log(JSON.stringify({ code: out.code, err: out.stderr, taken }));`);
   assert.equal(r.code, 0, r.err);
@@ -136,7 +137,7 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
   await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t5", repos: [] }, { on: "m" }), /Pick the repos/);
   await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t3", repos: ["demo"] }, { on: "elsewhere" }), /elsewhere doesn't run agents/);
   // As the hub's server runs it, its throttle holding starts on m: held, nothing started.
-  const held = node(home, `const { runHere } = await import(mod + "/coord.js"); const asked = [];
+  const held = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const asked = [];
     const out = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: true }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
   assert.equal(held.code, 0, held.err);
@@ -233,7 +234,7 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
 });
 
 // The hub's State, as the mod's copy would have it.
-const stateOf = (home) => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
+const stateOf = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
 
 test("worktrees with no space: read by the hub into State, taken on as a slot (moved into place, its issue made, its space opened), or deleted over what it would lose", async (t) => {
   const home = workHub(t);
@@ -366,7 +367,7 @@ test("a machine's setup check is the hub's: run there, kept in State by machine,
 
 // Each slot's agent, as the hub's server keeps it in State from herdr-core's terminals: { slot: { machine, address,
 // status } }, appended only when it changed.
-const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mod + "/server.js"); const { hubLog } = await import(mod + "/hub-log.js");
+const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { readFileSync } = await import("node:fs");
   const before = hubLog().state().seq;
   const keeper = agentKeeper(hubLog(), (done) => done(readFileSync(process.env.HOME + "/.fake-hc.json", "utf8")));
@@ -402,7 +403,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   // As the hub's /mcp runs it for the console: the start type, its task as input, never an argument.
-  const r = node(home, `const { handleUser } = await import(mod + "/bus.js"); const { answer } = await import(mod + "/api.js");
+  const r = node(home, `const { handleUser } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
     const seen = [];
     const out = await handleUser("start", { slug: "t1", machine: "m", task: "Make login work with SSO." }, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
     console.log(JSON.stringify({ ...out, seen }));`);
@@ -414,8 +415,8 @@ test("the console starts an issue's slot through the hub, its agent opening with
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
   assert.equal(launch.first, "Your first task, from the user:\n\nMake login work with SSO.");
   // Its agent running, as the hub has it: the next task is a message to it, and nothing more opens.
-  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "m", address: "${term.address}", status: "idle" } } });`);
-  const again = node(home, `const { runHere } = await import(mod + "/coord.js"); const sent = [];
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "m", address: "${term.address}", status: "idle" } } });`);
+  const again = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
     const out = await runHere(["issue", "start", "t1", "--task"], { input: "Also fix logout.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ ...out, sent }));`);
   assert.equal(again.code, 0, again.stderr);
@@ -427,11 +428,11 @@ test("the console starts an issue's slot through the hub, its agent opening with
 test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
+  const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
   assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m" }, "not started: on the last machine picked");
   assert.equal(wakeFor("demo@nothing"), null, "no open issue: nothing starts it");
   // Sent as an agent or the console sends it: answered at once, the start done in a process of its own.
-  const r = node(home, `const { runHere } = await import(mod + "/coord.js");
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
     const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
     console.log(JSON.stringify(out));`);
   assert.equal(r.code, 0, r.stderr);
@@ -439,7 +440,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
   assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
   // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).
-  const woke = node(home, `const { runHere } = await import(mod + "/coord.js"); const { hubLog } = await import(mod + "/hub-log.js");
+  const woke = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
     hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });
     const out = await runHere(["slot", "wake", "demo@t1"], { methods: { peek: () => "Messages came for this slot while no agent was running here:\\n\\nFrom the user: Please look at the login page.", take: () => {}, admit: () => ({ held: false }) } });
     console.log(JSON.stringify(out));`);
@@ -448,7 +449,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   const launch = JSON.parse(readFileSync(join(home, "m/mini/.local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
   assert.match(launch.first, /Please look at the login page/);
   // Away for the throttle, or its issue closed: nothing starts it, and the answer says why or just keeps it.
-  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "soft", away: [{ slot: "demo@t1", why: "idle", at: "t" }] } } } });`);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "soft", away: [{ slot: "demo@t1", why: "idle", at: "t" }] } } } });`);
   assert.match(wakeFor("demo@t1").why, /memory is short/);
   hubRun(home, "issue", "close", "t1");
   assert.equal(wakeFor("demo@t1"), null);
@@ -459,8 +460,8 @@ test("a follower's slot, messaged by its lead, starts on the lead's machine", (t
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   hubRun(home, "issue", "lead", "t1", "demo");
-  node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });`);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });`);
   // Brought onto the issue (as the user's Approve does), not started.
   hubRun(home, "issue", "edit", "t1", "--repos", "demo,web");
-  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini" });
+  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini" });
 });

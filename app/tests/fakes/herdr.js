@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { RUN_INSTALL } from "../../mods/coordinator/shared.js";
+import { fileURLToPath } from "node:url";
 
 export const fake = {
   shared: {},
@@ -50,11 +50,13 @@ export function realExec(cmd, args = [], { on = null, timeout = 30000, input } =
   }
 }
 
-// bootstrap.js installCoord's steps (staging, each file, the install), answered at once on a machine whose coord is
-// already the mod's.
-const installing = (args) => (args ?? []).some((a) => a === RUN_INSTALL || /^mkdir -p "\$HOME\/\$1" && mktemp -d |^printf %s "\$2" > "\$1(\/\.manifest)?"$/.test(String(a)));
+// A machine whose coord is already the mod's: asked for its version (bootstrap.js installCoord), it answers the mod's
+// own, intact, so nothing is sent.
+const MOD_VERSION = join(dirname(fileURLToPath(import.meta.url)), "../../mods/coordinator/shared/version.json");
+// machine.js sh runs its script as `sh -c <wrapper> sh <PATH> <script> …`: the script, not a file's text given to one.
+const asksVersion = (args) => String(args?.[4] ?? "").includes('install-code.js" --check "$c"');
 export const exec = async (cmd, args, opts) => {
-  if (fake.coordCurrent.includes(opts?.on) && installing(args)) return { code: 0, stdout: "/staged\n", stderr: "" };
+  if (fake.coordCurrent.includes(opts?.on) && asksVersion(args)) return { code: 0, stdout: `${readFileSync(MOD_VERSION, "utf8")}\n--\ncurrent\n`, stderr: "" };
   return (fake.exec ?? realExec)(cmd, args, opts ?? {});
 };
 export const hc = async (args) => (fake.hc ? fake.hc(args) : { code: 0, stdout: "", stderr: "" });

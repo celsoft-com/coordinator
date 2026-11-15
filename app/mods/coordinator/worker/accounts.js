@@ -13,7 +13,7 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
 import { hubLog, hubState } from "./hub-log.js";
-import { homeOf } from "./install-code.js";
+import { homeOf, ROOT } from "./install-code.js";
 
 // On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
 // folder, never in it, so a machine never looks like a hub.
@@ -205,8 +205,7 @@ export function forget(login) {
 
 // git asks coord for GitHub's credentials (over every other helper), told each repo's path so it can choose by org.
 // coord's launcher, in the coord home (beside the Versions when this is one).
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SHIM = join(homeOf(HERE) ?? HERE, "bin", "coord");
+const SHIM = join(homeOf(ROOT) ?? ROOT, "bin", "coord");
 function useCoordForGit() {
   const git = (...a) => execFileSync("git", ["config", "--global", ...a], { stdio: "ignore" });
   git("--replace-all", "credential.https://github.com.helper", "");

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MOD } from "./helpers.js";
-import { COORD_FILES } from "../mods/coordinator/shared.js";
 
 // The mod files that may reach a machine themselves, each for a reason.
 const ALLOWED = {
@@ -16,12 +15,11 @@ const ALLOWED = {
   "sync.js": "Mod sync, the mod's own code",
 };
 
-// coord's files, run by Node on the hub and machines (shared.js lists them), never loaded by the mod.
-const hubSide = () => new Set(COORD_FILES);
-const modFiles = () => readdirSync(MOD).filter((f) => f.endsWith(".js") && !hubSide().has(f));
+// The mod's own files: those beside coord's folders (shared/, worker/, hub/).
+const modFiles = () => readdirSync(MOD).filter((f) => f.endsWith(".js"));
 
 test("only the files named here reach a machine themselves: no other mod file takes Herdr's exec or hc, or the shell", () => {
-  assert.ok(modFiles().includes("slots.js") && !modFiles().includes("work.js"), "the mod's files, not coord's");
+  assert.ok(modFiles().includes("slots.js") && !modFiles().includes("coord.js"), "the mod's files, not coord's");
   for (const f of modFiles()) {
     if (f in ALLOWED) continue;
     const src = readFileSync(join(MOD, f), "utf8");
@@ -42,4 +40,10 @@ test("no mod file opens or closes an agent's space but the console's own: a plai
       assert.ok(name === "space.new" && !/\b(argv|task)\b/.test(args), `${f}: ${call}…: the hub opens and closes agents' spaces (work.js), the mod never`);
     }
   }
+});
+
+test("the mod loads only coord's shared/: worker/ and hub/ run under Node on the hub and machines, never in the app", () => {
+  for (const f of modFiles())
+    for (const [, path] of readFileSync(join(MOD, f), "utf8").matchAll(/(?:from|import\()\s*"\.\/(worker|hub)\//g))
+      assert.fail(`${f} imports from ${path}/: the mod takes only shared/ of coord's code`);
 });

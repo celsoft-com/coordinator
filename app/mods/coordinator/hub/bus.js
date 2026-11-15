@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseSlot } from "./shared.js";
+import { parseSlot } from "../shared/shared.js";
 
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
@@ -242,7 +242,7 @@ export const OFF_BUS = {
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
-  "hub code": "the mod's own code", "machine check": "the user's machines", "machine trust": "the user's machines", "machine stats": "the mod's Machines panel", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
+"machine check": "the user's machines", "machine trust": "the user's machines", "machine stats": "the mod's Machines panel", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the mod's Close",
   "landings watch": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",

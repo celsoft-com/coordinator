@@ -8,7 +8,7 @@ import * as fs from "fs/promises";
 import { sameMachine } from "./machine.js";
 import { probeMachines } from "./bootstrap.js";
 import { findNode } from "./layout.js";
-import { parseJson } from "./shared.js";
+import { parseJson } from "./shared/shared.js";
 
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [], running: [] };

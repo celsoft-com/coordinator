@@ -6,7 +6,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { HUB, show } from "./issues.js";
+import { HUB, show } from "../worker/issues.js";
 import { files, list } from "./docs.js";
 
 const CODE_MS = 10 * 60 * 1000;

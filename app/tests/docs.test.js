@@ -25,7 +25,7 @@ test("a republish replaces the newest version until work on the issue lands, the
   const again = json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--issue", "fix-login", "--title", "The plan"]);
   assert.equal(again.version, 1);
   assert.equal(readFileSync(join(again.folder, "index.html"), "utf8"), "<p>two</p>");
-  node(home, `const r = await import(mod + "/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
+  node(home, `const r = await import(mod + "/worker/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
   const third = json(home, ["doc", "publish", page(home, "plan.html", "<p>three</p>"), "--issue", "fix-login"]);
   assert.equal(third.version, 2);
   const [doc] = json(home, ["doc", "ls", "--issue", "fix-login"]);
@@ -71,7 +71,7 @@ test("an issue's leash is gated or free, gated by default", (t) => {
 });
 
 test("an approved plan is told to the slot that made it, never the whole track; one the user recorded to the lead", async () => {
-  const { approvalFor } = await import(join(MOD, "docs.js"));
+  const { approvalFor } = await import(join(MOD, "hub/docs.js"));
   const issue = { slots: [{ repo: "api", slot: "api@t1" }, { repo: "web", slot: "web@t1", lead: true }] };
   assert.equal(approvalFor(issue, { by: "api@t1" }), "api@t1");
   assert.equal(approvalFor(issue, { by: "the user" }), "web@t1");
@@ -89,8 +89,8 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
   writeFileSync(join(demo, "stage/plan.json"), "{}");
   writeFileSync(join(demo, "stage/screens/a.png"), Buffer.from([1, 2, 3]));
   const r = node(home, `
-    const bus = await import(mod + "/bus.js");
-    const { runHere } = await import(mod + "/coord.js");
+    const bus = await import(mod + "/hub/bus.js");
+    const { runHere } = await import(mod + "/worker/coord.js");
     const out = await bus.handle("demo@t9", "doc", { path: "stage", name: "the-plan", title: "The plan" }, (args, env) => runHere(args, { as: env.COORD_AS_SLOT, methods: {} }));
     const both = await bus.handle("demo@t9", "doc", { path: "stage", html: "<p>x</p>" }, async () => ({ code: 0 }));
     const files = (await runHere(["doc", "files", "the-plan", "--issue", "t9"], { methods: {} })).stdout;
@@ -111,8 +111,8 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   json(home, ["doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"]);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const r = node(home, `
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
-    const { newCode, pair } = await import(mod + "/pages.js");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
     const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), cors: [r.headers.get("access-control-allow-origin"), r.headers.get("access-control-allow-credentials")], body: await r.text() }));
     const post = (code, back) => fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, back }).toString() }).then(async (r) => ({ status: r.status, location: r.headers.get("location"), cookie: r.headers.get("set-cookie"), body: await r.text() }));
     const unpaired = await get("/docs/fix-login/plan/");
@@ -182,14 +182,14 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
     });
   });
   const r = node(home, `
-    const a = await import(mod + "/api.js"); const made = a.newToken();
-    const { runHere } = await import(mod + "/coord.js");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const methods = { send: async (p) => { sent.push(p); return {}; } };
     const s = a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
     for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
-    const { newCode, pair } = await import(mod + "/pages.js");
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
     const cookie = "coord_browser=" + pair(newCode().code);
     const origin = made.url;
     const get = (path, c = cookie) => fetch(made.url + path, { headers: { cookie: c } }).then(async (r) => ({ status: r.status, csp: r.headers.get("content-security-policy"), body: await r.text() }));
@@ -248,11 +248,11 @@ test("a plan's page for a version a later one replaced says so instead of approv
   const home = hubWithIssue(t);
   json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--name", "plan", "--issue", "fix-login"]);
   json(home, ["plan", "plan", "--issue", "fix-login", "--name", "Plan"]);
-  node(home, `const r = await import(mod + "/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
+  node(home, `const r = await import(mod + "/worker/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
   await new Promise((d) => setTimeout(d, 1100));
   assert.equal(json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--name", "plan", "--issue", "fix-login"]).version, 2);
   const r = node(home, `
-    const { docPage } = await import(mod + "/pages.js");
+    const { docPage } = await import(mod + "/hub/pages.js");
     const old = docPage("/docs/fix-login/plan/v1/").html;
     console.log(JSON.stringify({ old }));`);
   assert.match(r.old, /data-state="replaced"/);
@@ -285,12 +285,12 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
     });
   });
   const r = node(home, `
-    const a = await import(mod + "/api.js"); const made = a.newToken();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const { chrome } = await import(${JSON.stringify(new URL("./chrome.js", import.meta.url).href)});
     const methods = { send: async () => ({}) };
     const s = a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
-    const { newCode, pair } = await import(mod + "/pages.js");
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
     const b = await chrome();
     const out = {};
     try {

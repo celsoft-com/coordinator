@@ -9,8 +9,8 @@ import { scratch, makeHub, makeRepo, startSlot, node, sh, env, MOD } from "./hel
 // Runs code with Landings (and its history) on a machine with this home, a stand-in gh on PATH when given.
 const withLandings = (home, code, bin) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings, pushSlot, workPr } = await import(${JSON.stringify(MOD + "/land.js")});
-    const { changes } = await import(${JSON.stringify(MOD + "/changes.js")});
+    const { Landings, pushSlot, workPr } = await import(${JSON.stringify(MOD + "/hub/land.js")});
+    const { changes } = await import(${JSON.stringify(MOD + "/hub/changes.js")});
     const history = changes(process.env.HOME + "/state");
     const store = { landings: {}, stuck: {}, save() {} };
     const told = [];
@@ -90,7 +90,7 @@ test("push pushes the slot's own branch, never the default one; a work PR is rec
   const r = withLandings(home, `
     const pushed = pushSlot("demo@t4");
     const pr = workPr("demo@t4", { title: "Preview" });
-    const { readSlot } = await import(${JSON.stringify(MOD + "/records.js")});
+    const { readSlot } = await import(${JSON.stringify(MOD + "/worker/records.js")});
     console.log(JSON.stringify({ pushed, pr, record: readSlot("demo@t4").workPrs }));`, bin);
   assert.equal(r.pushed.branch, "t4");
   assert.equal(r.pr.url, "https://github.com/o/demo/pull/5");

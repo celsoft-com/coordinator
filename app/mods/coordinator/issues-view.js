@@ -12,14 +12,14 @@ import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, docsOf, actionsOf } from "./derive.js";
+import { issuesOf, docsOf, actionsOf } from "./shared/derive.js";
 import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
 import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
-import { PRIORITIES } from "./shared.js";
+import { PRIORITIES } from "./shared/shared.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 

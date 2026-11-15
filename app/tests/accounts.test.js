@@ -34,7 +34,7 @@ test("GitHub by org: learned from its repos, the user's choice over it, written 
   r = json(home, ["github"]);
   assert.equal(r.orgs.org.login, "alice");
   assert.equal(r.orgs.org.from, "yours");
-  const e = node(home, `const { ghEnv } = await import(mod + "/accounts.js"); console.log(JSON.stringify({ token: ghEnv(${JSON.stringify(demo)}).GH_TOKEN }));`);
+  const e = node(home, `const { ghEnv } = await import(mod + "/worker/accounts.js"); console.log(JSON.stringify({ token: ghEnv(${JSON.stringify(demo)}).GH_TOKEN }));`);
   assert.equal(e.token, "token-alice-work");
   coord(home, ["github", "set", "org", "--forget"]);
   assert.equal(json(home, ["github"]).orgs.org.from, "repos");
@@ -94,7 +94,7 @@ test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at 
   const home = scratch(t);
   makeHub(home);
   statefulGh(home, { alice: "tok-alice" }, "alice");
-  const r = node(home, `const a = await import(mod + "/accounts.js");
+  const r = node(home, `const a = await import(mod + "/worker/accounts.js");
     const started = await a.startSignIn();
     const during = a.signInStatus();
     while (a.signInStatus().state === "waiting") await new Promise((r) => setTimeout(r, 50));
@@ -116,9 +116,9 @@ test("the hub gives its accounts to a machine: tokens on stdin, only what differ
   coord(hub, ["github", "set", "org", "--login", "alice-work", "--name", "Alice W", "--email", "a@work.example", "--ssh", "ssh -i ~/.ssh/work"]);
   const give = () => node(hub, `
     const { execFileSync } = await import("node:child_process");
-    const { give } = await import(mod + "/accounts.js");
+    const { give } = await import(mod + "/worker/accounts.js");
     const sent = [];
-    const ask = (args, input) => { sent.push({ args, input: input === undefined ? null : input.startsWith("tok-") ? "a token" : "orgs" }); return execFileSync("node", [mod + "/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
+    const ask = (args, input) => { sent.push({ args, input: input === undefined ? null : input.startsWith("tok-") ? "a token" : "orgs" }); return execFileSync("node", [mod + "/worker/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
     const r = give(ask, "~/Development");
     console.log(JSON.stringify({ r, sent }));`);
   const first = give();
@@ -143,8 +143,8 @@ test("how giving accounts to machines went is recorded only when it went differe
   makeHub(hub);
   setHub(hub, { machines: ["box"] });
   const r = node(hub, `
-    const { giveAll } = await import(mod + "/accounts.js");
-    const { hubLog } = await import(mod + "/hub-log.js");
+    const { giveAll } = await import(mod + "/worker/accounts.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
     const count = () => hubLog().after(0).filter((e) => e.type === "github.given").length;
     let why = "unreachable";
     const coordOn = () => { throw new Error(why); };
@@ -162,7 +162,7 @@ test("gh's accounts on the hub and who acts for each org are kept in State when 
   const hub = scratch(t);
   makeHub(hub);
   statefulGh(hub, { alice: "tok-alice", "alice-work": "tok-alice-work" }, "alice");
-  const read = () => node(hub, `const { hubLog } = await import(mod + "/hub-log.js"); const { githubOf } = await import(mod + "/derive.js");
+  const read = () => node(hub, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const { githubOf } = await import(mod + "/shared/derive.js");
     console.log(JSON.stringify({ github: githubOf(hubLog().state()), events: hubLog().after(0).filter((e) => e.type === "github.read").length }));`);
   coord(hub, ["github", "give"]);
   let r = read();

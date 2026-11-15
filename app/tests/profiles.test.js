@@ -32,9 +32,9 @@ test("profiles on for a repo: the repo's own first, then the user's on for it; c
   sh(home, "git add .coordinator && git commit -q -m profiles && git push -q", checkout);
   profile(home, "mine", { on_for: ["*"], skills: { "me-my-skills": ["plan"] }, agent: { model: "opus", effort: "high" }, handlers: { agent_started: ["Be brief."] }, actions: [{ label: "Release", task: "Cut a release." }] });
   profile(home, "other", { on_for: ["api"], skills: { "me-my-skills": "all" } });
-  const r = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "profiles", "--repo", "demo"], { env: env(home), encoding: "utf8" }));
+  const r = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "profiles", "--repo", "demo"], { env: env(home), encoding: "utf8" }));
   assert.deepEqual(r.map((p) => [p.name, p.from]), [["team", "repo"], ["mine", "yours"]]);
-  const c = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "profiles", "--repo", "demo", "--combined"], { env: env(home), encoding: "utf8" }));
+  const c = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "profiles", "--repo", "demo", "--combined"], { env: env(home), encoding: "utf8" }));
   assert.deepEqual(c.skills, { default: "all", "me-my-skills": ["review", "plan"] }, "Default first, for every repo");
   assert.deepEqual(c.agent, { model: "opus", effort: "high" });
   assert.deepEqual(c.handlers, { landed: ["Tell the team channel."], agent_started: ["Be brief."] });
@@ -57,7 +57,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   profile(home, "mine", { on_for: ["*"], skills: { "me-my-skills": ["review", "missing-one"] }, agent: { model: "opus", permission_mode: "auto" }, handlers: { agent_started: ["Be brief."] } });
   const demo = startSlot(home, "demo", "t1");
   const r = node(home, `
-    const { launchArgs } = await import(mod + "/launch.js");
+    const { launchArgs } = await import(mod + "/worker/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t1" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", first: "From the user: hi" })));`);
   const a = r.args;
   const prompt = a[a.indexOf("--append-system-prompt") + 1];
@@ -92,7 +92,7 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$1" >> "${home}/claude.log"\ncase "$1" in --continue) exit 1 ;; esac\nexit 0\n`);
   chmodSync(join(bin, "claude"), 0o755);
-  const run = () => execFileSync("node", [join(MOD, "coord.js"), "agent", "--resume"], { cwd: demo, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const run = () => execFileSync("node", [join(MOD, "worker/coord.js"), "agent", "--resume"], { cwd: demo, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   // Only from a launch file the hub prepared.
   assert.throws(run, /The hub hasn't prepared demo@t2 here: start or resume it from Coordinator/);
   const dir = join(home, ".local/state/coordinator/launch/demo/t2");
@@ -110,11 +110,11 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
   profile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }, { every: 15, text: "Check the plan." }] });
   profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
   const r = node(home, `
-    const { remindersFor } = await import(mod + "/start.js");
-    const { writeSlot } = await import(mod + "/records.js");
-    const { remindAll } = await import(mod + "/server.js");
-    const { messages } = await import(mod + "/messages.js");
-    const { turnTracker } = await import(mod + "/turns.js");
+    const { remindersFor } = await import(mod + "/worker/start.js");
+    const { writeSlot } = await import(mod + "/worker/records.js");
+    const { remindAll } = await import(mod + "/hub/server.js");
+    const { messages } = await import(mod + "/hub/messages.js");
+    const { turnTracker } = await import(mod + "/hub/turns.js");
     const tracker = turnTracker();
     const state = process.env.HOME + "/st";
     const rs = remindersFor("demo", "org/demo");
@@ -128,7 +128,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
       when.push(term.turn);
     };
     const when = [];
-    const mail = messages({ log: (await import(mod + "/log.js")).openLog(state + "/log"), agents: () => [], hc });
+    const mail = messages({ log: (await import(mod + "/worker/log.js")).openLog(state + "/log"), agents: () => [], hc });
     const at = (turn, state_) => {
       term = { ...term, turn, status: { state: state_ } };
       remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state, tracker);
@@ -167,7 +167,7 @@ test("an agent's start has no hook of Coordinator's, and coord remind, still run
   profile(home, "mine", { on_for: ["*"], reminders: [{ every: 2, text: "Commit as you go." }] });
   const demo = startSlot(home, "demo", "t3");
   const r = node(home, `
-    const { launchArgs } = await import(mod + "/launch.js");
+    const { launchArgs } = await import(mod + "/worker/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
   assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
   const shipped = r.args.find((a) => /plugins\/default$/.test(a));
@@ -216,14 +216,14 @@ esac
   assert.match(log, /^kill t7$/m, "the old terminal ended");
   // coord agent carries that session on, with everything an agent gets.
   const args = node(home, `
-    const { launchArgs } = await import(mod + "/launch.js");
+    const { launchArgs } = await import(mod + "/worker/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t4" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator", resume: "abc-123", handed: ${JSON.stringify(launch)} })));`).args;
   assert.deepEqual(args.slice(0, 2), ["--resume", "abc-123"]);
   assert.ok(args.includes("--mcp-config") && args.includes("--setting-sources"));
 });
 
 test("a profile's on_for: * every repo, org/* an org's, org/repo one, a bare name its repo of any org", async () => {
-  const { onFor } = await import(join(MOD, "shared.js"));
+  const { onFor } = await import(join(MOD, "shared/shared.js"));
   assert.ok(onFor(["*"], "org/api"));
   assert.ok(onFor(["org/*"], "Org/api") && !onFor(["org/*"], "other/api"));
   assert.ok(onFor(["org/api"], "org/api") && !onFor(["org/api"], "org/web"));
@@ -238,7 +238,7 @@ test("on a machine that isn't the hub, an agent starts from the launch file alon
   const demo = startSlot(home, "demo", "t9");
   const handed = { full: "org/demo", mine: [{ name: "mine", from: "yours", on_for: ["org/*"], skills: { "me-my-skills": ["plan"] }, handlers: { agent_started: ["Be brief."] } }], settings: { defaults: false }, lead: "api@t9 leads this issue." };
   const r = node(home, `
-    const { launchArgs } = await import(mod + "/launch.js");
+    const { launchArgs } = await import(mod + "/worker/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", handed: ${JSON.stringify(handed)} })));`);
   const a = r.args;
   const prompt = a[a.indexOf("--append-system-prompt") + 1];
@@ -249,7 +249,7 @@ test("on a machine that isn't the hub, an agent starts from the launch file alon
 });
 
 test("a turn that begins the moment the one before ends was started by a queued message; one a person starts later wasn't", async () => {
-  const { turnTracker } = await import(join(MOD, "turns.js"));
+  const { turnTracker } = await import(join(MOD, "hub/turns.js"));
   const t = turnTracker();
   const at = (turn, state, ms) => t.update({ address: "t5", turn, status: { state }, status_ms: ms });
   at(3, "working", 0);

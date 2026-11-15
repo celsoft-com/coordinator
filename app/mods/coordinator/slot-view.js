@@ -5,12 +5,12 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
-import { LABEL, sender } from "./shared.js";
+import { LABEL, sender } from "./shared/shared.js";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf } from "./derive.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";

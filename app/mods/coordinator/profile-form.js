@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { EVENTS } from "./hub-profiles.js";
-import { onFor } from "./shared.js";
+import { onFor } from "./shared/shared.js";
 import { words, button, link, field, box, segmented, chip } from "./ui-controls.js";
 import { note } from "./ui.js";
 

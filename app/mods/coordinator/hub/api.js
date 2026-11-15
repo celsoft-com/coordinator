@@ -12,20 +12,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { HUB } from "./issues.js";
-import { Refusal } from "./refusal.js";
-import { slotOfToken } from "./start.js";
+import { HUB } from "../worker/issues.js";
+import { Refusal } from "../worker/refusal.js";
+import { slotOfToken } from "../worker/start.js";
 import { catalog, handle as ask, handleUser, USER_TYPES, USER_SHORT } from "./bus.js";
-import { mcpAnswer, compactTool } from "./port.js";
+import { mcpAnswer, compactTool } from "../worker/port.js";
 import * as pages from "./pages.js";
-import { liveDir } from "./install-code.js";
+import { live } from "../worker/install-code.js";
 
 const FILE = () => join(HUB, "api.json");
 export const PORT = 7787;
 // coord's files in the current Version (install-code.js), for the processes this server starts.
-const HERE = dirname(fileURLToPath(import.meta.url));
-const COORD = () => join(liveDir(HERE), "coord.js");
-const HUB_RUN = () => join(liveDir(HERE), "hub-run.js");
+const COORD = () => live("worker/coord.js");
+const HUB_RUN = () => live("hub/hub-run.js");
 const BODY_MAX = 4 * 1024 * 1024;
 
 const sha = (text) => createHash("sha256").update(text).digest();
@@ -90,7 +89,7 @@ export const quick = (args) =>
 // own `methods`; the rest run in a process of their own.
 export async function answer(args, input, as = null, methods = null) {
   if (methods && quick(args)) {
-    const { runHere } = await import("./coord.js");
+    const { runHere } = await import("../worker/coord.js");
     return runHere(args, { input, as, methods });
   }
   return runCoord(args, input, as ? { COORD_AS_SLOT: as } : {});

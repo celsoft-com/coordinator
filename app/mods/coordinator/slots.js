@@ -5,7 +5,7 @@
 
 import { panes } from "herdr";
 import { hub as chosenHub } from "./store.js";
-import { slotOf } from "./shared.js";
+import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
 

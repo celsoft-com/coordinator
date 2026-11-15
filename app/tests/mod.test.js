@@ -2,8 +2,8 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { COORD_FILES, PACKAGE, RUN_INSTALL } from "../mods/coordinator/shared.js";
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { RUN_INSTALL } from "../mods/coordinator/shared/shared.js";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, node } from "./helpers.js";
@@ -11,14 +11,14 @@ import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
 const boot = await import(join(MOD, "bootstrap.js"));
-const checks = await import(join(MOD, "checks.js"));
+const checks = await import(join(MOD, "shared/checks.js"));
 const machine = await import(join(MOD, "machine.js"));
 const slots = await import(join(MOD, "slots.js"));
 const repoMod = await import(join(MOD, "repos.js"));
 const install = await import(join(MOD, "install.js"));
 
 beforeEach(() => {
-  Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [] });
+  Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [], coordCurrent: [] });
 });
 
 test("a machine becomes a hub, keeps its settings, and comes back as it was after being switched off", async (t) => {
@@ -119,7 +119,7 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   fake.appHome = app;
   machine.forgetPath("m");
   execFileSync("sh", ["-c", `mkdir -p "${home}/.local/state/coordinator/hub" "${home}/site/css" && echo '<p>plan</p>' > "${home}/site/index.html" && echo 'p{}' > "${home}/site/css/a.css"`]);
-  const coordJs = join(MOD, "hub-run.js");
+  const coordJs = join(MOD, "hub/hub-run.js");
   execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login"], { env: env(home) });
   execFileSync("node", [coordJs, "doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"], { env: env(home) });
   // The mod installs coord on the hub from its own folder: this checkout's.
@@ -127,7 +127,8 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   const opened = [];
   fake.exec = (cmd, args, opts) => {
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
-    if (args.join(" ").includes("printenv")) return { code: 0, stdout: `/bin/sh\n${env(home).PATH}\n`, stderr: "" };
+    // The shell probe (machine.js userShell) alone, not a file whose text names printenv.
+    if (args.some((a) => a.includes("'printenv PATH'") && a.length < 400)) return { code: 0, stdout: `/bin/sh\n${env(home).PATH}\n`, stderr: "" };
     return realExec(cmd, args, opts);
   };
   const hubIssues = await import(join(MOD, "hub-issues.js"));
@@ -161,7 +162,7 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   execFileSync("sh", ["-c", `printf '#!/bin/sh\\necho noise from rc files\\nPATH="${node}:$PATH" exec /bin/sh "$@"\\n' > ${login} && chmod +x ${login}`]);
   const shim = join(dir, "bin", "coord");
   execFileSync("sh", ["-c", `cat > ${shim} && chmod +x ${shim}`], { input: SHIM });
-  execFileSync("sh", ["-c", `printf 'console.log("ran", process.argv[2])' > ${join(dir, "coord.js")}`]);
+  execFileSync("sh", ["-c", `mkdir -p ${join(dir, "current/worker")} && printf 'console.log("ran", process.argv[2])' > ${join(dir, "current/worker/coord.js")}`]);
   const out = execFileSync(shim, ["hi"], { env: { PATH: "/usr/bin:/bin", SHELL: login, HOME: dir }, encoding: "utf8" });
   assert.equal(out.trim(), "ran hi");
 });
@@ -207,7 +208,7 @@ test("the trust check sees Herdr's worktrees folder untrusted, and trusting it t
   execFileSync("sh", ["-c", `printf '%s' '{"theme":"dark","projects":{"/x":{"hasTrustDialogAccepted":true}}}' > "$HOME/.claude.json"`], { env: { ...process.env, HOME: home } });
   const probe = () => execFileSync(process.execPath, ["-e", checks.TRUSTED], { env: { ...process.env, HOME: home }, encoding: "utf8" }).trim();
   assert.equal(probe(), "no");
-  node(home, `const { here } = await import(mod + "/steps.js"); console.log(JSON.stringify(here.trust()));`);
+  node(home, `const { here } = await import(mod + "/worker/steps.js"); console.log(JSON.stringify(here.trust()));`);
   assert.equal(probe(), "yes");
   const j = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
   assert.equal(j.theme, "dark");
@@ -267,6 +268,7 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   const runs = [];
   let tokens = 0;
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }] } };
+  fake.coordCurrent = ["hub"];
   // An app folder with this mod in it, so coord's files can be installed from it.
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
@@ -296,102 +298,81 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
-test("the first call to a hub after the mod loads sends this mod's coord through the hub's API before it, so a new command never meets an older coord", async () => {
-  const { coord } = await import(join(MOD, "install.js"));
+// The mod reaching a hub (`machine`) whose home is `hub`, its Herdr commands run for real there and recorded by kind,
+// and its API answering as `answer` says: { order, done }.
+function hubThroughHerdr(t, machine, hub, answer = () => ({ code: 0, stdout: "fine", stderr: "" })) {
   const real = globalThis.fetch;
   const order = [];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "fresh", development: "~/Development", online: true }], api: { fresh: { url: "http://fresh:7787", token: "t" } } } };
-  fake.appHome = scratch();
+  fake.homes[machine] = hub;
+  fake.shared = { "coordinator.settings": { hubs: [{ machine, development: "~/Development", online: true }], api: { [machine]: { url: `http://${machine}:7787`, token: "t" } } } };
+  fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-  fake.exec = async (cmd, args) => {
-    order.push(`herdr ${(args ?? []).join(" ").slice(0, 40)}`);
-    return { code: 0, stdout: "", stderr: "" };
-  };
-  let sent = null;
-  globalThis.fetch = async (_url, init) => {
-    const { args, input } = JSON.parse(init.body);
-    order.push(`api ${args.join(" ")}`);
-    if (args.join(" ") === "hub code") sent = JSON.parse(input).files;
-    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "{}", stderr: "" }) };
-  };
-  try {
-    await coord("fresh", ["repos"]);
-    await coord("fresh", ["repos"]);
-    assert.deepEqual(order, ["api hub code", "api repos", "api repos"], "once per load, before the first call, never through Herdr");
-    assert.ok(sent.some((f) => f.path === "work.js" && f.text.includes("export async function startIssue")) && sent.some((f) => f.path === "install-code.js") && sent.some((f) => f.path === "package.json"), "the mod's whole copy");
-    assert.ok(!sent.some((f) => f.path === "bin/coord"), "the launcher is the hub's install's own");
-  } finally {
-    globalThis.fetch = real;
-    fake.exec = null;
-  }
-});
-
-test("a hub whose coord can't take the mod's copy (too old, or unable to start at all) gets it through Herdr, whole", async (t) => {
-  const { hubGet } = await import(join(MOD, "install.js"));
-  const real = globalThis.fetch;
-  // Each way the API call can fail: it throws, or it answers that coord there didn't run.
-  const ways = { thrown: () => { throw new Error("socket hang up"); }, failed: () => ({ code: 1, stdout: "", stderr: "SyntaxError: The requested module './port.js' does not provide an export named 'compactTool'" }) };
-  for (const [machine, answer] of Object.entries(ways)) {
-    // The hub as it was left today: coord's flat files, a new api.js beside an old port.js, so no coord there starts.
-    const hub = scratch(t);
-    const flat = join(hub, ".local/share/coordinator");
-    mkdirSync(join(flat, "bin"), { recursive: true });
-    for (const f of COORD_FILES) writeFileSync(join(flat, f), readFileSync(join(MOD, f), "utf8"));
-    writeFileSync(join(flat, "package.json"), PACKAGE);
-    writeFileSync(join(flat, "port.js"), readFileSync(join(MOD, "port.js"), "utf8").replace("export function compactTool", "function compactTool"));
-    fake.homes[machine] = hub;
-    fake.shared = { "coordinator.settings": { hubs: [{ machine, development: "~/Development", online: true }], api: { [machine]: { url: `http://${machine}:7787`, token: "t" } } } };
-    fake.appHome = scratch(t);
-    execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-    const order = [];
-    fake.exec = async (cmd, args, opts) => {
-      if ((args ?? []).includes(RUN_INSTALL)) order.push("install through Herdr");
-      return realExec(cmd, args, opts);
-    };
-    globalThis.fetch = async (url, init) => {
-      if (init?.body) {
-        order.push(`api ${JSON.parse(init.body).args.join(" ")}`);
-        return { ok: true, status: 200, json: async () => answer() };
-      }
-      order.push(`get ${new URL(url).pathname}`);
-      return { ok: true, status: 200, json: async () => ({ seq: 0, state: {} }) };
-    };
-    try {
-      await hubGet(machine, "/state");
-      assert.deepEqual(order, ["api hub code", "install through Herdr", "get /state"], machine);
-      assert.equal(readFileSync(join(flat, "current/port.js"), "utf8"), readFileSync(join(MOD, "port.js"), "utf8"), "the mod's copy, whole");
-      const ran = execFileSync(join(flat, "bin/coord"), ["hub", "key"], { env: env(hub), encoding: "utf8" });
-      assert.match(ran, /^ssh-ed25519 /, "coord starts there again");
-    } finally {
-      globalThis.fetch = real;
-      fake.exec = null;
-      delete fake.homes[machine];
-    }
-  }
-});
-
-test("a hub that refuses the mod's copy keeps its own: nothing is forced onto it through Herdr", async () => {
-  const { coord } = await import(join(MOD, "install.js"));
-  const real = globalThis.fetch;
-  const order = [];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "picky", development: "~/Development", online: true }], api: { picky: { url: "http://picky:7787", token: "t" } } } };
-  fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-  fake.exec = async (cmd, args) => {
-    order.push("herdr");
-    return { code: 0, stdout: "", stderr: "" };
+  fake.exec = async (cmd, args, opts) => {
+    // machine.js sh runs its script as `sh -c <wrapper> sh <PATH> <script> …`.
+    const script = String(args?.[4] ?? "");
+    if (script.includes('--check "$c"')) order.push("version");
+    else if (script === RUN_INSTALL) order.push("install");
+    else if ((args ?? []).at(-1) === "status") order.push("status");
+    return realExec(cmd, args, opts);
   };
   globalThis.fetch = async (_url, init) => {
     order.push(`api ${JSON.parse(init.body).args.join(" ")}`);
-    return { ok: true, status: 200, json: async () => ({ code: 2, stdout: "", stderr: "Not installed: api.js: The requested module './port.js' does not provide an export named 'compactTool'" }) };
+    return { ok: true, status: 200, json: async () => answer() };
   };
-  try {
-    await assert.rejects(coord("picky", ["repos"]), /the hub refused this mod's copy of coord: Not installed: api\.js/);
-    assert.deepEqual(order, ["api hub code"]);
-  } finally {
+  t.after(() => {
     globalThis.fetch = real;
     fake.exec = null;
-  }
+    delete fake.homes[machine];
+  });
+  return order;
+}
+const hubCoord = (hub) => join(hub, ".local/share/coordinator");
+
+test("the first call to a hub after the mod loads makes its coord this mod's version through Herdr, then brings its server up on it", async (t) => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const hub = scratch(t);
+  const order = hubThroughHerdr(t, "fresh", hub);
+  await coord("fresh", ["repos"]);
+  await coord("fresh", ["repos"]);
+  assert.deepEqual(order, ["version", "install", "status", "api repos", "api repos"], "once per load, before the first call; never through the API");
+  assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
+  assert.equal(readFileSync(join(hubCoord(hub), "current/hub/server.js"), "utf8"), readFileSync(join(MOD, "hub/server.js"), "utf8"), "the hub gets hub/ too");
+});
+
+test("a hub whose coord can't start, or whose copy was damaged, gets this mod's copy again at the next load", async (t) => {
+  const { coord } = await import(join(MOD, "install.js"));
+  // As the hub was left once: coord's flat files, a new api.js beside an old port.js, so no coord there starts.
+  const hub = scratch(t);
+  mkdirSync(hubCoord(hub), { recursive: true });
+  writeFileSync(join(hubCoord(hub), "api.js"), 'import { compactTool } from "./port.js";\n');
+  writeFileSync(join(hubCoord(hub), "port.js"), "export const x = 1;\n");
+  const broken = hubThroughHerdr(t, "broken", hub);
+  await coord("broken", ["repos"]);
+  assert.deepEqual(broken.slice(0, 2), ["version", "install"]);
+  const ran = execFileSync(join(hubCoord(hub), "bin/coord"), ["hub", "key"], { env: env(hub), encoding: "utf8" });
+  assert.match(ran, /^ssh-ed25519 /, "coord starts there again");
+  // Damaged since: the next load (another name for the same hub) finds it and installs it whole again.
+  writeFileSync(join(hubCoord(hub), "current/worker/steps.js"), "broken");
+  const damaged = hubThroughHerdr(t, "broken-again", hub);
+  await coord("broken-again", ["repos"]);
+  assert.deepEqual(damaged.slice(0, 2), ["version", "install"]);
+  assert.equal(readFileSync(join(hubCoord(hub), "current/worker/steps.js"), "utf8"), readFileSync(join(MOD, "worker/steps.js"), "utf8"));
+});
+
+test("a hub on a newer version than this mod's is left alone: nothing is sent, and its heading says this app's mod needs updating", async (t) => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const { checksOf } = await import(join(MOD, "check.js"));
+  const hub = scratch(t);
+  const order = hubThroughHerdr(t, "newer", hub);
+  const mine = JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8"));
+  mkdirSync(join(hubCoord(hub), "versions/x/shared"), { recursive: true });
+  writeFileSync(join(hubCoord(hub), "versions/x/shared/version.json"), JSON.stringify({ ...mine, version: mine.version + 1 }));
+  execFileSync("ln", ["-s", "versions/x", join(hubCoord(hub), "current")]);
+  await assert.rejects(coord("newer", ["repos"]), /older than the hub's/);
+  assert.deepEqual(order, ["version"], "nothing staged, installed or asked of the hub");
+  const problem = checksOf("newer").problems.find((p) => p.id === "mod-old");
+  assert.match(problem.say, new RegExp(`version ${mine.version}, older than the hub's version ${mine.version + 1}`));
+  assert.equal(problem.level, "error");
 });
 
 test("the mod's copy of coord is never read while Mod sync writes it: read once a sync is done, again when one ran meanwhile", async () => {
@@ -407,10 +388,11 @@ test("the mod's copy of coord is never read while Mod sync writes it: read once 
   }, 400);
   const files = await coordFiles();
   assert.ok(done, "waited for the sync");
-  assert.deepEqual(files.map(([p]) => p), [...COORD_FILES, "package.json"]);
+  const all = ["shared", "worker", "hub"].flatMap((f) => readdirSync(join(MOD, f)).sort().map((n) => `${f}/${n}`));
+  assert.deepEqual(files.map(([p]) => p), all);
   // A sync cut off by a reload (marked long ago) isn't waited on.
   fake.shared = { [SYNCING]: { gen: 5, busy: Date.now() - 10 * 60_000 } };
-  assert.equal((await coordFiles()).length, COORD_FILES.length + 1);
+  assert.equal((await coordFiles()).length, all.length);
 });
 
 test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code is waited for through its API", async () => {
@@ -418,6 +400,7 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
   const real = globalThis.fetch;
   const order = [];
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "down", development: "~/Development", online: true }], api: { down: { url: "http://down:7787", token: "t" } } } };
+  fake.coordCurrent = ["down"];
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   let up = false;
@@ -437,10 +420,11 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
   };
   try {
     assert.equal((await coord("down", ["repos"])).stdout, "fine");
-    assert.deepEqual(order, ["hub code down", "status through Herdr", "hub code up", "repos up", "repos up"], "started once through Herdr; its restart on new code waited for");
+    assert.deepEqual(order, ["repos down", "status through Herdr", "repos up", "repos up"], "started once through Herdr; its restart on new code waited for");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
+    fake.coordCurrent = [];
   }
 });
 
@@ -449,6 +433,7 @@ test("machines the user switched on are brought under the hub: the hub's key add
   const real = globalThis.fetch;
   fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }, { name: "media", layout: "ready" }];
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: API("hub") } } };
+  fake.coordCurrent = ["hub"];
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "hub", target: "u@hub" }, { name: "box", target: "u@box" }, { name: "wsl", target: "wsl", via: "wsl.exe -e sh -c" }, { name: "old", target: "u@old" }] }), stderr: "" });
   const onBox = [];
   fake.exec = async (cmd, args, opts) => {
@@ -485,6 +470,7 @@ test("machines the user switched on are brought under the hub: the hub's key add
     globalThis.fetch = real;
     fake.exec = null;
     fake.hc = null;
+    fake.coordCurrent = [];
     fake.machines = [{ name: null, layout: "ready" }];
   }
 });
@@ -512,7 +498,7 @@ test("a start asks the throttle of the machine it's going to", async () => {
 
 test("the mod's copy of State: loaded once, kept current from the hub's Events, behind but kept while the hub can't answer, and caught up after", async (t) => {
   const hs = await import(join(MOD, "hub-state.js"));
-  const { apply, empty } = await import(join(MOD, "state.js"));
+  const { apply, empty } = await import(join(MOD, "shared/state.js"));
   fake.appHome = scratch(t);
   fake.shared["coordinator.settings"] = { hubs: [{ machine: "mini", online: true }] };
   let hubSide = empty();

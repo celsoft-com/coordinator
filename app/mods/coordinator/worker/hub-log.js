@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { openLog } from "./log.js";
-import { importedOf, empty } from "./state.js";
+import { importedOf, empty } from "../shared/state.js";
 import { IMPORTS } from "./imports.js";
 
 const opened = new Map();

@@ -3,7 +3,7 @@
 // closing an issue is the hub's.
 
 import { spaces, panes } from "herdr";
-import { issueOf } from "./derive.js";
+import { issueOf } from "./shared/derive.js";
 import { slotOfSpace, removeSlot } from "./slots.js";
 import { closeIssue } from "./hub-issues.js";
 

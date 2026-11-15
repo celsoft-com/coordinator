@@ -4,15 +4,15 @@
 // or closes. The slot's stage is a label on its agent's terminal (coord.stage),
 // which every Herdr client sees live. Run by Node, never loaded by the mod.
 
-import { slotName, slotOf, parseSlot, LABEL } from "./shared.js";
-import { Refusal } from "./refusal.js";
-import * as issues from "./issues.js";
-import { readSlot, writeSlot, addWorkPr } from "./records.js";
-import { hubLog } from "./hub-log.js";
-import { own } from "./repo-settings.js";
-import { isSelf } from "./machines.js";
-import { handlersFor } from "./profiles.js";
-import { machineOf, stepsOn } from "./steps.js";
+import { slotName, slotOf, parseSlot, LABEL } from "../shared/shared.js";
+import { Refusal } from "../worker/refusal.js";
+import * as issues from "../worker/issues.js";
+import { readSlot, writeSlot, addWorkPr } from "../worker/records.js";
+import { hubLog } from "../worker/hub-log.js";
+import { own } from "../worker/repo-settings.js";
+import { isSelf } from "../worker/machines.js";
+import { handlersFor } from "../worker/profiles.js";
+import { machineOf, stepsOn } from "../worker/steps.js";
 
 const STAGE = LABEL.stage;
 

@@ -16,48 +16,25 @@ export function agentArgv(resume = false, session = null) {
   return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
 }
 
-// coord's files, as each Version holds them (install-code.js), besides its package.json.
-export const COORD_FILES = ["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json", "start.js", "bus.js", "port.js", "steps.js", "reminders.js", "pages.js", "turns.js", "state.js", "schema.js", "log.js", "hub-log.js", "imports.js", "draft.js", "hub-settings.js", "derive.js", "hub-run.js", "repo-own.js", "work.js", "checks.js", "install-code.js"];
+// What a Version's folder holds beside its folders: its package, so Node runs every module as ES.
 export const PACKAGE = '{ "type": "module" }\n';
 
 // In a bare terminal (an agent's tab, herdr-core's exec), node is looked for on the PATH the user's login shell gives
 // (where version managers such as mise put it).
-const FIND_NODE = `command -v node >/dev/null 2>&1 || PATH="$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p'):$PATH"
+export const WITH_NODE = `command -v node >/dev/null 2>&1 || PATH="$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p'):$PATH"
 command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and your shell there finds none. Install it, then try again." >&2; exit 127; }`;
 
-// bin/coord: runs the current Version (coord's old flat layout until it has one).
+// bin/coord: runs the current Version.
 export const SHIM = `#!/bin/sh
-${FIND_NODE}
-d="$(dirname "$0")/.."
-[ -e "$d/current/coord.js" ] && exec node "$d/current/coord.js" "$@"
-exec node "$d/coord.js" "$@"
+${WITH_NODE}
+exec node "$(dirname "$0")/../current/worker/coord.js" "$@"
 `;
 
-// Installs a copy staged at $2 (its files and a .manifest naming them) in the coord home ~/$1, by the copy's own
-// install-code.js: its JSON ({ id, changed }), or exit 2 saying why it was refused.
-export const RUN_INSTALL = `${FIND_NODE}
-exec node --no-warnings --experimental-vm-modules "$2/install-code.js" "$HOME/$1" "$2"`;
-
-// Stages the copy given on stdin as JSON ({ files: [{ path, text }] }) in the coord home ~/$1, then installs it as
-// RUN_INSTALL does. A copy cut short never parses, so only a whole one is ever staged.
-export const RECEIVE = `${FIND_NODE}
-exec node --input-type=module -e '
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnSync } from "node:child_process";
-let input = "";
-for await (const c of process.stdin) input += c;
-const { files } = JSON.parse(input);
-const home = process.argv[1];
-const bad = files.find((f) => !/^[a-z0-9-]+\\.(js|json)$/.test(f.path ?? "") || typeof f.text !== "string");
-if (bad) { console.error(\`Not installed: \${bad.path} is not one of coord\\x27s files.\`); process.exit(2); }
-mkdirSync(home, { recursive: true });
-const staged = mkdtempSync(join(home, ".staging-"));
-for (const f of files) writeFileSync(join(staged, f.path), f.text);
-writeFileSync(join(staged, ".manifest"), JSON.stringify(files.map((f) => f.path)));
-const r = spawnSync(process.execPath, ["--no-warnings", "--experimental-vm-modules", join(staged, "install-code.js"), home, staged], { stdio: ["ignore", "inherit", "inherit"] });
-process.exit(r.status ?? 1);
-' "$HOME/$1"`;
+// Installs a copy staged at $2 (its folders, shared/version.json naming what they hold) in the coord home ~/$1, by
+// the copy's own installer (its package.json written first, so any Node runs it as ES modules): its JSON ({ version, changed }), or exit 2 saying why it was refused.
+export const RUN_INSTALL = `${WITH_NODE}
+printf '%s' '${PACKAGE.trim()}' > "$2/package.json"
+exec node --no-warnings --experimental-vm-modules "$2/worker/install-code.js" "$HOME/$1" "$2"`;
 
 export const slotName = (repo, track) => `${repo}@${track}`;
 

@@ -3,7 +3,7 @@
 // announced on its terminal.
 
 import { terminals } from "herdr";
-import { LABEL } from "./shared.js";
+import { LABEL } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 
 // Changes some of a hub's settings, keeping the rest as they are on the hub: an Event on its log, through coord.

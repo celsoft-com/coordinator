@@ -12,13 +12,13 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY } from "./shared.js";
-import { SOCKET, STATE, liveCode, live, serve } from "./server.js";
+import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY } from "../shared/shared.js";
+import { live, liveVersion } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
+import { SOCKET, STATE } from "./issues.js";
 import { hubLog } from "./hub-log.js";
-import * as docs from "./docs.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { Refusal } from "./refusal.js";
@@ -89,7 +89,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ready() {
   // Only the hub has a server: anywhere else, coord does its local work and nothing more.
   if (!existsSync(issues.HUB)) throw new Error("This machine isn't the hub: Coordinator's server runs only there.");
-  const want = liveCode();
+  const want = liveVersion();
   const serving = async () => {
     for (let i = 0; i < 50; i++) {
       if ((await request("hello").catch(() => null))?.version === want) return true;
@@ -105,7 +105,7 @@ async function ready() {
     try {
       execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
     } catch {}
-    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, live("coord.js"), "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
+    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, live("worker/coord.js"), "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
     await serving();
   }, serving);
   if ((await request("hello").catch(() => null))?.version !== want) throw new Error("The coordinator server didn't start; `hc read coordinator` shows why.");
@@ -148,7 +148,7 @@ function me() {
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its machine has its
 // launch file), and how its agent reaches the hub.
-const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), hub: (await import("./api.js")).reach() });
+const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), hub: (await import("../hub/api.js")).reach() });
 
 function flags(args) {
   const out = { rest: [] };
@@ -228,7 +228,7 @@ async function issue(args) {
     } else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
-      const d = (await import("./draft.js")).draft(f.rest.join(" "));
+      const d = (await import("../hub/draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
       print(`${d.track}\t${d.type}\t${d.priority}\t${d.title}\n\n${d.body}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task", priority: priorityOf(f.priority) ?? PRIORITY }), f.json);
@@ -244,7 +244,7 @@ async function issue(args) {
     else if (sub === "start") {
       // An agent in each of its repos' slots (--repos, else all) on the machine picked (--on, else the preset), each
       // space opened in the user's Herdr by the hub; --task: the user's first task, on stdin.
-      const work = await import("./work.js");
+      const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
       // A slot whose agent already runs is given the task as a message instead.
       const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, slug)]) : [];
@@ -279,7 +279,7 @@ export async function main(argv, { hub = false } = {}) {
 const [command, ...args] = argv;
 if (!hub && !system(argv)) fail(command ? NOT_HERE(argv.slice(0, 2).join(" ")) : USAGE, command ? 2 : 0);
 if (command === "issue") await issue(args);
-else if (command === "serve") serve(args[0]);
+else if (command === "serve") (await import("../hub/server.js")).serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) print(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
   const f = flags(args);
@@ -287,8 +287,8 @@ else if (command === "send") {
   if (!to || !words.length) fail(USAGE, 2);
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
   // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
-  const w = m.state === "queued" ? (await import("./work.js")).wakeFor(to) : null;
-  if (w?.how) spawn(process.execPath, [live("hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  const w = m.state === "queued" ? (await import("../hub/work.js")).wakeFor(to) : null;
+  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
   else if (m.state !== "queued") print("Sent to the user.");
@@ -311,8 +311,8 @@ else if (command === "send") {
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
   // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the
   // server is asked only for quick things: the agents there are, and messages to send.
-  const { Landings, logStore } = await import("./land.js");
-  const { changes } = await import("./changes.js");
+  const { Landings, logStore } = await import("../hub/land.js");
+  const { changes } = await import("../hub/changes.js");
   const told = [];
   const agents = (await attempt("ls")) ?? [];
   const landings = new Landings(logStore(), {
@@ -338,8 +338,8 @@ else if (command === "send") {
 } else if (command === "landings" && args[0] === "watch") {
   // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
   // server starts it each minute; one still running when the next is due lets it go).
-  const { Landings, logStore } = await import("./land.js");
-  const { changes } = await import("./changes.js");
+  const { Landings, logStore } = await import("../hub/land.js");
+  const { changes } = await import("../hub/changes.js");
   const { exclusive } = await import("./lock.js");
   const told = [];
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
@@ -364,6 +364,7 @@ else if (command === "send") {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "doc") {
+  const docs = await import("../hub/docs.js");
   const [sub, ...rest] = args;
   const f = flags(rest);
   const slug = f.issue ?? slotOf(cwd())?.track;
@@ -404,6 +405,7 @@ else if (command === "send") {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "plan") {
+  const docs = await import("../hub/docs.js");
   const approving = args[0] === "approve";
   const f = flags(approving ? args.slice(1) : args);
   const slug = f.issue ?? slotOf(cwd())?.track;
@@ -453,7 +455,7 @@ else if (command === "send") {
   print(JSON.stringify(r, null, 2));
 } else if (command === "push" || command === "pr") {
   // The slot's branch pushed, or a work PR opened, on the slot's machine; a work PR recorded on the slot here.
-  const { pushSlot, workPr } = await import("./land.js");
+  const { pushSlot, workPr } = await import("../hub/land.js");
   const f = flags(args);
   const here = slotOf(cwd());
   const slot = io().as() || f.slot || (here && slotName(here.repo, here.track));
@@ -554,7 +556,7 @@ else if (command === "send") {
   }
 } else if (command === "hub" && args[0] === "token") {
   // A new token for the user's mod to reach this hub's API with, printed once; the one before stops working.
-  const api = await import("./api.js");
+  const api = await import("../hub/api.js");
   try {
     const r = api.newToken();
     await call("listenApi", {});
@@ -576,7 +578,7 @@ else if (command === "send") {
 } else if (command === "hub" && args[0] === "pair") {
   // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes; the one
   // before stops working.
-  const pages = await import("./pages.js");
+  const pages = await import("../hub/pages.js");
   try {
     // --unless-paired: no code when a browser is paired already (opening a document needs none then).
     print(JSON.stringify(args.includes("--unless-paired") ? (pages.anyPaired() ? { paired: true } : pages.newCode()) : pages.newCode()));
@@ -591,35 +593,25 @@ else if (command === "send") {
   try {
     // read: every repo's own settings and profiles read again (the hub's server, now and then).
     if (sub === "read") {
-      const recorded = (await import("./repo-own.js")).recordOwn();
+      const recorded = (await import("../hub/repo-own.js")).recordOwn();
       print(JSON.stringify({ recorded }));
       throw new Exit(0);
     }
     // tied: what taking a repo off the list would reach on the machines; rm --decided: taken off as the user decided
     // on that (its slots' spaces closed, its worktrees removed with --remove-worktrees).
     if (sub === "tied") {
-      const work = await import("./work.js");
+      const work = await import("../hub/work.js");
       print(JSON.stringify(work.tied({ repo: (repos.byName(name) ?? name).split("/").pop() })));
       throw new Exit(0);
     }
     if (sub === "rm" && f.decided !== undefined) {
-      const work = await import("./work.js");
+      const work = await import("../hub/work.js");
       print(JSON.stringify(work.removeRepo(repos.byName(name) ?? name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) })));
       throw new Exit(0);
     }
     const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
-    if (sub === "add") (await import("./repo-own.js")).recordOwn([r.repo]);
+    if (sub === "add") (await import("../hub/repo-own.js")).recordOwn([r.repo]);
     print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
-  } catch (e) {
-    if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
-  }
-} else if (command === "hub" && args[0] === "code") {
-  // On the hub: the mod's copy (its files as JSON on input) installed as a whole Version, or refused; its server
-  // restarts on it. bin/coord is the install's own, whatever a mod sends.
-  try {
-    const { receive } = await import("./machines.js");
-    print(JSON.stringify(receive((JSON.parse(io().input()).files ?? []).filter((f) => f.path !== "bin/coord"))));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
@@ -647,17 +639,17 @@ else if (command === "send") {
         r = { ...r, github: { error: e.message } };
       }
       // What it lacks, checked there at once.
-      r = { ...r, check: (await import("./work.js")).check(name) };
+      r = { ...r, check: (await import("../hub/work.js")).check(name) };
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
     else if (sub === "stats") r = await call("stats");
     // check: what the machine (one agents run on, or the hub's own) lacks, into State; trust: Claude's folder trust
     // written there, then checked again.
-    else if (sub === "check") r = name ? (await import("./work.js")).check(name) : fail(USAGE, 2);
-    else if (sub === "trust") r = name ? (await import("./work.js")).trust(name) : fail(USAGE, 2);
-    else if (sub === "tied") r = name ? (await import("./work.js")).tied({ machine: name }) : fail(USAGE, 2);
+    else if (sub === "check") r = name ? (await import("../hub/work.js")).check(name) : fail(USAGE, 2);
+    else if (sub === "trust") r = name ? (await import("../hub/work.js")).trust(name) : fail(USAGE, 2);
+    else if (sub === "tied") r = name ? (await import("../hub/work.js")).tied({ machine: name }) : fail(USAGE, 2);
     // rm --decided: as the user decided on what tied said (its slots' spaces closed, its worktrees removed with
     // --remove-worktrees, the hub's key taken off it).
-    else if (sub === "rm" && f.decided !== undefined) r = (await import("./work.js")).removeMachine(name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) });
+    else if (sub === "rm" && f.decided !== undefined) r = (await import("../hub/work.js")).removeMachine(name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) });
     else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
     else r = { machines: machines.list() };
     print(JSON.stringify(r, null, f.json ? 2 : 0));
@@ -668,12 +660,12 @@ else if (command === "send") {
 } else if (command === "worktrees") {
   // On the hub: the worktrees of its repos on each machine agents run on (or the one named), read into State.
   const f = flags(args);
-  if (f.rest[0] === "read") print(JSON.stringify((await import("./work.js")).readWorktrees(f.rest[1] ?? null)));
+  if (f.rest[0] === "read") print(JSON.stringify((await import("../hub/work.js")).readWorktrees(f.rest[1] ?? null)));
   else fail(USAGE, 2);
 } else if (command === "worktree") {
   // On the hub: one worktree on machine --on taken on as a slot, deleted (over what --shown said it would lose, its
   // branch too unless --keep-branch), its state, or what a folder there is.
-  const work = await import("./work.js");
+  const work = await import("../hub/work.js");
   const f = flags(args);
   const [sub, path] = f.rest;
   if (f.on === undefined || !path) fail(`coord worktree ${sub ?? "take|delete|state|what"} <path> --on <machine>`, 2);
@@ -749,7 +741,7 @@ else if (command === "send") {
   const address = f.rest[0];
   if (!address || !f.slot || !f.on) fail("coord adopt <address> --slot <repo@track> --on <machine>", 2);
   try {
-    const work = await import("./work.js");
+    const work = await import("../hub/work.js");
     print(JSON.stringify(await work.adopt(address, f.slot, f.on, { kept: await kept() })));
   } catch (e) {
     if (e instanceof Exit) throw e;
@@ -840,7 +832,7 @@ else if (command === "send") {
 } else if (command === "slot" && ["resume", "lose", "close", "wake"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; or the slot closed (its space's
   // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON).
-  const work = await import("./work.js");
+  const work = await import("../hub/work.js");
   const f = flags(args.slice(1));
   const slot = f.rest[0];
   if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@track>`, 2);

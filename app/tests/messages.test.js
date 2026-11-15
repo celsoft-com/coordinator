@@ -6,8 +6,8 @@ import { scratch, node, sh } from "./helpers.js";
 // The messages module on a hub with this home: one running agent (demo@t1 at t5); every hc call recorded.
 const run = (home, code) =>
   node(home, `
-    const { messages } = await import(mod + "/messages.js");
-    const { openLog } = await import(mod + "/log.js");
+    const { messages } = await import(mod + "/hub/messages.js");
+    const { openLog } = await import(mod + "/worker/log.js");
     const calls = [];
     const hubLog = openLog(process.env.HOME + "/state/log");
     hubLog.append({ type: "repos.set", repos: ["org/demo", "org/api"] });
@@ -81,9 +81,9 @@ test("refusals: nothing to say, not a slot, one's own slot, a slot not on this m
 test("delivery never waits on the agent's terminal; one that fails is kept for the slot's next agent", async (t) => {
   const home = scratch(t);
   const r = node(home, `
-    const { messages } = await import(mod + "/messages.js");
+    const { messages } = await import(mod + "/hub/messages.js");
     const later = [];
-    const log = (await import(mod + "/log.js")).openLog(process.env.HOME + "/state/log");
+    const log = (await import(mod + "/worker/log.js")).openLog(process.env.HOME + "/state/log");
     log.append({ type: "repos.set", repos: ["org/api"] });
     const mail = messages({ log, agents: () => [{ slot: "api@fix", address: "box/t4" }], hc: () => "", deliver: (address, text, failed) => later.push({ address, text, failed }) });
     const m = mail.send({ from: { name: "the user" }, to: "api@fix", message: "hi" });

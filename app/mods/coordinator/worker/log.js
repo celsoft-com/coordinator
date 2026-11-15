@@ -6,8 +6,8 @@
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { apply, empty } from "./state.js";
-import { SCHEMA } from "./schema.js";
+import { apply, empty } from "../shared/state.js";
+import { SCHEMA } from "../shared/schema.js";
 import { lockedSync } from "./lock.js";
 
 const SAVE_EVERY = 500;

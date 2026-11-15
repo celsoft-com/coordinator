@@ -5,9 +5,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refusal } from "./refusal.js";
-import { HUB, TYPES, takenTracks } from "./issues.js";
-import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared.js";
+import { Refusal } from "../worker/refusal.js";
+import { HUB, TYPES, takenTracks } from "../worker/issues.js";
+import { trackError, titleError, PRIORITIES, PRIORITY } from "../shared/shared.js";
 
 // How an issue is written: the one definition every draft is given.
 export const WRITING = `Write this piece of work as an issue for an issue tracker.

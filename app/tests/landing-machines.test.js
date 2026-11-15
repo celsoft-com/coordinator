@@ -10,9 +10,9 @@ import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotR
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
-    const { here } = await import(${JSON.stringify(MOD + "/steps.js")});
-    const { writeSlot, readSlot } = await import(${JSON.stringify(MOD + "/records.js")});
+    const { Landings } = await import(${JSON.stringify(MOD + "/hub/land.js")});
+    const { here } = await import(${JSON.stringify(MOD + "/worker/steps.js")});
+    const { writeSlot, readSlot } = await import(${JSON.stringify(MOD + "/worker/records.js")});
     const store = { landings: {}, stuck: {}, save() {} };
     const told = [], asked = [];
     const logged = (machine) => Object.fromEntries(Object.entries(here).map(([k, f]) => [k, (p) => { asked.push({ machine, step: k, cwd: p.cwd ?? null, name: p.name ?? null, mine: p.mine ?? null }); return f(p); }]));
@@ -81,7 +81,7 @@ test("coord step runs one step of a slot's local work on its machine, its JSON i
 test("agents land, push, open work PRs and add secrets on the bus, each run on the hub as their slot", async (t) => {
   const home = scratch(t);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const bus = await import(${JSON.stringify(MOD + "/bus.js")});
+    const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
     const ran = [];
     const run = async (args, env) => { ran.push(args.join(" ")); return { code: 0, stdout: "", stderr: "" }; };
     await bus.handle("demo@t8", "push", {}, run);
@@ -100,7 +100,7 @@ test("agents land, push, open work PRs and add secrets on the bus, each run on t
 test("land on the bus runs coord land as the asking slot", async (t) => {
   const home = scratch(t);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const bus = await import(${JSON.stringify(MOD + "/bus.js")});
+    const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
     const ran = [];
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "", stderr: "" }; };
     await bus.handle("demo@t9", "land", { summary: "Does it", more: true }, run);
@@ -123,7 +123,7 @@ test("off the hub, coord does its local work and never starts a server; an agent
   const dir = join(home, ".local/state/coordinator/launch/demo/t10");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t10" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x", stage: { name: "building", text: "the thing" } }));
-  const r = execFileSync("node", [join(MOD, "coord.js"), "agent"], { cwd: demo, env: { ...env(home), HC_TERMINAL_ID: "t5" }, encoding: "utf8" });
+  const r = execFileSync("node", [join(MOD, "worker/coord.js"), "agent"], { cwd: demo, env: { ...env(home), HC_TERMINAL_ID: "t5" }, encoding: "utf8" });
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.slot=demo@t10$/m);
   assert.ok(!/^run /m.test(log), "no server started");
@@ -140,7 +140,7 @@ test("a landing PR opened on the hub keeps its summary while watched, for the hi
   chmodSync(join(home, ".test-bin/gh"), 0o755);
   const r = coord(home, ["land", "--summary", "Does it", "--title", "Do it"], demo);
   assert.equal(r.code, 0, r.err);
-  const kept = node(home, `const { logStore } = await import(mod + "/land.js"); console.log(JSON.stringify(logStore().get().landings));`)["demo@t12"];
+  const kept = node(home, `const { logStore } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(logStore().get().landings));`)["demo@t12"];
   assert.equal(kept.url, "https://github.com/o/demo/pull/12");
   assert.deepEqual(kept.summary, { title: "Do it", summary: "Does it", built: null, challenges: null });
 });
@@ -162,12 +162,12 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in "pr view https://"*) echo '{"state":"MERGED","title":"x","mergeCommit":{"oid":"abcdef1"}}' ;; *) exit 1 ;; esac\n`);
   chmodSync(join(bin, "gh"), 0o755);
-  const watched = () => node(home, `const { logStore } = await import(mod + "/land.js"); console.log(JSON.stringify(logStore().get().landings));`);
-  node(home, `const { logStore } = await import(mod + "/land.js"); logStore().put("landings", "demo@t11", ${JSON.stringify({ url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" })}); console.log("{}");`);
-  execFileSync("node", [join(MOD, "hub-run.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
+  const watched = () => node(home, `const { logStore } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(logStore().get().landings));`);
+  node(home, `const { logStore } = await import(mod + "/hub/land.js"); logStore().put("landings", "demo@t11", ${JSON.stringify({ url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" })}); console.log("{}");`);
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
   assert.deepEqual(watched(), {}, "settled and let go");
   // Two processes changing the shared store at once lose nothing.
-  const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "demo@${who}" + i, { url: "u" + i });`;
+  const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/hub/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "demo@${who}" + i, { url: "u" + i });`;
   await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], { env: env(home) }, (e) => (e ? fail(e) : done())))));
   assert.equal(Object.keys(watched()).length, 50);
 });

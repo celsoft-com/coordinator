@@ -6,11 +6,11 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseSlot, sender, LABEL } from "./shared.js";
-import { Refusal } from "./refusal.js";
-import { readSlot } from "./records.js";
-import { show as showIssue } from "./issues.js";
-import { messagesOf, waitingOf, inboxOf } from "./derive.js";
+import { parseSlot, sender, LABEL } from "../shared/shared.js";
+import { Refusal } from "../worker/refusal.js";
+import { readSlot } from "../worker/records.js";
+import { show as showIssue } from "../worker/issues.js";
+import { messagesOf, waitingOf, inboxOf } from "../shared/derive.js";
 
 export const USER = "user";
 const WORKTREES = join(homedir(), ".herdr/worktrees");

@@ -11,29 +11,29 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOfTerminal, sender, LABEL } from "./shared.js";
+import { parseSlot, slotName, slotOfTerminal, sender, LABEL } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
-import { checkoutOf } from "./repo-settings.js";
-import { handlersFor } from "./profiles.js";
+import { checkoutOf } from "../worker/repo-settings.js";
+import { handlersFor } from "../worker/profiles.js";
 import { messages, sendArgs } from "./messages.js";
-import { hubLog as openHubLog } from "./hub-log.js";
-import { hubSettings } from "./hub-settings.js";
-import { Throttles, stats } from "./throttle.js";
-import { HUB } from "./issues.js";
-import { hc, HC } from "./hc.js";
-import { Refusal } from "./refusal.js";
-import { liveDir, liveVersion, versionOf } from "./install-code.js";
-import { startSignIn, signInStatus } from "./accounts.js";
+import { hubLog as openHubLog } from "../worker/hub-log.js";
+import { hubSettings } from "../worker/hub-settings.js";
+import { Throttles, stats } from "../worker/throttle.js";
+import { HUB } from "../worker/issues.js";
+import { hc, HC } from "../worker/hc.js";
+import { Refusal } from "../worker/refusal.js";
+import { live, liveVersion, versionOf } from "../worker/install-code.js";
+import { startSignIn, signInStatus } from "../worker/accounts.js";
 import * as api from "./api.js";
-import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
-import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
-import { step, said } from "./reminders.js";
+import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
+import { writeSlot, readSlot, setProperty, setBadge, TONES } from "../worker/records.js";
+import { step, said } from "../worker/reminders.js";
 import { turnTracker } from "./turns.js";
 import { createInterface } from "node:readline";
 
-export const STATE = join(homedir(), ".local/state/coordinator");
-export const SOCKET = join(STATE, "coord.sock");
+import { STATE, SOCKET } from "../worker/issues.js";
+export { STATE, SOCKET };
 const WATCH_MS = 60_000;
 const REPOS_MS = 2 * 60_000;
 const GIVE_MS = 10 * 60_000;
@@ -51,12 +51,8 @@ export const machineStats = (machines, readings, unread = {}) => Object.fromEntr
 }));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
-// The Version this process runs, and the one that's current (install-code.js): a server whose isn't current any
-// more restarts on the current one.
-export const codeVersion = () => versionOf(HERE);
-export const liveCode = () => liveVersion(HERE);
-// One of coord's files in the current Version, for a process the server starts.
-export const live = (file) => join(liveDir(HERE), file);
+// The Version this process runs (install-code.js): a server whose isn't current any more restarts on the current one.
+export const codeVersion = () => versionOf();
 
 
 // This machine's own terminals only: herdr-core also lists those of the machines it reaches (machine/t7), and a
@@ -281,7 +277,7 @@ export function serve(path) {
   const landingStore = logStore();
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
-  const fresh = () => liveVersion(HERE) === version;
+  const fresh = () => liveVersion() === version;
   let api_ = api.listen((m) => console.error(m), fresh, () => methods);
   const methods = {
     hello: () => ({ version, pid: process.pid }),
@@ -358,22 +354,22 @@ export function serve(path) {
   });
   server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
   // Landings watched from a process of its own (coord landings watch), never in this one.
-  const watch = () => spawn(process.execPath, [live("hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const watch = () => spawn(process.execPath, [live("hub/hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
   // Each repo's own settings and profiles read again now and then, from a process of its own, into State when they
   // say something new (a landing changed them, a teammate pushed).
-  const readRepos = () => spawn(process.execPath, [live("hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const readRepos = () => spawn(process.execPath, [live("hub/hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readRepos, REPOS_MS);
   setTimeout(readRepos, 5_000).unref?.();
   // The worktrees of the hub's repos on every machine agents run on, read into State the same way.
-  const readWorktrees = () => spawn(process.execPath, [live("hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const readWorktrees = () => spawn(process.execPath, [live("hub/hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readWorktrees, REPOS_MS);
   setTimeout(readWorktrees, 10_000).unref?.();
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {
     if (!existsSync(HUB)) return;
-    spawn(process.execPath, [live("hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
+    spawn(process.execPath, [live("hub/hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();

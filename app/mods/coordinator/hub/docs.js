@@ -7,10 +7,10 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { HUB, show, landedAt, setPlans } from "./issues.js";
-import { Refusal } from "./refusal.js";
-import { announce } from "./records.js";
-import { hubLog } from "./hub-log.js";
+import { HUB, show, landedAt, setPlans } from "../worker/issues.js";
+import { Refusal } from "../worker/refusal.js";
+import { announce } from "../worker/records.js";
+import { hubLog } from "../worker/hub-log.js";
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_BYTES = 64 * 1024 * 1024;

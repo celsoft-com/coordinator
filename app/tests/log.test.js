@@ -7,8 +7,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD } from "./helpers.js";
 
-const { apply, empty } = await import(join(MOD, "state.js"));
-const { openLog } = await import(join(MOD, "log.js"));
+const { apply, empty } = await import(join(MOD, "shared/state.js"));
+const { openLog } = await import(join(MOD, "worker/log.js"));
 
 const sent = (seq, to, message, state = "kept") => ({ seq, type: "message.sent", message: { at: `2026-11-13T00:00:0${seq}Z`, from: { slot: "api@fix" }, to, message, state } });
 
@@ -65,14 +65,14 @@ test("each area's files from before the log come in once: what waited still wait
   writeFileSync(join(dir, "hub/profiles/all.json"), JSON.stringify({ on_for: ["*"] }));
   writeFileSync(join(dir, "hub/issues/fix/docs/plan/doc.json"), JSON.stringify({ title: "Plan", versions: [{ n: 1, at: "4" }] }));
   const r = node(home, `
-    const { hubLog } = await import(mod + "/hub-log.js");
-    const { messages } = await import(mod + "/messages.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { messages } = await import(mod + "/hub/messages.js");
     const dir = process.env.HOME + "/state/log";
     const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
     const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles };
     m.take({ slot: "api@fix" });
-    const { openLog } = await import(mod + "/log.js");
+    const { openLog } = await import(mod + "/worker/log.js");
     const again = openLog(dir);
     console.log(JSON.stringify({ before, after: messages({ log: again, agents: () => [], hc: () => "" }).waiting(), imported: again.state().imported, imports: again.after(0).filter((e) => e.type === "area.imported").length }));`);
   assert.deepEqual(r.before.waiting, { "api@fix": 1 }, "what waited for a next agent still does");
@@ -83,7 +83,7 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual(r.before.hub, { development: "~/Dev", machines: ["box"] }, "the hub's settings came in");
   assert.deepEqual([r.before.repos, r.before.repoSettings, r.before.profiles], [["org/api"], { api: { land: "push" } }, { all: { on_for: ["*"] } }], "the repos, the user's settings for them, and the user's profiles came in");
   assert.deepEqual(r.after, {}, "taken stays taken");
-  const { IMPORTS } = await import(join(MOD, "imports.js"));
+  const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
   assert.deepEqual(r.imported, Object.keys(IMPORTS));
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
@@ -99,8 +99,8 @@ test("the hub's API serves State and the Events after a number to the user's tok
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const r = node(home, `
-    const a = await import(mod + "/api.js"); const made = a.newToken();
-    const { openLog } = await import(mod + "/log.js");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const { openLog } = await import(mod + "/worker/log.js");
     const log = openLog(process.env.HOME + "/hublog");
     log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
     log.append({ type: "message.seen", slot: "api@fix", at: "a" });
@@ -127,7 +127,7 @@ test("several processes append at once: one log, every Event numbered once in on
   const waited = reader.wait(1, 20000);
   const writer = (n) =>
     new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "log.js"))});
+      const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "worker/log.js"))});
         const log = openLog(${JSON.stringify(dir)});
         for (let i = 0; i < 25; i++) log.append({ type: "message.seen", slot: "w${n}@fix", at: String(i) });`]);
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`writer ${n} exited ${code}`))));
@@ -141,7 +141,7 @@ test("several processes append at once: one log, every Event numbered once in on
 });
 
 test("areas on the log write no files of their own: State changes only by Events", () => {
-  for (const f of ["records.js", "messages.js", "state.js", "issues.js", "changes.js", "hub-settings.js", "repo-list.js"]) {
+  for (const f of ["worker/records.js", "hub/messages.js", "shared/state.js", "worker/issues.js", "hub/changes.js", "worker/hub-settings.js", "worker/repo-list.js"]) {
     const src = readFileSync(join(MOD, f), "utf8");
     assert.ok(!/\b(writeFileSync|appendFileSync|writeFile|appendFile|rmSync|renameSync|mkdirSync)\b/.test(src), `${f} writes files`);
   }
@@ -150,15 +150,15 @@ test("areas on the log write no files of their own: State changes only by Events
 test("an issue changed by several processes at once keeps every change: each reads and saves holding the log's lock", async (t) => {
   const home = scratch(t);
   makeHub(home);
-  node(home, `const i = await import(mod + "/issues.js"); i.create({ slug: "busy", title: "Busy" }); console.log("{}");`);
+  node(home, `const i = await import(mod + "/worker/issues.js"); i.create({ slug: "busy", title: "Busy" }); console.log("{}");`);
   const commenter = (n) =>
     new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ["--input-type=module", "-e", `const i = await import(${JSON.stringify(join(MOD, "issues.js"))});
+      const child = spawn(process.execPath, ["--input-type=module", "-e", `const i = await import(${JSON.stringify(join(MOD, "worker/issues.js"))});
         for (let k = 0; k < 10; k++) i.comment("busy", { text: "c${n}-" + k, by: "w${n}" });`], { env: env(home) });
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`commenter ${n} exited ${code}`))));
     });
   await Promise.all([0, 1, 2].map(commenter));
-  const comments = node(home, `const i = await import(mod + "/issues.js"); console.log(JSON.stringify(i.show("busy").comments.map((c) => c.text)));`);
+  const comments = node(home, `const i = await import(mod + "/worker/issues.js"); console.log(JSON.stringify(i.show("busy").comments.map((c) => c.text)));`);
   assert.equal(comments.length, 30, "no comment lost");
   assert.equal(new Set(comments).size, 30);
 });
@@ -175,15 +175,15 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
   const home = scratch(t);
   makeHub(home);
   const r = node(home, `
-    const { hubLog } = await import(mod + "/hub-log.js");
-    const { messages } = await import(mod + "/messages.js");
-    const issues = await import(mod + "/issues.js");
-    const records = await import(mod + "/records.js");
-    const { setHubSettings } = await import(mod + "/hub-settings.js");
-    const repoList = await import(mod + "/repo-list.js");
-    const profiles = await import(mod + "/profiles.js");
-    const { changes } = await import(mod + "/changes.js");
-    const { logStore } = await import(mod + "/land.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { messages } = await import(mod + "/hub/messages.js");
+    const issues = await import(mod + "/worker/issues.js");
+    const records = await import(mod + "/worker/records.js");
+    const { setHubSettings } = await import(mod + "/worker/hub-settings.js");
+    const repoList = await import(mod + "/worker/repo-list.js");
+    const profiles = await import(mod + "/worker/profiles.js");
+    const { changes } = await import(mod + "/hub/changes.js");
+    const { logStore } = await import(mod + "/hub/land.js");
     const log = hubLog();
     repoList.add("org/api");
     setHubSettings({ machines: ["box"] });
@@ -202,7 +202,7 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     log.append({ type: "throttle.saved", throttle: { machines: { box: { level: "ok" } } } });
     log.append({ type: "github.given", given: { box: { at: "now" } } });
     const fs = await import("node:fs");
-    const { apply, empty } = await import(mod + "/state.js");
+    const { apply, empty } = await import(mod + "/shared/state.js");
     const dir = process.env.HOME + "/.local/state/coordinator/log";
     const saved = JSON.parse(fs.readFileSync(dir + "/state.json", "utf8"));
     const replayed = fs.readFileSync(dir + "/events.jsonl", "utf8").trim().split("\\n").map((l) => JSON.parse(l)).reduce(apply, saved);
@@ -212,5 +212,5 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
 });
 
 test("State, its reducer and what's worked out from it are pure, so the mod loads the same code as the hub", () => {
-  for (const f of ["state.js", "derive.js"]) assert.ok(!/from "node:|from "fs|from "herdr"|import\(/.test(readFileSync(join(MOD, f), "utf8")), `${f} imports Node or Herdr`);
+  for (const f of ["shared/state.js", "shared/derive.js"]) assert.ok(!/from "node:|from "fs|from "herdr"|import\(/.test(readFileSync(join(MOD, f), "utf8")), `${f} imports Node or Herdr`);
 });

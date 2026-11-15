@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, keepProfile } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
-  node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
+  node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
 
 test("a machine that isn't a hub refuses issues", (t) => {
   const home = scratch(t);
@@ -94,7 +94,7 @@ test("inside a slot's worktree, coord issue shows that track's issue", (t) => {
 });
 
 test("a new issue's track and title follow one rule, worded the same for the dialog and coord", async () => {
-  const { trackError, titleError } = await import(MOD + "/shared.js");
+  const { trackError, titleError } = await import(MOD + "/shared/shared.js");
   for (const ok of ["fix-login", "t1", "a", "issue-42-hub-headers"]) assert.equal(trackError(ok), null, ok);
   for (const bad of ["", "Fix-login", "fix--login", "-fix", "fix-", "fix_login", "fix.login", "x".repeat(61)]) assert.ok(trackError(bad), bad);
   assert.equal(titleError("Make hub headers stand out"), null);
@@ -122,7 +122,7 @@ function fakeClaude(home, answers) {
 }
 const draft = (home, bin, text) => {
   try {
-    return { out: JSON.parse(execFileSync("node", [MOD + "/hub-run.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
+    return { out: JSON.parse(execFileSync("node", [MOD + "/hub/hub-run.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
   } catch (e) {
     return { err: e.stderr };
   }
@@ -184,7 +184,7 @@ esac
 // what it tells the slot recorded.
 const landings = (home, bin, code) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { Landings } = await import(${JSON.stringify(MOD + "/hub/land.js")});
     const store = { landings: {}, save() {} };
     const calls = [];
     const told = [];
@@ -232,10 +232,10 @@ test("an edit made while the issue closes never reopens it", (t) => {
   makeHub(home);
   coord(home, ["issue", "new", "t10", "Racing"]);
   const r = node(home, `
-    const issues = await import(mod + "/issues.js");
+    const issues = await import(mod + "/worker/issues.js");
     const stale = issues.show("t10");
     issues.close("t10", { how: "landed", note: "abc" });
-    const { hubLog } = await import(mod + "/hub-log.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
     const before = hubLog().state().issues.t10.state;
     issues.update("t10", { title: "Renamed" });
     console.log(JSON.stringify({ before, after: issues.show("t10") }));`);
@@ -246,7 +246,7 @@ test("an edit made while the issue closes never reopens it", (t) => {
 });
 
 test("an open landing PR's reviews, comments, failed checks and conflicts are each told to its slot once", async () => {
-  const { feedback } = await import(MOD + "/land.js");
+  const { feedback } = await import(MOD + "/hub/land.js");
   const l = { url: "https://github.com/o/r/pull/3", base: "main" };
   const pr = {
     reviews: [{ id: "r1", author: { login: "ana" }, state: "CHANGES_REQUESTED", body: "rename it" }, { id: "r2", author: { login: "bo" }, state: "PENDING" }],
@@ -276,9 +276,9 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
   const bin = fakeGh(home);
   writeFileSync(`${home}/pr.json`, JSON.stringify({ state: "MERGED" }));
   const out = execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
-    const { messages } = await import(${JSON.stringify(MOD + "/messages.js")});
-    const mail = messages({ log: (await import(${JSON.stringify(MOD + "/hub-log.js")})).hubLog(), agents: () => [], hc: () => "" });
+    const { Landings } = await import(${JSON.stringify(MOD + "/hub/land.js")});
+    const { messages } = await import(${JSON.stringify(MOD + "/hub/messages.js")});
+    const mail = messages({ log: (await import(${JSON.stringify(MOD + "/worker/hub-log.js")})).hubLog(), agents: () => [], hc: () => "" });
     const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
     l.land({ cwd: ${JSON.stringify(demo)} });
     l.watch();
@@ -315,7 +315,7 @@ test("an issue waits on others until they've landed; cycles, itself and dead end
   assert.match(coord(home, ["issue", "block", "a", "a"]).err, /itself/);
   json(home, ["issue", "close", "c"]);
   assert.match(coord(home, ["issue", "block", "a", "c"]).err, /closed without landing/);
-  node(home, `const i = await import(mod + "/issues.js"); i.close("b", { how: "landed" }); console.log(JSON.stringify(i.readied("b")));`);
+  node(home, `const i = await import(mod + "/worker/issues.js"); i.close("b", { how: "landed" }); console.log(JSON.stringify(i.readied("b")));`);
   assert.deepEqual(json(home, ["issue", "a"]).blocked, []);
   assert.deepEqual(json(home, ["issue", "unblock", "a", "b"]).blocked_by, []);
 });
@@ -369,7 +369,7 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
   const demo = startSlot(home, "demo", "first");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const out = node(home, `
-    const { Landings } = await import(mod + "/land.js");
+    const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
     new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(demo)} });
     console.log(JSON.stringify(told));`);
@@ -388,11 +388,11 @@ test("a lead: set on one of the issue's repos, told in each slot's brief; a mess
   assert.deepEqual(i.slots.map((s) => [s.repo, Boolean(s.lead)]), [["demo", true], ["api", false]]);
   const demo = startSlot(home, "demo", "t9");
   const r = node(home, `
-    const { launchArgs } = await import(mod + "/launch.js");
-    const { leadBrief } = await import(mod + "/issues.js");
-    const { messages } = await import(mod + "/messages.js");
+    const { launchArgs } = await import(mod + "/worker/launch.js");
+    const { leadBrief } = await import(mod + "/worker/issues.js");
+    const { messages } = await import(mod + "/hub/messages.js");
     const a = launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state" }).args;
-    const m = messages({ log: (await import(mod + "/hub-log.js")).hubLog(), agents: () => [], hc: () => "" });
+    const m = messages({ log: (await import(mod + "/worker/hub-log.js")).hubLog(), agents: () => [], hc: () => "" });
     const sent = m.send({ from: { slot: "demo@t9" }, to: "api@t9", message: "Add the endpoint." });
     let refused = null;
     try { m.send({ from: { slot: "demo@t9" }, to: "web@t9", message: "x" }); } catch (e) { refused = e.message; }
@@ -419,10 +419,10 @@ test("the hub's API: coord hub token makes a token (kept only as a hash), and a 
   });
   const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
   const run = (code) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
-  const made = run(`const a = await import(mod + "/api.js"); console.log(JSON.stringify(a.newToken()));`);
+  const made = run(`const a = await import(mod + "/hub/api.js"); console.log(JSON.stringify(a.newToken()));`);
   assert.equal(made.url, `http://127.0.0.1:${port}`);
   assert.ok(!readFileSync(join(home, ".local/state/coordinator/hub/api.json"), "utf8").includes(made.token), "only a hash is kept");
-  const answer = run(`const a = await import(mod + "/api.js"); const s = a.listen();
+  const answer = run(`const a = await import(mod + "/hub/api.js"); const s = a.listen();
     const call = (token) => fetch(${JSON.stringify(made.url)} + "/coord", { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify({ args: ["issue", "ls", "--json"] }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const ok = await call(${JSON.stringify(made.token)}); const none = await call(null); const wrong = await call("nope");
     a.newToken(); const old = await call(${JSON.stringify(made.token)});
@@ -441,7 +441,7 @@ test("the hub's API on code that's no longer coord's files answers 503 to comman
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
   const answer = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));
     await Promise.all(s.map((x) => (x.listening ? null : new Promise((ok, no) => { x.once("listening", ok); x.once("error", no); }))));
     const auth = { authorization: "Bearer " + made.token };
     const r = await fetch(made.url + "/coord", { method: "POST", headers: auth, body: JSON.stringify({ args: ["issue", "ls"] }) });
@@ -457,7 +457,7 @@ test("followers: only the lead's agent asks for one, kept for the user; the user
   for (const r of ["demo", "api", "web"]) coord(home, ["repos", "add", `org/${r}`]);
   coord(home, ["issue", "new", "t8", "Followers", "--repos", "demo,api"]);
   const asks = (slot, repo) => node(home, `
-    const issues = await import(mod + "/issues.js");
+    const issues = await import(mod + "/worker/issues.js");
     try { console.log(JSON.stringify(issues.requestFollower("t8", ${JSON.stringify(repo)}, ${JSON.stringify(slot)}).follower_requests)); } catch (e) { console.log(JSON.stringify(e.message)); }`);
   assert.match(asks("demo@t8", "web"), /it has none/, "no lead, no asking");
   coord(home, ["issue", "lead", "t8", "demo"]);
@@ -471,7 +471,7 @@ test("followers: only the lead's agent asks for one, kept for the user; the user
   const yes = json(home, ["issue", "follower-answer", "t8", "web", "yes"]);
   assert.deepEqual([yes.repos, yes.follower_requests], [["demo", "api", "web"], []]);
   const news = node(home, `
-    const issues = await import(mod + "/issues.js");
+    const issues = await import(mod + "/worker/issues.js");
     const i = issues.show("t8");
     console.log(JSON.stringify({ lead: issues.landingNews(i, "demo@t8"), follower: issues.landingNews(i, "api@t8") }));`);
   assert.deepEqual(news.lead.map((n) => n.to), ["api@t8", "web@t8"], "the lead landing tells each follower");
@@ -488,7 +488,7 @@ test("a profile's words for the lead events reach its slots: a lead set and clea
   startSlot(home, "demo", "t7");
   startSlot(home, "api", "t7");
   const run = (args) => node(home, `
-    const { runHere } = await import(mod + "/coord.js");
+    const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const r = await runHere(${JSON.stringify(args)}, { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
     console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);

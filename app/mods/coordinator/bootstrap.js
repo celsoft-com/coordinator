@@ -9,21 +9,29 @@
 import { readTextFile, appHome, machines, hc, shared, setShared } from "herdr";
 import { sh, machineLabel, machineKey } from "./machine.js";
 import { settings, writeLocal, publish } from "./store.js";
-import { COORD_HOME, COORD_FILES, PACKAGE, RUN_INSTALL, parseJson } from "./shared.js";
+import { COORD_HOME, RUN_INSTALL, WITH_NODE, parseJson } from "./shared/shared.js";
+import * as fs from "fs/promises";
 import { SYNCING, syncing } from "./sync.js";
-import { CHECK, TRUSTED, valuesOf, problemsOf } from "./checks.js";
+import { CHECK, TRUSTED, valuesOf, problemsOf } from "./shared/checks.js";
 
 const HUB = ".local/state/coordinator/hub";
 const DEFAULTS = { development: "~/Development" };
 
-// coord's files, as this mod's copy has them: [[path, text]]. Never read while Mod sync writes them, so the copy is
-// one Version whole, never part old and part new: read again when a sync ran meanwhile.
+// coord's folders, as this mod's copy has them: [[path, text]], each path `<folder>/<file>`. Never read while Mod sync
+// writes them, so the copy is one Version whole, never part old and part new: read again when a sync ran meanwhile.
+const FOLDERS = ["shared", "worker", "hub"];
 export async function coordFiles() {
-  const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
+  const base = `${appHome()}/mods/coordinator`;
+  const read = async () => {
+    const all = [];
+    for (const f of FOLDERS)
+      for (const n of (await fs.readdir(`${base}/${f}`)).filter((n) => /^[a-z0-9-]+\.(js|json)$/.test(n)).sort()) all.push([`${f}/${n}`, await readTextFile(`${base}/${f}/${n}`)]);
+    return all;
+  };
   for (let i = 0; i < 240; i++) {
     const before = shared(SYNCING)?.gen ?? 0;
     if (!syncing()) {
-      const all = [...(await Promise.all(COORD_FILES.map(own))), ["package.json", PACKAGE]];
+      const all = await read();
       if (!syncing() && (shared(SYNCING)?.gen ?? 0) === before) return all;
     }
     await sleep(250);
@@ -33,27 +41,59 @@ export async function coordFiles() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The hub's version.json and, after a `--` line, the Version's name when its installer finds it intact.
+const THEIRS = `${WITH_NODE}
+c="$HOME/$1/current"; [ -f "$c/shared/version.json" ] || exit 0
+cat "$c/shared/version.json"; printf '\\n--\\n'; node "$c/worker/install-code.js" --check "$c" 2>/dev/null; exit 0`;
 // Makes a folder to stage a copy in, in the coord home ~/$1: its path.
 const STAGE = `mkdir -p "$HOME/$1" && mktemp -d "$HOME/$1/.staging-XXXXXX"`;
+// Writes $2 to the file $1 (its folder made), or adds it ($3 = more): Herdr's exec takes no stdin, so a file's text
+// goes as arguments, in pieces small enough for any system's limit on one.
+const WRITE = `mkdir -p "$(dirname "$1")" && if [ "$3" = more ]; then printf %s "$2" >> "$1"; else printf %s "$2" > "$1"; fi`;
+const PIECE = 64 * 1024;
 
-// This mod's copy of coord installed on a machine through Herdr, whole or not at all (install-code.js): staged a file
-// at a time, then installed by the copy's own installer, which refuses it unless it's whole and links. Before the
-// hub's server answers, or when coord there can't start, the only way it gets there.
+// This mod's coord on the hub: its version read there first; none, an older one, or one not intact, and this mod's
+// copy is staged there a file at a time through Herdr and installed by the copy's own installer (install-code.js),
+// whole or not at all. A hub on a newer version than this mod's is left alone, its heading saying this app's mod needs
+// updating. { version, changed }.
 export async function installCoord(machine) {
   const all = await coordFiles();
   const missing = all.find(([, text]) => text === null);
   if (missing) throw new Error(`the mod has no ${missing[0]}`);
   const fail = (r) => new Error(`couldn't install coord on ${machineLabel(machine)}: ${(r.stderr || r.stdout).trim()}`);
+  const mine = JSON.parse(all.find(([p]) => p === "shared/version.json")[1]);
+  const read = await sh(machine, THEIRS, [COORD_HOME]);
+  const [json, intact] = read.code === 0 ? read.stdout.split("\n--\n") : [""];
+  const theirs = parseJson(json?.trim() ?? "");
+  if (theirs?.version > mine.version) {
+    oldMod(machine, mine.version, theirs.version);
+    throw new Error(`This app's Coordinator mod (version ${mine.version}) is older than the hub's (version ${theirs.version}); nothing was changed on the hub.`);
+  }
+  oldMod(machine, null);
+  const same = theirs?.version === mine.version && JSON.stringify(theirs.hashes) === JSON.stringify(mine.hashes) && Boolean(intact?.trim());
+  if (same) return { version: intact.trim(), changed: false };
   const made = await sh(machine, STAGE, [COORD_HOME]);
   if (made.code !== 0) throw fail(made);
   const staged = made.stdout.trim();
-  for (const [name, text] of all) {
-    const r = await sh(machine, `printf %s "$2" > "$1"`, [`${staged}/${name}`, text]);
-    if (r.code !== 0) throw fail(r);
-  }
-  await sh(machine, `printf %s "$2" > "$1/.manifest"`, [staged, JSON.stringify(all.map(([name]) => name))]);
+  for (const [name, text] of all)
+    for (let at = 0; at === 0 || at < text.length; at += PIECE) {
+      const r = await sh(machine, WRITE, [`${staged}/${name}`, text.slice(at, at + PIECE), at ? "more" : ""]);
+      if (r.code !== 0) throw fail(r);
+    }
   const r = await sh(machine, RUN_INSTALL, [COORD_HOME, staged], { timeout: 120000 });
   if (r.code !== 0) throw fail(r);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+
+// The hub's heading says this app's mod is older than the hub's (null: it isn't).
+function oldMod(machine, mine, theirs) {
+  const kept = { ...(shared(BOOT) ?? {}) };
+  const was = kept[machineKey(machine)];
+  const others = (was?.problems ?? []).filter((p) => p.id !== "mod-old");
+  const problems = mine === null ? others : [...others, { id: "mod-old", level: "error", say: `This app's Coordinator mod is version ${mine}, older than the hub's version ${theirs}, so it leaves the hub alone.`, fix: "Update the Coordinator mod in this app." }];
+  if (problems.length) kept[machineKey(machine)] = { problems, github: null, at: Date.now() };
+  else delete kept[machineKey(machine)];
+  if (JSON.stringify(kept) !== JSON.stringify(shared(BOOT) ?? {})) setShared(BOOT, kept);
 }
 
 const MISSING = 200;
@@ -69,8 +109,11 @@ export async function coordThere(machine, args, timeout = 60000) {
   return runCoord(machine, args, timeout);
 }
 
-// The hub's server started, on its code, when none answers: coord's status there returns once one serves.
-export const startServer = (machine) => coordThere(machine, ["status"], 60000);
+// The hub's server started, on this mod's code, when none answers: coord's status there returns once one serves.
+export async function startServer(machine) {
+  await installCoord(machine);
+  return coordThere(machine, ["status"], 60000);
+}
 
 // A token from the hub for this mod (coord's own output, through Herdr), kept on this computer: { url, token }.
 export async function connectApi(machine) {

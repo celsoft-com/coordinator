@@ -1,10 +1,10 @@
 // A repo's own settings and profiles (on its default branch, as its owners set them), read by the hub from its main
 // checkout and kept in State when they change, so the mod has them without asking. Run by Node on the hub.
 
-import { hubLog } from "./hub-log.js";
-import { checkoutOf, theirs as settingsTheirs } from "./repo-settings.js";
-import { theirs as profilesTheirs } from "./profiles.js";
-import { list } from "./repo-list.js";
+import { hubLog } from "../worker/hub-log.js";
+import { checkoutOf, theirs as settingsTheirs } from "../worker/repo-settings.js";
+import { theirs as profilesTheirs } from "../worker/profiles.js";
+import { list } from "../worker/repo-list.js";
 
 // What the repo says now: { settings, profiles, error } (error: its settings or a profile broken; null when none,
 // or when it isn't cloned here yet, which has nothing to say).

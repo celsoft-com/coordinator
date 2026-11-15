@@ -12,13 +12,16 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { TRACK, parseSlot, trackError, titleError, priorityError, PRIORITY } from "./shared.js";
+import { TRACK, parseSlot, trackError, titleError, priorityError, PRIORITY } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
-import { issueOf, issuesOf } from "./derive.js";
+import { issueOf, issuesOf } from "../shared/derive.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
+// Where coord keeps its state on a machine, and the hub's server's socket there.
+export const STATE = join(homedir(), ".local/state/coordinator");
+export const SOCKET = join(STATE, "coord.sock");
 const ROOT = join(HUB, "issues");
 const WORKTREES = join(homedir(), ".herdr/worktrees");
 const REPO = /^[A-Za-z0-9._-]+$/;

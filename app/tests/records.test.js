@@ -6,8 +6,8 @@ import { scratch, node, MOD } from "./helpers.js";
 test("properties and badges are set by name, replaced in place, and cleared without a value", (t) => {
   const home = scratch(t);
   const r = node(home, `
-    const r = await import(mod + "/records.js");
-    (await import(mod + "/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
+    const r = await import(mod + "/worker/records.js");
+    (await import(mod + "/worker/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
     r.setProperty("demo@t1", { name: "Preview", value: "x.example.com", link: "https://x.example.com" });
     r.setProperty("demo@t1", { name: "Version", value: "0.1" });
     r.setProperty("demo@t1", { name: "Preview", value: "y.example.com" });
@@ -22,12 +22,12 @@ test("properties and badges are set by name, replaced in place, and cleared with
 
 test("a slot with no record reads empty", (t) => {
   const home = scratch(t);
-  const r = node(home, `const r = await import(mod + "/records.js"); console.log(JSON.stringify(r.readSlot("demo@t9")));`);
+  const r = node(home, `const r = await import(mod + "/worker/records.js"); console.log(JSON.stringify(r.readSlot("demo@t9")));`);
   assert.deepEqual([r.stage, r.landing, r.properties, r.badges], [null, null, [], []]);
 });
 
 test("a slot shows its landing's stage when that's newer than its agent's own, else the agent's", async () => {
-  const { keptStage } = await import(MOD + "/records.js");
+  const { keptStage } = await import(MOD + "/worker/records.js");
   assert.deepEqual(keptStage({}), { name: "", text: "" });
   assert.deepEqual(keptStage({ stage: { name: "building", text: "x", at: "2" } }), { name: "building", text: "x" });
   assert.deepEqual(keptStage({ stage: { name: "building", text: "x", at: "1" }, landing: { state: "pr", at: "2" } }), { name: "pr", text: "" });

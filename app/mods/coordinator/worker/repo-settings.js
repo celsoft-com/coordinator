@@ -10,7 +10,7 @@ import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { development } from "./hub-settings.js";
 import { hubLog, hubState } from "./hub-log.js";
-import { REPO_SETTINGS, settingsOver } from "./derive.js";
+import { REPO_SETTINGS, settingsOver } from "../shared/derive.js";
 
 // Every setting: its default, and what it takes.
 export const SETTINGS = REPO_SETTINGS;

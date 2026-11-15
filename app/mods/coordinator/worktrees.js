@@ -6,7 +6,7 @@
 import { spaces } from "herdr";
 import { sameMachine } from "./machine.js";
 import { placeOf, agentMachines } from "./slots.js";
-import { trackError } from "./shared.js";
+import { trackError } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
 import { hub as chosenHub } from "./store.js";

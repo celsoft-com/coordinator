@@ -8,11 +8,11 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify, focused } from "herdr";
-import { LABEL } from "./shared.js";
+import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, follow } from "./hub-state.js";
-import { issuesOf, inboxOf, waitingOf, throttleOf } from "./derive.js";
+import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
 import { broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";

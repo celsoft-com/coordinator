@@ -25,7 +25,7 @@ test("secrets: names and states, never values; set and added only where git igno
   assert.equal(sh(home, ". ./.env.secrets && printf %s \"$DB_URL\"", checkout), "postgres://u:p w@h/db");
 
   const wt = startSlot(home, "demo", "t1");
-  node(home, `const { seed } = await import(mod + "/secrets.js"); seed(${JSON.stringify(wt)}, ${JSON.stringify(checkout)});`);
+  node(home, `const { seed } = await import(mod + "/worker/secrets.js"); seed(${JSON.stringify(wt)}, ${JSON.stringify(checkout)});`);
   assert.equal(readFileSync(join(wt, ".env.secrets"), "utf8"), readFileSync(join(checkout, ".env.secrets"), "utf8"));
   const added = coord(home, ["secrets", "add", "STRIPE_KEY"], wt);
   assert.match(added.out, /Added STRIPE_KEY/);

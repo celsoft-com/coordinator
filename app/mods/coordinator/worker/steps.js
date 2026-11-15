@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const TREE_MAX = 20 * 1024 * 1024;
-import { parseSlot } from "./shared.js";
+import { parseSlot } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
@@ -17,7 +17,7 @@ import { coordOn, isSelf } from "./machines.js";
 import { runScript } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import * as secrets from "./secrets.js";
-import { WORKTREES } from "./checks.js";
+import { WORKTREES } from "../shared/checks.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {

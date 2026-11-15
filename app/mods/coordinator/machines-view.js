@@ -6,11 +6,11 @@ import { v_flex } from "gpui-base";
 import { agents, spaces } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
-import { throttleOf } from "./derive.js";
+import { throttleOf } from "./shared/derive.js";
 import { sameMachine } from "./machine.js";
 import { panelShown } from "./layout.js";
 import { statRows, levelBadge, readStats, statsOf } from "./machine-stats.js";
-import { THROTTLE_LIMITS } from "./shared.js";
+import { THROTTLE_LIMITS } from "./shared/shared.js";
 import { badge } from "./ui-controls.js";
 import { panelFrame, note, machineCard, statRow } from "./ui.js";
 

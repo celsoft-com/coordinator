@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { MOD, scratch } from "./helpers.js";
 
-const { apply, empty } = await import(join(MOD, "state.js"));
-const { openLog } = await import(join(MOD, "log.js"));
-const { dangling, undeclared, REFERENCES } = await import(join(MOD, "schema.js"));
+const { apply, empty } = await import(join(MOD, "shared/state.js"));
+const { openLog } = await import(join(MOD, "worker/log.js"));
+const { dangling, undeclared, REFERENCES } = await import(join(MOD, "shared/schema.js"));
 
 // State with something of every kind, each naming the others.
 const full = () => ({
@@ -127,7 +127,7 @@ test("State from before the schema with references to what's gone is put right b
 });
 
 test("what the hub's own processes write is declared: a throttle as it saves itself, and the accounts it received", async () => {
-  const { Throttles } = await import(join(MOD, "throttle.js"));
+  const { Throttles } = await import(join(MOD, "worker/throttle.js"));
   const all = new Throttles({ level: "soft", asked: {}, away: [], ready: [], streak: { mark: "soft", count: 2 }, below: 3, last: 4, lastReturn: 5 }, { hc: () => "", tell: () => {}, user: () => {}, on: () => {}, agents: () => [], readings: () => ({}), save: () => {} });
   const s = next({ ...full(), hub: { ...full().hub, github_received: ["me"] } }, { type: "throttle.saved", throttle: all.saved() });
   assert.deepEqual(undeclared(s), []);

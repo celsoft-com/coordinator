@@ -5,19 +5,19 @@
 // end. So the mod never opens or closes an agent's space. Run by Node on the hub, never loaded by the mod.
 
 import { randomBytes } from "node:crypto";
-import { hc } from "./hc.js";
-import { Refusal } from "./refusal.js";
-import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "./shared.js";
-import { stepsOn } from "./steps.js";
-import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "./machines.js";
-import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "./checks.js";
-import { hubSettings, setHubSettings } from "./hub-settings.js";
-import { readSlot, writeSlot } from "./records.js";
-import { hubLog } from "./hub-log.js";
-import * as repoList from "./repo-list.js";
-import * as issues from "./issues.js";
-import * as start from "./start.js";
-import { issueOf } from "./derive.js";
+import { hc } from "../worker/hc.js";
+import { Refusal } from "../worker/refusal.js";
+import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "../shared/shared.js";
+import { stepsOn } from "../worker/steps.js";
+import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "../worker/machines.js";
+import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
+import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
+import { readSlot, writeSlot } from "../worker/records.js";
+import { hubLog } from "../worker/hub-log.js";
+import * as repoList from "../worker/repo-list.js";
+import * as issues from "../worker/issues.js";
+import * as start from "../worker/start.js";
+import { issueOf } from "../shared/derive.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";

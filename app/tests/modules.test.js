@@ -5,10 +5,8 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MOD } from "./helpers.js";
 
-// Run by Node on hubs, never loaded by the mod (they import node: modules the app doesn't have).
-const NODE_ONLY = ["coord.js", "hub-run.js", "server.js", "land.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js"];
-
-for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js") && !NODE_ONLY.includes(f)))
+// The mod's own modules, and coord's shared/ that the mod loads too (worker/ and hub/ run only under Node).
+for (const f of [...readdirSync(MOD).filter((f) => f.endsWith(".js")), ...readdirSync(join(MOD, "shared")).filter((f) => f.endsWith(".js")).map((f) => `shared/${f}`)])
   test(`${f} loads`, async () => {
     assert.ok(await import(join(MOD, f)));
   });

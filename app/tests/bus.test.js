@@ -10,7 +10,7 @@ import { scratch, makeHub, env, node, MOD } from "./helpers.js";
 test("a request runs as the asking slot alone, typed: wrong types and bodies refused before anything runs", async (t) => {
   const home = scratch(t);
   const r = node(home, `
-    const bus = await import(mod + "/bus.js");
+    const bus = await import(mod + "/hub/bus.js");
     const ran = [];
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "ok", stderr: "" }; };
     const out = [
@@ -34,10 +34,10 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   const home = scratch(t);
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
-  for (const r of ["org/coordinator", "org/api", "org/web"]) execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", r], { env: env(home) });
+  for (const r of ["org/coordinator", "org/api", "org/web"]) execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", r], { env: env(home) });
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@herdr-mod": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
     const mine = await bus({ type: "open", body: { slug: "hub-one-loop", title: "One hub in the mod", body: "panel-view still loops over hubs." } });
     const theirs = await bus({ type: "open", body: { slug: "fix-login", title: "Fix login", repos: "api, web", type: "bug", priority: 1 } });
@@ -54,7 +54,7 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   assert.match(r.seven.stderr, /A priority is 1 Urgent, 2 High, 3 Medium, 4 Low\./);
   assert.match(r.again.stderr, /There's an issue hub-one-loop already/);
   assert.notEqual(r.bad.code, 0);
-  const listed = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
+  const listed = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
   assert.ok(JSON.stringify(listed).includes("hub-one-loop"), "on the hub's list, for the user to start");
 });
 
@@ -64,7 +64,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const call = (token, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const catalog = await call("agent-token", { type: "catalog" });
     const user = await call(made.token, { type: "catalog" });
@@ -95,7 +95,7 @@ test("the Port speaks MCP: one tool, send, described with the hub's catalog; a c
   const file = join(home, "launch.json");
   mkdirSync(home, { recursive: true });
   writeFileSync(file, JSON.stringify({ hub: { url: `http://127.0.0.1:${hub.address().port}` }, token: "agent-token" }), { mode: 0o600 });
-  const child = spawn("node", [join(MOD, "port.js"), file], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn("node", [join(MOD, "worker/port.js"), file], { stdio: ["pipe", "pipe", "inherit"] });
   t.after(() => child.kill());
   const lines = [];
   let buf = "";
@@ -124,7 +124,7 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const seen = [];
     const methods = { send: (p) => { seen.push(p); return { state: "queued", at: "now" }; }, log: () => [] };
     const s = a.listen(() => {}, () => true, () => methods);
@@ -143,7 +143,7 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
 });
 
 test("the hub knows a terminal's slot by the label its agent's start gave it, else by the worktree it started in", async () => {
-  const { inSlots } = await import(join(MOD, "server.js"));
+  const { inSlots } = await import(join(MOD, "hub/server.js"));
   // As hc with no command lists them: cwd is where a terminal started, status an object.
   const terminals = [
     { address: "t51", cwd: "/Users/u", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: "working" }, status_ms: 5, turn: 19 },
@@ -158,7 +158,7 @@ test("the hub knows a terminal's slot by the label its agent's start gave it, el
 });
 
 test("a request on the bus reaches its slot's agent's terminal: its stage and messages label it", async () => {
-  const { addressed } = await import(join(MOD, "server.js"));
+  const { addressed } = await import(join(MOD, "hub/server.js"));
   const agents = () => [{ slot: "api@fix", address: "box/t4" }];
   assert.deepEqual(addressed({ slot: "api@fix", address: null }, agents), { slot: "api@fix", address: "box/t4" });
   assert.deepEqual(addressed({ slot: "web@fix", address: null }, agents), { slot: "web@fix", address: null }, "no agent: no terminal");
@@ -170,19 +170,19 @@ test("coord does only system work: a hub command run as coord is refused, pointi
   makeHub(home);
   let refused;
   try {
-    execFileSync("node", [join(MOD, "coord.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("node", [join(MOD, "worker/coord.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) {
     refused = e;
   }
   assert.equal(refused?.status, 2, "refused");
   assert.match(refused.stderr, /coord issue new isn't a coord command: coord does only a machine's system work\. Agents: use your bus tool, send\(type, body\)/);
-  assert.equal(execFileSync("node", [join(MOD, "coord.js"), "remind"], { env: env(home), encoding: "utf8" }), "", "system work runs");
-  assert.match(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8" }), /t1: A thing/, "the hub's own process runs any command");
+  assert.equal(execFileSync("node", [join(MOD, "worker/coord.js"), "remind"], { env: env(home), encoding: "utf8" }), "", "system work runs");
+  assert.match(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8" }), /t1: A thing/, "the hub's own process runs any command");
 });
 
 // Every command coord.js dispatches, as "command" or "command sub", read from its source.
 function hubCommands() {
-  const src = readFileSync(join(MOD, "coord.js"), "utf8");
+  const src = readFileSync(join(MOD, "worker/coord.js"), "utf8");
   const out = new Set();
   let current = null;
   for (const line of src.split("\n")) {
@@ -199,8 +199,8 @@ function hubCommands() {
 }
 
 test("agents do everything through the bus: every hub command has a bus type, except system work and those named as the user's or the server's own", async () => {
-  const { TYPES, OFF_BUS } = await import(join(MOD, "bus.js"));
-  const { system } = await import(join(MOD, "coord.js"));
+  const { TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
+  const { system } = await import(join(MOD, "worker/coord.js"));
   const all = hubCommands();
   const subs = new Set([...all].filter((c) => c.includes(" ")).map((c) => c.split(" ").join("\u0000")));
   const name = (args) => (subs.has(`${args[0]}\u0000${args[1]}`) ? `${args[0]} ${args[1]}` : args[0]);
@@ -223,10 +223,10 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@fix-login": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
-  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
-  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); a.newToken(); const s = a.listen();
     const url = "http://127.0.0.1:" + process.env.COORD_API_PORT;
     const bus = (type, body) => fetch(url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
     const out = {};
@@ -248,11 +248,11 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t1": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
-  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
-  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "One", "--repos", "demo"], { env: env(home) });
-  execFileSync("node", [join(MOD, "hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "One", "--repos", "demo"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const mcp = (token, msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then(async (r) => ({ status: r.status, body: r.status === 202 ? null : await r.json() }));
     const call = (type, body) => mcp(made.token, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send", arguments: { type, body } } });
     const out = {};
@@ -295,10 +295,10 @@ test("the console and Create issue draft an issue the same way: one description 
   const about = "Nobody can log in since this morning";
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const consoleDraft = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const r = await fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + made.token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send", arguments: { type: "draft", body: { about: ${JSON.stringify(about)} } } } }) }).then((r) => r.json());
     s.forEach((x) => x.close()); console.log(r.result.content[0].text.split("\\n").join(" "));`], { env: { ...withClaude, COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
-  const dialogDraft = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "draft", about, "--json"], { env: withClaude, encoding: "utf8" }));
+  const dialogDraft = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "draft", about, "--json"], { env: withClaude, encoding: "utf8" }));
   assert.equal(readFileSync(join(home, "prompt-1"), "utf8"), readFileSync(join(home, "prompt-2"), "utf8"), "Claude is asked the same way");
   assert.deepEqual([consoleDraft.type, consoleDraft.priority], ["bug", 1]);
   assert.deepEqual([dialogDraft.type, dialogDraft.priority], [consoleDraft.type, consoleDraft.priority]);

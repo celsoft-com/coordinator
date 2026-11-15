@@ -5,17 +5,15 @@
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings } from "./hub-settings.js";
 import { hubLog } from "./hub-log.js";
-import { COORD_FILES, PACKAGE, RECEIVE } from "./shared.js";
-import { codeId, liveDir } from "./install-code.js";
+import { RUN_INSTALL, WITH_NODE } from "../shared/shared.js";
+import { live, liveRoot, liveVersion } from "./install-code.js";
 import { HUB } from "./issues.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const SSH = () => join(homedir(), ".ssh");
 const KEY = () => join(SSH(), "id_ed25519");
 const COORD_HOME = ".local/share/coordinator";
@@ -94,37 +92,6 @@ export function remove(name) {
   return { name, removed: true };
 }
 
-// coord's files as the hub's own copy holds them ([{ path, text }]): its whole Version.
-export const files = () => [...COORD_FILES.map((path) => ({ path, text: readFileSync(join(HERE, path), "utf8") })), { path: "package.json", text: PACKAGE }];
-
-// The hub's own Version's id: what a machine's `current` is compared with.
-const ownId = () => codeId(files());
-
-// A copy of coord ([{ path, text }]) installed in the coord home on this computer, whole or not at all
-// (install-code.js): { version, changed }. How the hub takes the mod's copy (`coord hub code`); its server sees a new
-// Version current and restarts on it at its next request.
-export function receive(sent) {
-  try {
-    return result(execFileSync("sh", ["-c", RECEIVE, "sh", COORD_HOME], { encoding: "utf8", input: JSON.stringify({ files: sent }), stdio: ["pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 }));
-  } catch (e) {
-    throw refused(e);
-  }
-}
-
-const result = (stdout) => {
-  const { id, changed } = JSON.parse(stdout.trim().split("\n").pop());
-  return { version: id, changed };
-};
-const refused = (e) => {
-  const said = String(e.stderr || e.message).trim();
-  return said.startsWith("Not installed:") ? new Refusal(said, 2) : new Error(said);
-};
-
-// The id of the Version current on a machine (nothing when it has none yet).
-const CURRENT = `l=$(readlink "$HOME/$1/current" 2>/dev/null) && basename "$l"; exit 0`;
-
-const on = (name, script, args, input) => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], input);
-
 // A plain sh script run on a machine, coord or not (the hub's own computer directly): its output. For what must work
 // before coord can run there, such as the setup check finding Node missing.
 export function shellOn(name, script, args = [], timeoutSeconds = 120) {
@@ -132,60 +99,105 @@ export function shellOn(name, script, args = [], timeoutSeconds = 120) {
   return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", script, "sh", ...args]);
 }
 
-// The same, never holding up the process that asks.
-const onAsync = (name, script, args, input) =>
-  new Promise((resolve, reject) => {
-    const child = execFile(HC, ["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
-      e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { stderr })) : resolve(stdout));
-    if (input !== undefined) child.stdin.end(input);
-  });
+// The hub's own coord, copied to a machine over the hub's SSH key (every machine under the hub has it): checked
+// there by the machine's own installer, and when it isn't the hub's Version, or isn't intact, `shared/` and `worker/`
+// rsynced into a staging folder there and installed by that copy's installer (install-code.js), whole or not at all.
+const SSH_OPTIONS = ["-o", "BatchMode=yes"];
+const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+const remote = (script, args = []) => ["sh", "-c", quote(script), "sh", ...args.map(quote)].join(" ");
+const targetOf = (name) => {
+  const target = list().find((m) => m.name === name)?.target;
+  if (!target) throw new Refusal(`${name} isn't one of the hub's machines.`, 2);
+  return target;
+};
+// The Version current on a machine, when its installer finds it intact: its name, else nothing.
+const CHECK = `${WITH_NODE}
+c="$HOME/$1/current"; [ -f "$c/worker/install-code.js" ] || exit 0
+node "$c/worker/install-code.js" --check "$c" 2>/dev/null; exit 0`;
+const STAGE = `mkdir -p "$HOME/$1" && mktemp -d "$HOME/$1/.staging-XXXXXX"`;
 
-// coord there made exactly the hub's: the hub's Version installed there when another is current (one compare, then
-// the whole copy at once). { version, changed }.
+const run_ = (program, args, timeoutSeconds) => execFileSync(program, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
+const runAsync = (program, args, timeoutSeconds) =>
+  new Promise((resolve, reject) =>
+    execFile(program, args, { encoding: "utf8", timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
+      e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { stderr })) : resolve(stdout)));
+
+// The steps of making a machine's coord the hub's, each run by `go` (sync or async): { version, changed }.
+function* steps(name) {
+  const target = targetOf(name);
+  const want = liveVersion();
+  if (((yield ["ssh", [...SSH_OPTIONS, target, remote(CHECK, [COORD_HOME])], 60]) ?? "").trim() === want) return { version: want, changed: false };
+  const staged = (yield ["ssh", [...SSH_OPTIONS, target, remote(STAGE, [COORD_HOME])], 60]).trim();
+  const root = liveRoot();
+  yield ["rsync", ["-a", "--delete", "-c", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, join(root, "shared"), join(root, "worker"), `${target}:${staged}/`], 300];
+  const out = yield ["ssh", [...SSH_OPTIONS, target, remote(RUN_INSTALL, [COORD_HOME, staged])], 120];
+  const { version, changed } = JSON.parse(out.trim().split("\n").pop());
+  return { version, changed };
+}
+const refused = (e) => {
+  const said = String(e.stderr || e.message).trim();
+  return said.includes("Not installed:") ? new Refusal(said.slice(said.indexOf("Not installed:")), 2) : new Error(said);
+};
+
+// coord there made exactly the hub's: { version, changed }.
 export function update(name) {
-  const id = ownId();
-  if (on(name, CURRENT, [COORD_HOME]).trim() === id) return { version: id, changed: false };
+  const it = steps(name);
+  let r = it.next();
   try {
-    return result(on(name, RECEIVE, [COORD_HOME], JSON.stringify({ files: files() })));
+    while (!r.done) r = it.next(run_(...r.value));
   } catch (e) {
     throw refused(e);
   }
+  return r.value;
 }
 
 // The same, never holding up the process that asks (the hub's server).
 async function updateAsync(name) {
-  const id = ownId();
-  if ((await onAsync(name, CURRENT, [COORD_HOME])).trim() === id) return { version: id, changed: false };
+  const it = steps(name);
+  let r = it.next();
   try {
-    return result(await onAsync(name, RECEIVE, [COORD_HOME], JSON.stringify({ files: files() })));
+    while (!r.done) r = it.next(await runAsync(...r.value));
   } catch (e) {
     throw refused(e);
   }
+  return r.value;
 }
 
 // coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first:
 // its output, or an error saying what went wrong, herdr-core's own message when it refused.
 // `input` is given on its stdin (how anything secret reaches a machine: never on a command line).
-// Machines whose coord this process has made the hub's, so it's checked once per process (a server restarts on
-// new code, so it checks again then).
-const current = new Set();
-function makeCurrent(name) {
-  if (current.has(name)) return;
-  update(name);
-  current.add(name);
-}
+// When this process last made each machine's coord the hub's: it checks again after 10 minutes, and at once when coord
+// there fails to start.
+const AGAIN_MS = 10 * 60 * 1000;
+const checked = new Map();
+const due = (name) => Date.now() - (checked.get(name) ?? 0) >= AGAIN_MS;
+// A coord there that couldn't start at all (no launcher, or code that doesn't load), as opposed to one that ran and
+// refused.
+const unstartable = (e) => e.status === 127 || e.code === 127 || /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export/.test(String(e.stderr ?? e.message));
+const COORD = 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"';
 
 export function coordOn(name, args, timeoutSeconds = 600, input) {
   if (isSelf(name)) {
     try {
-      return execFileSync(process.execPath, [join(liveDir(HERE), "coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
+      return execFileSync(process.execPath, [live("worker/coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
     } catch (e) {
       throw Object.assign(new Error(String(e.stderr || e.message).trim()), { code: e.status ?? 1 });
     }
   }
+  const once = () => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", COORD, "sh", COORD_HOME, ...args], input);
   try {
-    makeCurrent(name);
-    return run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], input);
+    if (due(name)) {
+      update(name);
+      checked.set(name, Date.now());
+    }
+    try {
+      return once();
+    } catch (e) {
+      if (!unstartable(e)) throw e;
+      update(name);
+      checked.set(name, Date.now());
+      return once();
+    }
   } catch (e) {
     // coord's own refusal, whole (a failed script's output is what says why); herdr-core's refusal is JSON.
     const said = String(e.stderr || e.stdout || e.message).trim();
@@ -193,26 +205,34 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
     try {
       message = JSON.parse(said).error?.message ?? message;
     } catch {}
-    throw Object.assign(new Error(message), { code: e.status ?? 1 });
+    throw Object.assign(new Error(message), { code: e.status ?? e.code ?? 1 });
   }
 }
 
 // coordOn without holding up the hub's server while the machine answers: its stdout.
 const making = new Map();
-const makeCurrentAsync = (name) => {
-  if (current.has(name)) return Promise.resolve();
-  if (!making.has(name)) making.set(name, updateAsync(name).then(() => current.add(name)).finally(() => making.delete(name)));
+const makeCurrentAsync = (name, force = false) => {
+  if (!force && !due(name)) return Promise.resolve();
+  if (!making.has(name)) making.set(name, updateAsync(name).then(() => checked.set(name, Date.now())).finally(() => making.delete(name)));
   return making.get(name);
 };
 
 export async function coordOnAsync(name, args, timeoutSeconds = 60) {
   await makeCurrentAsync(name);
-  return new Promise((resolve, reject) =>
-    execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
-      e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { code: e.code ?? 1 })) : resolve(stdout)));
+  const once = () =>
+    new Promise((resolve, reject) =>
+      execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", COORD, "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
+        e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { code: e.code ?? 1, stderr })) : resolve(stdout)));
+  try {
+    return await once();
+  } catch (e) {
+    if (!unstartable(e)) throw e;
+    await makeCurrentAsync(name, true);
+    return once();
+  }
 }
 
-// coord made current on every machine under the hub: { [name]: { changed } | { error } }.
+// coord made current on every machine under the hub: { [name]: { version, changed } | { error } }.
 export function updateAll() {
   const out = {};
   for (const m of list()) {

@@ -88,7 +88,7 @@ export function makeHub(home) {
 }
 
 // A repo put on the hub's list, as the user adds it in Repos.
-export const listRepo = (home, name) => node(home, `const { add } = await import(mod + "/repo-list.js"); add("org/${name}"); console.log("{}");`);
+export const listRepo = (home, name) => node(home, `const { add } = await import(mod + "/worker/repo-list.js"); add("org/${name}"); console.log("{}");`);
 
 // A repo in <home>/Development/repos/org/<name>, cloned from a bare origin whose main lands by `land`.
 export function makeRepo(home, name, land = "push") {
@@ -109,7 +109,7 @@ export function startSlot(home, repo, track) {
   sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${track} "${path}"`);
   // On a hub, started as the hub starts a slot: prepared on a machine (here, its own), recorded on its slot.
   if (existsSync(join(home, ".local/state/coordinator/hub")))
-    node(home, `const { writeSlot } = await import(mod + "/records.js"); const h = await import(mod + "/hub-settings.js");
+    node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const h = await import(mod + "/worker/hub-settings.js");
       if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
       writeSlot(${JSON.stringify(`${repo}@${track}`)}, { machine: h.hubSettings().self }); console.log("{}");`);
   return path;
@@ -118,7 +118,7 @@ export function startSlot(home, repo, track) {
 // coord as an agent or the mod runs it: { code, out, err }.
 export function coord(home, args, cwd, input) {
   try {
-    return { code: 0, out: execFileSync("node", [join(MOD, "hub-run.js"), ...args], { cwd: cwd ?? home, env: env(home), encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }), err: "" };
+    return { code: 0, out: execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { cwd: cwd ?? home, env: env(home), encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }), err: "" };
   } catch (e) {
     return { code: e.status, out: e.stdout ?? "", err: e.stderr ?? "" };
   }
@@ -153,7 +153,7 @@ export function fakeHubApi(fake) {
     if (!m) return real(url, init);
     const { args, input } = JSON.parse(init.body);
     // Run as the hub runs its commands (hub-run.js, any command), on that machine, unless the test answers.
-    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub-run.js"), ...args], { on: m[1] === "local" ? null : m[1], input });
+    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub/hub-run.js"), ...args], { on: m[1] === "local" ? null : m[1], input });
     return { ok: true, status: 200, json: async () => r };
   };
 }
@@ -228,10 +228,26 @@ esac
 
 // The hub's herdr-core and gh as stand-ins in this home's .test-bin (fake.bin, for a test's fake Herdr): terminals
 // kept in a file (<home>/.fake-hc.json, each call logged in <home>/hc.log), other machines as homes of their own.
+// An ssh that runs its command as the machine its host names, a home of its own (<home>/m/<host>), as the stand-in
+// hc's exec does; rsync runs over it unchanged.
+const FAKE_SSH = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
+const a = process.argv.slice(2);
+let i = 0;
+while (i < a.length && a[i].startsWith("-")) i += ["-o", "-l", "-p", "-i", "-e"].includes(a[i]) ? 2 : 1;
+const host = a[i].replace(/^.*@/, "").replace(/:.*$/, ""), cmd = a.slice(i + 1).join(" ");
+fs.appendFileSync(path.join(process.env.HOME, "ssh.log"), JSON.stringify([host, cmd.slice(0, 60)]) + "\\n");
+if (fs.existsSync(path.join(process.env.HOME, ".unreachable-" + host))) { console.error("ssh: connect to host " + host + " port 22: Connection refused"); process.exit(255); }
+const home = path.join(process.env.HOME, "m", host);
+fs.mkdirSync(home, { recursive: true });
+const r = spawnSync("/bin/sh", ["-c", cmd], { cwd: home, env: { ...process.env, HOME: home }, stdio: "inherit" });
+process.exit(r.status ?? 1);
+`;
+
 export function standIns(home) {
   const bin = join(home, ".test-bin");
   mkdirSync(bin, { recursive: true });
-  for (const [name, text] of [["hc", FAKE_HC], ["gh", fakeGh(home)]]) {
+  for (const [name, text] of [["hc", FAKE_HC], ["gh", fakeGh(home)], ["ssh", FAKE_SSH]]) {
     writeFileSync(join(bin, name), text);
     chmodSync(join(bin, name), 0o755);
   }
@@ -240,6 +256,13 @@ export function standIns(home) {
 
 // The terminals the stand-in herdr-core has (started by the hub, or put there by a test).
 export const fakeTerminals = (home) => (existsSync(join(home, ".fake-hc.json")) ? JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")).terminals ?? [] : []);
+// A machine under the hub, in its stand-in herdr-core, reached as u@<name> (the stand-in ssh's home <home>/m/<name>).
+export function putMachine(home, name) {
+  const file = join(home, ".fake-hc.json");
+  const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
+  if (!state.machines.some((m) => m.name === name)) state.machines.push({ name, target: `u@${name}` });
+  writeFileSync(file, JSON.stringify(state));
+}
 export function putTerminal(home, t) {
   const file = join(home, ".fake-hc.json");
   const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
@@ -249,10 +272,10 @@ export function putTerminal(home, t) {
 
 
 // A slot's record as the hub's State keeps it (read through its log, as the hub does).
-export const slotRecord = (home, slot) => node(home, `const { readSlot } = await import(mod + "/records.js"); console.log(JSON.stringify(readSlot(${JSON.stringify(slot)})));`);
+export const slotRecord = (home, slot) => node(home, `const { readSlot } = await import(mod + "/worker/records.js"); console.log(JSON.stringify(readSlot(${JSON.stringify(slot)})));`);
 
 // Some of the hub's settings changed, as the hub changes them (an Event on its log).
-export const setHub = (home, change) => node(home, `const { setHubSettings } = await import(mod + "/hub-settings.js"); console.log(JSON.stringify(setHubSettings(${JSON.stringify(change)})));`);
+export const setHub = (home, change) => node(home, `const { setHubSettings } = await import(mod + "/worker/hub-settings.js"); console.log(JSON.stringify(setHubSettings(${JSON.stringify(change)})));`);
 
 // One of the user's profiles kept on the hub as given (an Event on its log, unchecked, so a broken one can be kept).
-export const keepProfile = (home, name, profile) => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "profile.saved", name: ${JSON.stringify(name)}, profile: ${JSON.stringify(profile)} }); console.log("{}");`);
+export const keepProfile = (home, name, profile) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "profile.saved", name: ${JSON.stringify(name)}, profile: ${JSON.stringify(profile)} }); console.log("{}");`);

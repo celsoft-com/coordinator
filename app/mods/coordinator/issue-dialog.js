@@ -3,13 +3,13 @@
 // and Reopen reopens it.
 
 import { hubState, follow } from "./hub-state.js";
-import { issueOf } from "./derive.js";
+import { issueOf } from "./shared/derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
-import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared.js";
+import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared/shared.js";
 import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";

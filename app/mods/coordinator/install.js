@@ -3,8 +3,8 @@
 
 import { machineLabel, machineKey } from "./machine.js";
 import { settings, hubOf } from "./store.js";
-import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared.js";
-import { coordFiles, installCoord, connectApi, startServer, coordThere } from "./bootstrap.js";
+import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared/shared.js";
+import { installCoord, connectApi, startServer, coordThere } from "./bootstrap.js";
 
 export { SHIM };
 
@@ -42,18 +42,10 @@ async function callApi(machine, args, timeout, input, again = true, started = fa
   return res.json();
 }
 
-// The hub's coord made this mod's copy: sent through its API (installed whole as a Version, its server restarting on
-// it); put there through Herdr instead (bootstrap.js) whenever that fails, however it fails (no hub serving yet, one
-// too old to take it, or coord there unable to start), but never when the hub refused the copy itself.
+// The hub's coord made this mod's copy, through Herdr (bootstrap.js), unless the hub's is newer; a new copy installed,
+// the hub's server is brought up on it at once (coord's status there stops one running older code).
 async function bringCode(machine) {
-  if (apiOf(machine)) {
-    const all = await coordFiles();
-    const r = await callApi(machine, ["hub", "code"], 120000, JSON.stringify({ files: all.map(([path, text]) => ({ path, text })) }))
-      .catch((e) => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
-    if (r.code === 0) return;
-    if (/^Not installed:/.test(r.stderr.trim())) throw new Error(`the hub refused this mod's copy of coord: ${r.stderr.trim()}`);
-  }
-  await installCoord(machine);
+  if ((await installCoord(machine)).changed) await coordThere(machine, ["status"], 60000);
 }
 
 // The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { MOD } from "./helpers.js";
 
-const t = await import(join(MOD, "throttle.js"));
+const t = await import(join(MOD, "worker/throttle.js"));
 const GB = 1024 ** 3;
 const at = (available, swap = 0) => ({ total: 16 * GB, available: available * GB, swap: swap * GB });
 
@@ -132,7 +132,7 @@ test("switched off while it's acting, it stops at once: level ok, nothing asked,
 });
 
 test("a hub's server counts only its own machine's terminals, never those of machines its herdr-core reaches", async () => {
-  const { ownTerminal } = await import(join(MOD, "server.js"));
+  const { ownTerminal } = await import(join(MOD, "hub/server.js"));
   assert.equal(ownTerminal({ address: "t7" }), true);
   assert.equal(ownTerminal({ address: "seans-mac-mini/t2" }), false);
 });
@@ -148,8 +148,8 @@ test("coord stats on a machine gives its memory, and for the Machines panel its 
 test("the Machines panel's readings come from the hub, as its throttle last read each machine: memory, swap, disk and load, or why not", async (t) => {
   const { hubHome, node } = await import("./helpers.js");
   const home = hubHome(t);
-  const r = node(home, `const { machineStats } = await import(mod + "/server.js");
-    const { stats } = await import(mod + "/throttle.js");
+  const r = node(home, `const { machineStats } = await import(mod + "/hub/server.js");
+    const { stats } = await import(mod + "/worker/throttle.js");
     const mine = stats([]);
     console.log(JSON.stringify(machineStats(["hub", "far", "new"], { hub: mine }, { far: "ssh: connect to host far: refused" })));`);
   assert.ok(r.hub.reading.memory.total > 0 && r.hub.reading.disk.total > 0 && r.hub.reading.load.cores > 0, "memory, disk and load");
@@ -157,6 +157,6 @@ test("the Machines panel's readings come from the hub, as its throttle last read
   assert.deepEqual(r.far, { error: "ssh: connect to host far: refused" });
   assert.deepEqual(r.new, { error: "not read yet" });
   // Through the hub's API, a quick request its server answers itself.
-  const { quick } = await import(join(MOD, "api.js"));
+  const { quick } = await import(join(MOD, "hub/api.js"));
   assert.ok(quick(["machine", "stats"]) && !quick(["machine", "tied", "box"]));
 });

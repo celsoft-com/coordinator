@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, openOverlay, props, notify } from "herdr";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf } from "./derive.js";
+import { slotRecordOf } from "./shared/derive.js";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { slotState, placeOf } from "./slots.js";
