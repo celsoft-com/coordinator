@@ -259,7 +259,7 @@ export const OFF_BUS = {
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
-  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the mod's Close",
+  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move",
   "landings watch": "the hub's server", "fingerprint check": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
@@ -293,6 +293,19 @@ export const USER_TYPES = {
     required: ["slug"],
     input: (b) => b.task,
     args: (b) => ["issue", "start", b.slug, ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],
+  },
+  close_slot: {
+    about: "Closes a slot, only when the user says so: its space's terminals ended (its agent's too), its worktree removed, its branch kept, the slot on no machine. A worktree holding uncommitted files (dirty), commits on no remote (unpushed) or commits not landed (unlanded) is refused, naming each count: tell the user what would be lost, and only on their yes send again with those counts. Closing its issue is close.",
+    body: { slot: str("repo@track"), dirty: int("uncommitted files the user agreed to lose (optional)"), unpushed: int("unpushed commits the user agreed to lose (optional)"), unlanded: int("unlanded commits the user agreed to leave on its branch (optional)") },
+    required: ["slot"],
+    args: (b) => ["slot", "close", b.slot, "--shown", JSON.stringify({ dirty: b.dirty ?? 0, unpushed: b.unpushed ?? 0, unlanded: b.unlanded ?? 0 })],
+  },
+  move_slot: {
+    about: "Moves a slot to another machine, only when the user says so: its agent ended, its branch pushed so its commits go with it, its worktree made on the machine from that branch and removed from the old one, and a fresh agent started there opening with the task (its Claude conversation can't follow it, so the task says what to carry over: the issue's comments, a message). Uncommitted files are refused, naming how many: have its agent commit them, or, only on the user's yes, send again with dirty to lose them.",
+    body: { slot: str("repo@track"), to: str("the machine to move it to"), task: str("what its new agent carries on with (optional)"), dirty: int("uncommitted files the user agreed to lose (optional)") },
+    required: ["slot", "to"],
+    input: (b) => b.task,
+    args: (b) => ["slot", "move", b.slot, "--to", b.to, ...(b.dirty ? ["--shown", JSON.stringify({ dirty: b.dirty })] : []), ...(b.task ? ["--task"] : [])],
   },
   approve: {
     about: "The user's approval of a plan on an issue: its slots are told to build it.",
@@ -388,6 +401,8 @@ export const USER_SHORT = {
   leash: "set an issue's leash: gated or free",
   draft: "draft an issue from what it's about",
   start: "start an issue's slots, each agent opening with the task",
+  close_slot: "close a slot (agent, space, worktree), only when the user says so",
+  move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
   follower: "bring a repo onto an issue, or answer a lead's ask (yes or no)",
   docs: "an issue's documents, or one's files",

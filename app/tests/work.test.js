@@ -395,7 +395,7 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   writeFileSync(file, JSON.stringify(kept));
   // A file more than the user was shown: refused, nothing removed.
   writeFileSync(join(path, "more.txt"), "y");
-  await assert.rejects(slots.removeSlot("demo@t8", "m", state), /changed since you looked/);
+  await assert.rejects(slots.removeSlot("demo@t8", "m", state), /holds more than you were shown/);
   assert.ok(existsSync(path));
   // As the Close Prompt closes it, with what it showed.
   const shown = await slots.slotState("demo@t8", "m");
@@ -408,6 +408,110 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   assert.deepEqual(fake.runs, []);
   assert.equal(slotRecord(home, "demo@t8").machine, null, "closed: on no machine, so not started again until it's started or messaged");
   assert.equal(JSON.parse(hubRun(home, "issue", "t8", "--json")).slots[0].status, "not started");
+});
+
+// One of the console's bus types, as the hub's /mcp runs it: { code, stdout, stderr, seen } with the commands it ran.
+const asConsole = (home, type, body) =>
+  node(home, `const { handleUser } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
+    const seen = [];
+    const out = await handleUser(${JSON.stringify(type)}, ${JSON.stringify(body)}, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
+    console.log(JSON.stringify({ ...out, seen }));`);
+
+test("the console closes a slot on the user's word: refused naming what its worktree holds, closed once sent with those counts, a clean one at once", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
+  const path = join(home, ".herdr/worktrees/demo/t8");
+  execFileSync("sh", ["-c", "git commit -q --allow-empty -m local && echo x > new.txt"], { cwd: path, env: env(home) });
+  const refused = asConsole(home, "close_slot", { slot: "demo@t8" });
+  assert.equal(refused.code, 3);
+  assert.match(refused.stderr, /1 dirty, 1 unpushed, 1 unlanded/);
+  assert.ok(existsSync(path), "nothing removed");
+  assert.equal(fakeTerminals(home).length, 1, "nothing ended");
+  const closed = asConsole(home, "close_slot", { slot: "demo@t8", dirty: 1, unpushed: 1, unlanded: 1 });
+  assert.equal(closed.code, 0, closed.stderr);
+  assert.deepEqual(fakeTerminals(home), [], "its agent and space ended");
+  assert.ok(!existsSync(path), "its worktree removed");
+  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t8"], { encoding: "utf8" }), /t8/, "its branch kept");
+  assert.equal(slotRecord(home, "demo@t8").machine, null);
+  // A clean one closes at once.
+  hubRun(home, "issue", "new", "t9", "Clean", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t9", repos: ["demo"] }, { on: "m" });
+  const clean = asConsole(home, "close_slot", { slot: "demo@t9" });
+  assert.equal(clean.code, 0, clean.stderr);
+  assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t9")));
+  assert.deepEqual(fakeTerminals(home), []);
+});
+
+test("the console moves a slot on the user's word: ended on its machine, its branch pushed, its worktree made on the other from it, a fresh agent there opening with the task", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t3", "Move it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "m" });
+  const path = join(home, ".herdr/worktrees/demo/t3");
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on m"], { cwd: path, env: env(home) });
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: path, encoding: "utf8" }).trim();
+  // Its agent running, as it is while the user moves it.
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals[0].status = "working";
+  writeFileSync(file, JSON.stringify(kept));
+  // An uncommitted file: refused before anything ends.
+  writeFileSync(join(path, "scratch.txt"), "x");
+  const refused = asConsole(home, "move_slot", { slot: "demo@t3", to: "mini" });
+  assert.equal(refused.code, 3);
+  assert.match(refused.stderr, /1 uncommitted files, and moving loses them/);
+  assert.equal(fakeTerminals(home).length, 1, "its agent still runs");
+  // To its own machine, or one that doesn't run agents: refused.
+  assert.match(asConsole(home, "move_slot", { slot: "demo@t3", to: "m", dirty: 1 }).stderr, /is on m already/);
+  assert.match(asConsole(home, "move_slot", { slot: "demo@t3", to: "elsewhere", dirty: 1 }).stderr, /elsewhere doesn't run agents/);
+  const task = "Carry on: read the issue's comments.";
+  const moved = asConsole(home, "move_slot", { slot: "demo@t3", to: "mini", task, dirty: 1 });
+  assert.equal(moved.code, 0, moved.stderr);
+  assert.match(moved.stdout, /moved from m to mini: demo: started on mini/);
+  assert.ok(!moved.seen.flat().some((a) => a.includes("Carry on")), "the task never on a command line");
+  const mini = join(home, "m/mini");
+  const there = join(mini, ".herdr/worktrees/demo/t3");
+  const [term] = fakeTerminals(home);
+  assert.equal(fakeTerminals(home).length, 1, "its agent on m ended");
+  assert.match(term.address, /^mini\//);
+  assert.equal(term.cwd, there);
+  assert.ok(!existsSync(path), "its worktree on m removed");
+  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t3"], { encoding: "utf8" }), /t3/, "its branch kept on m");
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: there, encoding: "utf8" }).trim(), head, "its commit went with it");
+  const launch = JSON.parse(readFileSync(join(mini, ".local/state/coordinator/launch/demo/t3/launch.json"), "utf8"));
+  assert.equal(launch.first, `Your first task, from the user:\n\nMoved from m to mini.\n\n${task}`);
+  assert.ok(!term.argv.includes("--resume"), "a fresh agent: its conversation stayed on m");
+  assert.equal(slotRecord(home, "demo@t3").machine, "mini");
+});
+
+test("a move to a machine whose branch has diverged from origin's is refused there, and the slot stays on its machine with its worktree", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t4", "Move it", "--repos", "demo");
+  // Its branch on mini has a commit of its own, from a stint there.
+  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "mini" });
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on mini"], { cwd: join(home, "m/mini/.herdr/worktrees/demo/t4"), env: env(home) });
+  hubRun(home, "slot", "close", "demo@t4", "--shown", JSON.stringify({ dirty: 9, unpushed: 9, unlanded: 9 }));
+  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "m" });
+  const path = join(home, ".herdr/worktrees/demo/t4");
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on m"], { cwd: path, env: env(home) });
+  const r = asConsole(home, "move_slot", { slot: "demo@t4", to: "mini" });
+  assert.equal(r.code, 3);
+  assert.match(r.stderr, /t4 here has diverged from origin's t4/);
+  assert.ok(existsSync(path), "its worktree stays on m");
+  assert.equal(slotRecord(home, "demo@t4").machine, "m");
+  assert.ok(!existsSync(join(home, "m/mini/.herdr/worktrees/demo/t4")));
+});
+
+test("closing and moving a slot are the user's alone: an agent's bus has neither, and the hub refuses either run as a slot", (t) => {
+  const home = workHub(t);
+  const r = node(home, `const { handle } = await import(mod + "/hub/bus.js"); const { runHere } = await import(mod + "/worker/coord.js");
+    const ran = [];
+    const bus = await Promise.all(["close_slot", "move_slot"].map((type) => handle("demo@t1", type, { slot: "demo@t2", to: "m" }, (args) => (ran.push(args), { code: 0 }))));
+    const hub = await Promise.all([["slot", "close", "demo@t2"], ["slot", "move", "demo@t2", "--to", "m"]].map((args) => runHere(args, { as: "demo@t1", methods: {} })));
+    console.log(JSON.stringify({ bus, hub, ran }));`);
+  assert.deepEqual(r.ran, []);
+  for (const b of r.bus) assert.match(b.stderr, /There's no type/);
+  assert.deepEqual(r.hub.map((h) => [h.code, h.stderr.trim()]), [[2, "Only the user closes a slot."], [2, "Only the user moves a slot."]]);
 });
 
 // The hub's State, as the mod's copy would have it.

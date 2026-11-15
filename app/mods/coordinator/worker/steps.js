@@ -162,16 +162,26 @@ export const here = {
   // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
   addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),
   // The slot's worktree for `repo` (org/repo) on `track`, where Herdr's worktree mod puts it, made when it isn't
-  // there: a branch that exists is checked out, a new one starts from origin's default branch (fetched now), else
-  // HEAD. { folder }, or { missing } when the repo isn't cloned in the development folder here.
-  worktree({ repo, track, development }) {
+  // there, origin fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
+  // origin's branch, else a new one from origin's default branch, else HEAD. `follow`: origin's branch is the
+  // slot's (a move), so a branch here that has diverged from it is refused. { folder }, or { missing } when the repo
+  // isn't cloned in the development folder here.
+  worktree({ repo, track, development, follow = false }) {
     const checkout = join(expand(development), "repos", repo);
     const folder = worktree({ repo: repo.split("/").pop(), track });
     if (existsSync(folder)) return { folder };
     if (!existsSync(join(checkout, ".git"))) return { missing: true };
-    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${track}`) !== null) git(checkout, "worktree", "add", "-q", folder, track);
+    tryGit(checkout, "fetch", "-q", "origin");
+    const theirs = tryGit(checkout, "rev-parse", "-q", "--verify", `refs/remotes/origin/${track}`);
+    const ancestor = (a, b) => tryGit(checkout, "merge-base", "--is-ancestor", a, b) !== null;
+    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${track}`) !== null) {
+      if (theirs && !ancestor(theirs, track)) {
+        if (ancestor(track, theirs)) git(checkout, "branch", "-f", track, theirs);
+        else if (follow) throw new Refusal(`${track} here has diverged from origin's ${track}: reconcile them here first.`, 3);
+      }
+      git(checkout, "worktree", "add", "-q", folder, track);
+    } else if (theirs) git(checkout, "worktree", "add", "-q", "--no-track", "-b", track, folder, theirs);
     else {
-      tryGit(checkout, "fetch", "-q", "origin");
       const base = tryGit(checkout, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") ?? "HEAD";
       git(checkout, "worktree", "add", "-q", "--no-track", "-b", track, folder, base);
     }

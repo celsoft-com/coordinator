@@ -73,12 +73,12 @@ const fullOf = (repo) => {
 };
 
 // The slot's worktree on `on`, made when it isn't there; its repo cloned there first when it isn't yet. Its folder.
-function worktree(full, track, on) {
+function worktree(full, track, on, follow = false) {
   const steps = stepsOn(on);
-  let w = steps.worktree({ repo: full, track, development: devFolder() });
+  let w = steps.worktree({ repo: full, track, development: devFolder(), follow });
   if (w.missing) {
     coordOn(on, ["github", "clone", full, "--dev", devFolder(), "--json"], 300);
-    w = steps.worktree({ repo: full, track, development: devFolder() });
+    w = steps.worktree({ repo: full, track, development: devFolder(), follow });
   }
   return w.folder;
 }
@@ -296,19 +296,55 @@ export function lose(slot, on = null) {
 }
 
 const COUNTS = ["dirty", "unpushed", "unlanded"];
+const holds = (state) => COUNTS.map((k) => `${state[k] ?? 0} ${k}`).join(", ");
 
 // The slot closed: its space's terminals ended, its agent's included, then its worktree removed (forced over what the
 // user was shown), its branch kept. Refused when the worktree now holds more than `shown` said.
 export function close(slot, shown, on = null) {
   const state = lose(slot, on);
   if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
-    throw new Refusal(`${slot}'s worktree changed since you looked: it holds ${COUNTS.map((k) => `${state[k]} ${k}`).join(", ")} now. Look again before closing it.`, 3);
+    throw new Refusal(`${slot}'s worktree holds more than you were shown: ${holds(state)}, and closing loses what isn't pushed. Look again before closing it.`, 3);
   const ended = closeSpace(slot, state.machine);
   if (!state.gone) stepsOn(state.machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
   readWorktrees(state.machine);
   // Closed: on no machine, so it's not started again (its branch kept) until it's started or messaged.
   writeSlot(slot, { machine: null });
   return { slot, machine: state.machine, ended, removed: !state.gone };
+}
+
+// The slot moved to machine `to`: its space's terminals ended on its machine, its branch pushed so its commits go
+// with it, its worktree made on `to` from origin's branch, the old one removed (its branch kept there), and a fresh
+// agent started on `to` opening with the task (its Claude conversation stays behind). Refused before anything ends
+// when the worktree holds more uncommitted files than `shown.dirty`; a push or worktree that fails leaves the slot on
+// its machine with its worktree, its agent ended, for Resume. Says what happened.
+export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
+  const s = parseSlot(slot);
+  if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
+  const from = readSlot(slot)?.machine;
+  if (!from) throw new Refusal(`${slot} isn't on any machine: start it on ${to} with start instead.`, 2);
+  if (from === to) throw new Refusal(`${slot} is on ${to} already.`, 2);
+  if (!agentMachines().includes(to)) throw new Refusal(`${to} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
+  const full = fullOf(s.repo);
+  const uncommitted = (state) => {
+    if (!state.gone && (state.dirty ?? 0) > (shown.dirty ?? 0))
+      throw new Refusal(`${slot}'s worktree on ${from} has ${state.dirty} uncommitted files, and moving loses them: have its agent commit them, or send again with dirty ${state.dirty} once the user agrees to lose them.`, 3);
+  };
+  uncommitted(lose(slot));
+  ready(to);
+  closeSpace(slot, from);
+  // Read again with its agent ended, which may have changed it since.
+  const state = lose(slot);
+  uncommitted(state);
+  if (!state.gone) {
+    stepsOn(from).push({ name: slot });
+    worktree(full, s.track, to, true);
+    stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
+    readWorktrees(from);
+  }
+  // On no machine, so its start on `to` is a fresh agent's, not its old conversation carried on.
+  writeSlot(slot, { machine: null });
+  const said = await startIssue(s.track, { on: to, repos: [s.repo], task: [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n"), kept, admit });
+  return `moved from ${from} to ${to}: ${said}`;
 }
 
 // Worktrees ---------------------------------------------------------------------------------------------------------

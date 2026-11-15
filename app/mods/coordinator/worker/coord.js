@@ -880,13 +880,15 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
-} else if (command === "slot" && ["resume", "lose", "close", "wake"].includes(args[0])) {
-  // On the hub: a slot's agent resumed on its machine; what closing it would lose; or the slot closed (its space's
-  // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON).
+} else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
+  // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed (its space's
+  // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON);
+  // or moved to machine --to, its new agent's task on stdin (--task). Closing and moving are the user's alone.
   const work = await import("../hub/work.js");
   const f = flags(args.slice(1));
   const slot = f.rest[0];
   if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@track>`, 2);
+  if (["close", "move"].includes(args[0]) && io().as()) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
     // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be.
@@ -903,6 +905,11 @@ else if (command === "send") {
     }
     else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
     else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
+    else if (args[0] === "move") {
+      if (!f.to) fail(`coord slot move <repo@track> --to <machine>`, 2);
+      const said = await work.move(slot, f.to, { shown: f.shown ? JSON.parse(f.shown) : {}, task: f.task ? io().input().trim() : "", kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
+      print(JSON.stringify({ said }));
+    }
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
