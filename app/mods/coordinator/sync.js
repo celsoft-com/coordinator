@@ -1,6 +1,6 @@
 // Mod sync, for developing these mods on another machine: each tick reads every mod's version there and here
-// (`shared/version.json`, the one version the whole mod has, as the hub and machines read it), and rsyncs a mod over
-// SSH only when they differ. Nothing else is compared or written.
+// (`shared/version.json`, the one version the whole mod has, as the hub and machines read it), and mirrors a mod over
+// SSH with rsync only when they differ (what the repo no longer has deleted). Nothing else is compared or written.
 
 import { exec, hc, appHome, shared, setShared } from "herdr";
 
@@ -15,9 +15,10 @@ export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() -
 const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
 for d in */; do [ -d "$d" ] || continue; printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
 const versions = (out) => Object.fromEntries(out.split("\n").filter(Boolean).map((l) => l.split("\t")));
-// Folder times are left alone (-O): Herdr writes into a mod as it loads it, and putting the folder's time back would
-// count as a change and make Herdr load the mod again.
-const RSYNC = ["-a", "-O", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
+// Herdr writes jsconfig.json and its typings into each mod as it loads it: those are the app's, never synced or
+// deleted. Folder times are left alone (-O): putting a folder's time back would count as a change and make Herdr load
+// the mod again.
+const RSYNC = ["-a", "-O", "-c", "--delete", "--exclude=/jsconfig.json", "--exclude=/*.d.ts", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
 
 // { from: "machine:folder", at, error, mods: { name: changedAt | null } } as last synced.
 export const syncStatus = () => shared(STATUS) ?? null;
@@ -35,7 +36,7 @@ async function targetOf(machine) {
 async function pull(args) {
   const r = await exec("rsync", [...RSYNC, ...args], { timeout: 120000 });
   if (r.code !== 0) throw new Error(`rsync: ${r.stderr.trim() || `exit ${r.code}`}`);
-  // A file sent or made is a change; a line starting "." is only a time or mode put back.
+  // A file sent, made or deleted (`*deleting`) is a change; a line starting "." is only a time or mode put back.
   return r.stdout.split("\n").some((l) => /^[<>ch*]/.test(l.trim()));
 }
 

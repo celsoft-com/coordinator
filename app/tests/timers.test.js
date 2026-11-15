@@ -55,7 +55,7 @@ test("Coordinator's settings are reloaded only when settings.json changes, not f
     if ((args ?? []).join(" ").includes("hub settings")) probes++;
     return { code: 9, stdout: "", stderr: "" };
   };
-  fake.watching = [[`${home}/coordinator/sync-files.json`], [`${home}/coordinator/hub-state.json`], [`${home}/coordinator/settings.json`]];
+  fake.watching = [[`${home}/coordinator/other.json`], [`${home}/coordinator/notes.json`], [`${home}/coordinator/settings.json`]];
   let loads = 0;
   try {
     const cx = fakeCx();

@@ -44,11 +44,11 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Keeping current
 
-coord's code is three folders by who needs it (`shared/`, `worker/`, `hub/`) with one version number (`shared/version.json`). The mod copies them to the hub through Herdr when the hub's version is older, missing or not intact, and never touches a newer one; the hub rsyncs `shared/` and `worker/` straight into a machine's coord folder when that machine's version isn't the hub's, sending only what differs. A copy on the hub is staged and installed by its own installer, whole or not at all, into `versions/<version>/` with `current` switched by one rename. The hub's server runs under a plain sh loop that restarts it and rolls back from a version that can't stay up.
+The whole mod has one version (`shared/version.json`): its own files and coord's three folders, by who needs them (`shared/`, `worker/`, `hub/`), each hashed there. It's raised with every change, so a version check is all any copy needs. The mod copies coord's folders to the hub through Herdr when the hub's version is older, missing or not intact, and never touches a newer one; the hub rsyncs `shared/` and `worker/` straight into a machine's coord folder when that machine's version isn't the hub's, sending only what differs and deleting what it doesn't have. A copy on the hub is staged and installed by its own installer, whole or not at all, into `versions/<version>/` with `current` switched by one rename. The hub's server runs under a plain sh loop that restarts it and rolls back from a version that can't stay up. For development, Mod sync mirrors a mod from the repo into the user's app the same way, only when its version differs, never touching a layout (the user's own, which Herdr writes).
 
-## Open
+## What the mod shows
 
-1. What the mod shows, and how the hub tells it of changes.
+The mod draws only the hub's State. It holds one copy of it in memory, shared by every view: loaded from the hub's API once, then kept current from `/events` (one request at a time, answered when the hub has an Event), applied with the hub's own reducer. Nothing in the mod polls: views redraw when an Event changes State or the user acts. An action is a request to the hub, and its result comes back as Events. Off the hub's State the mod reads only Herdr's own live data (which space is focused, the spaces that aren't slots) and this computer's settings file when it changes.
 
 ## Building it
 

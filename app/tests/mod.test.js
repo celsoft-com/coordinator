@@ -167,7 +167,7 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   assert.equal(out.trim(), "ran hi");
 });
 
-test("Mod sync reads each mod's version there and here, and rsyncs a mod only when they differ; nothing else is written, a layout never", async (t) => {
+test("Mod sync reads each mod's version there and here, and mirrors a mod only when they differ; nothing else is written, a layout never", async (t) => {
   const { Syncer, syncStatus, SYNCING } = await import(join(MOD, "sync.js"));
   // This computer (its rsync and the stand-in ssh), and the dev machine it reaches as u@dev: a home of its own.
   const home = scratch(t);
@@ -195,6 +195,7 @@ test("Mod sync reads each mod's version there and here, and rsyncs a mod only wh
   // The same version both sides: no rsync and nothing shared written, whatever else is in the mod here, and the same
   // for a copy that just started (the app loading).
   writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
+  writeFileSync(join(app, "mods/one/gpui-kit.d.ts"), "");
   const syncing = fake.shared[SYNCING];
   const status = syncStatus();
   const ran = rsyncs();
@@ -203,12 +204,15 @@ test("Mod sync reads each mod's version there and here, and rsyncs a mod only wh
   assert.equal(rsyncs(), ran, "no rsync");
   assert.equal(fake.shared[SYNCING], syncing, "nothing shared written, so no view redraws");
   assert.equal(syncStatus(), status);
-  // A new version there: pulled; Herdr's own file in the mod left alone.
+  // A new version there, with a file gone from the repo: mirrored, the gone file deleted here; Herdr's own files in the
+  // mod left alone.
   put("app/mods/one/main.js", "export default 2;");
   put("app/mods/one/shared/version.json", '{ "version": 2 }');
+  writeFileSync(join(app, "mods/one/old.js"), "gone from the repo");
   await new Syncer().tick(source);
   assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 2;");
-  assert.ok(existsSync(join(app, "mods/one/jsconfig.json")));
+  assert.ok(!existsSync(join(app, "mods/one/old.js")), "what the repo no longer has is deleted");
+  assert.ok(existsSync(join(app, "mods/one/jsconfig.json")) && existsSync(join(app, "mods/one/gpui-kit.d.ts")), "Herdr's own files kept");
   assert.equal(rsyncs(), ran + 1);
   // A folder with no mods is refused; one that isn't there, or a machine reached through a command, says so.
   put("empty/.keep", "");
@@ -549,6 +553,27 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   gone = false;
   assert.equal(hs.hubState().seen["x@fix"], "4", "Events gone from the log: State loaded again");
   assert.ok(changes >= 4);
+});
+
+test("the mod's copy of State is kept in memory only: a fresh copy reads nothing on this computer and writes nothing there", async (t) => {
+  // A module of its own, so it starts as a fresh copy does.
+  const hs = await import(`${join(MOD, "hub-state.js")}?memory-only`);
+  fake.appHome = scratch(t);
+  fake.shared["coordinator.settings"] = { hubs: [{ machine: "mini", online: true }] };
+  mkdirSync(join(fake.appHome, "coordinator"));
+  writeFileSync(join(fake.appHome, "coordinator/hub-state.json"), JSON.stringify({ key: "mini", seq: 1, state: { seq: 1, seen: { old: "1" } } }));
+  let down = true;
+  const get = async (_m, path) => {
+    if (down) throw new Error("out of reach");
+    return path === "/state" ? { seq: 1, state: { seq: 1, seen: { "api@fix": "2" } } } : { events: [] };
+  };
+  await hs.followHub(() => {}, { get });
+  assert.equal(hs.hubState(), null, "nothing from a file: no State until the hub answers");
+  down = false;
+  await hs.followHub(() => {}, { get });
+  assert.deepEqual(hs.hubState().seen, { "api@fix": "2" });
+  assert.deepEqual(readdirSync(join(fake.appHome, "coordinator")), ["hub-state.json"], "nothing written");
+  assert.match(readFileSync(join(fake.appHome, "coordinator/hub-state.json"), "utf8"), /"old"/, "the old file left as it was");
 });
 
 test("the console: opened on this computer in a space of its own, its Claude with no tools but the bus as the user, the token in a private file and never an argument; focused when it runs, carried on when it doesn't", async (t) => {
