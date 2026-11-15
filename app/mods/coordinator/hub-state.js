@@ -1,7 +1,8 @@
 // The mod's own copy of the hub's State: loaded once (from this computer's last copy at once, then the hub's), then
 // kept current from the hub's Events, applied with the hub's own reducer (state.js), so it never drifts. Views draw
 // from it and never ask the hub; when the hub can't answer, it keeps what it has, marked behind, and catches up
-// when the hub answers again. Each copy of the mod (the panel, each view) keeps its own.
+// when the hub answers again. Every copy of the mod (the panel, each view and dialog) runs from the same loaded
+// module, so they share this one copy and its one request to the hub.
 
 import { appHome, readTextFile } from "herdr";
 import * as fs from "fs/promises";

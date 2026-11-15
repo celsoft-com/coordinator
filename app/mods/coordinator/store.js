@@ -86,8 +86,7 @@ export async function load() {
 // with it (when the app loads and whenever the file changes; Settings, Hub probes again as it opens); `changed` after
 // each.
 export function followSettings(cx, changed = () => {}) {
-  const again = async (why) => {
-    console.log(`coordinator: settings read (${why})`);
+  const again = async () => {
     await load().catch((e) => console.log(`settings: ${e?.message ?? e}`));
     applyPanels();
     changed(cx);
@@ -95,11 +94,11 @@ export function followSettings(cx, changed = () => {}) {
   // Only settings.json counts: Mod sync and the State cache write beside it, and reloading for those (probing every
   // machine, keeping the hub working) made a loop.
   cx.spawn(async () => {
-    await again("start");
+    await again();
     for (;;) {
       const changed = await watchFolder(folder()).catch(() => null);
       if (!changed) return;
-      if (changed.some((p) => String(p).endsWith("/settings.json"))) await again("settings.json changed");
+      if (changed.some((p) => String(p).endsWith("/settings.json"))) await again();
     }
   });
 }

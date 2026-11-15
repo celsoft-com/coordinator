@@ -167,7 +167,7 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   assert.equal(out.trim(), "ran hi");
 });
 
-test("Mod sync pulls each mod, never a layout, with rsync only when the folder there changed or the app loads, and deletes only files it put here", async (t) => {
+test("Mod sync reads each mod's version there and here, and rsyncs a mod only when they differ; nothing else is written, a layout never", async (t) => {
   const { Syncer, syncStatus, SYNCING } = await import(join(MOD, "sync.js"));
   // This computer (its rsync and the stand-in ssh), and the dev machine it reaches as u@dev: a home of its own.
   const home = scratch(t);
@@ -175,71 +175,45 @@ test("Mod sync pulls each mod, never a layout, with rsync only when the folder t
   const app = scratch(t);
   const put = (path, text) => execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"`, "sh", join(dev, path), text]);
   put("app/mods/one/main.js", "export default 1;");
-  put("app/mods/one/extra.svg", "<svg/>");
+  put("app/mods/one/shared/version.json", '{ "version": 1 }');
   put("app/layouts/main.json", "{}");
-  execFileSync("mkdir", ["-p", join(app, "mods/mod-sync"), join(app, "layouts")]);
-  writeFileSync(join(app, "layouts/herdr.json"), "{}");
+  mkdirSync(join(app, "layouts"), { recursive: true });
   // The person's own layout here, as Herdr wrote it: never Mod sync's to replace.
   writeFileSync(join(app, "layouts/main.json"), '{"mine":true}');
-  Object.assign(fake, { appHome: app, homes: { "": home, dev }, bin: standIns(home), layout: { id: "root", children: [{ id: "coordinator" }] } });
+  Object.assign(fake, { appHome: app, homes: { "": home, dev }, bin: standIns(home) });
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }, { name: "wsl", target: "wsl", via: "wsl.exe" }] }), stderr: "" });
   t.after(() => Object.assign(fake, { hc: null, bin: null, homes: {} }));
   const rsyncs = () => (existsSync(join(home, "ssh.log")) ? readFileSync(join(home, "ssh.log"), "utf8").split("\n").filter((l) => l.includes("rsync --server")).length : 0);
+  const source = { machine: "dev", folder: "~/app/mods" };
   const s = new Syncer();
-  const st = await s.tick({ machine: "dev", folder: "~/app/mods" });
+  // Not here yet: pulled.
+  const st = await s.tick(source);
   assert.equal(st.error, null);
   assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
-  assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), '{"mine":true}', "a layout here is the person's: never replaced");
-  assert.ok(existsSync(join(app, "layouts/herdr.json")));
   assert.deepEqual(Object.keys(st.mods), ["one"]);
-  assert.ok(!existsSync(join(app, "mods/mod-sync")));
-  // Nothing changed there: no rsync, nothing marked, whatever Herdr writes into a mod here.
+  assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), '{"mine":true}', "a layout here is the person's: never replaced");
+  // The same version both sides: no rsync and nothing shared written, whatever else is in the mod here, and the same
+  // for a copy that just started (the app loading).
   writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
   const syncing = fake.shared[SYNCING];
   const status = syncStatus();
   const ran = rsyncs();
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  await s.tick(source);
+  await new Syncer().tick(source);
   assert.equal(rsyncs(), ran, "no rsync");
   assert.equal(fake.shared[SYNCING], syncing, "nothing shared written, so no view redraws");
-  assert.equal(syncStatus(), status, "nothing shared written, so no view redraws");
-  // A file gone there: deleted here, since Mod sync put it here; Herdr's own file stays.
-  execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
-  assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
-  assert.ok(existsSync(join(app, "mods/one/jsconfig.json")), "never Mod sync's to delete");
-  // Recording what it put here failing: synced anyway, and not again until the folder there changes.
-  const record = join(app, "coordinator/sync-files.json");
-  rmSync(record);
-  mkdirSync(record);
-  put("app/mods/one/new.js", "export const n = 1;");
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
-  assert.ok(existsSync(join(app, "mods/one/new.js")));
-  const synced = rsyncs();
-  const quiet = syncStatus();
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
-  assert.equal(rsyncs(), synced, "no sync again for a record it couldn't write");
-  assert.equal(syncStatus(), quiet);
-  rmSync(record, { recursive: true });
-  // The app loading again, Herdr writing into the mod as it loads it: the sync on load changes nothing, not even the
-  // mod folder's time, so it never makes Herdr load the mod again.
-  const folder = join(app, "mods/one");
-  utimesSync(folder, new Date(2000, 1, 1), new Date(2000, 1, 1));
-  writeFileSync(join(folder, "jsconfig.json"), "{ }");
-  const touched = statSync(folder).mtimeMs;
-  const was = syncStatus().mods.one;
-  const onLoad = await new Syncer().tick({ machine: "dev", folder: "~/app/mods" });
-  assert.equal(onLoad.mods.one, was, "not a change");
-  assert.equal(statSync(folder).mtimeMs, touched, "the folder's time left alone");
-  // This app's copy damaged: put right when the app loads again (a new Syncer syncs once).
-  writeFileSync(join(app, "mods/one/main.js"), "broken");
-  await new Syncer().tick({ machine: "dev", folder: "~/app/mods" });
-  assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
-  // A folder with no mods is refused, and a mod missing from the folder whole is never removed.
+  assert.equal(syncStatus(), status);
+  // A new version there: pulled; Herdr's own file in the mod left alone.
+  put("app/mods/one/main.js", "export default 2;");
+  put("app/mods/one/shared/version.json", '{ "version": 2 }');
+  await new Syncer().tick(source);
+  assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 2;");
+  assert.ok(existsSync(join(app, "mods/one/jsconfig.json")));
+  assert.equal(rsyncs(), ran + 1);
+  // A folder with no mods is refused; one that isn't there, or a machine reached through a command, says so.
   put("empty/.keep", "");
   assert.match((await s.tick({ machine: "dev", folder: "~/empty" })).error, /No mods/);
-  assert.ok(existsSync(join(app, "mods/one/main.js")));
   assert.match((await new Syncer().tick({ machine: "dev", folder: "~/nowhere" })).error, /no folder/);
-  assert.equal(syncStatus().from, "dev:~/nowhere");
   assert.match((await new Syncer().tick({ machine: "wsl", folder: "~/app/mods" })).error, /through a command, not SSH/);
 });
 

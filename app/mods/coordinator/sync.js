@@ -13,7 +13,7 @@ export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() -
 
 // "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line.
 const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
-for d in */; do printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
+for d in */; do [ -d "$d" ] || continue; printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
 const versions = (out) => Object.fromEntries(out.split("\n").filter(Boolean).map((l) => l.split("\t")));
 // Folder times are left alone (-O): Herdr writes into a mod as it loads it, and putting the folder's time back would
 // count as a change and make Herdr load the mod again.
@@ -77,14 +77,12 @@ export class Syncer {
     const mine = versions((await exec("sh", ["-c", VERSIONS, "sh", `${appHome()}/mods`], { timeout: 15000 })).stdout);
     const stale = names.filter((mod) => theirs[mod] !== mine[mod]);
     if (!stale.length) return false;
-    console.log(`coordinator: Mod sync syncing ${stale.join(", ")} (its version differs)`);
     const gen = shared(SYNCING)?.gen ?? 0;
     let coordinator = false;
     setShared(SYNCING, { gen, busy: Date.now() });
     try {
       for (const mod of stale) {
         if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) {
-          console.log(`coordinator: Mod sync changed ${mod}`);
           mods[mod] = Date.now();
           if (mod === "coordinator") coordinator = true;
         } else mods[mod] ??= null;

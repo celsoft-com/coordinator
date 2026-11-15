@@ -20,8 +20,6 @@ import { RepoDialog, AddRepoDialog } from "./repo-dialog.js";
 import { StartDialog } from "./start-dialog.js";
 
 const SYNC_MS = 2000;
-// When this module was evaluated: the same in every copy until Herdr loads the mod's code again.
-const LOADED = new Date().toISOString();
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog };
 const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
@@ -29,8 +27,6 @@ export default class Coordinator extends View {
   init(_props, cx) {
     const p = props() ?? {};
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
-    // Each copy's start, in Herdr's log, so a copy started again and again shows.
-    console.log(`coordinator: ${p.dialog ?? p.view ?? "panel"} copy started (module ${LOADED})`);
     this.shown = new Shown(this, cx);
     // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
     // sidebar panel is lost.
