@@ -95,7 +95,7 @@ export const DATA = [
   // History: messages, comments, links, plans, documents, Change Summaries name who and what as they were.
   "messages.**",
   "pending.*.[]", "seen.*",
-  "slots.*.slot", "slots.*.updated", "slots.*.stage.**", "slots.*.landing.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**",
+  "slots.*.slot", "slots.*.updated", "slots.*.stage.**", "slots.*.landing.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
   "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash", "issues.*.follower_requests.[].at",

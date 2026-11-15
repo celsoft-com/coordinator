@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// A start doesn't wait for Claude to come up in a stand-in terminal, which nothing runs, unless a test says so.
+process.env.COORD_START_WAIT_MS ??= "0";
+
 export const MOD = join(dirname(fileURLToPath(import.meta.url)), "../mods/coordinator");
 const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 
@@ -183,6 +186,7 @@ if (a[0] === "run") {
   process.exit(0);
 }
 if (a[0] === "get") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify(t)); process.exit(0); }
+if (a[0] === "read") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify({ text: t.screen ?? "" })); process.exit(0); }
 if (a[0] === "kill") { state.terminals = state.terminals.filter((t) => t.address !== a[1]); save(); process.exit(0); }
 if (a[0] === "label") { const t = state.terminals.find((t) => t.address === a[1]); for (const kv of a.slice(2)) { const [k, ...v] = kv.split("="); if (t) t.labels[k] = v.join("="); } save(); process.exit(0); }
 if (a[0] === "machine" && a[1] === "add") {

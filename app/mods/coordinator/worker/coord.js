@@ -176,8 +176,8 @@ function me() {
 }
 
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
-// What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its machine has its
-// launch file), and how its agent reaches the hub.
+// What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
+// how its agent reaches the hub.
 const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), hub: (await import("../hub/api.js")).reach() });
 
 function flags(args) {
@@ -227,7 +227,7 @@ async function issue(args) {
       const by = me().slot ?? "the user";
       const issue = issues.comment(slug, { text: f.rest.slice(1).join(" "), by });
       if (!me().slot)
-        for (const x of issue.slots.filter((x) => x.status === "working" || x.status === "stopped"))
+        for (const x of issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status)))
           await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: `Comment on ${slug}: ${f.rest.slice(1).join(" ")}` });
       printIssue(issue, f.json);
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
@@ -252,7 +252,7 @@ async function issue(args) {
     } else if (sub === "lead") {
       // The lead, or none; each started slot is told what changed.
       const i = issues.setLead(slug, title === "none" || !title ? null : title);
-      for (const s of i.slots.filter((s) => s.status === "working" || s.status === "stopped"))
+      for (const s of i.slots.filter((s) => ["working", "stopped", "failed"].includes(s.status)))
         await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `${issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.`}${handlersFor(s.slot, i.lead ? "lead_given" : "lead_cleared")}` });
       printIssue(i, f.json);
     } else if (sub === "leash") {
@@ -321,11 +321,12 @@ else if (command === "send") {
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
   // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
   const w = m.state === "queued" ? (await import("../hub/work.js")).wakeFor(to) : null;
-  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", to], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  const sender = me().slot;
+  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", to, ...(sender && sender !== to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
   else if (m.state !== "queued") print("Sent to the user.");
-  else if (w?.how) print(`${to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message.`);
+  else if (w?.how) print(`${to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message; you're told if it fails to start.`);
   else print(`${to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);
 } else if (command === "log") {
   const f = flags(args);
@@ -889,7 +890,10 @@ else if (command === "send") {
       try {
         print(JSON.stringify({ said: await work.wake(slot, { kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } }) }));
       } catch (e) {
-        await attempt("send", { from: { name: "coordinator" }, to: "user", message: `Couldn't start ${slot} for the message kept for it: ${e.message}` });
+        // The user told, and the slot whose message woke it; the message stays kept for its next start.
+        const said = `Couldn't start ${slot} for the message kept for it: ${e.message}`;
+        await attempt("send", { from: { name: "coordinator" }, to: "user", message: said });
+        if (f.from) await attempt("send", { from: { name: "coordinator" }, to: f.from, message: `${said} Your message stays kept for its next start.` });
         throw e;
       }
     }

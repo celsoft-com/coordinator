@@ -179,6 +179,7 @@ export function panelRow(t, id, { glyph, name, detail, right, onClick, selected 
 export function slotGlyph(t, status) {
   if (status === "working") return spinner(t);
   if (status === "landed") return icon(t, "mods/workspace-chrome/check.svg", { tone: "done" });
+  if (status === "failed") return dot(t, "blocked");
   return dot(t, "dim", { ring: true });
 }
 

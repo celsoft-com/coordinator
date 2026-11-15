@@ -187,6 +187,14 @@ export function launch(opts) {
   const fresh = [opts.handed?.work, opts.first].filter(Boolean).join("\n\n");
   const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd });
   let r = run(opts.resume);
+  if (r.error) return cantRun(r.error);
   if (opts.resume && r.status !== 0) r = run(false);
+  if (r.error) return cantRun(r.error);
   return r.status ?? 1;
+}
+
+// Claude couldn't be run at all: said on the terminal's screen, where the hub reads why its start failed.
+function cantRun(error) {
+  console.error(error.code === "ENOENT" ? "Couldn't run claude: it isn't on PATH here." : `Couldn't run claude: ${error.message}`);
+  return 127;
 }

@@ -73,7 +73,8 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   const tokens = readJson(TOKENS(), {});
   tokens[slot] = sha(token);
   writeFileSync(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
-  writeSlot(slot, { machine: on, reminders: remindersFor(s.repo, full) });
+  // A start that failed before is cleared as this one begins.
+  writeSlot(slot, { machine: on, reminders: remindersFor(s.repo, full), ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   const launch = {
     slot: s,
     full,

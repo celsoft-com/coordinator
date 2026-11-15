@@ -237,6 +237,25 @@ test("the panel's slots are the hub's, from its State: one whose space this app 
   await cx.settle();
 });
 
+test("a slot whose last start failed shows start failed on its panel line, not stopped, with why on hover, and Resume", async () => {
+  const why = "Couldn't run claude: it isn't on PATH here.";
+  await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [], failed: { at: "2026-11-15T20:33:20.000Z", machine: "mini", why } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
+  fake.spaces = [];
+  fake.agents = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const row = find(view.render(cx), "hs-api@herdr-mod");
+  assert.ok(row, "listed as started");
+  assert.ok(textOf(row).includes("start failed") && !textOf(row).includes("stopped"), "start failed, not stopped");
+  assert.equal(find(row, "failed-hs-api@herdr-mod").tooltip, why, "why on hover");
+  row.handlers.on_hover(true, cx);
+  const hovered = find(view.render(cx), "hs-api@herdr-mod");
+  assert.ok(find(hovered, "resume-hs-api@herdr-mod"), "Resume on hover");
+  assert.ok(find(hovered, "failed-hs-api@herdr-mod"), "and the failure still there, its why reachable");
+  await cx.settle();
+});
+
 test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
   await hubSlot();
   const view = new Coordinator();

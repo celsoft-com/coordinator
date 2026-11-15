@@ -204,7 +204,7 @@ export class IssuesView {
     const fresh = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = [];
     if (fresh.length) said.push(await startIssue(i.machine, development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub) }));
-    for (const x of i.slots.filter((x) => x.status === "stopped")) said.push(await startIssue(i.machine, development, { ...i, repos: [x.repo] }, { on: x.machine }));
+    for (const x of i.slots.filter((x) => x.status === "stopped" || x.status === "failed")) said.push(await startIssue(i.machine, development, { ...i, repos: [x.repo] }, { on: x.machine }));
     return said.join(", ");
   }
 
@@ -212,7 +212,7 @@ export class IssuesView {
   detail(t, i) {
     const hub = hubOf(i.machine);
     const live = i.state !== "closed";
-    const toStart = i.slots.filter((x) => x.status === "not started" || x.status === "stopped").map((x) => x.repo);
+    const toStart = i.slots.filter((x) => ["not started", "stopped", "failed"].includes(x.status)).map((x) => x.repo);
     const landed = i.slots.filter((x) => x.status === "landed").length;
     const docs = this.docs ?? [];
     const waiting = (i.plans ?? []).filter((p) => !p.approved);
@@ -258,7 +258,7 @@ export class IssuesView {
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.repo}`, {
         glyph: slotGlyph(t, x.status),
         name: x.repo,
-        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.status === "stopped" ? "stopped" : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
+        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
         right: [
           x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." }),
           live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)); }),

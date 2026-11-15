@@ -4,7 +4,7 @@
 // terminals by. The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake, realExec } from "herdr";
@@ -19,6 +19,7 @@ beforeEach(() => {
 
 const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { env: env(home), encoding: "utf8" });
 const AGENT = (await import(join(MOD, "shared", "shared.js"))).agentArgv().join(" ");
+const { SHIM } = await import(join(MOD, "shared/shared.js"));
 
 // A hub on machine "m" (agents run there too), reached by the mod through its API, with the stand-in herdr-core
 // and gh on its PATH, and repo demo on its list.
@@ -58,6 +59,110 @@ async function runTab(home, term) {
   const code = await new Promise((resolve) => spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: env(home), stdio: "ignore" }).on("exit", resolve));
   return { code, args: readFileSync(join(home, "claude.args"), "utf8") };
 }
+
+// What herdr-core does with an agent's tab: runs it as it really runs, with a PATH of herdr-core's own that has no
+// claude on it, the user's login shell giving `login` (folders); then keeps what it saw: a status once Claude ran
+// there, else the terminal finished with its exit code and what it printed.
+async function herdrRuns(home, term, login) {
+  const nodeBin = join(home, ".node-bin");
+  if (!existsSync(nodeBin)) {
+    mkdirSync(nodeBin);
+    symlinkSync(process.execPath, join(nodeBin, "node"));
+  }
+  // coord installed there as on any machine: its bin/coord running this checkout's code.
+  const coordHome = join(home, ".local/share/coordinator");
+  if (!existsSync(join(coordHome, "bin/coord"))) {
+    mkdirSync(join(coordHome, "bin"), { recursive: true });
+    writeFileSync(join(coordHome, "bin/coord"), SHIM);
+    chmodSync(join(coordHome, "bin/coord"), 0o755);
+    symlinkSync(MOD, join(coordHome, "current"));
+  }
+  const loginShell = join(home, ".test-bin/login-shell");
+  writeFileSync(loginShell, `#!/bin/sh\nPATH="${[...login, nodeBin, "/usr/bin", "/bin"].join(":")}"; export PATH\nshift\nexec /bin/sh -c "$1"\n`);
+  chmodSync(loginShell, 0o755);
+  let out = "";
+  const code = await new Promise((resolve) => {
+    const p = spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: { HOME: home, PATH: `${nodeBin}:/usr/bin:/bin`, SHELL: loginShell, HC_TERMINAL_ID: term.address } });
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (out += d));
+    p.on("exit", resolve);
+  });
+  const ran = existsSync(join(home, "claude.args"));
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  const t = kept.terminals.find((x) => x.address === term.address);
+  Object.assign(t, ran ? { status: "working" } : { state: "finished", exit_code: code, screen: out });
+  writeFileSync(file, JSON.stringify(kept));
+  return { code, out, args: ran ? readFileSync(join(home, "claude.args"), "utf8") : null };
+}
+
+// A message to a slot with no agent woken as the server's process wakes it (slot wake, --from the sender), while
+// herdr-core runs its tab: { wake, tab, calls } with the hub's server methods it called.
+async function wakeWhileHerdrRuns(home, login) {
+  const script = `const mod = ${JSON.stringify(MOD)}; const { runHere } = await import(mod + "/worker/coord.js"); const calls = [];
+    const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? "Messages came for this slot while no agent was running here:\\n\\nFrom web@t1: Please look at the login page." : k === "admit" ? { held: false } : {});
+    const out = await runHere(["slot", "wake", "demo@t1", "--from", "web@t1"], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
+    console.log(JSON.stringify({ ...out, calls }));`;
+  const proc = spawn("node", ["--input-type=module", "-e", script], { env: { ...env(home), COORD_START_WAIT_MS: "30000" } });
+  let stdout = "";
+  proc.stdout.on("data", (d) => (stdout += d));
+  const exited = new Promise((resolve) => proc.on("exit", resolve));
+  let term = null;
+  for (let i = 0; i < 200 && !term; i++) {
+    await new Promise((res) => setTimeout(res, 100));
+    term = fakeTerminals(home).find((x) => x.labels["coord.slot"] === "demo@t1") ?? null;
+  }
+  assert.ok(term, "the hub opened the slot's terminal");
+  const tab = await herdrRuns(home, term, login);
+  await exited;
+  return { ...JSON.parse(stdout.trim().split("\n").pop()), tab };
+}
+
+test("a message to a stopped slot brings its agent up in herdr-core's terminal, claude found on the login shell's PATH, the message its first task", async (t) => {
+  const home = workHub(t);
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
+  // Claude only where the user's login shell puts it, as on a Mac where it's in ~/.local/bin.
+  const claudeBin = join(home, ".login-bin");
+  mkdirSync(claudeBin);
+  writeFileSync(join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
+  chmodSync(join(claudeBin, "claude"), 0o755);
+  const r = await wakeWhileHerdrRuns(home, [claudeBin]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /started on m/);
+  assert.equal(r.tab.code, 0, r.tab.out);
+  assert.match(r.tab.args, /Please look at the login page/, "the message is its first task");
+  assert.deepEqual(r.calls.map(([k]) => k), ["admit", "peek", "take"], "the message taken only once its agent is up");
+  assert.equal(slotRecord(home, "demo@t1").failed ?? null, null);
+});
+
+test("a start that fails is reported: kept on the slot's record and shown as failed, the user and the sender told, the message kept for its next start", async (t) => {
+  const home = workHub(t);
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
+  // Claude nowhere the login shell looks.
+  const r = await wakeWhileHerdrRuns(home, []);
+  assert.equal(r.tab.code, 127);
+  assert.match(r.tab.out, /Couldn't run claude: it isn't on PATH here\./, "said on the terminal's screen");
+  assert.notEqual(r.code, 0, "the wake fails");
+  const failed = slotRecord(home, "demo@t1").failed;
+  assert.equal(failed.machine, "m");
+  assert.match(failed.why, /Couldn't run claude: it isn't on PATH here\./);
+  const issue = JSON.parse(hubRun(home, "issue", "t1", "--json"));
+  const slot = issue.slots.find((x) => x.repo === "demo");
+  assert.equal(slot.status, "failed", "not shown as stopped");
+  assert.match(slot.failed.why, /isn't on PATH/);
+  assert.ok(!r.calls.some(([k]) => k === "take"), "the message stays kept");
+  const told = r.calls.filter(([k]) => k === "send").map(([, p]) => [p.to, p.message]);
+  assert.deepEqual(told.map(([to]) => to), ["user", "web@t1"], "the user and the sender, each once");
+  assert.match(told[0][1], /^Couldn't start demo@t1 for the message kept for it: demo: demo@t1 didn't start on m: Couldn't run claude/);
+  assert.match(told[1][1], /Your message stays kept for its next start\.$/);
+  // The next start clears it.
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const { prepare } = await import(mod + "/worker/start.js");
+    prepare({ slot: "demo@t1", full: "org/demo", on: "m" }); console.log(JSON.stringify(hubLog().state().slots["demo@t1"].failed));`);
+  assert.equal(slotRecord(home, "demo@t1").failed, null);
+  assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots.find((x) => x.repo === "demo").status, "stopped");
+});
 
 test("starting an issue: the hub makes the slot's worktree, prepares it, and opens its space in Herdr by its labels; the mod opens nothing", async (t) => {
   const home = workHub(t);
@@ -437,7 +542,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
     const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
     console.log(JSON.stringify(out));`);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message.");
+  assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message; you're told if it fails to start.");
   for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
   assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
   // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).

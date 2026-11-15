@@ -265,7 +265,8 @@ export class PanelView {
     const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : null;
     // Its second line: what its agent says it's doing, else the latest message its terminal shows here.
     const second = doing ?? (local?.agent ? labels.get(local.agent.address)?.[LABEL.message] ?? null : null);
-    const status = agent ? agent.status : x.status === "landed" ? null : "stopped";
+    const status = agent ? agent.status : x.status === "landed" ? null : x.status === "failed" ? "failed" : "stopped";
+    const resumable = !agent && (x.status === "stopped" || x.status === "failed");
     const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
     return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(second || flat ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
       .on_click(() => {
@@ -290,14 +291,14 @@ export class PanelView {
           .child(words(t, x.repo, { fixed: true, size: "tiny", tone: "muted" }))
           .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" })))))
         .when(!flat && Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
-      .when(hovered && !agent && x.status === "stopped", (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
+      .when(hovered && resumable, (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));
       })))
       .when(Boolean(flat?.waits), (el) => el.child(badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open it from here" })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${id}` })))
-      .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : agentStatus(t, status)));
+      .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : status === "failed" ? badge(t, "start failed", "danger", { id: `failed-${id}`, tooltip: x.failed.why }) : agentStatus(t, status)));
   }
 
   // The panel's list under the hub: its slots from the hub's State (every started slot of an issue not closed, and
@@ -310,7 +311,7 @@ export class PanelView {
     const issues = new Map(issueList.map((i) => [i.slug, i]));
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const many = on.size > 1;
-    const started = issueList.filter((i) => i.state !== "closed").flatMap((i) => i.slots.filter((x) => x.status === "working" || x.status === "stopped" || (x.status === "landed" && x.machine)));
+    const started = issueList.filter((i) => i.state !== "closed").flatMap((i) => i.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status) || (x.status === "landed" && x.machine)));
     const names = new Set(started.map((x) => x.slot));
     // An agent running in a slot whose issue is closed (or gone) still shows, under its track.
     const extra = Object.keys(state.agents ?? {}).filter((n) => !names.has(n)).map((n) => {

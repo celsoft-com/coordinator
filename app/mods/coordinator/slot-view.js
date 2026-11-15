@@ -182,7 +182,7 @@ export class SlotView {
         this.draft.set_value("");
         if (m.state === "queued")
           notify(m.wake?.how
-            ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message.`, level: "info" }
+            ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message; you're told if it fails to start.`, level: "info" }
             : { title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
 
       } catch (e) {
@@ -249,6 +249,8 @@ export class SlotView {
         .when(Boolean(stage), (el) => el.child(stageBadge(t, stage ?? "")))
         .when(Boolean(labels[LABEL.stageText]), (el) => el.child(words(t, labels[LABEL.stageText] ?? "", { size: "small", tone: "muted" })))
         .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
+      // Its last start ended before Claude came up (the hub's record), until the next start.
+      .when(!running && Boolean(r.failed), (el) => el.child(callout(t, "slot-failed", `Its last start on ${machineLabel(r.failed?.machine)} failed: ${r.failed?.why}`)))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
       .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it has no bus, profiles' skills or setup. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),

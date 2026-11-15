@@ -194,6 +194,7 @@ case "$1" in
   get) case "$2" in
     t7) printf '{"address":"t7","pid":${process.pid}}' ;;
     t8) printf '{"address":"t8","pid":999999}' ;;
+    t9) printf '{"address":"t9","status":"working"}' ;;
     *) echo '{"error":{"message":"no terminal"}}' >&2; exit 1 ;;
   esac ;;
   "") printf '{"terminals":[{"address":"t7","labels":{"herdr.space":"sp1"},"status":"idle"}]}' ;;

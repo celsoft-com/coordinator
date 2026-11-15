@@ -97,14 +97,53 @@ export function machineFor(picked) {
   return on;
 }
 
-// What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, and taking
-// them once the machine has its launch file).
+// What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, taken once its
+// agent is up, by settle). Says whether any were waiting.
 async function prepare(slot, full, on, task, kept) {
   const waiting = (await kept.peek(slot)) ?? "";
   const first = [task && `Your first task, from the user:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
-  const r = start.prepare({ slot, full, on, first, task, hub: kept.hub });
+  return { ...start.prepare({ slot, full, on, first, task, hub: kept.hub }), waiting: Boolean(waiting) };
+}
+
+// How long a start watches its agent's terminal for Claude to come up (COORD_START_WAIT_MS: tests shorten it).
+const startWait = () => Number(process.env.COORD_START_WAIT_MS ?? 60_000);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Why a terminal ended: the last lines it printed, else its exit code.
+function whyEnded(address, t) {
+  let text = "";
+  try {
+    text = JSON.parse(hc("read", address, "--json")).text ?? "";
+  } catch {}
+  const last = text.split("\n").map((l) => l.trim()).filter(Boolean).slice(-3).join(" ");
+  return last || (t ? `its terminal ended (exit ${t.exit_code ?? "unknown"})` : "its terminal is gone");
+}
+
+// The agent's terminal watched as it starts: "up" once its program reports a status (Claude running there),
+// { failed: why } when it ends first, or "unknown" when neither happens in time.
+async function watchStart(address) {
+  const until = Date.now() + startWait();
+  for (;;) {
+    let t = null;
+    try {
+      t = JSON.parse(hc("get", address, "--json"));
+    } catch {}
+    if (t?.status) return "up";
+    if (!t || t.state === "finished") return { failed: whyEnded(address, t) };
+    if (Date.now() >= until) return "unknown";
+    await pause(500);
+  }
+}
+
+// A start seen through: the kept messages taken once its agent is up; when its terminal ends first, the failure kept
+// on the slot's record (its status failed) and refused with why, the messages kept for its next start.
+async function settle(slot, on, address, kept, waiting) {
+  const r = await watchStart(address);
+  if (r.failed) {
+    writeSlot(slot, { failed: { at: new Date().toISOString(), machine: on, why: r.failed } });
+    throw new Refusal(`${slot} didn't start on ${on}: ${r.failed}`, 3);
+  }
   if (waiting) await kept.take(slot);
-  return r;
 }
 
 // An agent in the slot of `repo` on `track`, on machine `on`: its space opened, or a tab added to it when it has
@@ -117,9 +156,10 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
   const all = listing();
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
-  await prepare(slot, full, on, task, kept);
-  open(slot, on, folder, agentArgv(before || Boolean(space)), space);
+  const { waiting } = await prepare(slot, full, on, task, kept);
+  const address = open(slot, on, folder, agentArgv(before || Boolean(space)), space);
   readWorktrees(on);
+  await settle(slot, on, address, kept, waiting);
   if (space) return "resumed";
   return before ? `resumed on ${on}` : `started on ${on}`;
 }
@@ -136,7 +176,17 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   if (!admitted && (await admit({ slot: slug, issue: slug, repos: names, on })).held)
     return `held: memory is short on ${on}, so it starts there once it's clear.`;
   const said = [];
-  for (const name of names) said.push(`${name}: ${await startSlot(name, slug, on, { task, kept })}`);
+  let failed = false;
+  for (const name of names) {
+    try {
+      said.push(`${name}: ${await startSlot(name, slug, on, { task, kept })}`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      failed = true;
+      said.push(`${name}: ${e.message}`);
+    }
+  }
+  if (failed) throw new Refusal(said.join(", "), 3);
   return said.join(", ");
 }
 
@@ -175,8 +225,9 @@ export async function resume(slot, { kept }) {
   if (!on) throw new Refusal(`${slot} hasn't started yet: start it from Issues.`, 2);
   const all = listing();
   if (agentRunning(slot, on, all)) return "running";
-  const { folder } = await prepare(slot, fullOf(s.repo), on, "", kept);
-  open(slot, on, folder, agentArgv(true), spaceOf(slot, on, all));
+  const { folder, waiting } = await prepare(slot, fullOf(s.repo), on, "", kept);
+  const address = open(slot, on, folder, agentArgv(true), spaceOf(slot, on, all));
+  await settle(slot, on, address, kept, waiting);
   return `resumed on ${on}`;
 }
 
@@ -191,9 +242,10 @@ export async function adopt(local, slot, on, { kept }) {
   if (!old) throw new Refusal(`There's no terminal ${local} on ${on}.`, 2);
   const { session, folder } = JSON.parse(coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
-  await prepare(slot, full, on, "", kept);
-  open(slot, on, folder, agentArgv(true, session), old.labels?.[SPACE] || null);
+  const { waiting } = await prepare(slot, full, on, "", kept);
+  const carried = open(slot, on, folder, agentArgv(true, session), old.labels?.[SPACE] || null);
   hc("kill", address);
+  await settle(slot, on, carried, kept, waiting);
   return { slot, machine: on, session, folder };
 }
 

@@ -18,9 +18,11 @@ export function issueOf(state, slug) {
     const r = slotRecordOf(state, `${repo}@${slug}`);
     const landed = r.landing?.state === "landed" && !r.landing.more ? r.landing : null;
     // Working while its agent runs (the hub reads it from herdr-core); stopped once started (the hub prepared it on a
-    // machine, which its record names) with no agent running; else not started.
-    const status = landed ? "landed" : state.agents?.[`${repo}@${slug}`] ? "working" : r.machine ? "stopped" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(r.machine ? { machine: r.machine } : {}), ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
+    // machine, which its record names) with no agent running, or failed when its last start ended before Claude came
+    // up there; else not started.
+    const failed = !landed && r.machine && r.failed ? r.failed : null;
+    const status = landed ? "landed" : state.agents?.[`${repo}@${slug}`] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
+    return { repo, slot: `${repo}@${slug}`, status, ...(r.machine ? { machine: r.machine } : {}), ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const st = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
