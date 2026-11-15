@@ -206,11 +206,10 @@ export function lose(slot, on = null) {
 
 const COUNTS = ["dirty", "unpushed", "unlanded"];
 
-// The slot closed: its space's terminals ended, then its worktree removed (forced over what the user was shown), its
-// branch kept. Refused while its agent runs, or when the worktree now holds more than `shown` said.
+// The slot closed: its space's terminals ended, its agent's included, then its worktree removed (forced over what the
+// user was shown), its branch kept. Refused when the worktree now holds more than `shown` said.
 export function close(slot, shown, on = null) {
   const state = lose(slot, on);
-  if (agentRunning(slot, state.machine)) throw new Refusal(`${slot}'s agent is running: stop it first.`, 2);
   if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
     throw new Refusal(`${slot}'s worktree changed since you looked: it holds ${COUNTS.map((k) => `${state[k]} ${k}`).join(", ")} now. Look again before closing it.`, 3);
   const ended = closeSpace(slot, state.machine);

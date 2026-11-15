@@ -195,7 +195,7 @@ test("Take it on: the hub carries a hand-started Claude's session on as the slot
   assert.match(tab.args, /^--resume abc-123 .*--mcp-config /);
 });
 
-test("closing a slot: the hub says what would be lost, ends its space's terminals, and deletes its worktree, keeping the branch; more than was shown is refused", async (t) => {
+test("closing a slot: the hub says what would be lost, ends its space's terminals (its running agent's too), and deletes its worktree, keeping the branch; more than was shown is refused", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
   await slots.startIssue("m", "~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
@@ -208,13 +208,10 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   const state = await slots.slotState("demo@t8", "m", "m");
   assert.deepEqual([state.dirty, state.unpushed, state.unlanded], [1, 1, 1]);
   assert.equal(state.main, realpathSync(join(home, "Development/repos/org/demo")));
-  // Its agent running: refused.
+  // Its agent running, as it is while the user closes it.
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
   kept.terminals[0].status = "working";
-  writeFileSync(file, JSON.stringify(kept));
-  await assert.rejects(slots.removeSlot("demo@t8", "m", state, "m"), /agent is running/);
-  kept.terminals[0].status = null;
   writeFileSync(file, JSON.stringify(kept));
   // A file more than the user was shown: refused, nothing removed.
   writeFileSync(join(path, "more.txt"), "y");
@@ -224,7 +221,7 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   const shown = await slots.slotState("demo@t8", "m", "m");
   const closed = await close.closeTicked("m", { slots: [{ name: "demo@t8", machine: "m" }], issue: null }, new Set(["demo@t8"]), { "demo@t8": shown });
   assert.deepEqual(closed, ["demo@t8"]);
-  assert.deepEqual(fakeTerminals(home).map((x) => x.address), ["t21"], "its space's terminals ended, no other");
+  assert.deepEqual(fakeTerminals(home).map((x) => x.address), ["t21"], "its space's terminals ended, its running agent's too, no other");
   assert.ok(!existsSync(path));
   assert.match(execFileSync("git", ["-C", shown.main, "branch", "--list", "t8"], { encoding: "utf8" }), /t8/);
   assert.deepEqual(await slots.slotState("demo@t8", "m", "m"), { machine: "m", gone: true });
