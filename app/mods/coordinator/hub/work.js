@@ -47,10 +47,20 @@ export const spaceOf = (slot, machine, all = listing()) => slotTerminals(slot, m
 export const agentRunning = (slot, machine, all = listing()) => slotTerminals(slot, machine, all).some((t) => t.status);
 
 // A terminal started in `folder` on `machine`, in the slot's space there (a new one when `space` is null), as a tab
-// of its own; the Herdr app shows it. Its address.
+// of its own; the Herdr app shows it. Its address; refused with herdr-core's own reason when it can't start it.
 export function open(slot, machine, folder, argv, space = null) {
-  const r = JSON.parse(hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
-    "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0", ...(argv.length ? ["--", ...argv] : [])));
+  let out;
+  try {
+    out = hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
+      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0", ...(argv.length ? ["--", ...argv] : []));
+  } catch (e) {
+    let why = null;
+    try {
+      why = JSON.parse(e.stdout).error?.message;
+    } catch {}
+    throw new Refusal(`herdr-core couldn't start a terminal in ${folder}: ${why || String(e.stderr ?? "").trim() || `exit ${e.status}`}`, 3);
+  }
+  const r = JSON.parse(out);
   return r.address ?? r.terminal ?? null;
 }
 
@@ -151,14 +161,27 @@ async function watchStart(address) {
   }
 }
 
-// A start seen through: the kept messages taken once its agent is up; when its terminal ends first, the failure kept
-// on the slot's record (its status failed) and refused with why, the messages kept for its next start.
+// A start that failed: kept on the slot's record (its status failed) and refused with why, the messages kept for its
+// next start.
+function failStart(slot, on, why) {
+  writeSlot(slot, { failed: { at: new Date().toISOString(), machine: on, why } });
+  throw new Refusal(`${slot} didn't start on ${on}: ${why}`, 3);
+}
+
+// The slot's agent's terminal opened (open); one herdr-core refuses is a failed start.
+function openAgent(slot, on, folder, argv, space) {
+  try {
+    return open(slot, on, folder, argv, space);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    return failStart(slot, on, e.message);
+  }
+}
+
+// A start seen through: the kept messages taken once its agent is up; a terminal that ends first is a failed start.
 async function settle(slot, on, address, kept, waiting) {
   const r = await watchStart(address);
-  if (r.failed) {
-    writeSlot(slot, { failed: { at: new Date().toISOString(), machine: on, why: r.failed } });
-    throw new Refusal(`${slot} didn't start on ${on}: ${r.failed}`, 3);
-  }
+  if (r.failed) failStart(slot, on, r.failed);
   if (waiting) await kept.take(slot);
 }
 
@@ -173,7 +196,7 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
   const { waiting } = await prepare(slot, full, on, task, kept);
-  const address = open(slot, on, folder, agentArgv(before || Boolean(space)), space);
+  const address = openAgent(slot, on, folder, agentArgv(before || Boolean(space)), space);
   readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
   if (space) return "resumed";
@@ -256,18 +279,15 @@ export async function wake(slot, { kept, admit }) {
   return w.how === "resume" ? resume(slot, { kept }) : startIssue(s.track, { on: w.on, repos: [s.repo], kept, admit });
 }
 
-// The slot's agent brought back on its own machine, prepared afresh: a new tab in its space (or a new space).
+// The slot's agent brought back on its own machine as Start brings it (startSlot): its worktree made again when it's
+// gone, a new tab in its space (or a new space), its conversation carried on.
 export async function resume(slot, { kept }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
   const on = readSlot(slot)?.machine;
   if (!on) throw new Refusal(`${slot} hasn't started yet: start it from Issues.`, 2);
-  const all = listing();
-  if (agentRunning(slot, on, all)) return "running";
-  const { folder, waiting } = await prepare(slot, fullOf(s.repo), on, "", kept);
-  const address = open(slot, on, folder, agentArgv(true), spaceOf(slot, on, all));
-  await settle(slot, on, address, kept, waiting);
-  return `resumed on ${on}${offSync(slot, s.repo, on)}`;
+  const said = await startSlot(s.repo, s.track, on, { kept });
+  return said === "running" ? said : `resumed on ${on}${offSync(slot, s.repo, on)}`;
 }
 
 // A Claude started in a slot's space outside Coordinator (terminal `local` on machine `on`), taken on: the hub
@@ -282,7 +302,7 @@ export async function adopt(local, slot, on, { kept }) {
   const { session, folder } = JSON.parse(coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
   const { waiting } = await prepare(slot, full, on, "", kept);
-  const carried = open(slot, on, folder, agentArgv(true, session), old.labels?.[SPACE] || null);
+  const carried = openAgent(slot, on, folder, agentArgv(true, session), old.labels?.[SPACE] || null);
   hc("kill", address);
   await settle(slot, on, carried, kept, waiting);
   return { slot, machine: on, session, folder };

@@ -181,6 +181,10 @@ if (a[0] === "run") {
   const at = a.includes("--") ? a.indexOf("--") : a.length, opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};
   opts.forEach((o, i) => { if (o === "--label") { const [k, ...v] = opts[i + 1].split("="); labels[k] = v.join("="); } });
   const on = opts.includes("--on") ? opts[opts.indexOf("--on") + 1] : null;
+  // As herdr-core: a folder that isn't there can't be started in.
+  const cwd = opts.includes("--cwd") ? opts[opts.indexOf("--cwd") + 1] : null;
+  if (process.env.HC_RUN_REFUSE) { console.log(JSON.stringify({ error: { kind: "spawn_failed", message: process.env.HC_RUN_REFUSE } })); process.exit(1); }
+  if (cwd && !fs.existsSync(cwd)) { console.log(JSON.stringify({ error: { hint: "check the program name and cwd", kind: "spawn_failed", message: "cannot start " + JSON.stringify(argv[0] ?? "shell") + ": No such file or directory (os error 2)" } })); process.exit(1); }
   state.next = (state.next ?? 0) + 1;
   const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live" };
   state.terminals.push(t);

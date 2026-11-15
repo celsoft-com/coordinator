@@ -352,6 +352,38 @@ test("resuming a slot opens its agent in its space's new tab, in the slot's work
   assert.match(tab.args, /^--continue .*--mcp-config /);
 });
 
+test("resuming a slot whose worktree is gone makes it again on its branch and opens its agent there", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t7", "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t7", repos: ["demo"] }, { on: "m" });
+  // Its agent, space and worktree closed, its branch kept.
+  const worktree = join(home, ".herdr/worktrees/demo/t7");
+  writeFileSync(join(home, ".fake-hc.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")), terminals: [] }));
+  execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "remove", "--force", worktree]);
+  assert.ok(!existsSync(worktree));
+  assert.deepEqual(await slots.resume(null, { repo: "demo", track: "t7" }), { said: "resumed on m" });
+  assert.equal(execFileSync("git", ["-C", worktree, "branch", "--show-current"], { encoding: "utf8" }).trim(), "t7");
+  const term = fakeTerminals(home).at(-1);
+  assert.equal(term.cwd, worktree);
+  assert.equal(term.argv.at(-1), "--resume");
+  const tab = await runTab(t, home, term);
+  assert.equal(tab.code, 0, "coord agent started there");
+  assert.match(tab.args, /^--continue .*--mcp-config /);
+});
+
+test("a terminal herdr-core refuses to open is a failed start: Resume says herdr-core's reason, and the slot shows it failed", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
+  writeFileSync(join(home, ".fake-hc.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")), terminals: [] }));
+  process.env.HC_RUN_REFUSE = "cannot start \"coord\": Permission denied (os error 13)";
+  t.after(() => delete process.env.HC_RUN_REFUSE);
+  await assert.rejects(slots.resume(null, { repo: "demo", track: "t8" }), /^Error: demo@t8 didn't start on m: herdr-core couldn't start a terminal in .*demo\/t8: cannot start "coord": Permission denied \(os error 13\)$/);
+  const slot = JSON.parse(hubRun(home, "issue", "t8", "--json")).slots.find((x) => x.repo === "demo");
+  assert.equal(slot.status, "failed");
+  assert.match(slot.failed.why, /Permission denied/);
+});
+
 test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in a new tab of its space, and ends the old terminal", async (t) => {
   const home = workHub(t);
   hubRun(home, "repos", "add", "org/demo");
