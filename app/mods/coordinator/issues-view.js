@@ -20,7 +20,7 @@ import { machineKey } from "./machine.js";
 import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
 import { PRIORITIES } from "./shared/shared.js";
-import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
+import { panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 
 
