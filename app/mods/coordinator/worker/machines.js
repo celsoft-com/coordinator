@@ -99,10 +99,10 @@ export function shellOn(name, script, args = [], timeoutSeconds = 120) {
   return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", script, "sh", ...args]);
 }
 
-// The hub's own coord on a machine, by rsync over the hub's SSH key (every machine under the hub has it): `shared/` and
-// `worker/` of the hub's current Version mirrored into `code/` in coord's home there, only what differs sent and what
-// the hub's copy doesn't have deleted, so a missing, partial or damaged copy is made the hub's by the same command
-// that keeps it current; then `current` pointed at `code/` and `bin/coord` written, when they aren't already.
+// The hub's own coord on a machine, by rsync over the hub's SSH key (every machine under the hub has it): when the
+// machine's version isn't the hub's, `shared/` and `worker/` of the hub's current Version are mirrored into `code/` in
+// coord's home there (only what differs sent, what the hub's copy doesn't have deleted), then `current` pointed at
+// `code/` and `bin/coord` written.
 const SSH_OPTIONS = ["-o", "BatchMode=yes"];
 const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 const remote = (script, args = []) => ["sh", "-c", quote(script), "sh", ...args.map(quote)].join(" ");
@@ -117,43 +117,52 @@ printf %s "$3" > "$h/code/package.json"
 [ "$(readlink "$h/current")" = code ] || ln -sfn code "$h/current"
 printf %s "$2" | cmp -s - "$h/bin/coord" 2>/dev/null || { printf %s "$2" > "$h/bin/.coord.new" && chmod +x "$h/bin/.coord.new" && mv -f "$h/bin/.coord.new" "$h/bin/coord"; }`;
 
-// rsync, then the setup, for a machine: [program, args] each.
-function commands(name) {
+// A machine's coord made the hub's, by version: its version.json read there first, and only when it isn't the hub's
+// (or `force`: coord there couldn't start) `shared/` and `worker/` rsynced, then `current` and the launcher set up.
+// Each step a [program, args]; { updated }.
+const VERSION = `cat "$HOME/$1/code/shared/version.json" 2>/dev/null; exit 0`;
+function* steps(name, force) {
   const target = targetOf(name);
   const root = liveRoot();
+  const ssh = (script, args) => ["ssh", [...SSH_OPTIONS, target, remote(script, args)]];
+  if (!force && (yield ssh(VERSION, [COORD_HOME])).trim() === readFileSync(join(root, "shared/version.json"), "utf8").trim()) return { updated: false };
   const code = `${COORD_HOME}/code`;
-  return [
-    ["rsync", ["-a", "-c", "--delete", "--delay-updates", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `--rsync-path=mkdir -p ${code} && rsync`, join(root, "shared"), join(root, "worker"), `${target}:${code}/`]],
-    ["ssh", [...SSH_OPTIONS, target, remote(SETUP, [COORD_HOME, SHIM, PACKAGE])]],
-  ];
+  yield ["rsync", ["-a", "-c", "--delete", "--delay-updates", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `--rsync-path=mkdir -p ${code} && rsync`, join(root, "shared"), join(root, "worker"), `${target}:${code}/`]];
+  yield ssh(SETUP, [COORD_HOME, SHIM, PACKAGE]);
+  return { updated: true };
 }
 const failed = (e) => new Error(String(e.stderr || e.message).trim());
 
-// coord there made exactly the hub's.
-export function update(name) {
+// coord there made the hub's version.
+export function update(name, force = false) {
+  const it = steps(name, force);
+  let r = it.next();
   try {
-    for (const [program, args] of commands(name)) execFileSync(program, args, { stdio: ["ignore", "pipe", "pipe"], timeout: 300000 });
+    while (!r.done) r = it.next(execFileSync(r.value[0], r.value[1], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300000 }));
   } catch (e) {
     throw failed(e);
   }
-  return { updated: true };
+  return r.value;
 }
 
 // The same, never holding up the process that asks (the hub's server).
-async function updateAsync(name) {
-  for (const [program, args] of commands(name))
-    await new Promise((resolve, reject) => execFile(program, args, { timeout: 300000 }, (e, _out, stderr) => (e ? reject(failed(Object.assign(e, { stderr }))) : resolve())));
-  return { updated: true };
+async function updateAsync(name, force = false) {
+  const it = steps(name, force);
+  let r = it.next();
+  while (!r.done) {
+    const [program, args] = r.value;
+    r = it.next(await new Promise((resolve, reject) => execFile(program, args, { encoding: "utf8", timeout: 300000 }, (e, out, stderr) => (e ? reject(failed(Object.assign(e, { stderr }))) : resolve(out)))));
+  }
+  return r.value;
 }
 
 // coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first:
 // its output, or an error saying what went wrong, herdr-core's own message when it refused.
 // `input` is given on its stdin (how anything secret reaches a machine: never on a command line).
-// When this process last made each machine's coord the hub's: it checks again after 10 minutes, and at once when coord
-// there fails to start.
-const AGAIN_MS = 10 * 60 * 1000;
-const checked = new Map();
-const due = (name) => Date.now() - (checked.get(name) ?? 0) >= AGAIN_MS;
+// The machines this process has found on its own version (a server restarts on a new one, so it checks again then); one
+// where coord fails to start is copied to at once.
+const checked = new Set();
+const due = (name) => !checked.has(name);
 // A coord there that couldn't start at all (no launcher, or code that doesn't load), as opposed to one that ran and
 // refused.
 const unstartable = (e) => e.status === 127 || e.code === 127 || /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export/.test(String(e.stderr ?? e.message));
@@ -171,14 +180,13 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
   try {
     if (due(name)) {
       update(name);
-      checked.set(name, Date.now());
+      checked.add(name);
     }
     try {
       return once();
     } catch (e) {
       if (!unstartable(e)) throw e;
-      update(name);
-      checked.set(name, Date.now());
+      update(name, true);
       return once();
     }
   } catch (e) {
@@ -196,7 +204,7 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
 const making = new Map();
 const makeCurrentAsync = (name, force = false) => {
   if (!force && !due(name)) return Promise.resolve();
-  if (!making.has(name)) making.set(name, updateAsync(name).then(() => checked.set(name, Date.now())).finally(() => making.delete(name)));
+  if (!making.has(name)) making.set(name, updateAsync(name, force).then(() => checked.add(name)).finally(() => making.delete(name)));
   return making.get(name);
 };
 

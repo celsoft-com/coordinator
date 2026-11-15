@@ -1,10 +1,13 @@
 // Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there (and the layouts
-// beside it) is pulled into this app with rsync over SSH, as this computer's herdr-core reaches that machine. rsync
-// compares both sides every time and changes only what differs, so this app's copy is made the folder's again
-// whatever happened to it, and puts a mod's changed files in place together at the end. Polled, since Herdr's folder
-// watching is local only. Run from the Coordinator panel's loop; its status is shared for Settings.
+// beside it) is pulled into this app with rsync over SSH, as this computer's herdr-core reaches that machine, only when
+// the folder changed: each tick lists the folder's files with their checksums there (one command), and rsync runs
+// when that listing differs from the last one synced, or the first time after the app loads (which also puts right
+// anything changed in this app's copy). A file is deleted here only when Mod sync put it here and the folder no longer
+// has it, so what Herdr or anything else writes into a mod is never touched. Polled, since Herdr's folder watching is
+// local only. Run from the Coordinator panel's loop; its status is shared for Settings.
 
-import { exec, hc, appHome, shared, setShared, layout } from "herdr";
+import { exec, hc, appHome, readTextFile, shared, setShared, layout } from "herdr";
+import * as fs from "fs/promises";
 import { findNode } from "./layout.js";
 
 export const STATUS = "coordinator.sync";
@@ -16,11 +19,15 @@ export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() -
 // The layouts beside the mods folder (../layouts/*.json), as Settings names them.
 const LAYOUTS = "=layouts";
 
-// The mod folders in the chosen folder there (`~/`-relative or absolute), one per line.
-const MODS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
-for d in */; do [ -d "$d" ] && echo "\${d%/}"; done; exit 0`;
-// Herdr writes its typings and jsconfig.json into each mod as it loads it: those are the app's, never synced or deleted.
-const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "--exclude=jsconfig.json", "--exclude=*.d.ts", "-e", "ssh -o BatchMode=yes"];
+// "sum size ./mod/file" for every file of each mod in the chosen folder there (`~/`-relative or absolute), and
+// "sum size ./=layouts/name.json" for the layouts beside it.
+const LIST = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
+find . -mindepth 2 -type f ! -name '.*' -exec cksum {} +
+[ -d ../layouts ] && cd ../layouts && find . -maxdepth 1 -type f -name '*.json' -exec cksum {} + | sed 's|\\./|./${LAYOUTS}/|'
+exit 0`;
+const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
+// The files Mod sync put here, from where: what it may delete when the folder no longer has them.
+const KEPT = () => `${appHome()}/coordinator/sync-files.json`;
 
 // { from: "machine:folder", at, error, mods: { name: changedAt | null } } as last synced.
 export const syncStatus = () => shared(STATUS) ?? null;
@@ -44,6 +51,8 @@ async function pull(args) {
 export class Syncer {
   constructor() {
     this.busy = false;
+    // The folder's listing as last synced: none yet after a load, so the first tick syncs.
+    this.listing = null;
   }
 
   // One sync from `source` ({ machine, folder }), unless one is running; says what it found.
@@ -71,30 +80,39 @@ export class Syncer {
   async sync({ machine, folder }, mods) {
     const target = await targetOf(machine);
     const there = folder.replace(/^~\/?/, "") || ".";
-    const r = await exec("sh", ["-c", MODS, "sh", there], { on: machine, timeout: 15000 });
+    const r = await exec("sh", ["-c", LIST, "sh", there], { on: machine, timeout: 15000 });
     if (r.code !== 0) throw new Error(r.stderr.trim() || `listing failed (${r.code})`);
-    const names = r.stdout.split("\n").filter(Boolean);
+    const listing = r.stdout.split("\n").filter(Boolean).sort().join("\n");
+    const files = listing.split("\n").map((l) => l.replace(/^\S+ \S+ \.\//, "")).filter(Boolean);
+    const names = [...new Set(files.filter((f) => !f.startsWith(`${LAYOUTS}/`)).map((f) => f.split("/")[0]))];
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
-    // What differs, found first without changing anything (rsync -n), so a sync with nothing to do marks nothing.
-    const differ = [];
-    for (const mod of names) {
-      const args = ["--delete", `${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`];
-      if (await pull(["-n", ...args])) differ.push([mod, args]);
-      else mods[mod] ??= null;
-    }
+    const from = `${machine}:${folder}`;
+    if (this.listing === `${from}\n${listing}`) return;
+    const kept = JSON.parse((await readTextFile(KEPT())) ?? "null");
+    const before = kept?.from === from ? kept.files : [];
     const gen = shared(SYNCING)?.gen ?? 0;
-    if (differ.length) setShared(SYNCING, { gen, busy: Date.now() });
+    let coordinator = false;
+    setShared(SYNCING, { gen, busy: Date.now() });
     try {
-      // Each mod made exactly the folder's (a mod missing from the folder whole is never removed here).
-      for (const [mod, args] of differ) {
-        await pull(args);
-        mods[mod] = Date.now();
+      for (const mod of names) {
+        if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) {
+          mods[mod] = Date.now();
+          if (mod === "coordinator") coordinator = true;
+        } else mods[mod] ??= null;
+      }
+      if (files.some((f) => f.startsWith(`${LAYOUTS}/`)) && (await pull(["--include=*.json", "--exclude=*", `${target}:${there}/../layouts/`, `${appHome()}/layouts/`]))) mods[LAYOUTS] = Date.now();
+      // Files Mod sync put here that the folder no longer has, in a mod it still has (a mod missing whole is left).
+      for (const f of before.filter((f) => !files.includes(f) && names.includes(f.split("/")[0]))) {
+        await exec("rm", ["-f", `${appHome()}/mods/${f}`]);
+        mods[f.split("/")[0]] = Date.now();
+        if (f.startsWith("coordinator/")) coordinator = true;
       }
     } finally {
-      if (differ.length) setShared(SYNCING, { gen: gen + (differ.some(([m]) => m === "coordinator") ? 1 : 0), busy: null });
+      setShared(SYNCING, { gen: gen + (coordinator ? 1 : 0), busy: null });
     }
-    // The layouts beside it, added or changed; Herdr's own there are left alone.
-    if (await pull(["--include=*.json", "--exclude=*", `${target}:${there}/../layouts/`, `${appHome()}/layouts/`]).catch(() => false)) mods[LAYOUTS] = Date.now();
+    await fs.mkdir(`${appHome()}/coordinator`, { recursive: true });
+    await fs.writeFile(KEPT(), JSON.stringify({ from, files }));
+    this.listing = `${from}\n${listing}`;
     for (const mod of Object.keys(mods)) if (mod !== LAYOUTS && !names.includes(mod)) delete mods[mod];
     await retireModSync();
   }

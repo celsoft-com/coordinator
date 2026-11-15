@@ -37,35 +37,39 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   assert.ok(existsSync(join(there, "current/shared/state.js")) && !existsSync(join(there, "current/hub")), "shared/ and worker/, never the hub's own code");
   assert.deepEqual(json(home, ["machine", "ls"]).machines.map((m) => m.name), ["box"]);
 
-  // Again: nothing to add; known_hosts not repeated.
+  // Again: nothing to add, and the same version there, so nothing copied; known_hosts not repeated.
   const again = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
-  assert.equal(again.added, false);
+  assert.deepEqual([again.added, again.updated], [false, false]);
   assert.equal(readFileSync(join(home, ".ssh/known_hosts"), "utf8").split("\n").filter(Boolean).length, 2);
 
-  // A damaged copy there, or a file there the hub's copy doesn't have, is made the hub's again.
-  damage(there, "shared.js");
+  // Another version there: rsynced to the hub's, a file the hub's copy doesn't have deleted.
+  older(there, "shared.js");
   writeFileSync(join(there, "code/worker/stray.js"), "x");
-  json(home, ["machine", "update"]);
+  assert.deepEqual(json(home, ["machine", "update"]), { box: { updated: true } });
   assert.ok(!existsSync(join(there, "code/worker/stray.js")), "deleted");
   assert.equal(readFileSync(join(there, "current/shared/shared.js"), "utf8"), readFileSync(join(MOD, "shared/shared.js"), "utf8"));
 
-  // Before the hub runs coord there, it makes it the hub's: a damaged copy never runs a step.
-  damage(there, "steps.js");
-  const step = coord(home, ["github", "give", "box", "--json"]);
-  assert.equal(readFileSync(join(there, "current/worker/steps.js"), "utf8"), readFileSync(join(MOD, "worker/steps.js"), "utf8"), step.err);
+  // The same version there but coord unable to start: copied at once, and the command runs.
+  writeFileSync(join(there, "code/worker/refusal.js"), "export class Refusal {;\n");
+  const ran = node(home, `const { coordOn } = await import(mod + "/worker/machines.js"); console.log(coordOn("box", ["stats"]).trim().split("\\n").pop());`);
+  assert.ok(ran.sample.total > 0, "coord ran there");
+  assert.equal(readFileSync(join(there, "current/worker/refusal.js"), "utf8"), readFileSync(join(MOD, "worker/refusal.js"), "utf8"));
 });
 
-// A file of the Version current on a machine (`there`, its coord home) changed, as a damaged copy would be.
-function damage(there, file) {
-  const path = ["shared.js", "state.js", "schema.js", "derive.js", "checks.js"].includes(file) ? `current/shared/${file}` : `current/worker/${file}`;
-  writeFileSync(join(there, path), `${readFileSync(join(there, path), "utf8")}\n// damaged\n`);
+// A machine (`there`, its coord home) left on an older version: `file` of it changed, and its version.json an older one.
+function older(there, file) {
+  const path = ["shared.js", "state.js", "schema.js", "derive.js", "checks.js"].includes(file) ? `code/shared/${file}` : `code/worker/${file}`;
+  writeFileSync(join(there, path), `${readFileSync(join(there, path), "utf8")}\n// older\n`);
+  const v = JSON.parse(readFileSync(join(there, "code/shared/version.json"), "utf8"));
+  writeFileSync(join(there, "code/shared/version.json"), JSON.stringify({ ...v, version: v.version - 1 }));
 }
+
 
 test("reading a machine for the throttle makes its coord the hub's first, without holding anything up", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const there = join(home, "m/box/.local/share/coordinator");
-  damage(there, "throttle.js");
+  older(there, "throttle.js");
   const r = node(home, `
     const { coordOnAsync } = await import(mod + "/worker/machines.js");
     let ticks = 0;
