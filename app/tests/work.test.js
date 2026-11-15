@@ -4,7 +4,7 @@
 // terminals by. The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake, realExec } from "herdr";
@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { env: env(home), encoding: "utf8" });
-const AGENT = 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh';
+const AGENT = (await import(join(MOD, "shared", "shared.js"))).agentArgv().join(" ");
 
 // A hub on machine "m" (agents run there too), reached by the mod through its API, with the stand-in herdr-core
 // and gh on its PATH, and repo demo on its list.
@@ -51,7 +51,11 @@ function workHub(t, { machines = ["m"] } = {}) {
 async function runTab(home, term) {
   writeFileSync(join(home, ".test-bin/claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
   chmodSync(join(home, ".test-bin/claude"), 0o755);
-  const code = await new Promise((resolve) => spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: { ...env(home), PATH: `${join(home, ".local/share/coordinator/bin")}:${env(home).PATH}` }, stdio: "ignore" }).on("exit", resolve));
+  const bin = join(home, ".local/share/coordinator/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "coord"), `#!/bin/sh\nexec node "${join(MOD, "worker/coord.js")}" "$@"\n`);
+  chmodSync(join(bin, "coord"), 0o755);
+  const code = await new Promise((resolve) => spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: env(home), stdio: "ignore" }).on("exit", resolve));
   return { code, args: readFileSync(join(home, "claude.args"), "utf8") };
 }
 

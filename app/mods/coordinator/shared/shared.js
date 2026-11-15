@@ -13,15 +13,16 @@ export const COORD_HOME = ".local/share/coordinator";
 // first prompt from its launch file; resuming continues the worktree's latest conversation (or `session`, a Claude
 // taken on), or starts afresh.
 export function agentArgv(resume = false, session = null) {
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH:${LOGIN_PATH}"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
 }
 
 // What a Version's folder holds beside its folders: its package, so Node runs every module as ES.
 export const PACKAGE = '{ "type": "module" }\n';
 
-// In a bare terminal (an agent's tab, herdr-core's exec), node is looked for on the PATH the user's login shell gives
-// (where version managers such as mise put it).
-export const WITH_NODE = `command -v node >/dev/null 2>&1 || PATH="$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p'):$PATH"
+// The PATH the user's login shell gives (where version managers such as mise put node, and where claude is), for a
+// bare terminal (an agent's tab, herdr-core's exec), whose own PATH is herdr-core's.
+const LOGIN_PATH = `$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p')`;
+export const WITH_NODE = `command -v node >/dev/null 2>&1 || PATH="${LOGIN_PATH}:$PATH"
 command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and your shell there finds none. Install it, then try again." >&2; exit 127; }`;
 
 // bin/coord: runs the current Version.
