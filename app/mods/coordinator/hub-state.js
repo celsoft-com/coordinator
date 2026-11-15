@@ -2,7 +2,9 @@
 // current from the hub's Events, applied with the hub's own reducer (state.js), so it never drifts. Views draw from it
 // and never ask the hub; when the hub can't answer, it keeps what it has, marked behind, and catches up when the hub
 // answers again. Every copy of the mod (the panel, each view and dialog) runs from the same loaded module, so they
-// share this one copy and its one request to the hub.
+// share this one copy and its one request to the hub. Mod sync's reload of the mod would drop it, so Mod sync keeps it
+// in Herdr's shared notes (memory, never disk) just before, and the new load draws it until the hub's State replaces it.
+import { shared, setShared } from "herdr";
 import { apply } from "./shared/state.js";
 import { hub } from "./store.js";
 import { hubGet } from "./install.js";
@@ -13,6 +15,12 @@ import { timed } from "./timing.js";
 let held = null;
 // Whether the hub is being brought onto this mod's version of coord (install.js), so there's no State to read yet.
 let updating = false;
+
+// The copy kept for the next load as Mod sync reloads the mod: { key, seq, state, at }, or null.
+const KEPT = "coordinator.keptState";
+export function keepState() {
+  if (held) setShared(KEPT, { key: held.key, seq: held.seq, state: held.state, at: held.at });
+}
 
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
@@ -74,14 +82,17 @@ export function follow(cx, changed) {
   ask(cx, tell);
 }
 
-// One step of following the chosen hub: State loaded when this copy has none (or is behind, or its Events are gone
-// from the hub's log), else the Events since its own applied; `changed()` whenever State or how current it is
-// changes. `get` is the test's hook; the app's is the hub's API.
+// One step of following the chosen hub: State loaded when this copy has none (or is behind, or kept from before a
+// reload, or its Events are gone from the hub's log), else the Events since its own applied; `changed()` whenever
+// State or how current it is changes. A copy with none starts from the one kept before a reload, drawn until the
+// hub's State replaces it: loaded whole, since this load's reducer may not be the one that made it. `get` is the
+// test's hook; the app's is the hub's API.
 export function followHub(changed, { get = hubGet } = {}) {
   const load = async (key, h) => {
     const r = await timed("State from the hub", () => get("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
+    if (shared(KEPT)) setShared(KEPT, null);
     changed();
   };
   const step = async () => {
@@ -89,8 +100,13 @@ export function followHub(changed, { get = hubGet } = {}) {
     if (!h) return;
     const key = machineKey(h.machine);
     if (held && held.key !== key) held = null;
+    const kept = held ? null : shared(KEPT);
+    if (kept?.key === key) {
+      held = { ...kept, behind: false, kept: true };
+      changed();
+    }
     try {
-      if (!held || held.behind) return await load(key, h);
+      if (!held || held.behind || held.kept) return await load(key, h);
       const { events } = await get(`/events?after=${held.seq}`);
       // The Events since this copy's are gone from the hub's log (saved over): State loaded again, at once.
       if (events === null) return await load(key, h);

@@ -135,6 +135,7 @@ export class IssuesView {
         const missing = lacks(h.machine);
         // Out of reach or behind, it keeps showing what it last had, saying so.
         if (!h.online || hubStatus().behind) out.push(note(t, `${machineLabel(h.machine)} isn't answering; these are its issues as last heard.`));
+        else if (hubStatus().updating) out.push(note(t, "Updating the hub to this mod's version; these are its issues as last heard."));
         if (h.online && missing.length)
           out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
             .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))

@@ -11,26 +11,21 @@ import { sh, machineLabel, machineKey } from "./machine.js";
 import { settings, writeLocal, publish } from "./store.js";
 import { COORD_HOME, RUN_INSTALL, WITH_NODE, parseJson } from "./shared/shared.js";
 import * as fs from "fs/promises";
-import { SYNCING, syncing } from "./sync.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf } from "./shared/checks.js";
 import { timed } from "./timing.js";
 
 const HUB = ".local/state/coordinator/hub";
 const DEFAULTS = { development: "~/Development" };
 
-// coord's folders, as this mod's copy has them: [[path, text]], each path `<folder>/<file>`. Never read while Mod sync
-// writes them, so the copy is one Version whole, never part old and part new: refused while a sync runs, or when one
-// ran while they were read (the next call to the hub tries again; Herdr's mods have no setTimeout to wait with).
+// coord's folders, as this mod's copy has them: [[path, text]], each path `<folder>/<file>`. One read while Mod sync
+// writes them is part old and part new: the hub's installer refuses it, since its folders don't hash to its
+// version.json, and the next call to the hub copies them whole.
 const FOLDERS = ["shared", "worker", "hub"];
 export async function coordFiles() {
   const base = `${appHome()}/mods/coordinator`;
-  const busy = new Error("Mod sync is writing the mod's files; coord's code goes to the hub once it's done.");
-  const before = shared(SYNCING)?.gen ?? 0;
-  if (syncing()) throw busy;
   const all = [];
   for (const f of FOLDERS)
     for (const n of (await fs.readdir(`${base}/${f}`)).filter((n) => /^[a-z0-9-]+\.(js|json)$/.test(n)).sort()) all.push([`${f}/${n}`, await readTextFile(`${base}/${f}/${n}`)]);
-  if (syncing() || (shared(SYNCING)?.gen ?? 0) !== before) throw busy;
   return all;
 }
 

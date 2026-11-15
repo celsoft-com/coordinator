@@ -174,7 +174,7 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
 });
 
 test("Mod sync reads each mod's version there and here, and mirrors a mod only when they differ; nothing else is written, a layout never", async (t) => {
-  const { Syncer, syncStatus, SYNCING } = await import(join(MOD, "sync.js"));
+  const { Syncer, syncStatus } = await import(join(MOD, "sync.js"));
   // This computer (its rsync and the stand-in ssh), and the dev machine it reaches as u@dev: a home of its own.
   const home = scratch(t);
   const dev = join(home, "m/dev");
@@ -202,13 +202,13 @@ test("Mod sync reads each mod's version there and here, and mirrors a mod only w
   // for a copy that just started (the app loading).
   writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
   writeFileSync(join(app, "mods/one/gpui-kit.d.ts"), "");
-  const syncing = fake.shared[SYNCING];
+  const notes = { ...fake.shared };
   const status = syncStatus();
   const ran = rsyncs();
   await s.tick(source);
   await new Syncer().tick(source);
   assert.equal(rsyncs(), ran, "no rsync");
-  assert.equal(fake.shared[SYNCING], syncing, "nothing shared written, so no view redraws");
+  assert.deepEqual(fake.shared, notes, "nothing shared written, so no view redraws");
   assert.equal(syncStatus(), status);
   // A new version there, with a file gone from the repo: mirrored, the gone file deleted here; Herdr's own files in the
   // mod left alone.
@@ -425,19 +425,92 @@ test("a hub on a newer version than this mod's is left alone: nothing is sent, a
   assert.equal(problem.level, "error");
 });
 
-test("the mod's copy of coord is never read while Mod sync writes it: refused while a sync runs (the next call tries again), read once it's done", async () => {
-  const { coordFiles } = await import(join(MOD, "bootstrap.js"));
-  const { SYNCING } = await import(join(MOD, "sync.js"));
-  fake.appHome = scratch();
+// Mod sync of the coordinator mod from u@dev's ~/m, its rsync answered by `rsync()`; the other calls to Herdr go to
+// `rest`. The mod's version there is never this one's, so it's always stale.
+function syncingCoordinator(t, rest, rsync) {
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }] }), stderr: "" });
+  t.after(() => (fake.hc = null));
+  fake.exec = async (cmd, args, opts) => {
+    if (cmd === "rsync") return rsync();
+    if (opts?.on === "dev" && String(args?.[1]).includes("version.json")) return { code: 0, stdout: 'coordinator\t{"version":999999}\n', stderr: "" };
+    return rest(cmd, args, opts);
+  };
+}
+
+test("a Mod sync cut off by the reload it causes never holds the hub's update: coord is copied there at once, in seconds", async (t) => {
+  const { Syncer } = await import(join(MOD, "sync.js"));
+  const { coord } = await import(join(MOD, "install.js"));
+  const hub = scratch(t);
+  const order = hubThroughHerdr(t, "cut-off", hub);
+  const rest = fake.exec;
+  // The reload ends the sync while its rsync writes: it never returns.
+  let cut;
+  const never = new Promise((r) => (cut = r));
+  let writing;
+  const started = new Promise((r) => (writing = r));
+  syncingCoordinator(t, rest, () => (writing(), never));
+  t.after(() => cut({ code: 1, stdout: "", stderr: "cut off" }));
+  new Syncer().tick({ machine: "dev", folder: "~/m" });
+  await started;
+  const at = Date.now();
+  await coord(["repos"]);
+  const took = Date.now() - at;
+  assert.deepEqual(order, ["version", "install", "status", "api repos"], "copied and installed while the sync's mark would have held it");
+  assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
+  assert.ok(took < 10_000, `the hub's update took ${took}ms`);
+});
+
+test("a copy read while Mod sync writes it, part old and part new, is refused by the hub's installer, and the next call copies it whole", async (t) => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const hub = scratch(t);
+  const order = hubThroughHerdr(t, "torn", hub);
+  // The app's mod as a sync leaves it halfway: one of worker/'s files new, version.json still the old one's.
+  rmSync(join(fake.appHome, "mods"));
+  const mine = join(fake.appHome, "mods/coordinator");
+  mkdirSync(mine, { recursive: true });
+  for (const f of ["shared", "worker", "hub"]) execFileSync("cp", ["-R", join(MOD, f), join(mine, f)]);
+  const steps = join(mine, "worker/steps.js");
+  const whole = readFileSync(steps, "utf8");
+  writeFileSync(steps, `${whole}\n// newer\n`);
+  await assert.rejects(coord(["repos"]), /isn't whole: its worker\/ isn't version/);
+  assert.ok(!existsSync(join(hubCoord(hub), "current")), "nothing installed");
+  writeFileSync(steps, whole);
+  await coord(["repos"]);
+  assert.deepEqual(order, ["version", "install", "version", "install", "status", "api repos"]);
+  assert.equal(readFileSync(join(hubCoord(hub), "current/worker/steps.js"), "utf8"), whole);
+});
+
+test("Mod sync keeps the mod's copy of State just before it reloads the coordinator mod; the new load draws it, marked updating, until the hub's State replaces it", async (t) => {
+  const { Syncer } = await import(join(MOD, "sync.js"));
+  const hs = await import(join(MOD, "hub-state.js"));
+  fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-  fake.shared = { [SYNCING]: { gen: 4, busy: Date.now() } };
-  await assert.rejects(coordFiles(), /Mod sync is writing the mod's files/);
-  fake.shared = { [SYNCING]: { gen: 4, busy: null } };
-  const all = ["shared", "worker", "hub"].flatMap((f) => readdirSync(join(MOD, f)).sort().map((n) => `${f}/${n}`));
-  assert.deepEqual((await coordFiles()).map(([p]) => p), all);
-  // A sync cut off by a reload (marked long ago) doesn't hold it up.
-  fake.shared = { [SYNCING]: { gen: 5, busy: Date.now() - 10 * 60_000 } };
-  assert.equal((await coordFiles()).length, all.length);
+  fake.shared["coordinator.settings"] = { hubs: [{ machine: "keep", online: true }] };
+  const state = { seq: 7, seen: { "api@fix": "1" } };
+  await hs.followHub(() => {}, { get: async (path) => (path === "/state" ? { seq: 7, state } : { events: [] }) });
+  // A sync of another mod alone keeps nothing; one of the coordinator mod keeps State before its files land.
+  let kept = null;
+  syncingCoordinator(t, realExec, () => ((kept = fake.shared["coordinator.keptState"]), { code: 0, stdout: ">f.st...... main.js\n", stderr: "" }));
+  assert.equal((await new Syncer().tick({ machine: "dev", folder: "~/m" })).error, null);
+  assert.deepEqual([kept?.key, kept?.seq, kept?.state], ["keep", 7, state], "kept before rsync changed the mod");
+  // The reload: a fresh copy of the module, its State drawn from what was kept while the hub is updated.
+  const fresh = await import(`${join(MOD, "hub-state.js")}?reloaded`);
+  let copy;
+  let answer;
+  const answered = new Promise((r) => (answer = r));
+  const get = async (path, { copying } = {}) => {
+    copying?.();
+    copy = path;
+    await answered;
+    return { seq: 9, state: { seq: 9, seen: { "api@fix": "2" } } };
+  };
+  const step = fresh.followHub(() => {}, { get });
+  assert.deepEqual(fresh.hubState(), state, "the kept State, drawn at once");
+  assert.deepEqual([copy, fresh.hubStatus().updating], ["/state", true], "State loaded whole from the hub, updating meanwhile");
+  answer();
+  await step;
+  assert.deepEqual([fresh.hubState().seen, fresh.hubStatus().updating], [{ "api@fix": "2" }, false], "the hub's State replaces it");
+  assert.equal(fake.shared["coordinator.keptState"], null, "and what was kept is let go");
 });
 
 test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code says to try again", async () => {

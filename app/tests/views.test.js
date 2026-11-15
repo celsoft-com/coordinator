@@ -503,6 +503,41 @@ test("while the mod brings the hub onto its version of coord, Issues and the pan
   assert.ok(textOf(issues.render(theme)).includes("Reading issues…"));
 });
 
+test("after Mod sync's reload, Issues draws the State kept from before it while the hub is updated, saying so while the update runs", async (t) => {
+  let copied;
+  const copying = new Promise((r) => (copied = r));
+  let finish;
+  const held = new Promise((r) => (finish = r));
+  freshHub(t, "kept", {
+    coordCurrent: [],
+    // The hub's coord older than the mod's, so it's copied there; the copy held until the test lets it finish.
+    exec: async (_cmd, args) => {
+      const a = (args ?? []).join(" ");
+      if (a.includes("install-code.js\" --check")) return { code: 0, stdout: '{"version":1,"hashes":{}}\n--\n\n', stderr: "" };
+      if (a.includes("mktemp -d")) {
+        copied();
+        await held;
+        return { code: 1, stdout: "", stderr: "done for the test" };
+      }
+      return { code: 0, stdout: "{}", stderr: "" };
+    },
+  });
+  t.after(() => finish());
+  // As Mod sync's keepState() leaves it for the new load.
+  const state = { seq: 5, imported: [], messages: [], pending: {}, seen: {}, slots: {}, agents: {}, issues: { "as-last-heard": { title: "Kept through the reload", repos: ["api"], body: "" } }, docs: {}, changes: {}, hub: {} };
+  fake.shared["coordinator.keptState"] = { key: "kept", seq: 5, state, at: Date.now() };
+  const { hubStatus } = await import(join(MOD, "hub-state.js"));
+  const issues = new IssuesView(null, counting());
+  await copying;
+  assert.equal(hubStatus().updating, true);
+  const shown = textOf(issues.render(theme));
+  assert.ok(shown.includes("Kept through the reload"), "the kept State's issues drawn");
+  assert.ok(shown.includes("Updating the hub to this mod's version; these are its issues as last heard."));
+  finish();
+  await until(() => !hubStatus().updating);
+  assert.ok(!textOf(issues.render(theme)).includes("Updating the hub"), "the note goes once the update is over");
+});
+
 test("every open view keeps up with the hub's State on its own timer, one request at a time between them, so each redraws when it changes", async () => {
   const { follow, hubState } = await import(join(MOD, "hub-state.js"));
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/x"] };

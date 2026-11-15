@@ -3,13 +3,9 @@
 // SSH with rsync only when they differ (what the repo no longer has deleted). Nothing else is compared or written.
 
 import { exec, hc, appHome, shared, setShared } from "herdr";
+import { keepState } from "./hub-state.js";
 
 export const STATUS = "coordinator.sync";
-// { gen, busy }: each sync that changes the coordinator mod counted, and every sync marked while it runs (busy: when
-// it began, for a sync cut off by a reload, which no reader waits on for long), so a reader of the mod's files
-// (bootstrap.js coordFiles) never takes part of one sync and part of another.
-export const SYNCING = "coordinator.syncing";
-export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
 
 // "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line.
 const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
@@ -78,18 +74,11 @@ export class Syncer {
     const mine = versions((await exec("sh", ["-c", VERSIONS, "sh", `${appHome()}/mods`], { timeout: 15000 })).stdout);
     const stale = names.filter((mod) => theirs[mod] !== mine[mod]);
     if (!stale.length) return false;
-    const gen = shared(SYNCING)?.gen ?? 0;
-    let coordinator = false;
-    setShared(SYNCING, { gen, busy: Date.now() });
-    try {
-      for (const mod of stale) {
-        if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) {
-          mods[mod] = Date.now();
-          if (mod === "coordinator") coordinator = true;
-        } else mods[mod] ??= null;
-      }
-    } finally {
-      setShared(SYNCING, { gen: gen + (coordinator ? 1 : 0), busy: null });
+    for (const mod of stale) {
+      // The coordinator mod's new files reload it, and its copy of State with it: kept for the next load to draw.
+      if (mod === "coordinator") keepState();
+      if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) mods[mod] = Date.now();
+      else mods[mod] ??= null;
     }
     for (const mod of Object.keys(mods)) if (!names.includes(mod)) delete mods[mod];
     return true;
