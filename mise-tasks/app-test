@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked"
+#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
 if [ $# -eq 0 ]; then set -- "app/tests/*.test.js"; fi
-exec node --test --test-concurrency=4 --test-reporter=spec --import ./app/tests/fakes/register.js "$@"
+before=$(git status --porcelain --untracked-files=all)
+code=0
+node --test --test-concurrency=4 --test-reporter=spec --import ./app/tests/fakes/register.js "$@" || code=$?
+left=$(comm -13 <(printf '%s\n' "$before" | sort) <(git status --porcelain --untracked-files=all | sort))
+if [ -n "$left" ]; then
+  printf 'The test run left the checkout changed; tests write only into scratch homes:\n%s\n' "$left" >&2
+  [ "$code" -ne 0 ] || code=1
+fi
+exit "$code"

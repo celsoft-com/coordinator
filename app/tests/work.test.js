@@ -33,7 +33,8 @@ function workHub(t, { machines = ["m"] } = {}) {
   fakeHubApi(fake);
   fake.shared["coordinator.settings"] = { hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
   fake.coordCurrent = ["m"];
-  fake.appHome = join(MOD, "../..");
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.shared["coordinator.checks"] = Object.fromEntries(machines.map((m) => [m, { problems: [], at: 0 }]));
   fake.bin = standIns(home);
   for (const m of machines.filter((m) => m !== "m")) putMachine(home, m);

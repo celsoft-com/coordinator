@@ -24,7 +24,8 @@ beforeEach(() => {
 test("a machine becomes a hub, keeps its settings, and comes back as it was after being switched off", async (t) => {
   fake.homes = { a: scratch(t), b: scratch(t) };
   fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
-  fake.appHome = join(MOD, "../..");
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   assert.deepEqual((await boot.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
   await boot.switchHub("a", true);
   await hub.writeHubSettings("a", { development: "~/Dev" });
