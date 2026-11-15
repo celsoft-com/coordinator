@@ -1,8 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "hashes": {
     "shared": "23c7952ef42677d0",
-    "worker": "1e1067a4e0d48721",
+    "worker": "216f6f15b64b535f",
     "hub": "62a3e5b4a6e6b792"
   }
 }

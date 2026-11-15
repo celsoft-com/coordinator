@@ -29,22 +29,24 @@ test("a machine is added with its host keys trusted for its host, and gets coord
 
   const r = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
   assert.equal(r.added, true);
-  assert.equal(r.changed, true);
+  assert.equal(r.updated, true);
   assert.match(readFileSync(join(home, ".ssh/known_hosts"), "utf8"), /^box ssh-ed25519 AAAAC3Nzabc\nbox ecdsa-sha2-nistp256 AAAAE2Vjabc\n$/);
   const there = join(home, "m/box/.local/share/coordinator");
-  assert.equal(readlinkSync(join(there, "current")), `versions/${r.version}`, "the hub's Version, whole");
+  assert.equal(readlinkSync(join(there, "current")), "code", "the hub's copy, rsynced into code/");
   assert.equal(readFileSync(join(there, "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
   assert.ok(existsSync(join(there, "current/shared/state.js")) && !existsSync(join(there, "current/hub")), "shared/ and worker/, never the hub's own code");
   assert.deepEqual(json(home, ["machine", "ls"]).machines.map((m) => m.name), ["box"]);
 
-  // Again: nothing to add or copy; known_hosts not repeated.
+  // Again: nothing to add; known_hosts not repeated.
   const again = JSON.parse(coord(home, ["machine", "add", "box", "u@box"], home, KEYS).out);
-  assert.deepEqual([again.added, again.changed, again.version], [false, false, r.version]);
+  assert.equal(again.added, false);
   assert.equal(readFileSync(join(home, ".ssh/known_hosts"), "utf8").split("\n").filter(Boolean).length, 2);
 
-  // A damaged copy there is made whole again.
+  // A damaged copy there, or a file there the hub's copy doesn't have, is made the hub's again.
   damage(there, "shared.js");
+  writeFileSync(join(there, "code/worker/stray.js"), "x");
   json(home, ["machine", "update"]);
+  assert.ok(!existsSync(join(there, "code/worker/stray.js")), "deleted");
   assert.equal(readFileSync(join(there, "current/shared/shared.js"), "utf8"), readFileSync(join(MOD, "shared/shared.js"), "utf8"));
 
   // Before the hub runs coord there, it makes it the hub's: a damaged copy never runs a step.

@@ -44,7 +44,7 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Keeping current
 
-coord's code is three folders by who needs it (`shared/`, `worker/`, `hub/`) with one version number (`shared/version.json`). The mod copies them to the hub through Herdr when the hub's version is older, missing or not intact, and never touches a newer one; the hub rsyncs `shared/` and `worker/` to each machine whenever that machine's isn't the hub's or isn't intact. Every copy is staged and installed by its own installer, whole or not at all, into `versions/<version>/` with `current` switched by one rename. The hub's server runs under a plain sh loop that restarts it and rolls back from a version that can't stay up.
+coord's code is three folders by who needs it (`shared/`, `worker/`, `hub/`) with one version number (`shared/version.json`). The mod copies them to the hub through Herdr when the hub's version is older, missing or not intact, and never touches a newer one; the hub rsyncs `shared/` and `worker/` straight into each machine's coord folder, sending only what differs. A copy on the hub is staged and installed by its own installer, whole or not at all, into `versions/<version>/` with `current` switched by one rename. The hub's server runs under a plain sh loop that restarts it and rolls back from a version that can't stay up.
 
 ## Open
 
