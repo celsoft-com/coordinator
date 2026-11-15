@@ -89,6 +89,7 @@ export class Syncer {
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
     const from = `${machine}:${folder}`;
     if (this.listing === `${from}\n${listing}`) return false;
+    console.log(`coordinator: Mod sync syncing (${this.listing ? "the folder there changed" : "first since this copy started"})`);
     const kept = JSON.parse((await readTextFile(KEPT())) ?? "null");
     const before = kept?.from === from ? kept.files : [];
     const gen = shared(SYNCING)?.gen ?? 0;
@@ -97,6 +98,7 @@ export class Syncer {
     try {
       for (const mod of names) {
         if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) {
+          console.log(`coordinator: Mod sync changed ${mod}`);
           mods[mod] = Date.now();
           if (mod === "coordinator") coordinator = true;
         } else mods[mod] ??= null;

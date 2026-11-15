@@ -20,6 +20,7 @@ export const machinesStatus = () => shared(MACHINES) ?? null;
 
 // Says what the hub lacks (its check's problems).
 export async function upkeep(hub) {
+  console.log(`coordinator: keeping the hub working (${hub.machine ?? "this computer"})`);
   const boot = await bootCheck(hub.machine, hub.development);
   if (boot.length) return boot;
   let problems = [];
