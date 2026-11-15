@@ -13,12 +13,13 @@ import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
 import { words, button, field, box, segmented } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, warning } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, warning } from "./ui.js";
 
 const short = (repo) => repo.split("/").pop();
 const open = (props, height) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height, props: { dialog: "start", ...props } });
 
-// `action`: one of the repo's actions, its task given as the first task and its track named for it.
+// `repo` null: the repo picked in the dialog. `action`: one of the repo's actions, its task given as the first task
+// and its track named for it.
 export const openStart = (repo, action = null) => open({ mode: "start", repo, ...(action ? { task: action.task, track: action.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") } : {}) }, 0.7);
 // A worktree with no space ({ machine, repo, path, branch }), or a space that isn't a slot ({ space: its id }).
 export const openTakeOn = (target) => open({ mode: "adopt", ...target }, 300);
@@ -32,6 +33,12 @@ export class StartDialog {
     this.hub = chosenHub();
     this.on = presetMachine(this.hub);
     this.repo = p.repo ?? null;
+    // Opened with no repo (the panel's +): one picked from the hub's repos, found by typing.
+    this.picking = this.mode === "start" && !this.repo;
+    this.filter = InputState.new({ placeholder: "Find a repo" });
+    this.filter.on("change", (_e, cx) => cx.notify());
+    this.filter.on("focus", (_e, cx) => { this.focused = "repo"; cx.notify(); });
+    this.filter.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
     this.worktree = p.worktree ?? null;
     this.space = p.space ? spaces().find((s) => s.id === p.space) ?? null : null;
     this.state = null;
@@ -83,6 +90,7 @@ export class StartDialog {
   // An agent on the repo, on the track typed: its issue made with it (named for the track, titled by its first task)
   // or the repo brought onto the track's issue; the first task handed to its start, which it begins with.
   async start() {
+    if (!this.repo) throw new Error("Pick its repo first.");
     const track = this.track.value().trim();
     const wrong = trackError(track);
     if (wrong) throw new Error(wrong);
@@ -138,15 +146,29 @@ export class StartDialog {
     return `${w.path} on ${machineLabel(w.machine)}, and its branch ${w.branch ?? "(none)"}. ${lost}`;
   }
 
+  // The hub's repos matching what's typed, the one picked among them.
+  repoRows(t) {
+    const q = this.filter.value().trim().toLowerCase();
+    const repos = hubState()?.repos ?? [];
+    const shown = repos.filter((r) => r === this.repo || (q && r.toLowerCase().includes(q)));
+    const rows = shown.map((r) => listRow(t, `sd-r-${r}`, {
+      icon: r === this.repo ? "frame/settings/check.svg" : "mods/workspace-chrome/branch.svg", name: short(r), detail: r, selected: r === this.repo,
+      onClick: (cx) => { this.repo = r; cx.notify(); },
+    }));
+    if (!rows.length) rows.push(note(t, repos.length ? "Type to find its repo." : "The hub has no repos yet: add one in Repos."));
+    return rows;
+  }
+
   render(t) {
     const mode = this.mode;
     const typed = this.track.value().trim();
     const wrong = typed ? trackError(typed) : null;
     const taken = typed && hubState()?.issues?.[typed];
-    const title = { start: `Start an agent in ${short(this.repo ?? "")}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
+    const machines = agentMachines(this.hub);
+    const title = { start: this.picking ? "Start an agent" : `Start an agent in ${short(this.repo ?? "")}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
     const said = mode === "start" ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
       : mode === "adopt" ? this.adoptWords() : this.deleteWords();
-    const can = mode === "start" || (mode === "adopt" ? this.refusal === null : Boolean(this.state && !this.state.error));
+    const can = mode === "start" ? Boolean(this.repo) : (mode === "adopt" ? this.refusal === null : Boolean(this.state && !this.state.error));
     const work = mode === "start" ? () => this.start() : mode === "adopt" ? () => this.adopt() : async () => {
       await deleteWorktree(this.worktree, this.state);
       return `Deleted ${this.worktree.path}.`;
@@ -161,16 +183,22 @@ export class StartDialog {
       .child(dialogHeader(t, title, () => this.close()))
       .child(intro(t, said))
       .when(mode === "start", (el) => el.child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(this.picking, (el) => el
+          .child(label(t, "Repo"))
+          .child(field(t, Input.new(this.filter), this.focused === "repo"))
+          .child(v_flex().id("sd-repos").pt(4).children(this.repoRows(t))))
         .child(label(t, "Track"))
         .child(field(t, Input.new(this.track), this.focused === "track"))
         .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
         .when(!wrong && Boolean(taken), (el) => el.child(words(t, `On issue ${typed}: ${taken?.title ?? ""}.`, { size: "small", tone: "dim" })))
         .child(label(t, "First task"))
         .child(box(t, Editor.new(this.task).size_full()).h(110).flex_none())
-        .child(label(t, "Runs on"))
-        .child(agentMachines(this.hub).length
-          ? segmented(t, "sd-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
-          : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
+        // Asked only when more than one machine runs agents; with one, it starts there.
+        .when(machines.length !== 1, (el) => el
+          .child(label(t, "Runs on"))
+          .child(machines.length
+            ? segmented(t, "sd-on", machines.map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
+            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))))
       .when(mode !== "start", (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))

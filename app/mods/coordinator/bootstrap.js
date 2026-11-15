@@ -47,8 +47,8 @@ const PIECE = 64 * 1024;
 
 // This mod's coord on the hub: its version read there first; none, an older one, or one not intact, and this mod's
 // copy is staged there a file at a time through Herdr and installed by the copy's own installer (install-code.js),
-// whole or not at all. A hub on a newer version than this mod's is left alone, its heading saying this app's mod needs
-// updating. { version, changed }.
+// whole or not at all. A hub on a newer version than this mod's is left alone, the panel's header saying this app's
+// mod needs updating. { version, changed }.
 export async function installCoord(machine) {
   const all = await coordFiles();
   const missing = all.find(([, text]) => text === null);
@@ -78,7 +78,7 @@ export async function installCoord(machine) {
   return JSON.parse(r.stdout.trim().split("\n").pop());
 }
 
-// The hub's heading says this app's mod is older than the hub's (null: it isn't).
+// The panel's header says this app's mod is older than the hub's (null: it isn't).
 function oldMod(machine, mine, theirs) {
   const kept = { ...(shared(BOOT) ?? {}) };
   const was = kept[machineKey(machine)];
@@ -168,7 +168,7 @@ export async function enroll(name, key) {
 }
 
 // Whether coord can run on the hub at all, before it does: the setup check's problems when it can't be reached or has
-// no Node (kept by machine in shared state, for its heading until the hub checks itself), else none.
+// no Node (kept by machine in shared state, for the panel's header until the hub checks itself), else none.
 const BOOT = "coordinator.bootCheck";
 export async function bootCheck(machine, development) {
   const r = await sh(machine, CHECK, [development, TRUSTED]).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));

@@ -1,7 +1,7 @@
-// The Coordinator panel in the sidebar: the console first (stopped or running, started and shut down from its
-// row), the hub (a band, with its setup notes and a new space there),
-// its started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
-// repo, latest message, stage and status; Resume on hover). Everything it shows comes from Herdr
+// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, Start an agent, Settings), the
+// console first (stopped or running, started and shut down from its row), the hub's started tracks (each heading its
+// slots, with its issue's title), and each slot's row (its agent's icon, its name, the machine it runs on, stage and
+// status; Resume on hover). Everything it shows comes from Herdr
 // live, and from the hub's State as its Events arrive. Nothing here runs on a timer: notices come from State changing,
 // and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes.
 
@@ -23,14 +23,14 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
-import { openTakeOn } from "./start-dialog.js";
+import { openTakeOn, openStart } from "./start-dialog.js";
 import { openConsole, shutDownConsole, consoleSpace, tellConsole as tellTheConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { hubHeader, note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
+import { note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 
-// Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
+// Landing's own stages, shown as a badge.
 const LANDING_STAGES = ["landing", "pr", "landed"];
 
 // Runs a slot action, telling the user when it fails.
@@ -155,20 +155,20 @@ export class PanelView {
     });
   }
 
-  // Its band: out of reach or setup notes, the worst memory level on the machines agents run on (which machine in
-  // its tooltip), and a new space there, as Herdr's own machine heading has.
-  hubHeading(t, h, first) {
+  // The hub's notes for the panel's header: out of reach, its setup notes, and the worst memory level on the machines
+  // agents run on (which machine in its tooltip).
+  hubNotes(t, h) {
+    if (!h) return [];
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
     const setup = !h.online ? null : errors ? "Needs setup" : problems.length ? `${problems.length} note${problems.length > 1 ? "s" : ""}` : null;
     const th = this.throttles[machineKey(h.machine)];
     const memory = h.online && THROTTLE_NOTE[th?.level];
-    return hubHeader(t, h.machine, [
+    return [
       memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
       setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine)),
-      h.online && iconButton(t, `hub-new-${machineKey(h.machine)}`, "mods/workspace-chrome/plus.svg", `New space on ${machineLabel(h.machine)}`, () => run("space.new", { machine: h.machine ?? "" })),
-    ], { first });
+    ];
   }
 
   // A space in this app's Herdr that isn't one of the hub's slots (under Other): focused on a click; Take it on and Zed
@@ -250,25 +250,22 @@ export class PanelView {
       .when(this.hovered !== id, (el) => el.child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" })));
   }
 
-  // A slot the hub manages, as its State has it: its agent's status (the hub reads it from herdr-core on its
-  // machine), its stage, its unread messages; a click focuses its agent or space when this app shows them, and opens
-  // its Slot view; Resume on hover when no agent runs. Flat, as its track's only row: at the track's indent, its track
-  // on the first line and its repo leading the second, the track's Plan waits, and its issue opened on a click when
-  // no agent runs.
-  hubSlotRow(t, { h, many, x, local, flat = null }, labels) {
+  // A slot the hub manages, as its State has it: its repo on its first line and the machine it runs on on its second,
+  // its agent's status (the hub reads it from herdr-core on its machine), its landing stage, its unread messages; a
+  // click focuses its agent or space when this app shows them, and opens its Slot view; Resume on hover when no agent
+  // runs. Flat, as its track's only row: at the track's indent, its track on the first line and its repo, then its
+  // machine, on the second, the track's Plan waits, and its issue opened on a click when no agent runs.
+  hubSlotRow(t, { h, x, local, flat = null }) {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
     const agent = state.agents?.[x.slot] ?? null;
     const unread = this.mail[machineKey(h.machine)]?.inbox?.[x.slot]?.unread ?? 0;
     const hovered = this.hovered === id;
     const stage = x.stage?.name;
-    const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : null;
-    // Its second line: what its agent says it's doing, else the latest message its terminal shows here.
-    const second = doing ?? (local?.agent ? labels.get(local.agent.address)?.[LABEL.message] ?? null : null);
     const status = agent ? agent.status : x.status === "landed" ? null : x.status === "failed" ? "failed" : "stopped";
     const resumable = !agent && (x.status === "stopped" || x.status === "failed");
     const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
-    return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(second || flat ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
+    return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
       .on_click(() => {
         // Flat, with no agent running: its issue, to start it from there, as its track's heading would open.
         if (flat?.issue && !agent) return showIssues({ machine: h.machine, slug: x.track });
@@ -283,14 +280,10 @@ export class PanelView {
       })
       .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
       .child(v_flex().flex_1().min_w(0)
+        .child(words(t, flat ? x.track : x.repo, { size: "body", truncate: true, tone }))
         .child(h_flex().gap(6).min_w(0)
-          .child(words(t, flat ? x.track : x.repo, { size: "body", truncate: true, tone }))
-          // Its machine, when agents run on more than one.
-          .when(many && Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { fixed: true, size: "tiny", tone: "dim" }))))
-        .when(Boolean(flat), (el) => el.child(h_flex().gap(6).min_w(0)
-          .child(words(t, x.repo, { fixed: true, size: "tiny", tone: "muted" }))
-          .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" })))))
-        .when(!flat && Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
+          .when(Boolean(flat), (el) => el.child(words(t, x.repo, { truncate: true, size: "tiny", tone: "muted" })))
+          .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { truncate: true, size: "tiny", tone: "dim" })))))
       .when(hovered && resumable, (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));
@@ -304,13 +297,12 @@ export class PanelView {
   // The panel's list under the hub: its slots from the hub's State (every started slot of an issue not closed, and
   // any slot whose agent runs), each track heading its slots and its repos not started yet, or a track with one of
   // those its slot's row alone; then the spaces in this app's Herdr that aren't the hub's slots, under Other.
-  hubRows(t, h, first, labels) {
+  hubRows(t, h, labels) {
     const state = hubState() ?? {};
     const local = agents();
     const issueList = this.issues[machineKey(h.machine)] ?? [];
     const issues = new Map(issueList.map((i) => [i.slug, i]));
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
-    const many = on.size > 1;
     const started = issueList.filter((i) => i.state !== "closed").flatMap((i) => i.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status) || (x.status === "landed" && x.machine)));
     const names = new Set(started.map((x) => x.slot));
     // An agent running in a slot whose issue is closed (or gone) still shows, under its track.
@@ -331,7 +323,7 @@ export class PanelView {
       })
       .map((s) => ({ s, a: local.find((a) => a.space === s.id), repo: s.name }))
       .sort((x, y) => x.repo.localeCompare(y.repo));
-    const rows = [this.hubHeading(t, h, first)];
+    const rows = [];
     if (slotList.length === 0 && others.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
     let last;
     const unstarted = (issue) => (issue ? issue.slots.filter((y) => y.status === "not started") : []);
@@ -340,7 +332,7 @@ export class PanelView {
       const waits = issue && issue.state !== "closed" && (issue.plans ?? []).some((p) => !p.approved);
       const flat = slotList.filter((y) => y.track === x.track).length + unstarted(issue).length === 1;
       if (flat) {
-        rows.push(this.hubSlotRow(t, { h, many, x, local: this.localOf(x.slot, local), flat: { issue, waits } }, labels));
+        rows.push(this.hubSlotRow(t, { h, x, local: this.localOf(x.slot, local), flat: { issue, waits } }));
         last = x.track;
         return;
       }
@@ -352,7 +344,7 @@ export class PanelView {
         ]));
       }
       last = x.track;
-      rows.push(this.hubSlotRow(t, { h, many, x, local: this.localOf(x.slot, local) }, labels));
+      rows.push(this.hubSlotRow(t, { h, x, local: this.localOf(x.slot, local) }));
       // After a track's last slot, its issue's repos not started yet, to start from here.
       if (issue && slotList[n + 1]?.track !== x.track)
         for (const y of unstarted(issue)) rows.push(this.unstartedRow(t, h, issue, y.repo));
@@ -366,9 +358,12 @@ export class PanelView {
 
   render(t) {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
+    const rows = hubs().flatMap((h) => this.hubRows(t, h, labels));
+    const h = hubs()[0] ?? null;
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
+        ...this.hubNotes(t, h),
+        h?.online && iconButton(t, "co-start", "mods/workspace-chrome/plus.svg", "Start an agent", () => openStart(null)),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))

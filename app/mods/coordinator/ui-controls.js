@@ -171,7 +171,7 @@ export const spinner = (t, size = "small") => svg("mods/workspace-chrome/spinner
 
 // A surface: what a container looks like, given to an element the caller lays out. `frame` a panel or view,
 // `dialog` a dialog's body, `chrome` the sidebar, `card` a raised box, `inset` a box sunk into the background (a
-// command), `band` a hub's heading, `warn` and `info` something waiting on the user, `row` a list's row (hover
+// command), `warn` and `info` something waiting on the user, `row` a list's row (hover
 // when it has `onClick`, highlighted when `selected`), `line` a row that's a list's divided line.
 export function surface(el, t, kind, { selected = false, onClick, hover = Boolean(onClick) } = {}) {
   switch (kind) {
@@ -187,8 +187,6 @@ export function surface(el, t, kind, { selected = false, onClick, hover = Boolea
       return el.rounded(RADIUS.card).bg(t.raised).border_1().border_color(t.border);
     case "inset":
       return el.rounded(RADIUS.row - 1).bg(t.background).border_1().border_color(t.border);
-    case "band":
-      return el.rounded(RADIUS.row).bg(t.raised).border_1().border_color(t.border);
     case "warn":
       return el.rounded(RADIUS.card).bg(t.ansi3 + "1f").border_1().border_color(t.ansi3 + "55");
     case "info":

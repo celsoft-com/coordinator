@@ -3,20 +3,11 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { machineLabel, machineKey } from "./machine.js";
 import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
 import { ROW } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
-
-// A hub's header: a band, setting its section apart from the next; `right` holds its status and controls.
-export function hubHeader(t, machine, right = [], { first = false } = {}) {
-  return surface(h_flex().id(`hub-${machineKey(machine)}`).mt(first ? 4 : 14).mb(4).px(10).h(32).flex_none().gap(8).items_center(), t, "band")
-    .child(icon(t, `mods/workspace-chrome/${machine ? "server" : "monitor"}.svg`, { size: "header", tone: "foreground" }))
-    .child(words(t, machineLabel(machine), { weight: "bold", truncate: true, grow: true }))
-    .children(right.filter(Boolean));
-}
 
 // Herdr's own dialog pieces, as its mods draw them (machine-add, confirm, worktree, settings).
 

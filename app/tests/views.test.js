@@ -53,16 +53,19 @@ async function hubSlot(more = {}) {
 }
 const ROW_ID = "hs-coordinator@herdr-mod";
 
-test("the panel lists each hub's tracks with their slots, stage and latest message", async () => {
+test("the panel lists the hub's tracks and slots with no machine band, each slot naming its machine; its header has Start an agent and Settings", async () => {
   await hubSlot();
   const view = new Coordinator();
   fake.props = {};
   const cx = fakeCx();
   view.init({}, cx);
   const text = textOf(view.render(cx));
-  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "building: adding the badge"]) assert.ok(text.includes(want), want);
+  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator"]) assert.ok(text.includes(want), want);
+  assert.ok(!find(view.render(cx), "hub-mini"), "no band for the hub's machine");
+  assert.ok(!text.includes("adding the badge"), "what its agent is doing is in its Slot view, not its row");
   assert.ok(find(view.render(cx), "co-settings"), "Settings is a gear at the panel's top right");
-  assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
+  find(view.render(cx), "co-start").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: null }, "the + opens Start an agent, its repo to pick");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
@@ -100,10 +103,10 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
     assert.ok(rows.every((r) => list.indexOf(r) > list.indexOf(HEADING)), "its rows under its heading");
     return tree;
   };
-  // One slot: one row, what its agent is doing after its repo, and its plan waiting shown on it.
+  // One slot: one row, its repo and machine alone on its second line, and its plan waiting shown on it.
   await hubSlot({ slots: { "coordinator@herdr-mod": { ...SLOT, stage: { name: "building", text: "adding the badge", at: "t" } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
   let tree = flat();
-  assert.match(textOf(find(tree, ROW_ID).kids[1].kids[1]), /coordinator\s+building: adding the badge/, "what it's doing after its repo");
+  assert.equal(textOf(find(tree, ROW_ID).kids[1].kids[1]).replace(/\s+/g, " ").trim(), "coordinator mini", "its repo and machine, nothing else");
   assert.ok(find(tree, "tr-waits-herdr-mod"), "Plan waits on its row");
   // Its agent running, a click opens its Slot view; with none, its issue, to start it from there.
   fake.runs = [];
@@ -130,6 +133,60 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   await followHub(() => {});
   nested([ROW_ID, "ns-mini-herdr-mod-api"]);
   await cx.settle();
+});
+
+test("a track's slots on two machines: each slot's row names its own machine on its second line, its track heading none", async () => {
+  await hubSlot({
+    slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "laptop", properties: [], badges: [] } },
+    agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" }, "api@herdr-mod": { machine: "laptop", address: "laptop/t1", status: "idle" } },
+    issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } },
+    hub: { machines: ["mini", "laptop"] },
+  });
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const tree = view.render(cx);
+  const heading = textOf(find(tree, "tr-mini-herdr-mod"));
+  assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a track has no machine");
+  const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
+  assert.deepEqual(lines(ROW_ID), ["coordinator", "mini"]);
+  assert.deepEqual(lines("hs-api@herdr-mod"), ["api", "laptop"]);
+  await cx.settle();
+});
+
+test("Start an agent from the panel's +: its repo picked by typing, a machine asked for only when more than one runs agents, then started there", async (t) => {
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  t.after(() => { fake.exec = null; fake.props = {}; });
+  await hubWith({ repos: ["org/demo", "org/web"], hub: { machines: ["mini"] } });
+  fake.props = { dialog: "start", mode: "start", repo: null };
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes(" issue start ")) return { code: 0, stdout: JSON.stringify({ said: "web: started on mini" }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ slug: "speed-up", title: "speed-up", state: "open", repos: ["web"], slots: [] }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const dialog = new StartDialog(null, cx);
+  let text = textOf(dialog.render(theme));
+  assert.ok(text.includes("Start an agent") && text.includes("Repo") && text.includes("Type to find its repo."));
+  assert.ok(!text.includes("Runs on"), "one machine runs agents: not asked");
+  dialog.filter.set_value("we");
+  const tree = dialog.render(theme);
+  assert.ok(find(tree, "sd-r-org/web") && !find(tree, "sd-r-org/demo"), "only the repos matching what's typed");
+  find(tree, "sd-r-org/web").handlers.on_click(null, cx);
+  assert.equal(dialog.repo, "org/web");
+  dialog.track.set_value("speed-up");
+  find(dialog.render(theme), "sd-go").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue start speed-up --on mini --repos web")), calls.join("\n"));
+  // Two machines run agents: Runs on asks, preset to the last picked.
+  await hubWith({ repos: ["org/demo", "org/web"], hub: { machines: ["mini", "laptop"], last_machine: "laptop" } });
+  const two = new StartDialog(null, fakeCx());
+  const twoTree = two.render(theme);
+  assert.ok(textOf(twoTree).includes("Runs on") && find(twoTree, "sd-on-mini") && find(twoTree, "sd-on-laptop"));
+  assert.equal(two.on, "laptop");
 });
 
 test("the console is always first in the panel: stopped, a placeholder that starts it; running, focused and shut down from its row, back to the placeholder", async (t) => {
