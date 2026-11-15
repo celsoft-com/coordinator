@@ -1,9 +1,9 @@
 // GitHub by org: learned from an org's repos, set by the user, written where a repo lacks it; gh acts as its account.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
+import { writeFileSync, chmodSync, readFileSync, existsSync, cpSync, mkdirSync, symlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, coord, json, sh, node, env, setHub } from "./helpers.js";
+import { scratch, makeHub, makeRepo, coord, json, sh, node, env, setHub, MOD } from "./helpers.js";
 
 function gh(home) {
   env(home);
@@ -177,4 +177,22 @@ test("gh's accounts on the hub and who acts for each org are kept in State when 
   assert.deepEqual(read().github.orgs.org.login, "alice-work", "an org's choice at once");
   coord(hub, ["github", "forget", "alice"]);
   assert.deepEqual(read().github.accounts, ["alice-work"], "a sign-out at once");
+});
+
+test("on a machine whose coord is a code/ copy, as the hub lays one out, git's credential helper is that home's launcher, and git signs in through it", async (t) => {
+  const home = scratch(t);
+  statefulGh(home, {}, null);
+  const { PACKAGE, SHIM } = await import(join(MOD, "shared/shared.js"));
+  const coordHome = join(realpathSync(home), ".local/share/coordinator");
+  for (const f of ["shared", "worker"]) cpSync(join(MOD, f), join(coordHome, "code", f), { recursive: true });
+  writeFileSync(join(coordHome, "code/package.json"), PACKAGE);
+  symlinkSync("code", join(coordHome, "current"));
+  mkdirSync(join(coordHome, "bin"));
+  writeFileSync(join(coordHome, "bin/coord"), SHIM);
+  chmodSync(join(coordHome, "bin/coord"), 0o755);
+  sh(home, `printf 'tok-alice-work\\n' | "${coordHome}/bin/coord" github receive alice-work --json >/dev/null`);
+  sh(home, `printf '{"org":{"login":"alice-work"}}' | "${coordHome}/bin/coord" github orgs-receive --json --dev ~/Development >/dev/null`);
+  const helper = sh(home, "git config --global --get-all credential.https://github.com.helper").split("\n")[1];
+  assert.equal(helper, `!"${join(coordHome, "bin/coord")}" git-credential`);
+  assert.equal(sh(home, "printf 'protocol=https\\nhost=github.com\\npath=org/demo.git\\n\\n' | git credential fill"), "protocol=https\nhost=github.com\npath=org/demo.git\nusername=alice-work\npassword=tok-alice-work\n");
 });

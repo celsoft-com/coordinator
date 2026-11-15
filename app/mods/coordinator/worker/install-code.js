@@ -58,6 +58,10 @@ export function intact(root) {
 // The coord home holding a Version folder (null: one that isn't in a coord home, such as a checkout).
 export const homeOf = (root) => (basename(dirname(root)) === "versions" ? dirname(dirname(root)) : null);
 
+// coord's launcher, `bin/coord` in the coord home a copy runs from: a Version's, or the one whose `code/` it is (a
+// machine the hub keeps by rsync); a checkout's own folder otherwise.
+export const launcherOf = (root) => join(homeOf(root) ?? (basename(root) === "code" ? dirname(root) : root), "bin", "coord");
+
 // The folder of the Version that's current, for a process running from `root`: `current` in its coord home, else
 // `root` itself.
 export function liveRoot(root = ROOT) {
