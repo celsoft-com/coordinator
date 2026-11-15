@@ -125,7 +125,7 @@ export class IssuesView {
     const all = one ? [one] : [];
     const out = [];
     if (all.length === 0) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
-    else if (this.issues === null) out.push(note(t, "Reading issues…"));
+    else if (this.issues === null) out.push(note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading issues…"));
     else
       for (const h of all) {
         const mine = this.issues

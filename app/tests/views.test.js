@@ -422,6 +422,87 @@ async function stepHub() {
   await followHub(() => {});
 }
 
+// A hub of its own (no State loaded for it yet in this run), its fetches for Events held until `release()`, so nothing
+// but loading State itself can redraw a view; each cx counts its redraws.
+function freshHub(t, name, more = {}) {
+  Object.assign(fake, { spaces: [], agents: [], machines: [...fake.machines, { name, layout: "ready" }], ...more });
+  fake.shared["coordinator.settings"] = { hub: name, hubs: [{ machine: name, development: "~/Development", online: true }], github: { home: "x" }, api: { [name]: API(name) } };
+  let release;
+  const held = new Promise((r) => (release = r));
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (/\/events\?after=/.test(String(url))) await held;
+    return real(url, init);
+  };
+  const done = () => {
+    globalThis.fetch = real;
+    release();
+  };
+  t.after(done);
+  return done;
+}
+const counting = () => {
+  const cx = fakeCx();
+  cx.redrawn = 0;
+  cx.notify = () => cx.redrawn++;
+  return cx;
+};
+const until = async (ok) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+};
+
+test("views draw the hub's State the moment it loads, with no Event and no tick: the panel its slots, Issues its list; a view opened after draws it at once", async (t) => {
+  freshHub(t, "onload", { coordCurrent: ["onload"] });
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "api@t1": { machine: "onload", properties: [], badges: [] } }, agents: {}, issues: { t1: { title: "First on load", repos: ["api"], body: "" } }, docs: {}, changes: {}, hub: {} };
+  fake.hubEvents = [];
+  const panelCx = counting();
+  const panel = new Coordinator();
+  panel.init({}, panelCx);
+  const issuesCx = counting();
+  const issues = new IssuesView(null, issuesCx);
+  await until(() => panelCx.redrawn > 0 && issuesCx.redrawn > 0);
+  assert.ok(issuesCx.redrawn > 0 && panelCx.redrawn > 0, `both told once State loaded, without its next Event: panel ${panelCx.redrawn}, Issues ${issuesCx.redrawn}`);
+  assert.ok(textOf(issues.render(theme)).includes("First on load"), `Issues draws the list: ${textOf(issues.render(theme)).slice(0, 300)}`);
+  assert.ok(find(panel.render(panelCx), "hs-api@t1"), "the panel draws its slot");
+  const later = new IssuesView(null, counting());
+  assert.ok(textOf(later.render(theme)).includes("First on load"), "a view opened with State current draws it at once");
+});
+
+test("while the mod brings the hub onto its version of coord, Issues and the panel say so instead of looking empty", async (t) => {
+  let copied;
+  const copying = new Promise((r) => (copied = r));
+  let fail;
+  const stuck = new Promise((r) => (fail = r));
+  freshHub(t, "upd", {
+    coordCurrent: [],
+    // The hub's coord older than the mod's, so it's copied there; the copy held until the test lets it fail.
+    exec: async (_cmd, args) => {
+      const a = (args ?? []).join(" ");
+      if (a.includes("install-code.js\" --check")) return { code: 0, stdout: '{"version":1,"hashes":{}}\n--\n\n', stderr: "" };
+      if (a.includes("mktemp -d")) {
+        copied();
+        await stuck;
+        return { code: 1, stdout: "", stderr: "no room" };
+      }
+      return { code: 0, stdout: "{}", stderr: "" };
+    },
+  });
+  t.after(() => fail());
+  const { hubStatus } = await import(join(MOD, "hub-state.js"));
+  const panelCx = counting();
+  const panel = new Coordinator();
+  panel.init({}, panelCx);
+  const issues = new IssuesView(null, counting());
+  await copying;
+  assert.equal(hubStatus().updating, true);
+  assert.ok(textOf(issues.render(theme)).includes("Updating the hub to this mod's version…"));
+  assert.ok(textOf(panel.render(panelCx)).includes("Updating the hub to this mod's version…"));
+  fail();
+  await until(() => !hubStatus().updating);
+  assert.equal(hubStatus().updating, false, "the copy failed: not updating any more");
+  assert.ok(textOf(issues.render(theme)).includes("Reading issues…"));
+});
+
 test("every open view keeps up with the hub's State on its own timer, one request at a time between them, so each redraws when it changes", async () => {
   const { follow, hubState } = await import(join(MOD, "hub-state.js"));
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/x"] };

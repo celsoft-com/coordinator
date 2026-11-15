@@ -38,24 +38,26 @@ async function callApi(machine, args, timeout, input, again = true, started = fa
 }
 
 // The hub's coord made this mod's copy, through Herdr (bootstrap.js), unless the hub's is newer; a new copy installed,
-// the hub's server is brought up on it at once (coord's status there stops one running older code).
-async function bringCode(machine) {
-  if ((await installCoord(machine)).changed) await coordThere(machine, ["status"], 60000);
+// the hub's server is brought up on it at once (coord's status there stops one running older code). `copying()` is
+// called when the copy begins, which takes a while.
+async function bringCode(machine, copying) {
+  if ((await installCoord(machine, { copying })).changed) await coordThere(machine, ["status"], 60000);
 }
 
 // The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so
 // the hub never serves the mod from older code.
 const current = new Map();
-const currentOn = (machine) => {
+const currentOn = (machine, copying) => {
   const key = machineKey(machine);
-  if (!current.has(key)) current.set(key, bringCode(machine).catch((e) => { current.delete(key); throw e; }));
+  if (!current.has(key)) current.set(key, bringCode(machine, copying).catch((e) => { current.delete(key); throw e; }));
   return current.get(key);
 };
 
 // A GET from the hub's API as the user ({ url, token }; connecting first, and once more when the token's refused):
-// its JSON, or an error when the hub can't answer.
-export async function hubGet(machine, path, { again = true } = {}) {
-  await currentOn(machine);
+// its JSON, or an error when the hub can't answer. `copying()`: called if the hub's coord is first brought onto this
+// mod's version.
+export async function hubGet(machine, path, { again = true, copying } = {}) {
+  await currentOn(machine, copying);
   if (!apiOf(machine)) await connectApi(machine);
   const api = apiOf(machine);
   const res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });

@@ -49,7 +49,7 @@ const PIECE = 64 * 1024;
 // copy is staged there a file at a time through Herdr and installed by the copy's own installer (install-code.js),
 // whole or not at all. A hub on a newer version than this mod's is left alone, the panel's header saying this app's
 // mod needs updating. { version, changed }.
-export async function installCoord(machine) {
+export async function installCoord(machine, { copying } = {}) {
   const all = await coordFiles();
   const missing = all.find(([, text]) => text === null);
   if (missing) throw new Error(`the mod has no ${missing[0]}`);
@@ -65,6 +65,7 @@ export async function installCoord(machine) {
   oldMod(machine, null);
   const same = theirs?.version === mine.version && JSON.stringify(theirs.hashes) === JSON.stringify(mine.hashes) && Boolean(intact?.trim());
   if (same) return { version: intact.trim(), changed: false };
+  copying?.();
   const made = await sh(machine, STAGE, [COORD_HOME]);
   if (made.code !== 0) throw fail(made);
   const staged = made.stdout.trim();

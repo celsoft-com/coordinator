@@ -11,68 +11,89 @@ import { timed } from "./timing.js";
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
+// Whether the hub is being brought onto this mod's version of coord (install.js), so there's no State to read yet.
+let updating = false;
 
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
 
-// How current it is: { ready, behind, at }.
-export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null });
+// How current it is: { ready, behind, at, updating }.
+export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating });
 
-// Keeps the mod's copy following the chosen hub from a view, every view on its own timer: one request to the hub at a
-// time across all of them (the hub answers when it has an Event, or after a while with none), and each view, at its
-// next tick (the one that asked, as its answer comes), told of a change it hasn't seen: `changed()` when given, then
-// cx.notify(). A request that never ends (its view closed under it) stops holding the others back after a while.
+// Keeps the mod's copy following the chosen hub from every view: one request to the hub at a time across all of them
+// (loading State is a step of its own; waiting for Events, which the hub answers when it has one or after a while
+// with none, is the next), each view's timer taking the next step. Every view following is redrawn the moment State
+// or how current it is changes, through the cx it was last handed (Herdr's cx for a tick, never one kept from
+// before); its own `changed()` runs as its answer comes, or at its next tick. A request that never ends (its view closed under it) stops
+// holding the others back after a while; a view whose timer stopped (closed) is dropped.
 const STUCK_MS = 60_000;
+const GONE_MS = 10_000;
 let asking = 0;
 let version = 0;
+const followers = new Set();
+function redrawAll() {
+  version++;
+  for (const f of followers) {
+    if (Date.now() - f.ticked > GONE_MS) {
+      followers.delete(f);
+      continue;
+    }
+    try {
+      f.cx.notify();
+    } catch {
+      followers.delete(f);
+    }
+  }
+}
 const ask = (cx, told) => {
   if (asking && Date.now() - asking < STUCK_MS) return;
   const mine = (asking = Date.now());
   cx.spawn(async () => {
-    await followHub(() => version++).catch(() => null);
+    await followHub(redrawAll).catch(() => null);
     if (asking === mine) asking = 0;
     told();
   });
 };
 export function follow(cx, changed) {
-  let seen = version;
-  // The view that asked is told as its answer comes; the rest at their next tick.
+  const me = { cx, ticked: Date.now(), seen: version };
+  followers.add(me);
+  // The view that asked runs its own `changed()` as its answer comes; the rest at their next tick.
   const tell = () => {
-    if (seen === version) return;
-    seen = version;
+    if (me.seen === version) return;
+    me.seen = version;
     changed?.();
-    cx.notify();
+    me.cx.notify();
   };
-  const tick = () => {
-    ask(cx, tell);
+  cx.timer.every(1000, (now) => {
+    me.cx = now ?? me.cx;
+    me.ticked = Date.now();
+    followers.add(me);
+    ask(me.cx, tell);
     tell();
-  };
+  });
   ask(cx, tell);
-  cx.timer.every(1000, tick);
 }
 
-// One step of following the chosen hub: `changed()` whenever State or how current it is changes. Each view's follow
-// takes the next step on its own timer. `get` is the test's hook; the app's is the hub's API.
+// One step of following the chosen hub: State loaded when this copy has none (or is behind, or its Events are gone
+// from the hub's log), else the Events since its own applied; `changed()` whenever State or how current it is
+// changes. `get` is the test's hook; the app's is the hub's API.
 export function followHub(changed, { get = hubGet } = {}) {
+  const load = async (key, h) => {
+    const r = await timed("State from the hub", () => get(h.machine, "/state", { copying: () => ((updating = true), changed()) }));
+    held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
+    updating = false;
+    changed();
+  };
   const step = async () => {
     const h = hub();
     if (!h) return;
     const key = machineKey(h.machine);
     if (held && held.key !== key) held = null;
     try {
-      if (!held || held.behind) {
-        const r = await timed("State from the hub", () => get(h.machine, "/state"));
-        held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
-        changed();
-      }
+      if (!held || held.behind) return await load(key, h);
       const { events } = await get(h.machine, `/events?after=${held.seq}`);
       // The Events since this copy's are gone from the hub's log (saved over): State loaded again, at once.
-      if (events === null) {
-        const r = await get(h.machine, "/state");
-        held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
-        changed();
-        return;
-      }
+      if (events === null) return await load(key, h);
       let state = held.state;
       for (const e of events) state = apply(state, e);
       const moved = events.length > 0;
@@ -80,6 +101,10 @@ export function followHub(changed, { get = hubGet } = {}) {
       if (moved) changed();
     } catch (e) {
       // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind.
+      if (updating) {
+        updating = false;
+        changed();
+      }
       if (held && !held.behind) {
         held = { ...held, behind: true };
         changed();

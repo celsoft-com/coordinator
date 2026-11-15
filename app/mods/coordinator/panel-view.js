@@ -11,7 +11,7 @@ import { agents, spaces, terminals, run, notify, focused } from "herdr";
 import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
-import { hubState, follow } from "./hub-state.js";
+import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
@@ -324,6 +324,8 @@ export class PanelView {
       .map((s) => ({ s, a: local.find((a) => a.space === s.id), repo: s.name }))
       .sort((x, y) => x.repo.localeCompare(y.repo));
     const rows = [];
+    // No State yet: nothing to tell its slots from other spaces by, so neither is listed until it comes.
+    if (!hubState() && h.online) return [note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading the hub…")];
     if (slotList.length === 0 && others.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
     let last;
     const unstarted = (issue) => (issue ? issue.slots.filter((y) => y.status === "not started") : []);

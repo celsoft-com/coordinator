@@ -253,6 +253,8 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   const state = { seq: 7, github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "broken", fp: null, active: false }], orgs: {} }, given: { box: { at: "x", error: null, accounts: { alice: { state: "ok" } } } } };
   let events = [{ seq: 8, type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } }];
   const get = async (_m, path) => (path === "/state" ? { seq: 7, state } : { events: events.filter((e) => e.seq > Number(path.split("=")[1])) });
+  // State loaded, then the Events after it applied: a step each.
+  await followHub(() => {}, { get });
   await followHub(() => {}, { get });
   // Commands to the hub go through Herdr here (no API), where the test answers them.
   fake.shared = { "coordinator.settings": { hubs: [] } };
@@ -535,6 +537,8 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   const step = () => hs.followHub(() => changes++, { get });
   await step();
   assert.deepEqual(hs.hubState().seen, { "api@fix": "1" }, "loaded");
+  assert.deepEqual(asked, ["/state"], "loading State is a step of its own, told at once");
+  await step();
   assert.deepEqual(asked, ["/state", "/events?after=2"]);
   append({ type: "message.seen", slot: "web@fix", at: "2" });
   await step();
