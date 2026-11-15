@@ -253,7 +253,8 @@ export class PanelView {
   // A slot the hub manages, as its State has it: its agent's status (the hub reads it from herdr-core on its
   // machine), its stage, its unread messages; a click focuses its agent or space when this app shows them, and opens
   // its Slot view; Resume on hover when no agent runs. Flat, as its track's only row: at the track's indent, its track
-  // named before its repo, its issue's title when nothing else is said, and the track's Plan waits.
+  // on the first line and its repo leading the second, the track's Plan waits, and its issue opened on a click when
+  // no agent runs.
   hubSlotRow(t, { h, many, x, local, flat = null }, labels) {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
@@ -263,10 +264,10 @@ export class PanelView {
     const stage = x.stage?.name;
     const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : null;
     // Its second line: what its agent says it's doing, else the latest message its terminal shows here.
-    const second = doing ?? (local?.agent ? labels.get(local.agent.address)?.[LABEL.message] ?? null : null) ?? flat?.issue?.title ?? null;
+    const second = doing ?? (local?.agent ? labels.get(local.agent.address)?.[LABEL.message] ?? null : null);
     const status = agent ? agent.status : x.status === "landed" ? null : "stopped";
     const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
-    return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
+    return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(second || flat ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
       .on_click(() => {
         // Flat, with no agent running: its issue, to start it from there, as its track's heading would open.
         if (flat?.issue && !agent) return showIssues({ machine: h.machine, slug: x.track });
@@ -282,11 +283,13 @@ export class PanelView {
       .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
       .child(v_flex().flex_1().min_w(0)
         .child(h_flex().gap(6).min_w(0)
-          .when(Boolean(flat), (el) => el.child(words(t, x.track, { size: "body", truncate: true, tone })))
-          .child(words(t, x.repo, flat ? { fixed: true, size: "tiny", tone: "dim" } : { size: "body", truncate: true, tone }))
+          .child(words(t, flat ? x.track : x.repo, { size: "body", truncate: true, tone }))
           // Its machine, when agents run on more than one.
           .when(many && Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { fixed: true, size: "tiny", tone: "dim" }))))
-        .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
+        .when(Boolean(flat), (el) => el.child(h_flex().gap(6).min_w(0)
+          .child(words(t, x.repo, { fixed: true, size: "tiny", tone: "muted" }))
+          .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" })))))
+        .when(!flat && Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
       .when(hovered && !agent && x.status === "stopped", (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));

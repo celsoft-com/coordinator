@@ -86,8 +86,10 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
     const row = find(tree, ROW_ID);
     assert.ok(row, "its slot's row");
     assert.ok(!find(tree, HEADING), "no track heading");
-    const text = textOf(row);
-    assert.ok(text.includes("herdr-mod") && text.includes("coordinator"), "names its track and its repo");
+    // Its track alone on its first line, its repo leading the second.
+    const [first, second] = row.kids[1].kids.map((k) => textOf(k).trim());
+    assert.equal(first, "herdr-mod", "its track on its first line");
+    assert.ok(second.startsWith("coordinator"), "its repo on its second");
     return tree;
   };
   const nested = (rows) => {
@@ -98,12 +100,10 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
     assert.ok(rows.every((r) => list.indexOf(r) > list.indexOf(HEADING)), "its rows under its heading");
     return tree;
   };
-  // One slot: one row, its plan waiting shown on it, and its issue's title when its agent says nothing.
-  await hubSlot({ slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
+  // One slot: one row, what its agent is doing after its repo, and its plan waiting shown on it.
+  await hubSlot({ slots: { "coordinator@herdr-mod": { ...SLOT, stage: { name: "building", text: "adding the badge", at: "t" } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
   let tree = flat();
-  fake.terminals = [];
-  tree = view.render(cx);
-  assert.ok(textOf(find(tree, ROW_ID)).includes("The rebuild"), "its issue's title on its second line");
+  assert.match(textOf(find(tree, ROW_ID).kids[1].kids[1]), /coordinator\s+building: adding the badge/, "what it's doing after its repo");
   assert.ok(find(tree, "tr-waits-herdr-mod"), "Plan waits on its row");
   // Its agent running, a click opens its Slot view; with none, its issue, to start it from there.
   fake.runs = [];
