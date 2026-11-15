@@ -263,6 +263,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "One", "--repos", "demo"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
+  execFileSync("node", ["--input-type=module", "-e", `const { setHubSettings } = await import(${JSON.stringify(MOD)} + "/worker/hub-settings.js"); setHubSettings({ machines: ["box", "far"], last_machine: "far" });`], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
     const mcp = (token, msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then(async (r) => ({ status: r.status, body: r.status === 202 ? null : await r.json() }));
@@ -274,6 +275,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
     out.approve = await call("approve", { slug: "t1", plan: "Plan" });
     out.noSlug = await call("issue", {});
     out.stage = await call("stage", { name: "building" });
+    out.start = await call("start", { slug: "t1" });
     out.agent = await mcp("agent-token", { jsonrpc: "2.0", id: 3, method: "tools/list" });
     out.get = (await fetch(made.url + "/mcp", { headers: { authorization: "Bearer " + made.token } })).status;
     s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
@@ -294,6 +296,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
   assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);
   assert.match(r.stage.body.result.content[0].text, /There's no type stage/);
+  assert.match(r.start.body.result.content[0].text, /Say which machine to start it on: box or far\./, "two machines run agents: no machine is picked for the user, not even the last pick");
   assert.equal(r.agent.status, 401, "an agent's token isn't the user's");
   assert.equal(r.get, 405);
 });

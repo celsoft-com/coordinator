@@ -237,6 +237,23 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   assert.equal(JSON.parse(hubRun(home, "hub", "settings")).last_machine, "mini", "kept as the last pick");
 });
 
+test("an issue started with no machine named: refused naming the machines when several run agents, whatever the last pick; with one, it starts there", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  setHub(home, { last_machine: "mini" });
+  const start = () => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(["issue", "start", "t2"], { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify(out));`);
+  const refused = start();
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /Say which machine to start it on: m or mini\./);
+  assert.equal(fakeTerminals(home).length, 0, "nothing started");
+  setHub(home, { machines: ["mini"] });
+  const r = start();
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /demo: started on mini/);
+});
+
 test("a track's slots on different machines: started on m, a slot already on mini starts there, and only the one on no machine starts on m", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   makeRepo(home, "web");
@@ -557,7 +574,19 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
-  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m" }, "not started: on the last machine picked");
+  // Not started, and two machines run agents: none is picked for the user, whatever the last pick was.
+  setHub(home, { last_machine: "mini" });
+  assert.deepEqual(wakeFor("demo@t1"), { why: "it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues" });
+  const kept = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.equal(kept.stdout.trim(), "demo@t1 has no agent running: kept for its next one; it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues.");
+  await new Promise((res) => setTimeout(res, 500));
+  assert.equal(fakeTerminals(home).length, 0, "nothing started");
+  // One machine runs agents: it starts there.
+  setHub(home, { machines: ["m"] });
+  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m" }, "not started: on the one machine that runs agents");
   assert.equal(wakeFor("demo@nothing"), null, "no open issue: nothing starts it");
   // Sent as an agent or the console sends it: answered at once, the start done in a process of its own.
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
@@ -567,6 +596,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message; you're told if it fails to start.");
   for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
   assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
+  setHub(home, { machines: ["m", "mini"] });
   // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).
   const woke = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
     hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });

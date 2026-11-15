@@ -1,9 +1,9 @@
 {
-  "version": 21,
+  "version": 22,
   "hashes": {
-    "mod": "4a316521cb44e3ba",
+    "mod": "b26769878925ede7",
     "shared": "793b7c85bdcfb406",
     "worker": "722dd8ffe19a50bf",
-    "hub": "1e3e353014023d93"
+    "hub": "890002fc516f0934"
   }
 }

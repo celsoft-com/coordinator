@@ -83,7 +83,8 @@ function worktree(full, track, on) {
   return w.folder;
 }
 
-// The machine agents start on: the one picked (kept as the hub's last pick), else the last picked, else the first.
+// The machine agents start on: the one picked (kept as the hub's last pick, the mod's preset), else the only one that
+// runs agents; with several, the user says which, so none is picked for them.
 export function machineFor(picked) {
   const all = agentMachines();
   if (picked) {
@@ -91,11 +92,11 @@ export function machineFor(picked) {
     if (picked !== hubSettings().last_machine) setHubSettings({ last_machine: picked });
     return picked;
   }
-  const last = hubSettings().last_machine;
-  const on = all.includes(last) ? last : all[0];
-  if (!on) throw new Refusal("No machine runs agents yet: switch one on in Settings, Hub, Machines.", 2);
-  return on;
+  if (!all.length) throw new Refusal("No machine runs agents yet: switch one on in Settings, Hub, Machines.", 2);
+  if (all.length > 1) throw new Refusal(`Say which machine to start it on: ${orList(all)}.`, 2);
+  return all[0];
 }
+const orList = (all) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all[0]);
 
 // What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, taken once its
 // agent is up, by settle). Says whether any were waiting.
@@ -203,7 +204,8 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
 
 // What the hub does for a message kept for `slot` of an open issue, with no agent running and not landed: { how:
 // "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (on its
-// lead's machine, else the last picked), { why } when it waits for something else, or null when nothing starts it.
+// lead's machine, else the only machine that runs agents), { why } when it waits for something else (with several
+// machines, the user says which), or null when nothing starts it.
 export function wakeFor(slot, state = hubLog().state()) {
   const s = parseSlot(slot);
   if (!s || state.agents?.[slot]) return null;
@@ -216,7 +218,9 @@ export function wakeFor(slot, state = hubLog().state()) {
   if (mine.machine) return agentMachines().includes(mine.machine) ? { how: "resume", on: mine.machine } : { why: `${mine.machine} doesn't run agents now: start it from Issues on another machine` };
   if (issue.blocked.length) return { why: `${s.track} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
   const lead = issue.lead && issue.lead !== s.repo ? state.slots?.[slotName(issue.lead, s.track)]?.machine : null;
-  return { how: "start", on: lead && agentMachines().includes(lead) ? lead : machineFor(null) };
+  if (lead && agentMachines().includes(lead)) return { how: "start", on: lead };
+  if (agentMachines().length > 1) return { why: `it hasn't started and more than one machine runs agents (${orList(agentMachines())}): start it with start, naming one, or from Issues` };
+  return { how: "start", on: machineFor(null) };
 }
 
 // The slot woken for a message kept for it (wakeFor): started or resumed, its agent given the kept messages first.
