@@ -24,7 +24,7 @@ import { HUB } from "../worker/issues.js";
 import { hc, HC } from "../worker/hc.js";
 import { Refusal } from "../worker/refusal.js";
 import { live, liveVersion, versionOf } from "../worker/install-code.js";
-import { startSignIn, signInStatus } from "../worker/accounts.js";
+import { startSignIn } from "../worker/accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "../worker/records.js";
@@ -43,12 +43,27 @@ const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // Each machine agents run on as the throttle last read it (`readings`, else why not, `unread`): { [machine]: { reading:
-// { memory, swap, disk, load } } | { error } }.
+// { memory, swap, disk, load } } | { error } }, rounded as the Machines panel shows it (free memory, swap and free
+// disk to a whole percent, load to a tenth), so a reading changes only when what's shown does.
+const percent = (n, total) => Math.round((n / total) * 100) * (total / 100);
 export const machineStats = (machines, readings, unread = {}) => Object.fromEntries(machines.map((m) => {
   const r = readings[m];
   if (!r) return [m, { error: unread[m] ?? "not read yet" }];
-  return [m, { reading: { memory: { total: r.sample.total, available: r.sample.available }, swap: r.sample.swap, ...(r.disk ? { disk: r.disk } : {}), ...(r.load ? { load: r.load } : {}) } }];
+  const { total, available, swap } = r.sample;
+  return [m, { reading: {
+    memory: { total, available: percent(available, total) },
+    swap: percent(swap, total),
+    ...(r.disk ? { disk: { total: r.disk.total, free: percent(r.disk.free, r.disk.total) } } : {}),
+    ...(r.load ? { load: { now: Math.round(r.load.now * 10) / 10, cores: r.load.cores } } : {}),
+  } }];
 }));
+
+// Each machine's reading into State for the Machines panel, only when what it shows changed.
+export function recordStats(log, machines, readings, unread) {
+  const kept = log.state().stats ?? {};
+  for (const [machine, stats] of Object.entries(machineStats(machines, readings, unread)))
+    if (JSON.stringify(kept[machine]) !== JSON.stringify(stats)) log.append({ type: "stats.read", machine, stats });
+}
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
 // The Version this process runs (install-code.js): a server whose isn't current any more restarts on the current one.
@@ -267,6 +282,7 @@ export function serve(path) {
         }
       }));
       throttle.tick();
+      recordStats(hubLog, agentMachines(), readings, unread);
     } catch (e) {
       console.error(`throttle: ${e.message}`);
     } finally {
@@ -306,7 +322,6 @@ export function serve(path) {
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landingStore.get().landings[slot] ?? null }),
     throttle: () => throttle.status(),
     // Each machine agents run on as the throttle last read it: { reading: { memory, swap, disk, load } } or { error }.
-    stats: () => machineStats(agentMachines(), readings, unread),
     admit: (p) => throttle.admit(p),
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
     throttleDone: ({ slot }) => throttle.done(slot),
@@ -329,7 +344,6 @@ export function serve(path) {
       return { listening: Boolean(api_) };
     },
     githubSignIn: () => startSignIn(),
-    githubSignInStatus: () => signInStatus(),
     stop: () => {
       setImmediate(() => process.exit(0));
       return { stopping: true };
@@ -377,6 +391,9 @@ export function serve(path) {
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
+  // A GitHub sign-in a server before this one was running ended with it.
+  const signIn = hubLog.state().signIn;
+  if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });
   setInterval(readMachines, READ_MS);
   readMachines();
   const keeper = agentKeeper(hubLog);

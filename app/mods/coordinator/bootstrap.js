@@ -183,9 +183,10 @@ export async function bootCheck(machine, development) {
     ? [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }]
     : problemsOf(valuesOf(r.stdout)).filter((p) => p.id === "node");
   const kept = { ...(shared(BOOT) ?? {}) };
-  if (problems.length) kept[machineKey(machine)] = { problems, github: null, at: Date.now() };
-  else delete kept[machineKey(machine)];
-  setShared(BOOT, kept);
+  const was = kept[machineKey(machine)];
+  if (!problems.length) delete kept[machineKey(machine)];
+  else if (JSON.stringify(was?.problems) !== JSON.stringify(problems)) kept[machineKey(machine)] = { problems, github: null, at: Date.now() };
+  if (JSON.stringify(kept) !== JSON.stringify(shared(BOOT) ?? {})) setShared(BOOT, kept);
   return problems;
 }
 

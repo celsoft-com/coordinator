@@ -1,24 +1,13 @@
 // A machine's resources as the Machines panel shows them: memory, swap, disk and load, each how much is used (0 to
 // 1), what's left in words, the throttle's lower and upper limits on it, and a tone by which it has crossed; as the
-// hub's throttle last read each machine agents run on (it reads them every 20 seconds), asked of the hub and kept by
-// machine in shared state, shown only for the machines agents run on now.
+// hub's throttle last read each machine agents run on (every 20 seconds), kept in State when what's shown changed.
 
-import { shared, setShared } from "herdr";
 import { THROTTLE_LIMITS } from "./shared/shared.js";
-import { machineKey } from "./machine.js";
-import { coordJson } from "./install.js";
 import { agentMachines } from "./slots.js";
+import { hubState } from "./hub-state.js";
 
-const KEY = "coordinator.stats";
-
-// Each machine agents run on as the hub last read it, kept by machine: { reading } or { error }.
-export async function readStats(hub) {
-  const read = await coordJson(hub.machine ?? null, ["machine", "stats"], { timeout: 15000 });
-  setShared(KEY, Object.fromEntries(Object.entries(read).map(([m, r]) => [machineKey(m), r])));
-}
-
-// [{ machine, reading?, error? }] for the machines agents run on now, as last read (nothing yet: neither).
-export const statsOf = (hub) => agentMachines(hub).map((m) => ({ machine: m, ...((shared(KEY) ?? {})[machineKey(m)] ?? {}) }));
+// [{ machine, reading?, error? }] for the machines agents run on now, as the hub last read them (nothing yet: neither).
+export const statsOf = (hub) => agentMachines(hub).map((m) => ({ machine: m, ...(hubState()?.stats?.[m] ?? {}) }));
 
 const GB = 1024 ** 3;
 const gb = (n) => `${(n / GB).toFixed(1)} GB`;

@@ -90,17 +90,20 @@ test("an account piped in from the hub is given to gh (only on input, only its f
   assert.deepEqual(after.received, []);
 });
 
-test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at once, then done with the new account, the active one kept", async (t) => {
+test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at once, then done with the new account, the active one kept; where it stands is in State as it moves", async (t) => {
   const home = scratch(t);
   makeHub(home);
   statefulGh(home, { alice: "tok-alice" }, "alice");
   const r = node(home, `const a = await import(mod + "/worker/accounts.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const signIn = () => hubLog().state().signIn;
     const started = await a.startSignIn();
-    const during = a.signInStatus();
-    while (a.signInStatus().state === "waiting") await new Promise((r) => setTimeout(r, 50));
-    console.log(JSON.stringify({ started, during, after: a.signInStatus(), accounts: a.signedIn() }));`);
+    const during = signIn();
+    while (signIn().state === "waiting") await new Promise((r) => setTimeout(r, 50));
+    console.log(JSON.stringify({ started, during, after: signIn(), accounts: a.signedIn() }));`);
   assert.deepEqual(r.started, { code: "AB12-CD34", url: "https://github.com/login/device" });
   assert.equal(r.during.state, "waiting");
+  assert.equal(r.during.code, "AB12-CD34");
   assert.equal(r.after.state, "done");
   assert.equal(r.after.login, "web-user");
   assert.equal(r.accounts.accounts.find((a) => a.active).login, "alice", "the active account stays");

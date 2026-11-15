@@ -52,6 +52,7 @@ export const REFERENCES = [
   { at: "given.@", to: "machine", observed: true },
   { at: "worktrees.@", to: "machine", observed: true },
   { at: "checks.@", to: "machine", observed: true },
+  { at: "stats.@", to: "machine", observed: true },
   { at: "agents.*.machine", to: "machine", remove: "agents.*", observed: true },
   // Repos (the hub's list).
   { at: "issues.*.repos.[]", to: "repo" },
@@ -107,8 +108,10 @@ export const DATA = [
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",
   "throttle.machines.*.ready.[].**",
   "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
+  "stats.*.reading.**", "stats.*.error",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status",
+  "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
 ];
 

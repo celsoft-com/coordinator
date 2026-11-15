@@ -39,7 +39,6 @@ export function applyPanels(s = settings()) {
 
 const folder = () => `${appHome()}/coordinator`;
 const file = () => `${folder()}/settings.json`;
-const HUBS_EVERY_MS = 30_000;
 const pick = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => keys.includes(k)));
 
 export async function writeLocal(next) {
@@ -83,11 +82,14 @@ export async function load() {
   publish({ ...settings(), ...pick(local, LOCAL), ...(await readHubs(local.hub)) });
 }
 
-// Keeps shared state and Herdr's lists in step with this computer's file (hand edits included) and the hubs.
-export function followSettings(cx) {
+// Keeps shared state and Herdr's lists in step with this computer's file (hand edits included), the hubs probed
+// with it (when the app loads and whenever the file changes; Settings, Hub probes again as it opens); `changed` after
+// each.
+export function followSettings(cx, changed = () => {}) {
   const again = async () => {
     await load().catch((e) => console.log(`settings: ${e?.message ?? e}`));
     applyPanels();
+    changed(cx);
   };
   cx.spawn(async () => {
     await again();
@@ -96,6 +98,5 @@ export function followSettings(cx) {
       await again();
     }
   });
-  cx.timer.every(HUBS_EVERY_MS, (cx) => cx.spawn(again));
 }
 

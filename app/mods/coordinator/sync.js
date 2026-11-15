@@ -66,8 +66,8 @@ export class Syncer {
     const was = syncStatus();
     const mods = was?.from === from ? { ...was.mods } : {};
     try {
-      await this.sync(source, mods);
-      this.publish({ from, at: Date.now(), error: null, mods });
+      const changed = await this.sync(source, mods);
+      this.publish({ from, at: changed || !was?.at ? Date.now() : was.at, error: null, mods });
     } catch (e) {
       this.publish({ from, at: was?.at ?? null, error: String(e?.message ?? e), mods });
     } finally {
@@ -90,7 +90,7 @@ export class Syncer {
     const names = [...new Set(files.filter((f) => !f.startsWith(`${LAYOUTS}/`)).map((f) => f.split("/")[0]))];
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
     const from = `${machine}:${folder}`;
-    if (this.listing === `${from}\n${listing}`) return;
+    if (this.listing === `${from}\n${listing}`) return false;
     const kept = JSON.parse((await readTextFile(KEPT())) ?? "null");
     const before = kept?.from === from ? kept.files : [];
     const gen = shared(SYNCING)?.gen ?? 0;
@@ -118,6 +118,7 @@ export class Syncer {
     this.listing = `${from}\n${listing}`;
     for (const mod of Object.keys(mods)) if (mod !== LAYOUTS && !names.includes(mod)) delete mods[mod];
     await retireModSync();
+    return true;
   }
 }
 

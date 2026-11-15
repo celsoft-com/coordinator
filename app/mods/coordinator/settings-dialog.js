@@ -8,7 +8,7 @@ import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, hub as c
 import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
+import { githubStatus, startSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings } from "./hub.js";
 import { switchHub, shutDownHub } from "./bootstrap.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
@@ -36,7 +36,8 @@ const SECTIONS = [
 
 export class SettingsDialog {
   constructor(_view, cx) {
-    follow(cx);
+    this.signIn = githubStatus().signIn;
+    follow(cx, () => this.onState(cx));
     this.handle = cx.focus_handle();
     this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
     this.busy = {}; // by row id: what it's doing
@@ -47,11 +48,30 @@ export class SettingsDialog {
     // Inputs can't be made while drawing: one per machine now, and for a machine added later, when it's switched on.
     for (const m of machines()) this.dev(m.name ?? null);
     this.skillsView = new SkillsSettings(cx);
-    // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
-    cx.timer.every(2000, (cx) => this.pollSignIn(cx));
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
+    if (this.section === "hubs") this.probe(cx);
     this.handle.focus();
   }
+  // As Settings, Hub is shown with no hub reached (none chosen, or out of reach), the machines probed for one again;
+  // a hub reached now kept working.
+  probe(cx) {
+    if (chosenHub()?.online) return;
+    cx.spawn(async (cx) => {
+      await load().catch(() => null);
+      if (chosenHub()?.online) await upkeep(chosenHub()).catch(() => null);
+      cx.notify();
+    });
+  }
+
+  // State changed: a GitHub sign-in this dialog saw waiting said done or failed, and Skills' groups read again.
+  onState(cx) {
+    const signIn = githubStatus().signIn;
+    if (this.signIn?.state === "waiting" && signIn?.state === "done") this.notes.github = { ok: true, message: `Signed in${signIn.login ? ` as ${signIn.login}` : ""}.` };
+    if (this.signIn?.state === "waiting" && signIn?.state === "failed") this.notes.github = { ok: false, message: signIn.error ?? "GitHub's sign-in didn't finish." };
+    this.signIn = signIn;
+    if (this.section === "skills") this.skillsView.onState(cx);
+  }
+
   // The user's profiles and the hub's repos, from this copy's State (null before it has State).
   get profileList() {
     const kept = hubState()?.profiles;
@@ -433,22 +453,6 @@ export class SettingsDialog {
     return g?.accounts?.length ? `Signed in: ${g.accounts.map((a) => a.login).join(", ")}.` : "Not signed in yet: sign in in Settings, GitHub.";
   }
 
-  pollSignIn(cx) {
-    const s = githubStatus()?.signIn;
-    if (s?.state !== "waiting" || this.polling) return;
-    this.polling = true;
-    cx.spawn(async (cx) => {
-      try {
-        const r = await checkSignIn(s.machine || null, hubs());
-        if (r?.state === "done") this.notes.github = { ok: true, message: `Signed in${r.login ? ` as ${r.login}` : ""}.` };
-      } catch (e) {
-        this.notes.github = { ok: false, message: String(e?.message ?? e) };
-      }
-      this.polling = false;
-      cx.notify();
-    });
-  }
-
   github(t) {
     const g = githubStatus();
     const hub = chosenHub();
@@ -544,6 +548,7 @@ export class SettingsDialog {
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.
             if (x.id === "skills") this.skillsView.read(cx);
+            if (x.id === "hubs") this.probe(cx);
             this.handle.focus();
             cx.notify();
           });

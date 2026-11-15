@@ -582,6 +582,33 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   assert.ok(calls.some((c) => c.includes("issue leash t1 free")));
 });
 
+test("Settings, Hub probes the machines for the hub as it opens only while no hub is reached; nothing is probed on a timer", async () => {
+  const kept = fake.shared["coordinator.settings"];
+  const probes = [];
+  fake.exec = async (_cmd, args, opts) => {
+    if (args.join(" ").includes("hub settings")) probes.push(opts?.on ?? null);
+    return { code: 9, stdout: "", stderr: "" };
+  };
+  try {
+    fake.props = { dialog: "settings" };
+    const cx = fakeCx();
+    new SettingsDialog(null, cx);
+    await cx.settle();
+    assert.deepEqual(probes, [], "the hub reached: nothing probed");
+    fake.shared["coordinator.settings"] = { ...kept, hubs: [{ ...HUB, online: false }] };
+    new SettingsDialog(null, cx);
+    await cx.settle();
+    assert.ok(probes.length > 0, "out of reach: probed again as Settings, Hub opens");
+    const once = probes.length;
+    cx.tick();
+    await cx.settle();
+    assert.equal(probes.length, once, "never again on a timer");
+  } finally {
+    fake.shared["coordinator.settings"] = kept;
+    fake.exec = null;
+  }
+});
+
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {
   await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }], orgs: {} } });
   fake.props = { dialog: "settings" };
@@ -821,7 +848,8 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   fake.props = { dialog: "settings", section: "github" };
   fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
   await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }, { login: "someone-work", fp: "b", active: false }], orgs: {} }, given: { box: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } }, other: { at: 0, error: "out of reach", accounts: {} } } });
-  fake.shared["coordinator.github"] = { signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
+  hubEvent({ type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } });
+  await stepHub();
   const calls = [];
   fake.exec = async (cmd, args) => {
     calls.push([cmd, ...(args ?? [])].join(" "));
@@ -836,6 +864,16 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("github forget someone")), "signed out on the hub");
   assert.ok(calls.some((c) => c.includes("github give")), "and on its machines");
+  // The sign-in finishing comes as State's Event: said once, with nothing asked of the hub.
+  const asked = calls.length;
+  hubEvent({ type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "someone-new", error: null, at: 1 } });
+  cx.tick();
+  await cx.settle();
+  cx.tick();
+  const after = textOf(view.render(theme));
+  assert.ok(after.includes("Signed in as someone-new."));
+  assert.ok(!after.includes("AB12-CD34"), "the code goes once it's done");
+  assert.equal(calls.length, asked, "nothing asked of the hub");
   fake.exec = null;
 });
 
@@ -1221,6 +1259,8 @@ test("Settings, Skills: what ships with Coordinator, each install and how every 
     if (a.endsWith(" profiles --json")) return { code: 0, stdout: "[]", stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
+  // The installs and how each machine has them are State's; the groups are read from the hub.
+  await hubWith({ hub: { machines: ["2026-mac-mini", "seans-mac-mini"] }, skills: SKILLS.installs.map(({ group, skills, machines, ...i }) => i), skillsStatus: Object.fromEntries(SKILLS.installs.map((i) => [i.source, i.machines])) });
   fake.props = { dialog: "settings", section: "skills" };
   const cx = fakeCx();
   const dialog = new SettingsDialog(null, cx);
@@ -1229,6 +1269,15 @@ test("Settings, Skills: what ships with Coordinator, each install and how every 
   for (const want of ["SKILLS", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills · 2 skills · group seanodell-common-skills", "seans-mac-mini: installing…", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude: not signed in", "Install everywhere"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Sample"));
   assert.ok(text.includes("plugin widgetco from Widgetco/widgetco-skills"));
+  // An install finishing comes as State's Event, and the groups are read again for it.
+  const reads = calls.filter((c) => c.endsWith(" skills --json")).length;
+  hubEvent({ type: "skills.status", source: "seanodell/common-skills", machine: "seans-mac-mini", state: { state: "ok", at: 1 } });
+  cx.tick();
+  await cx.settle();
+  cx.tick();
+  await cx.settle();
+  assert.ok(!textOf(dialog.render(theme)).includes("seans-mac-mini: installing…"), "drawn from State as it changes");
+  assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, reads + 1, "the groups read again once");
   const v = dialog.skillsView;
   v.draft.set_value("mattpocock/skills");
   assert.ok(textOf(dialog.render(theme)).includes("npx -y skills add mattpocock/skills -g -a claude-code -s '*' -y"), "the command each machine runs, shown");
@@ -1549,16 +1598,13 @@ test("Machines: each machine agents run on, as the hub's throttle reads it: memo
     fake.shared["coordinator.settings"] = kept.settings;
   });
   fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box", "far"] })) };
-  await hubWith({ hub: { machines: ["box", "far"] }, throttle: { machines: { box: { level: "soft" } } } });
+  // The hub's throttle reads each machine and keeps it in State: box, and far out of reach. Nobody is asked.
+  await hubWith({ hub: { machines: ["box", "far"] }, throttle: { machines: { box: { level: "soft" } } }, stats: { box: { reading: { memory: { total: 16 * GB, available: 1.9 * GB }, swap: 9.1 * GB, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } } }, far: { error: "ssh: connect to host far: refused" } } });
   fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/x", tabs: [] }];
   fake.agents = [{ address: "box/t4", space: "sb", pane: "p9", status: "working" }];
-  // The hub answers as its throttle last read each machine: box, and far out of reach. No machine is asked itself.
   const asked = [];
   fake.exec = async (_cmd, args, opts) => {
-    const a = args.join(" ");
-    asked.push([opts?.on ?? null, a]);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes(" machine stats")) return { code: 0, stdout: JSON.stringify({ box: { reading: { memory: { total: 16 * GB, available: 1.9 * GB }, swap: 9.1 * GB, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } } }, far: { error: "ssh: connect to host far: refused" } }), stderr: "" };
+    asked.push([opts?.on ?? null, args.join(" ")]);
     return { code: 0, stdout: "{}", stderr: "" };
   };
   const cx = fakeCx();
@@ -1567,7 +1613,11 @@ test("Machines: each machine agents run on, as the hub's throttle reads it: memo
   const text = textOf(view.render(theme));
   for (const want of ["Machines", "box", "Short", "1 agent", "1.9 GB free", "9.1 GB in use", "41.0 GB free", "6.4 on 8 cores", "far", "Out of reach"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Sample"));
-  assert.ok(!asked.some(([on, a]) => on === "box" || on === "far" || / stats$/.test(a)), "only the hub is asked");
+  assert.deepEqual(asked, [], "nothing asked: State has it");
+  hubEvent({ type: "stats.read", machine: "box", stats: { reading: { memory: { total: 16 * GB, available: 3.2 * GB }, swap: 9.1 * GB } } });
+  await stepHub();
+  cx.tick();
+  assert.ok(textOf(view.render(theme)).includes("3.2 GB free"), "a new reading drawn as its Event comes");
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();

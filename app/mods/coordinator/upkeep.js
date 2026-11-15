@@ -13,8 +13,9 @@ import { hubState } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 
 const MACHINES = "coordinator.machines";
+const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatus()) && setShared(MACHINES, status);
 
-// { at, error, machines: { [name]: { added, changed } | { error } } } as last brought under the hub.
+// { error, machines: { [name]: { added, changed } | { error } } } as last brought under the hub.
 export const machinesStatus = () => shared(MACHINES) ?? null;
 
 // Says what the hub lacks (its check's problems).
@@ -28,12 +29,12 @@ export async function upkeep(hub) {
     const self = machineLabel(hub.machine);
     if (hubState()?.hub?.self !== self) await writeHubSettings(hub.machine, { self });
     problems = await recheck(hub.machine, hub.development);
-    setShared(MACHINES, { at: Date.now(), error: null, machines: await bringUnder(hub.machine, hub.machines) });
+    keep({ error: null, machines: await bringUnder(hub.machine, hub.machines) });
     // Every install made wherever it's missing, a machine just switched on included; in the background there.
     await coord(hub.machine, ["skills", "sync-soon"]);
   } catch (e) {
     console.log(String(e?.message ?? e));
-    setShared(MACHINES, { at: Date.now(), error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });
+    keep({ error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });
   }
   return problems;
 }

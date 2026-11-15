@@ -156,7 +156,26 @@ test("the Machines panel's readings come from the hub, as its throttle last read
   assert.ok(r.hub.reading.swap >= 0);
   assert.deepEqual(r.far, { error: "ssh: connect to host far: refused" });
   assert.deepEqual(r.new, { error: "not read yet" });
-  // Through the hub's API, a quick request its server answers itself.
-  const { quick } = await import(join(MOD, "hub/api.js"));
-  assert.ok(quick(["machine", "stats"]) && !quick(["machine", "tied", "box"]));
+});
+
+test("the hub keeps each machine's reading in State, rounded as the Machines panel shows it, appending only when what's shown changed", async (t) => {
+  const { hubHome, node, setHub } = await import("./helpers.js");
+  const home = hubHome(t);
+  setHub(home, { machines: ["box", "far"] });
+  const GB = 1024 ** 3;
+  const r = node(home, `const { recordStats } = await import(mod + "/hub/server.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const log = hubLog();
+    const read = (available, now) => ({ box: { sample: { total: 16 * ${GB}, available, swap: 0 }, disk: { free: 41 * ${GB}, total: 228 * ${GB} }, load: { now, cores: 8 } } });
+    const seqs = [];
+    for (const [available, now] of [[1.9 * ${GB}, 6.41], [1.9 * ${GB} + 1000, 6.44], [3.2 * ${GB}, 6.44]]) {
+      recordStats(log, ["box", "far"], read(available, now), { far: "out of reach" });
+      seqs.push(log.state().seq);
+    }
+    console.log(JSON.stringify({ seqs, stats: log.state().stats }));`);
+  assert.equal(r.seqs[1], r.seqs[0], "a change too small to show: nothing appended");
+  assert.equal(r.seqs[2], r.seqs[1] + 1, "a change that shows: one Event, for that machine");
+  assert.equal(r.stats.box.reading.load.now, 6.4);
+  assert.equal(r.stats.box.reading.memory.available, (20 * 16 * GB) / 100);
+  assert.deepEqual(r.stats.far, { error: "out of reach" });
 });

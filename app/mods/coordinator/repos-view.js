@@ -11,8 +11,6 @@ import { looseWorktrees, readWorktrees } from "./worktrees.js";
 import { iconButton } from "./ui-controls.js";
 import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
-const LOOSE_MS = 30_000;
-
 const short = (repo) => repo.split("/").pop();
 // [[org, [org/repo]]], orgs and repos in order, case aside.
 const byOrg = (repos) => {
@@ -28,11 +26,10 @@ export class ReposView {
   constructor(_view, cx) {
     this.error = null;
     this.hovered = null;
-    // The hub's repos' worktrees on each machine agents run on, from State: the hub asked to read them again now,
-    // and every 30 seconds while shown.
+    // The hub's repos' worktrees on each machine agents run on, from State: the hub asked to read them again as Repos
+    // is shown (it reads them every 2 minutes, and after any change it makes there).
     follow(cx);
     this.readLoose(cx);
-    cx.timer.every(LOOSE_MS, (cx) => this.readLoose(cx));
   }
 
   readLoose(cx) {

@@ -82,8 +82,12 @@ const EVENTS = {
   },
   // The throttles, every machine's, whole.
   "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
+  // GitHub's sign-in on the hub as it moves: { state: starting | waiting | done | failed, code, login, error, at }.
+  "github.signIn": (s, { signIn }) => ({ ...s, signIn }),
   // How giving the user's GitHub accounts to machines last went, by machine (never a token).
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
+  // A machine's memory, swap, disk and load as the hub's throttle last read it (rounded as shown), or why not.
+  "stats.read": (s, { machine, stats }) => ({ ...s, stats: { ...(s.stats ?? {}), [machine]: stats } }),
   // A machine's setup check, as the hub last ran it there.
   "checks.read": (s, { machine, check }) => ({ ...s, checks: { ...(s.checks ?? {}), [machine]: check } }),
   // The worktrees of the hub's repos on one machine, as the hub last read them there, whole.

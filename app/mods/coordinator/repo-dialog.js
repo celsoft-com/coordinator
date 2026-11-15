@@ -3,7 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { closeOverlay, openOverlay, props, setShared } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, setRepoSetting } from "./hub-repos.js";
@@ -21,9 +21,6 @@ const SCRIPTS = [
   ["post_land", "After landing", "Runs in the main checkout once the work is on the default branch."],
 ];
 const FROM = { yours: "yours", repo: "the repo's", default: "default" };
-
-// Told when the hub's list changes here, so Repos reads it again at once.
-export const REPOS_CHANGED = "coordinator.repos-changed";
 
 export const openRepoDialog = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 640, height: 0.8, props: { dialog: "repo", repo } });
 
@@ -121,7 +118,6 @@ export class RepoDialog {
   confirmRemove(cx, remove) {
     this.act(cx, "Removing…", async () => {
       await removeRepo(chosenHub(), this.repo, this.removal, { remove });
-      setShared(REPOS_CHANGED, Date.now());
       this.close();
     });
   }
@@ -230,7 +226,6 @@ export class AddRepoDialog {
     cx.spawn(async (cx) => {
       try {
         await addRepo(this.machine, typed);
-        setShared(REPOS_CHANGED, Date.now());
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);

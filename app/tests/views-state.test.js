@@ -19,7 +19,6 @@ const ACTIONS = new Set([
 const READS = {
   secretsOf: "a slot's secrets' names, on its machine",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
-  checkSignIn: "a GitHub sign-in while it's in progress",
   readStats: "each machine's memory, swap, disk and load, as the hub's throttle last read them",
   whatsTied: "what removing a machine or repo would leave or remove, read by the hub on the machines",
   whatIs: "what a space's folder is, read by the hub with git on its machine",

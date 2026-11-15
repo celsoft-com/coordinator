@@ -70,9 +70,11 @@ export class SlotView {
   watch(cx) {
     const c = this.current();
     const unread = c && hubState() ? inboxOf(hubState())[c.name]?.unread ?? 0 : 0;
-    if (c && unread && !this.marking) {
-      this.marking = true;
-      markSeen(c.space.machine ?? null, c.name).catch(() => null).finally(() => (this.marking = false));
+    // Asked once for what's unread now (State brings the answer), never again for the same.
+    const marking = c && unread ? `${c.name}|${hubState().seq}` : null;
+    if (marking && marking !== this.marked) {
+      this.marked = marking;
+      markSeen(c.space.machine ?? null, c.name).catch(() => null);
     }
     const key = c ? c.space.id : null;
     if (key === this.key) return;

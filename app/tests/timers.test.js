@@ -1,0 +1,40 @@
+// Views redraw only when the hub's State changes or the user acts: nothing in the mod runs on a timer but Mod sync's
+// check, the replication of State and the Slot view's look at which space is focused, and a check that finds nothing
+// new writes nothing shared (a shared write redraws every view).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fake } from "herdr";
+import { MOD } from "./helpers.js";
+
+// The mod's own files with a timer, each for its reason.
+const TIMERS = {
+  "main.js": "Mod sync's check of the repo's mod folder",
+  "hub-state.js": "State's replication, one request to the hub at a time",
+  "slot-view.js": "which space is focused, from Herdr's own live data",
+};
+
+test("no mod file runs on a timer but Mod sync's check, State's replication and the Slot view's focus check", () => {
+  for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js"))) {
+    const src = readFileSync(join(MOD, f), "utf8");
+    if (/timer\.every\(|setInterval\(/.test(src)) assert.ok(f in TIMERS, `${f} runs on a timer: views redraw on State's Events and the user's actions only`);
+  }
+});
+
+test("a hub's setup check before it can run coord writes shared state only when its problems change", async () => {
+  const { bootCheck, bootChecked } = await import(join(MOD, "bootstrap.js"));
+  fake.exec = async () => ({ code: 255, stdout: "", stderr: "ssh: connect to host far: refused" });
+  try {
+    await bootCheck("far", "~/Development");
+    const kept = fake.shared["coordinator.bootCheck"];
+    assert.equal(bootChecked("far").problems[0].id, "reach");
+    await bootCheck("far", "~/Development");
+    assert.equal(fake.shared["coordinator.bootCheck"], kept, "the same problems: nothing written, so no view redraws");
+    fake.exec = async () => ({ code: 0, stdout: "node\tv22.1.0\n", stderr: "" });
+    await bootCheck("far", "~/Development");
+    assert.equal(bootChecked("far"), null);
+  } finally {
+    fake.exec = null;
+  }
+});

@@ -1,6 +1,6 @@
 // Machines: each machine agents run on, with its memory, swap, disk and load as compact meters, the throttle's lower
 // and upper limits marked on memory and swap, how the throttle stands there and how many agents run there. In
-// Herdr's side panel beside Files and Changes; each machine read every 10 seconds while it's shown.
+// Herdr's side panel beside Files and Changes; each machine as the hub's State has it.
 
 import { v_flex } from "gpui-base";
 import { agents, spaces } from "herdr";
@@ -8,30 +8,14 @@ import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
 import { throttleOf } from "./shared/derive.js";
 import { sameMachine } from "./machine.js";
-import { panelShown } from "./layout.js";
-import { statRows, levelBadge, readStats, statsOf } from "./machine-stats.js";
+import { statRows, levelBadge, statsOf } from "./machine-stats.js";
 import { THROTTLE_LIMITS } from "./shared/shared.js";
 import { badge } from "./ui-controls.js";
 import { panelFrame, note, machineCard, statRow } from "./ui.js";
 
-const READ_MS = 10_000;
-
 export class MachinesView {
   constructor(_view, cx) {
     follow(cx);
-    this.read(cx);
-    cx.timer.every(READ_MS, (cx) => panelShown("machines") && this.read(cx));
-  }
-
-  read(cx) {
-    const hub = chosenHub();
-    if (!hub || this.reading) return;
-    this.reading = true;
-    cx.spawn(async (cx) => {
-      await readStats(hub).catch(() => null);
-      this.reading = false;
-      cx.notify();
-    });
   }
 
   card(t, m, levels, limits) {

@@ -193,11 +193,13 @@ test("Mod sync pulls each mod and the layouts with rsync only when the folder th
   assert.ok(!existsSync(join(app, "mods/mod-sync")));
   // Nothing changed there: no rsync, nothing marked, whatever Herdr writes into a mod here.
   writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
-  const gen = fake.shared[SYNCING]?.gen;
+  const syncing = fake.shared[SYNCING];
+  const status = syncStatus();
   const ran = rsyncs();
   await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.equal(rsyncs(), ran, "no rsync");
-  assert.equal(fake.shared[SYNCING]?.gen, gen);
+  assert.equal(fake.shared[SYNCING], syncing, "nothing shared written, so no view redraws");
+  assert.equal(syncStatus(), status, "nothing shared written, so no view redraws");
   // A file gone there: deleted here, since Mod sync put it here; Herdr's own file stays.
   execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
   await s.tick({ machine: "dev", folder: "~/app/mods" });
@@ -245,8 +247,8 @@ test("an untrusted worktrees folder is a warning with Trust it; a trusted one sa
   assert.ok(!checkWith({ ...READY, trust: "yes" }).some((x) => x.id === "trust"));
 });
 
-test("GitHub on the mod: the hub's accounts and how giving them to its machines went, from the hub's State; gh's sign-in there, its code at once, then the new account given to the machines", async () => {
-  const { startSignIn, checkSignIn, githubStatus } = await import(join(MOD, "github.js"));
+test("GitHub on the mod: the hub's accounts, how giving them to its machines went and where a sign-in stands, all from the hub's State; the mod only starts the sign-in", async () => {
+  const { startSignIn, githubStatus } = await import(join(MOD, "github.js"));
   const { followHub } = await import(join(MOD, "hub-state.js"));
   const calls = [];
   // A hub of its own name, so its copy of State is this test's alone.
@@ -255,33 +257,29 @@ test("GitHub on the mod: the hub's accounts and how giving them to its machines 
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.coordCurrent = ["mini"];
   const state = { seq: 7, github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "broken", fp: null, active: false }], orgs: {} }, given: { box: { at: "x", error: null, accounts: { alice: { state: "ok" } } } } };
-  await followHub(() => {}, { forever: false, wait: async () => {}, get: async (_m, path) => (path === "/state" ? { seq: 7, state } : { events: [] }) });
+  let events = [{ seq: 8, type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } }];
+  const get = async (_m, path) => (path === "/state" ? { seq: 7, state } : { events: events.filter((e) => e.seq > Number(path.split("=")[1])) });
+  await followHub(() => {}, { forever: false, wait: async () => {}, get });
   // Commands to the hub go through Herdr here (no API), where the test answers them.
   fake.shared = { "coordinator.settings": { hubs: [] } };
-  let signing = "waiting";
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
     calls.push(a);
-    if (a.includes("github sign-in-status")) return { code: 0, stdout: JSON.stringify({ state: signing, login: "alice-work" }), stderr: "" };
     if (a.includes("github sign-in")) return { code: 0, stdout: JSON.stringify({ code: "AB12-CD34", url: "https://github.com/login/device" }), stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
-  const hubs = [{ machine: "mini", online: true }];
   const st = githubStatus();
   assert.deepEqual(st.accounts, [{ login: "alice", fp: "a" }], "an account without a token isn't listed");
   assert.deepEqual(st.machines.box.accounts, { alice: { state: "ok" } });
-  assert.ok(!calls.some((c) => c.includes("github accounts") || c.includes("github given")), "never asked of the hub: State has them");
-  assert.ok(!calls.some((c) => c.includes("receive")), "the mod never sends an account: the hub gives them");
+  assert.equal(st.signIn.code, "AB12-CD34", "the code from State");
   assert.equal((await startSignIn("mini")).code, "AB12-CD34");
-  assert.deepEqual(githubStatus().signIn, { machine: "mini", state: "waiting", code: "AB12-CD34" });
-  assert.equal((await checkSignIn("mini", hubs)).state, "waiting");
-  signing = "done";
-  await checkSignIn("mini", hubs);
-  assert.ok(calls.some((c) => c.includes("github give")), "the new account given to the machines at once");
-  assert.equal(githubStatus().signIn, null);
-  await startSignIn("mini");
-  fake.exec = async (cmd, args) => ((args ?? []).join(" ").includes("sign-in-status") ? { code: 0, stdout: JSON.stringify({ state: "failed", error: "access denied" }), stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
-  await assert.rejects(checkSignIn("mini", []), /access denied/);
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }] } };
+  events = [...events, { seq: 9, type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "alice-work", error: null, at: 1 } }];
+  await followHub(() => {}, { forever: false, wait: async () => {}, get });
+  assert.equal(githubStatus().signIn.state, "done");
+  assert.equal(githubStatus().signIn.login, "alice-work");
+  assert.ok(!calls.some((c) => c.includes("github accounts") || c.includes("github given") || c.includes("sign-in-status")), "never asked of the hub: State has them");
+  assert.ok(!calls.some((c) => c.includes("receive") || c.includes("github give")), "the mod never sends an account or gives one: the hub does");
   fake.exec = null;
 });
 

@@ -1,11 +1,13 @@
 // Settings, Skills: what the hub installs for Claude on every machine under it (npx skills sources and plugins),
-// how each machine has them, and what ships with Coordinator. Read from the hub (hub-skills.js), again every few
-// seconds while anything is installing.
+// how each machine has them (both State's, so they follow the hub's Events), and what ships with Coordinator with the
+// groups profiles pick from (read from the hub as Settings, Skills is shown, and after an add or a removal).
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
+import { hubState } from "./hub-state.js";
+import { agentMachines } from "./slots.js";
 import { skillsOf, addSkills, removeSkills } from "./hub-skills.js";
 import { words, button, link, field, segmented, surface } from "./ui-controls.js";
 import { listRow, about, progress, note } from "./ui.js";
@@ -18,7 +20,6 @@ const commands = (kind, source) => {
   return [`claude plugin marketplace add ${market}`, `claude plugin install ${plugin}@<its marketplace name> --scope user`];
 };
 const STATE = { ok: "has it", installing: "installing…", missing: "not yet", failed: "failed" };
-const POLL_MS = 3000;
 
 export class SkillsSettings {
   constructor(cx) {
@@ -31,9 +32,7 @@ export class SkillsSettings {
     this.kind = "npx";
     this.draft = this.input("sk-source", "org/repo, or its GitHub URL");
     this.plugin = this.input("sk-plugin", "plugin@org/marketplace-repo, such as widgetco@Widgetco/widgetco-skills");
-    cx.timer.every(POLL_MS, (cx) => {
-      if (this.installing()) this.read(cx);
-    });
+    this.seen = this.kept();
     this.read(cx);
   }
 
@@ -57,8 +56,16 @@ export class SkillsSettings {
     return /^[^@\s]+@[^@\s/]+\/[^@\s/]+$/.test(p) ? p : "";
   }
 
-  installing() {
-    return (this.data?.installs ?? []).some((i) => Object.values(i.machines).some((m) => m.state === "installing"));
+  // The hub's installs from State, each with how every machine agents run on has it, and its group as last read.
+  installs() {
+    const s = hubState();
+    const hub = this.hub();
+    if (!s || !hub) return [];
+    const read = this.data?.installs ?? [];
+    return (s.skills ?? []).map((i) => {
+      const r = read.find((x) => x.source === i.source);
+      return { ...i, group: r?.group ?? null, skills: r?.skills ?? 0, machines: Object.fromEntries(agentMachines(hub).map((m) => [m, s.skillsStatus?.[i.source]?.[m] ?? { state: "missing" }])) };
+    });
   }
 
   // The groups profiles pick from, as the hub has them; [] until read.
@@ -69,6 +76,18 @@ export class SkillsSettings {
   // How many groups profiles pick from.
   count() {
     return this.data ? this.data.groups.length : undefined;
+  }
+
+  // State changed: when its installs or how machines have them did, the groups read again (one may have come or gone).
+  onState(cx) {
+    const s = hubState();
+    const now = this.kept(s);
+    if (now !== this.seen) this.read(cx);
+    this.seen = now;
+  }
+
+  kept(s = hubState()) {
+    return JSON.stringify([s?.skills ?? null, s?.skillsStatus ?? null]);
   }
 
   read(cx) {
@@ -132,7 +151,7 @@ export class SkillsSettings {
       .child(div().pt(8).pb(4).child(words(t, "Shipped with Coordinator", { size: "small", weight: "medium", tone: "dim" })))
       .children(d.shipped.map((g) => listRow(t, `sk-group-${g.name}`, { icon: "mods/coordinator/skills.svg", name: g.title, detail: `${g.skills.length} skills · ${g.name === "default" ? "given to every agent, unless a repo turns them off" : "given only where a profile picks them"}` })))
       .child(div().pt(14).pb(4).child(words(t, "Installed on every machine", { size: "small", weight: "medium", tone: "dim" })))
-      .children(d.installs.length ? d.installs.map((i) => surface(v_flex().id(`sk-install-${i.source}`).py(8).gap(4), t, "line")
+      .children(this.installs().length ? this.installs().map((i) => surface(v_flex().id(`sk-install-${i.source}`).py(8).gap(4), t, "line")
         .child(h_flex().gap(10).items_center()
           .child(words(t, i.source, { fixed: true, size: "body" }))
           .child(words(t, [i.kind === "plugin" ? `plugin ${i.plugin} from ${i.marketplace}` : KIND[i.kind], i.group ? `${i.skills} skills · group ${i.group}` : null].filter(Boolean).join(" · "), { grow: true, truncate: true, size: "small", tone: "dim" }))

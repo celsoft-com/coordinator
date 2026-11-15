@@ -37,6 +37,8 @@ const full = () => ({
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
   checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
+  stats: { box: { reading: { memory: { total: 16, available: 4 }, swap: 0, load: { now: 1.5, cores: 8 } } }, far: { error: "out of reach" } },
+  signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 },
   worktrees: { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }, { repo: "org/web", path: "/u/x", branch: null }], far: [{ repo: "org/web", path: "/u/y", branch: "y" }] },
   agents: { "api@fix": { machine: "box", address: "box/t1", status: "working" }, "web@fix": { machine: "far", address: "far/t2", status: "idle" } },
 });
@@ -94,6 +96,9 @@ test("each machine's worktrees and setup check as the hub read them: a repo off 
   s = next(full(), { type: "machine.removed", machine: "box" });
   assert.deepEqual(Object.keys(s.worktrees), ["far"]);
   assert.deepEqual(Object.keys(s.checks), ["hub"], "its setup check with it; the hub's own computer keeps its");
+  assert.deepEqual(Object.keys(s.stats), ["far"], "and its reading");
+  s = next(full(), { type: "stats.read", machine: "gone", stats: { error: "x" } });
+  assert.ok(!("gone" in s.stats), "a reading of a machine agents don't run on is dropped");
   s = next(full(), { type: "worktrees.read", machine: "far", worktrees: [{ repo: "org/gone", path: "/u/z", branch: "z" }, { repo: "org/web", path: "/u/y", branch: "y" }] });
   assert.deepEqual(s.worktrees.far, [{ repo: "org/web", path: "/u/y", branch: "y" }], "read from a machine: dropped, never refused");
   s = next(full(), { type: "worktrees.read", machine: "gone", worktrees: [] });

@@ -2,8 +2,8 @@
 // row), the hub (a band, with its setup notes and a new space there),
 // its started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
 // repo, latest message, stage and status; Resume on hover). Everything it shows comes from Herdr
-// live, and from the hub's issues, read when the hub says they changed. A watch loop does what drawing mustn't:
-// reading, keeping hubs working, and telling the user when a stage moves on.
+// live, and from the hub's State as its Events arrive. Nothing here runs on a timer: notices come from State changing,
+// and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -30,13 +30,8 @@ import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
 import { hubHeader, note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 
-const WATCH_MS = 1000;
-// Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
-const KEEP_MS = 10 * 60_000;
 // Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
 const LANDING_STAGES = ["landing", "pr", "landed"];
-// The hub's GitHub accounts and how its machines have them, read for Settings.
-const GITHUB_MS = 60_000;
 
 // Runs a slot action, telling the user when it fails.
 // Which machines are short of memory, and what that means there.
@@ -54,20 +49,15 @@ export class PanelView {
     this.stages = {};
     this.hovered = null;
     this.checking = new Set();
-    followSettings(cx);
+    followSettings(cx, (cx) => this.onHubs(cx));
     follow(cx, () => this.onState());
-    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
-    cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
-    this.watch(cx);
-    this.keepAll(cx);
   }
 
-  // A hub never checked (check it), a stage moved on (say so).
-  watch(cx) {
-    for (const h of hubs()) if (h.online && !checksOf(h.machine)) this.keep(cx, h);
-    const { next, notes } = stageNotices(this.stages, this.agentStages());
-    this.stages = next;
-    for (const n of notes) notify(n);
+  // The hubs as Settings has them: one newly chosen or newly reached kept working.
+  onHubs(cx) {
+    const now = hubs().filter((h) => h.online).map((h) => machineKey(h.machine));
+    for (const h of hubs()) if (h.online && !this.reached?.includes(machineKey(h.machine))) this.keep(cx, h);
+    this.reached = now;
   }
 
   // The hub's State as this copy has it, by the hub's machine key, as the panel draws it: its issues, the user's
@@ -98,6 +88,9 @@ export class PanelView {
           if (!this.plansSeen[key].has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
       this.plansSeen[key] = new Set(waiting.map(([k]) => k));
     }
+    const { next, notes } = stageNotices(this.stages, this.agentStages());
+    this.stages = next;
+    for (const n of notes) notify(n);
     const mail = this.mail;
     if (this.mailSeen !== undefined)
       for (const n of newForUser(this.mailSeen, mail))
@@ -142,10 +135,6 @@ export class PanelView {
         broughtBack(h.machine, r.slot);
       }
     }
-  }
-
-  keepAll(cx) {
-    for (const h of hubs().filter((h) => h.online)) this.keep(cx, h);
   }
 
   // A hub kept working (upkeep.js), one at a time each.

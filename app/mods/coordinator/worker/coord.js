@@ -547,9 +547,6 @@ else if (command === "send") {
     } else if (sub === "sign-in") {
       const r = await call("githubSignIn", {});
       print(f.json ? JSON.stringify(r) : `Paste ${r.code} at ${r.url}, then approve.`);
-    } else if (sub === "sign-in-status") {
-      const r = await call("githubSignInStatus", {});
-      print(f.json ? JSON.stringify(r) : r ? `${r.state}${r.login ? `: ${r.login}` : ""}${r.error ? `: ${r.error}` : ""}` : "No sign-in started.");
     } else if (sub === "receive") {
       const r = accounts.receive(org, io().input(), dev);
       print(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);
@@ -671,7 +668,6 @@ else if (command === "send") {
       // What it lacks, checked there at once.
       r = { ...r, check: (await import("../hub/work.js")).check(name) };
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
-    else if (sub === "stats") r = await call("stats");
     // check: what the machine (one agents run on, or the hub's own) lacks, into State; trust: Claude's folder trust
     // written there, then checked again.
     else if (sub === "check") r = name ? (await import("../hub/work.js")).check(name) : fail(USAGE, 2);

@@ -13,7 +13,7 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
 import { hubLog, hubState } from "./hub-log.js";
-import { homeOf, ROOT } from "./install-code.js";
+import { homeOf, ROOT, live } from "./install-code.js";
 
 // On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
 // folder, never in it, so a machine never looks like a hub.
@@ -243,16 +243,24 @@ export function credential(request, development, cwd) {
 
 // GitHub's sign-in on this hub, as gh does it: gh's browser sign-in started here (by the server, which keeps it
 // while it waits for the user), its one-time code handed back at once for the user to paste on GitHub's page; gh
-// then stores the account itself. The account that was active stays so. One at a time: a new one ends the last.
+// then stores the account itself, and every machine is given it. The account that was active stays so. One at a
+// time: a new one ends the last. Where it stands is in State (`signIn`) as it moves, for Settings, GitHub.
 export const DEVICE = "https://github.com/login/device";
 const CODE_MS = 20_000;
 let signing = null;
+// The sign-in's state now put in State, when it moved.
+const told = (s) => {
+  if (signing !== s) return;
+  const signIn = { state: s.state, code: s.code, login: s.login, error: s.error, at: s.at };
+  if (JSON.stringify(hubLog().state().signIn ?? null) !== JSON.stringify(signIn)) hubLog().append({ type: "github.signIn", signIn });
+};
 
 export function startSignIn() {
   if (signing?.state === "waiting" || signing?.state === "starting") signing.child.kill();
   const was = status().find((a) => a.active)?.login ?? null;
   const child = spawn("gh", ["auth", "login", ...HOST, "--web"], { env: { ...process.env, GH_BROWSER: "true", BROWSER: "true" }, stdio: ["ignore", "pipe", "pipe"] });
   const s = (signing = { child, state: "starting", code: null, login: null, error: null, at: Date.now() });
+  told(s);
   let said = "";
   return new Promise((resolve, reject) => {
     const give = (chunk) => {
@@ -261,6 +269,7 @@ export function startSignIn() {
       if (code && !s.code) {
         s.code = code;
         s.state = "waiting";
+        told(s);
         resolve({ code, url: DEVICE });
       }
     };
@@ -269,6 +278,7 @@ export function startSignIn() {
     child.on("error", (e) => {
       s.state = "failed";
       s.error = e.code === "ENOENT" ? "gh isn't installed on this hub." : e.message;
+      told(s);
       reject(new Refusal(s.error, 1));
     });
     child.on("exit", (code) => {
@@ -283,24 +293,25 @@ export function startSignIn() {
         // Signed in here, it's this hub's own now, never one to forget for want of the source.
         if (s.login) setReceived(received().filter((l) => l !== s.login));
         s.state = "done";
+        // Every machine given the new account now, not at the next round.
+        spawn(process.execPath, [live("hub/hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
       } else {
         s.state = "failed";
         s.error = said.split("\n").map((l) => l.trim()).filter((l) => l && !/one-time code|Open this URL|clipboard|exit status/.test(l)).pop() ?? `gh stopped (${code ?? "ended"}).`;
       }
+      told(s);
       if (!s.code) reject(new Refusal(`gh's sign-in didn't start: ${s.error ?? "no code"}`, 1));
     });
     setTimeout(() => {
       if (s.code || s.state !== "starting") return;
       s.state = "failed";
       s.error = "gh gave no code within 20 seconds.";
+      told(s);
       child.kill();
       reject(new Refusal(s.error, 1));
     }, CODE_MS);
   });
 }
-
-// The sign-in's state: { state: waiting | done | failed, code, login, error }, or null when none was started.
-export const signInStatus = () => (signing ? { state: signing.state, code: signing.code, login: signing.login, error: signing.error } : null);
 
 // On a machine: which account acts for each org, from the hub ({ org: { login, name, email } }), kept here; git
 // then signs in through coord, and the org's repos here fetch over HTTPS.
