@@ -24,7 +24,8 @@ export function scratch(t) {
 // A machine with this home: never the real herdr-core. A stand-in hc that refuses everything comes first on
 // PATH, so nothing a test runs can reach the live one (its server, its terminals).
 // So with npx and claude: stand-ins that install as npx skills and claude plugin do, into this home (and refuse
-// while $HOME/.refuse-installs exists), run through a shell that runs a command as it is, never a login shell's.
+// while $HOME/.refuse-installs exists, and wait while $HOME/.hold-installs does), run through a shell that runs a
+// command as it is, never a login shell's.
 export function env(home) {
   const bin = join(home, ".test-bin");
   const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE };
@@ -41,6 +42,8 @@ const FAKE_NPX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), H = process.env.HOME;
 fs.appendFileSync(path.join(H, ".installs.log"), "npx " + process.argv.slice(2).join(" ") + "\\n");
 if (fs.existsSync(path.join(H, ".refuse-installs"))) { console.error("npm error could not reach the registry"); process.exit(1); }
+while (fs.existsSync(path.join(H, ".hold-installs"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+if (!fs.existsSync(H)) { console.error("npm error home is gone"); process.exit(1); }
 const a = process.argv.slice(2).filter((x) => x !== "-y"), lockFile = path.join(H, ".agents/.skill-lock.json");
 const lock = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, "utf8")) : { skills: {} };
 if (a[0] === "skills" && a[1] === "add") {

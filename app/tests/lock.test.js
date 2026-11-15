@@ -5,7 +5,7 @@ import { mkdirSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, MOD } from "./helpers.js";
 
-const { exclusive, waitWhile } = await import(join(MOD, "worker/lock.js"));
+const { exclusive, waitWhile, lockedSync } = await import(join(MOD, "worker/lock.js"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("two at once: one does the work, the other waits for it instead", async (t) => {
@@ -39,4 +39,23 @@ test("coord waits while an install is marked, and not for a stale mark", async (
   const again = Date.now();
   await waitWhile(mark);
   assert.ok(Date.now() - again < 100);
+});
+
+test("a lock whose folder is gone is an error at once, never waited on", async (t) => {
+  const gone = join(scratch(t), "gone", "log", ".lock");
+  const started = Date.now();
+  assert.throws(() => lockedSync(gone, () => "ran"), /Can't take the lock .*gone\/log\/\.lock: ENOENT/);
+  assert.ok(Date.now() - started < 1000, "at once");
+  await assert.rejects(exclusive(gone, {}, async () => {}, async () => {}), /ENOENT/);
+});
+
+test("a lock another process holds is waited on up to max, then given up with an error, never taken over", (t) => {
+  const lock = join(scratch(t), ".lock");
+  mkdirSync(lock);
+  const started = Date.now();
+  assert.throws(() => lockedSync(lock, () => "ran", { stale: 60000, max: 200 }), /Gave up after 200 ms waiting for the lock/);
+  assert.ok(Date.now() - started >= 200);
+  assert.throws(() => mkdirSync(lock), /EEXIST/, "still the holder's");
+  rmSync(lock, { recursive: true });
+  assert.equal(lockedSync(lock, () => "ran", { stale: 60000, max: 200 }), "ran", "taken once free");
 });

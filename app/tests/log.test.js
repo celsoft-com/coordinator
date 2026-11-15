@@ -130,6 +130,7 @@ test("several processes append at once: one log, every Event numbered once in on
       const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "worker/log.js"))});
         const log = openLog(${JSON.stringify(dir)});
         for (let i = 0; i < 25; i++) log.append({ type: "message.seen", slot: "w${n}@fix", at: String(i) });`]);
+      t.after(() => child.kill("SIGKILL"));
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`writer ${n} exited ${code}`))));
     });
   await Promise.all([0, 1, 2, 3].map(writer));
@@ -155,6 +156,7 @@ test("an issue changed by several processes at once keeps every change: each rea
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", `const i = await import(${JSON.stringify(join(MOD, "worker/issues.js"))});
         for (let k = 0; k < 10; k++) i.comment("busy", { text: "c${n}-" + k, by: "w${n}" });`], { env: env(home) });
+      t.after(() => child.kill("SIGKILL"));
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`commenter ${n} exited ${code}`))));
     });
   await Promise.all([0, 1, 2].map(commenter));

@@ -2,9 +2,10 @@
 // groups profiles pick from. npx and claude are stand-ins (helpers.js) that install into the machine's home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { coord, json, node, hubHome, setHub } from "./helpers.js";
+import { coord, json, node, hubHome, setHub, env, MOD } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
 // The machines switched on for agents, the hub's own computer (hub) among them, as Settings writes them.
@@ -82,4 +83,24 @@ test("why an install failed is read from what it printed, stdout included, witho
   const out = "◒  Cloning repository…\u001b[1G\u001b[J■  Failed to clone repository\n│\n│  [SKILLS_GIT_AUTH_FAILED] Authentication failed for https://github.com/org/private.git.\n│\n└  Installation failed\n\u001b[1G\u001b[J■  Canceled";
   const r = node(home, `const s = await import(mod + "/worker/skills.js"); console.log(JSON.stringify([s.reason(${JSON.stringify(out)}), s.reason("plain\\nlast words\\n")]));`);
   assert.deepEqual(r, ["[SKILLS_GIT_AUTH_FAILED] Authentication failed for https://github.com/org/private.git.", "last words"]);
+});
+
+test("a skills sync whose hub is removed under it ends with an error at once, never spinning on the log's lock", async (t) => {
+  const home = hubHome(t);
+  switchOn(home, ["hub"]);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "skills.set", installs: [{ kind: "npx", source: "me/my-skills" }] }); console.log("{}");`);
+  writeFileSync(join(home, ".hold-installs"), "");
+  const sync = spawn(process.execPath, [join(MOD, "hub/hub-run.js"), "skills", "sync"], { cwd: home, env: env(home), stdio: ["ignore", "ignore", "pipe"] });
+  t.after(() => sync.kill("SIGKILL"));
+  let err = "";
+  sync.stderr.on("data", (d) => (err += d));
+  const exited = new Promise((resolve) => sync.on("exit", resolve));
+  const log = join(home, ".installs.log");
+  for (let i = 0; i < 200 && !(existsSync(log) && readFileSync(log, "utf8").includes("skills add")); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.match(readFileSync(log, "utf8"), /skills add me\/my-skills/, "held mid-install");
+  rmSync(home, { recursive: true, force: true });
+  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 5000))]);
+  assert.notEqual(code, "still running", "ended within 5 seconds");
+  assert.notEqual(code, 0);
+  assert.match(err, /Can't take the lock .*\.lock: ENOENT/);
 });

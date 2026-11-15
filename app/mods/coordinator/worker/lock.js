@@ -1,15 +1,18 @@
 // One process at a time: a folder made atomically is the lock; one older than `stale` ms is from a process that
-// died and is taken over. Run by Node, never loaded by the mod.
+// died and is taken over. A lock that can't be made for any reason but another holding it (its folder gone) is an
+// error at once, never waited on. Run by Node, never loaded by the mod.
 
 import { mkdirSync, rmSync, statSync } from "node:fs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const cantLock = (path, e) => new Error(`Can't take the lock ${path}: ${e.message}`);
 
 // Runs `work` holding the lock and says true; when another holds it, runs `meanwhile` instead and says false.
 export async function exclusive(path, { stale = 15000 } = {}, work, meanwhile) {
   try {
     mkdirSync(path);
-  } catch {
+  } catch (e) {
+    if (e.code !== "EEXIST") throw cantLock(path, e);
     let age = 0;
     try {
       age = Date.now() - statSync(path).mtimeMs;
@@ -41,25 +44,29 @@ export async function waitWhile(path, { stale = 60000, max = 20000 } = {}) {
   }
 }
 
-// Runs `work` holding the lock, waiting (without an event loop: briefly) while another process holds it; a lock
-// older than `stale` ms is from a process that died and is taken over. Says what `work` returns.
+// Runs `work` holding the lock, waiting (without an event loop: briefly) while another process holds it, and giving
+// up with an error after `max` ms; a lock older than `stale` ms is from a process that died and is taken over. Says
+// what `work` returns.
 export function lockedSync(path, work, { stale = 30000, max = 30000 } = {}) {
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  for (let waited = 0; ; waited += 20) {
+  const started = Date.now();
+  for (;;) {
     try {
       mkdirSync(path);
       break;
-    } catch {
-      let age = 0;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw cantLock(path, e);
+      let age;
       try {
         age = Date.now() - statSync(path).mtimeMs;
       } catch {
         continue;
       }
-      if (age >= stale || waited >= max) {
+      if (age >= stale) {
         rmSync(path, { recursive: true, force: true });
         continue;
       }
+      if (Date.now() - started >= max) throw new Error(`Gave up after ${max} ms waiting for the lock ${path}, which another process holds.`);
       Atomics.wait(pause, 0, 0, 20);
     }
   }

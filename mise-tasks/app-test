@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed"
+#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed or a process running"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
 if [ $# -eq 0 ]; then set -- "app/tests/*.test.js"; fi
@@ -9,6 +9,18 @@ node --test --test-concurrency=4 --test-reporter=spec --import ./app/tests/fakes
 left=$(comm -13 <(printf '%s\n' "$before" | sort) <(git status --porcelain --untracked-files=all | sort))
 if [ -n "$left" ]; then
   printf 'The test run left the checkout changed; tests write only into scratch homes:\n%s\n' "$left" >&2
+  [ "$code" -ne 0 ] || code=1
+fi
+# A process still running this checkout's mod code (a detached skills sync, a writer) gets 5 seconds to end.
+mod="$MISE_PROJECT_ROOT/app/mods/coordinator/"
+for _ in $(seq 50); do
+  pgrep -f "$mod" >/dev/null || break
+  sleep 0.1
+done
+running=$(pgrep -fl "$mod" || true)
+if [ -n "$running" ]; then
+  printf 'The test run left processes running; each test ends what it starts. Killed:\n%s\n' "$running" >&2
+  pkill -KILL -f "$mod" || true
   [ "$code" -ne 0 ] || code=1
 fi
 exit "$code"

@@ -50,21 +50,23 @@ function workHub(t, { machines = ["m"] } = {}) {
 }
 
 // What Herdr's tab would run, run where the hub started it: { code, args } of the Claude coord agent started.
-async function runTab(home, term) {
+async function runTab(t, home, term) {
   writeFileSync(join(home, ".test-bin/claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
   chmodSync(join(home, ".test-bin/claude"), 0o755);
   const bin = join(home, ".local/share/coordinator/bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "coord"), `#!/bin/sh\nexec node "${join(MOD, "worker/coord.js")}" "$@"\n`);
   chmodSync(join(bin, "coord"), 0o755);
-  const code = await new Promise((resolve) => spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: env(home), stdio: "ignore" }).on("exit", resolve));
+  const p = spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: env(home), stdio: "ignore" });
+  t.after(() => p.kill("SIGKILL"));
+  const code = await new Promise((resolve) => p.on("exit", resolve));
   return { code, args: readFileSync(join(home, "claude.args"), "utf8") };
 }
 
 // What herdr-core does with an agent's tab: runs it as it really runs, with a PATH of herdr-core's own that has no
 // claude on it, the user's login shell giving `login` (folders); then keeps what it saw: a status once Claude ran
 // there, else the terminal finished with its exit code and what it printed.
-async function herdrRuns(home, term, login) {
+async function herdrRuns(t, home, term, login) {
   const nodeBin = join(home, ".node-bin");
   if (!existsSync(nodeBin)) {
     mkdirSync(nodeBin);
@@ -84,6 +86,7 @@ async function herdrRuns(home, term, login) {
   let out = "";
   const code = await new Promise((resolve) => {
     const p = spawn(term.argv[0], term.argv.slice(1), { cwd: term.cwd, env: { HOME: home, PATH: `${nodeBin}:/usr/bin:/bin`, SHELL: loginShell, HC_TERMINAL_ID: term.address } });
+    t.after(() => p.kill("SIGKILL"));
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
     p.on("exit", resolve);
@@ -91,20 +94,21 @@ async function herdrRuns(home, term, login) {
   const ran = existsSync(join(home, "claude.args"));
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
-  const t = kept.terminals.find((x) => x.address === term.address);
-  Object.assign(t, ran ? { status: "working" } : { state: "finished", exit_code: code, screen: out });
+  const terminal = kept.terminals.find((x) => x.address === term.address);
+  Object.assign(terminal, ran ? { status: "working" } : { state: "finished", exit_code: code, screen: out });
   writeFileSync(file, JSON.stringify(kept));
   return { code, out, args: ran ? readFileSync(join(home, "claude.args"), "utf8") : null };
 }
 
 // A message to a slot with no agent woken as the server's process wakes it (slot wake, --from the sender), while
 // herdr-core runs its tab: { wake, tab, calls } with the hub's server methods it called.
-async function wakeWhileHerdrRuns(home, login) {
+async function wakeWhileHerdrRuns(t, home, login) {
   const script = `const mod = ${JSON.stringify(MOD)}; const { runHere } = await import(mod + "/worker/coord.js"); const calls = [];
     const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? "Messages came for this slot while no agent was running here:\\n\\nFrom web@t1: Please look at the login page." : k === "admit" ? { held: false } : {});
     const out = await runHere(["slot", "wake", "demo@t1", "--from", "web@t1"], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
     console.log(JSON.stringify({ ...out, calls }));`;
   const proc = spawn("node", ["--input-type=module", "-e", script], { env: { ...env(home), COORD_START_WAIT_MS: "30000" } });
+  t.after(() => proc.kill("SIGKILL"));
   let stdout = "";
   proc.stdout.on("data", (d) => (stdout += d));
   const exited = new Promise((resolve) => proc.on("exit", resolve));
@@ -114,7 +118,7 @@ async function wakeWhileHerdrRuns(home, login) {
     term = fakeTerminals(home).find((x) => x.labels["coord.slot"] === "demo@t1") ?? null;
   }
   assert.ok(term, "the hub opened the slot's terminal");
-  const tab = await herdrRuns(home, term, login);
+  const tab = await herdrRuns(t, home, term, login);
   await exited;
   return { ...JSON.parse(stdout.trim().split("\n").pop()), tab };
 }
@@ -128,7 +132,7 @@ test("a message to a stopped slot brings its agent up in herdr-core's terminal, 
   mkdirSync(claudeBin);
   writeFileSync(join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
   chmodSync(join(claudeBin, "claude"), 0o755);
-  const r = await wakeWhileHerdrRuns(home, [claudeBin]);
+  const r = await wakeWhileHerdrRuns(t, home, [claudeBin]);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /started on m/);
   assert.equal(r.tab.code, 0, r.tab.out);
@@ -142,7 +146,7 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
   // Claude nowhere the login shell looks.
-  const r = await wakeWhileHerdrRuns(home, []);
+  const r = await wakeWhileHerdrRuns(t, home, []);
   assert.equal(r.tab.code, 127);
   assert.match(r.tab.out, /Couldn't run claude: it isn't on PATH here\./, "said on the terminal's screen");
   assert.notEqual(r.code, 0, "the wake fails");
@@ -343,7 +347,7 @@ test("resuming a slot opens its agent in its space's new tab, in the slot's work
   assert.equal(term.labels["herdr.space"], space);
   assert.equal(term.cwd, join(home, ".herdr/worktrees/demo/t6"));
   assert.equal(term.argv.at(-1), "--resume");
-  const tab = await runTab(home, term);
+  const tab = await runTab(t, home, term);
   assert.equal(tab.code, 0, "coord agent started there");
   assert.match(tab.args, /^--continue .*--mcp-config /);
 });
@@ -369,7 +373,7 @@ test("Take it on: the hub carries a hand-started Claude's session on as the slot
   // The tab's own command: Claude carries the session on, with the bus, only once the old one has ended.
   setTimeout(() => old.kill(), 600);
   const began = Date.now();
-  const tab = await runTab(home, terms[0]);
+  const tab = await runTab(t, home, terms[0]);
   assert.equal(tab.code, 0);
   assert.ok(Date.now() - began >= 500, "waited for the old Claude to end");
   assert.match(tab.args, /^--resume abc-123 .*--mcp-config /);
