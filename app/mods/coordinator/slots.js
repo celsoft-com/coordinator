@@ -4,7 +4,8 @@
 // to draw them.
 
 import { panes } from "herdr";
-import { hub as chosenHub } from "./store.js";
+import { hub as chosenHub, settings } from "./store.js";
+import { syncStatus } from "./sync.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
@@ -20,14 +21,32 @@ export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
 // The hub's settings as its State has them, else as the hub last said (before this copy has State).
 const settingsOf = (hub) => ({ ...(hub ?? {}), ...(hubState()?.hub ?? {}) });
 
-// The machines agents run on (switched on in Settings, Hub, Machines), and the one a start presets: the last
-// picked, else the first. The hub itself is never a choice.
+// The machine Mod sync syncs from, when one of `repos` (short or org/name) is the repo it syncs from, whose work reaches
+// this app's Herdr only from there; else null.
+export function syncMachine(repos = []) {
+  const { machine, folder } = settings().sync;
+  const s = syncStatus();
+  if (!machine || !s?.repo || s.from !== `${machine}:${folder}`) return null;
+  return repos.some((r) => r === s.repo || r === s.repo.split("/").pop()) ? machine : null;
+}
+
+// The machines agents run on (switched on in Settings, Hub, Machines), and the one a start of `repos` presets: Mod
+// sync's machine for the repo it syncs from, else the last picked, else the first. The hub itself is never a choice.
 export const agentMachines = (hub) => settingsOf(hub).machines ?? [];
-export const presetMachine = (hub) => {
+export const presetMachine = (hub, repos = []) => {
   const all = agentMachines(hub);
+  const sync = syncMachine(repos);
+  if (sync && all.includes(sync)) return sync;
   const last = settingsOf(hub).last_machine;
   return all.includes(last) ? last : all[0] ?? null;
 };
+
+// What a start of `repos` on machine `on` is warned of, or null: the repo Mod sync syncs from started anywhere else.
+export function offSync(repos, on) {
+  const sync = syncMachine(repos);
+  if (!sync || !on || on === sync) return null;
+  return `Mod sync syncs from ${sync}: ${syncStatus().repo.split("/").pop()} started on ${on} won't reach your Herdr.`;
+}
 
 const hubOr = (hub) => hub ?? chosenHub()?.machine ?? null;
 const slotKey = (slot) => `${slot.repo}@${slot.track}`;

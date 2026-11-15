@@ -6,7 +6,7 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, openOverlay, props, theme, notify, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { trackError } from "./shared/shared.js";
-import { agentMachines, presetMachine, startIssue, placeOf } from "./slots.js";
+import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
 import { createIssue, editIssue } from "./hub-issues.js";
 import { issueOf } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
@@ -31,7 +31,8 @@ export class StartDialog {
     const p = props() ?? {};
     this.mode = p.mode ?? "start";
     this.hub = chosenHub();
-    this.on = presetMachine(this.hub);
+    // Where it starts, once picked; until then the preset for its repo (machineOn()).
+    this.on = null;
     this.repo = p.repo ?? null;
     // Opened with no repo (the panel's +): one picked from the hub's repos, found by typing.
     this.picking = this.mode === "start" && !this.repo;
@@ -89,6 +90,11 @@ export class StartDialog {
 
   // An agent on the repo, on the track typed: its issue made with it (named for the track, titled by its first task)
   // or the repo brought onto the track's issue; the first task handed to its start, which it begins with.
+  // One of the machines agents run on: the one picked, else the preset for its repo.
+  machineOn() {
+    return this.on ?? presetMachine(this.hub, this.repo ? [this.repo] : []);
+  }
+
   async start() {
     if (!this.repo) throw new Error("Pick its repo first.");
     const track = this.track.value().trim();
@@ -101,7 +107,7 @@ export class StartDialog {
     if (!kept) await createIssue(machine, track, { title: (task.split("\n")[0] || track).slice(0, 120), body: task, repos: [repo] });
     else if (!(kept.repos ?? []).includes(repo)) await editIssue(machine, track, { repos: [...(kept.repos ?? []), repo] });
     const issue = issueOf(hubState() ?? {}, track) ?? { slug: track, repos: [repo] };
-    const said = await startIssue(machine, this.hub?.development ?? "~/Development", { ...issue, slug: track, repos: [repo] }, { on: this.on, task });
+    const said = await startIssue(machine, this.hub?.development ?? "~/Development", { ...issue, slug: track, repos: [repo] }, { on: this.machineOn(), task });
     return `${repo}@${track}: ${said}`;
   }
 
@@ -165,6 +171,7 @@ export class StartDialog {
     const wrong = typed ? trackError(typed) : null;
     const taken = typed && hubState()?.issues?.[typed];
     const machines = agentMachines(this.hub);
+    const offsync = this.repo ? offSync([this.repo], this.machineOn()) : null;
     const title = { start: this.picking ? "Start an agent" : `Start an agent in ${short(this.repo ?? "")}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
     const said = mode === "start" ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
       : mode === "adopt" ? this.adoptWords() : this.deleteWords();
@@ -197,8 +204,9 @@ export class StartDialog {
         .when(machines.length !== 1, (el) => el
           .child(label(t, "Runs on"))
           .child(machines.length
-            ? segmented(t, "sd-on", machines.map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
-            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))))
+            ? segmented(t, "sd-on", machines.map((m) => [m, m]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
+            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))
+        .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))))
       .when(mode !== "start", (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))

@@ -186,7 +186,7 @@ test("Start an agent from the panel's +: its repo picked by typing, a machine as
   const two = new StartDialog(null, fakeCx());
   const twoTree = two.render(theme);
   assert.ok(textOf(twoTree).includes("Runs on") && find(twoTree, "sd-on-mini") && find(twoTree, "sd-on-laptop"));
-  assert.equal(two.on, "laptop");
+  assert.equal(two.machineOn(), "laptop");
 });
 
 test("the console is always first in the panel: stopped, a placeholder that starts it; running, focused and shut down from its row, back to the placeholder", async (t) => {
@@ -752,6 +752,94 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
   Object.assign(fake, kept);
 });
 
+test("a slot of the repo Mod sync syncs from presets Mod sync's machine, and a warning shows while another is picked: in Issues, the issue dialog and the +", async (t) => {
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  const kept = { spaces: fake.spaces, agents: fake.agents, props: fake.props, coordCurrent: fake.coordCurrent };
+  const shared = { settings: fake.shared["coordinator.settings"], sync: fake.shared["coordinator.sync"], checks: fake.shared["coordinator.checks"] };
+  t.after(() => {
+    Object.assign(fake, { ...kept, exec: null });
+    fake.shared["coordinator.settings"] = shared.settings;
+    fake.shared["coordinator.sync"] = shared.sync;
+    fake.shared["coordinator.checks"] = shared.checks;
+  });
+  const fresh = (slug, repo) => ({ slug, title: slug, state: "open", leash: "free", repos: [repo], slots: [{ repo, slot: `${repo}@${slug}`, status: "not started" }], body: "" });
+  useIssues([fresh("t8", "coordinator"), fresh("t9", "web")], {}, { hub: { machines: ["mini", "laptop"], last_machine: "laptop" }, repos: ["org/coordinator", "org/web"] });
+  await stepHub();
+  // Mod sync syncs from mini, out of a checkout of org/coordinator.
+  fake.shared["coordinator.settings"] = { ...shared.settings, sync: { machine: "mini", folder: "~/dev/app/mods" } };
+  fake.shared["coordinator.sync"] = { from: "mini:~/dev/app/mods", at: null, error: null, mods: {}, repo: "org/coordinator" };
+  fake.shared["coordinator.checks"] = { mini: { problems: [], at: Date.now() }, laptop: { problems: [], at: Date.now() } };
+  fake.coordCurrent = [...(kept.coordCurrent ?? []), "mini", "laptop"];
+  fake.spaces = [];
+  fake.agents = [];
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    if (a.includes(" issue start ")) return { code: 0, stdout: JSON.stringify({ said: "started" }), stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const WARN = "Mod sync syncs from mini: coordinator started on laptop won't reach your Herdr.";
+
+  // Issues: coordinator presets mini, not the last pick; laptop picked shows the warning, and Start still starts there.
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  await cx.settle();
+  view.open = { machine: "mini", slug: "t8" };
+  let tree = view.render(theme);
+  assert.ok(find(tree, "iv-on-mini") && !textOf(tree).includes(WARN));
+  find(tree, "iv-start").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((a) => a.includes("issue start t8 --on mini --repos coordinator")), view.error?.message ?? calls.join("\n"));
+  find(view.render(theme), "iv-on-laptop").handlers.on_click(null, cx);
+  tree = view.render(theme);
+  assert.ok(textOf(tree).includes(WARN), "warned before starting it elsewhere");
+  find(tree, "iv-start").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((a) => a.includes("issue start t8 --on laptop --repos coordinator")), "Start still works");
+  find(view.render(theme), "iv-on-mini").handlers.on_click(null, cx);
+  assert.ok(!textOf(view.render(theme)).includes(WARN), "back on mini: no warning");
+  // Another repo: the last pick, no warning.
+  view.on = null;
+  view.open = { machine: "mini", slug: "t9" };
+  tree = view.render(theme);
+  assert.ok(!textOf(tree).includes("Mod sync syncs from"));
+  find(tree, "iv-start").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((a) => a.includes("issue start t9 --on laptop --repos web")), calls.join("\n"));
+
+  // The issue dialog: the preset follows the repos checked.
+  fake.props = { dialog: "issue", repos: ["coordinator"] };
+  const dialog = new IssueDialog(null, fakeCx());
+  assert.equal(dialog.machineOn(), "mini");
+  assert.ok(!textOf(dialog.render(theme)).includes(WARN));
+  find(dialog.render(theme), "is-on-laptop").handlers.on_click(null, fakeCx());
+  assert.ok(textOf(dialog.render(theme)).includes(WARN));
+  fake.props = { dialog: "issue", repos: ["web"] };
+  assert.equal(new IssueDialog(null, fakeCx()).machineOn(), "laptop");
+
+  // The +: picking coordinator moves the preset to mini; laptop picked warns.
+  fake.props = { dialog: "start", mode: "start", repo: null };
+  const plus = new StartDialog(null, fakeCx());
+  assert.equal(plus.machineOn(), "laptop", "no repo yet: the last pick");
+  plus.filter.set_value("coord");
+  find(plus.render(theme), "sd-r-org/coordinator").handlers.on_click(null, fakeCx());
+  assert.equal(plus.machineOn(), "mini");
+  assert.ok(!textOf(plus.render(theme)).includes(WARN));
+  find(plus.render(theme), "sd-on-laptop").handlers.on_click(null, fakeCx());
+  assert.ok(textOf(plus.render(theme)).includes(WARN));
+
+  // Mod sync's machine doesn't run agents: with one machine nothing is asked, and the warning still shows.
+  useIssues([], {}, { hub: { machines: ["laptop"] }, repos: ["org/coordinator", "org/web"] });
+  await stepHub();
+  fake.props = { dialog: "start", mode: "start", repo: "org/coordinator" };
+  const one = textOf(new StartDialog(null, fakeCx()).render(theme));
+  assert.ok(!one.includes("Runs on") && one.includes(WARN), one);
+});
+
 test("Issues: a slot started whose agent isn't running is stopped, and Start brings it back on its own machine", async (t) => {
   const kept = { spaces: fake.spaces, agents: fake.agents };
   t.after(() => Object.assign(fake, { ...kept, exec: null }));
@@ -1219,11 +1307,11 @@ test("New issue says where it runs: a choice of the machines agents run on, pres
     assert.ok(text.includes("Runs on") && text.includes("No machine runs agents yet: switch one on in Settings, Hub, Machines."));
     fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: ["box", "far"], last_machine: "far" })) };
     const dialog = new IssueDialog(null, fakeCx());
-    assert.equal(dialog.on, "far", "the last pick, preset");
+    assert.equal(dialog.machineOn(), "far", "the last pick, preset");
     const tree = dialog.render(theme);
     assert.ok(find(tree, "is-on-box") && find(tree, "is-on-far") && !find(tree, "is-on-mini"), "only the machines agents run on, never the hub as such");
     find(tree, "is-on-box").handlers.on_click(null, fakeCx());
-    assert.equal(dialog.on, "box");
+    assert.equal(dialog.machineOn(), "box");
   } finally {
     fake.shared["coordinator.settings"] = kept;
   }

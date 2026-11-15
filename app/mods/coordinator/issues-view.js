@@ -10,7 +10,7 @@ import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
 import { SHOW } from "./layout.js";
 import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
-import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
+import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf } from "./shared/derive.js";
 import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
@@ -20,7 +20,7 @@ import { machineKey } from "./machine.js";
 import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
 import { PRIORITIES } from "./shared/shared.js";
-import { panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
+import { panelFrame, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 
 
@@ -203,7 +203,7 @@ export class IssuesView {
     const development = hub?.development ?? "~/Development";
     const fresh = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = [];
-    if (fresh.length) said.push(await startIssue(i.machine, development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub) }));
+    if (fresh.length) said.push(await startIssue(i.machine, development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub, fresh) }));
     for (const x of i.slots.filter((x) => x.status === "stopped" || x.status === "failed")) said.push(await startIssue(i.machine, development, { ...i, repos: [x.repo] }, { on: x.machine }));
     return said.join(", ");
   }
@@ -213,6 +213,10 @@ export class IssuesView {
     const hub = hubOf(i.machine);
     const live = i.state !== "closed";
     const toStart = i.slots.filter((x) => ["not started", "stopped", "failed"].includes(x.status)).map((x) => x.repo);
+    // Where the slots never started go: the machine picked, else the preset for them.
+    const fresh = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
+    const on = this.on ?? presetMachine(hub, fresh);
+    const offsync = live && fresh.length ? offSync(fresh, on) : null;
     const landed = i.slots.filter((x) => x.status === "landed").length;
     const docs = this.docs ?? [];
     const waiting = (i.plans ?? []).filter((p) => !p.approved);
@@ -239,18 +243,19 @@ export class IssuesView {
         button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
           const after = await answerFollower(i.machine, i.slug, r.repo, true);
           const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
-          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub) }), level: "info" });
+          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
         }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
-        .when(i.slots.some((x) => x.status === "not started") && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), this.on ?? presetMachine(hub), (v, cx) => { this.on = v; cx.notify(); })))
+        .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), on, (v, cx) => { this.on = v; cx.notify(); })))
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(i.machine, hub?.development ?? "~/Development", i, a);
           notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
         }))))))
+      .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
 
       .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, leash === "gated" ? "free" : "gated"))) : null))
