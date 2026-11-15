@@ -1,6 +1,6 @@
 ---
 name: hub-state
-description: "MUST READ before changing anything in app/ that writes the hub's State: a new Event or Event field, a new field in any record (slot, issue, hub settings, throttle, landing...), a new kind of thing State keeps, anything that removes something, or data the mod keeps beside State. Covers how State's schema (app/mods/coordinator/schema.js) keeps every reference valid by itself, what to declare and how, what never to write by hand, how removals that touch machines are decided first, and how to test it."
+description: "MUST READ before changing anything in app/ that writes the hub's State: a new Event or Event field, a new field in any record (slot, issue, hub settings, throttle, landing...), a new kind of thing State keeps, anything that removes something, or data the mod keeps beside State. Covers how State's schema (app/mods/coordinator/shared/schema.js) keeps every reference valid by itself, what to declare and how, what never to write by hand, how removals that touch machines are decided first, and how to test it."
 ---
 
 # Writing the hub's State
@@ -89,7 +89,7 @@ mod keeps nothing read from a machine beside State.
    ```sh
    cd ~/.local/share/coordinator && node --input-type=module -e '
    const { hubLog } = await import(process.cwd() + "/hub-log.js");
-   const { dangling, undeclared } = await import("<worktree>/app/mods/coordinator/schema.js");
+   const { dangling, undeclared } = await import("<worktree>/app/mods/coordinator/shared/schema.js");
    const s = hubLog().state();
    console.log(JSON.stringify({ dangling: dangling(s).map((d) => [d.at.join("."), d.value]), undeclared: undeclared(s) }, null, 1));'
    ```

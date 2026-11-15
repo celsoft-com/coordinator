@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSy
 import { RUN_INSTALL } from "../mods/coordinator/shared/shared.js";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, node } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, node, standIns } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -167,40 +167,46 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   assert.equal(out.trim(), "ran hi");
 });
 
-test("Mod sync mirrors each mod and the layouts from the folder there, removes what's gone, and retires the old mod", async () => {
-  const { Syncer, syncStatus } = await import(join(MOD, "sync.js"));
-  const dev = scratch();
-  const app = scratch();
+test("Mod sync pulls each mod and the layouts from the folder there with rsync, repairs this app's copy, removes what's gone, and retires the old mod", async (t) => {
+  const { Syncer, syncStatus, SYNCING } = await import(join(MOD, "sync.js"));
+  // This computer (its rsync and the stand-in ssh), and the dev machine it reaches as u@dev: a home of its own.
+  const home = scratch(t);
+  const dev = join(home, "m/dev");
+  const app = scratch(t);
   const put = (path, text) => execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"`, "sh", join(dev, path), text]);
   put("app/mods/one/main.js", "export default 1;");
   put("app/mods/one/extra.svg", "<svg/>");
   put("app/layouts/main.json", "{}");
-  execFileSync("mkdir", ["-p", join(app, "mods/mod-sync")]);
-  Object.assign(fake, { appHome: app, homes: { dev }, layout: { id: "root", children: [{ id: "coordinator" }] } });
+  execFileSync("mkdir", ["-p", join(app, "mods/mod-sync"), join(app, "layouts")]);
+  writeFileSync(join(app, "layouts/herdr.json"), "{}");
+  Object.assign(fake, { appHome: app, homes: { "": home, dev }, bin: standIns(home), layout: { id: "root", children: [{ id: "coordinator" }] } });
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }, { name: "wsl", target: "wsl", via: "wsl.exe" }] }), stderr: "" });
+  t.after(() => Object.assign(fake, { hc: null, bin: null, homes: {} }));
   const s = new Syncer();
   const st = await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.equal(st.error, null);
   assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
   assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), "{}");
+  assert.ok(existsSync(join(app, "layouts/herdr.json")), "Herdr's own layouts left alone");
   assert.deepEqual(Object.keys(st.mods).sort(), ["=layouts", "one"]);
   assert.ok(!existsSync(join(app, "mods/mod-sync")));
+  // Nothing to do: nothing marked, so nobody waits.
+  const gen = fake.shared[SYNCING]?.gen;
+  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.equal(fake.shared[SYNCING]?.gen, gen);
+  // This app's copy damaged, or a file there gone: made the folder's again.
+  writeFileSync(join(app, "mods/one/main.js"), "broken");
   execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
   await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
   assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
-  // The wrong folder (one above the mods) never wipes a mod: nothing listed is refused, and a mod missing whole is left.
-  const wrong = await s.tick({ machine: "dev", folder: "~/app" });
-  assert.ok(existsSync(join(app, "mods/one/main.js")), "a mod missing from the source whole is never removed");
-  assert.equal(wrong.error, null);
+  // A folder with no mods is refused, and a mod missing from the folder whole is never removed.
   put("empty/.keep", "");
   assert.match((await s.tick({ machine: "dev", folder: "~/empty" })).error, /No mods/);
   assert.ok(existsSync(join(app, "mods/one/main.js")));
-  // Across a reload, a new source starts fresh: what an old one synced is never taken as gone.
-  await s.tick({ machine: "dev", folder: "~/app/mods" });
-  const kept = JSON.parse(readFileSync(join(app, "coordinator/sync-sums.json"), "utf8"));
-  assert.equal(kept.from, "dev:~/app/mods");
-  const bad = await new Syncer().tick({ machine: "dev", folder: "~/nowhere" });
-  assert.match(bad.error, /no folder/);
+  assert.match((await new Syncer().tick({ machine: "dev", folder: "~/nowhere" })).error, /no folder/);
   assert.equal(syncStatus().from, "dev:~/nowhere");
+  assert.match((await new Syncer().tick({ machine: "wsl", folder: "~/app/mods" })).error, /through a command, not SSH/);
 });
 
 test("the trust check sees Herdr's worktrees folder untrusted, and trusting it there keeps the rest of Claude's settings", () => {

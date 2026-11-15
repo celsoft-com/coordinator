@@ -278,6 +278,10 @@ export function serve(path) {
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const fresh = () => liveVersion() === version;
+  // Another Version current: this server stops, and its loop (coord.js SERVER_LOOP) starts the current one.
+  setInterval(() => {
+    if (!fresh()) process.exit(0);
+  }, 5000).unref();
   let api_ = api.listen((m) => console.error(m), fresh, () => methods);
   const methods = {
     hello: () => ({ version, pid: process.pid }),

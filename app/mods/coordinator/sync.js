@@ -1,54 +1,47 @@
-// Mod sync, for developing these mods on another machine: every mod folder in the chosen folder there (and the
-// layouts beside it) is mirrored into this app, so a save there reloads the mod here. Polled, since Herdr's
-// folder watching is local only. Run from the Coordinator panel's loop; its status is shared for Settings.
+// Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there (and the layouts
+// beside it) is pulled into this app with rsync over SSH, as this computer's herdr-core reaches that machine. rsync
+// compares both sides every time and changes only what differs, so this app's copy is made the folder's again
+// whatever happened to it, and puts a mod's changed files in place together at the end. Polled, since Herdr's folder
+// watching is local only. Run from the Coordinator panel's loop; its status is shared for Settings.
 
-import { exec, readTextFile, appHome, shared, setShared, layout } from "herdr";
-import * as fs from "fs/promises";
+import { exec, hc, appHome, shared, setShared, layout } from "herdr";
 import { findNode } from "./layout.js";
 
 export const STATUS = "coordinator.sync";
-// { gen, busy }: each sync that writes the mod's files counted, and marked while it writes (busy: when it began, for a
-// sync cut off by a reload, which no reader waits on for long), so a reader of them (bootstrap.js coordFiles) never
-// takes part of one sync and part of another.
+// { gen, busy }: each sync that changes the coordinator mod counted, and every sync marked while it runs (busy: when
+// it began, for a sync cut off by a reload, which no reader waits on for long), so a reader of the mod's files
+// (bootstrap.js coordFiles) never takes part of one sync and part of another.
 export const SYNCING = "coordinator.syncing";
 export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
-const KINDS = ["js", "json", "svg", "md"];
-// Layouts beside the mods folder (../layouts/*.json) go to the app's layouts/.
+// The layouts beside the mods folder (../layouts/*.json), as Settings names them.
 const LAYOUTS = "=layouts";
 
-// Prints the folder's real path, then "crc size ./mod/file" for every mod file and layout.
-const LIST = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac
-cd "$d" 2>/dev/null || { echo "no folder $d" >&2; exit 3; }
-pwd
-find . -mindepth 2 -type f \\( ${KINDS.map((k) => `-name '*.${k}'`).join(" -o ")} \\) -exec cksum {} +
-[ -d ../layouts ] && cd ../layouts && find . -maxdepth 1 -type f -name '*.json' -exec cksum {} + | sed 's|\\./|./${LAYOUTS}/|'
-exit 0`;
-
-function parse(stdout) {
-  const [base, ...rows] = stdout.split("\n").filter(Boolean);
-  const files = new Map();
-  for (const row of rows) {
-    const m = row.match(/^(\d+) (\d+) \.\/(.+)$/);
-    if (m) files.set(m[3], `${m[1]}:${m[2]}`);
-  }
-  return { base, files };
-}
-
-const dir = (path) => path.slice(0, path.lastIndexOf("/"));
-const modOf = (path) => path.split("/")[0];
-// main.js last, so a reload sees every file it imports.
-const order = (a, b) => (a.endsWith("/main.js") ? 1 : 0) - (b.endsWith("/main.js") ? 1 : 0) || a.localeCompare(b);
-const remote = (base, path) => (path.startsWith(`${LAYOUTS}/`) ? `${base}/../layouts/${path.slice(LAYOUTS.length + 1)}` : `${base}/${path}`);
-const local = (path) => (path.startsWith(`${LAYOUTS}/`) ? `${appHome()}/layouts/${path.slice(LAYOUTS.length + 1)}` : `${appHome()}/mods/${path}`);
-const sumsFile = () => `${appHome()}/coordinator/sync-sums.json`;
+// The mod folders in the chosen folder there (`~/`-relative or absolute), one per line.
+const MODS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
+for d in */; do [ -d "$d" ] && echo "\${d%/}"; done; exit 0`;
+const RSYNC = ["-a", "-c", "--delay-updates", "--itemize-changes", "-e", "ssh -o BatchMode=yes"];
 
 // { from: "machine:folder", at, error, mods: { name: changedAt | null } } as last synced.
 export const syncStatus = () => shared(STATUS) ?? null;
 
+// The SSH target this computer's herdr-core reaches a machine by.
+async function targetOf(machine) {
+  const r = await hc(["machine", "ls", "--json"]);
+  const m = (JSON.parse(r.stdout || "{}").machines ?? []).find((x) => x.name === machine);
+  if (!m) throw new Error(`${machine} isn't one of this computer's machines.`);
+  if (m.via) throw new Error(`${machine} is reached through a command, not SSH, so Mod sync can't copy from it.`);
+  return m.target;
+}
+
+// rsync run on this computer: whether it changed anything here.
+async function pull(args) {
+  const r = await exec("rsync", [...RSYNC, ...args], { timeout: 120000 });
+  if (r.code !== 0) throw new Error(`rsync: ${r.stderr.trim() || `exit ${r.code}`}`);
+  return r.stdout.split("\n").some((l) => l.trim());
+}
+
 export class Syncer {
   constructor() {
-    this.from = null;
-    this.sums = null;
     this.busy = false;
   }
 
@@ -60,14 +53,6 @@ export class Syncer {
     const was = syncStatus();
     const mods = was?.from === from ? { ...was.mods } : {};
     try {
-      // What was synced, and from where: kept with the sums, so a new source (even across a reload) starts fresh.
-      if (this.sums === null) {
-        const kept = JSON.parse((await readTextFile(sumsFile())) ?? "null");
-        this.from = kept && !Array.isArray(kept) ? kept.from : null;
-        this.sums = new Map(kept && !Array.isArray(kept) ? kept.sums : []);
-      }
-      if (this.from !== from) this.sums = new Map();
-      this.from = from;
       await this.sync(source, mods);
       this.publish({ from, at: Date.now(), error: null, mods });
     } catch (e) {
@@ -83,45 +68,34 @@ export class Syncer {
   }
 
   async sync({ machine, folder }, mods) {
-    const r = await exec("sh", ["-c", LIST, "sh", folder], { on: machine, timeout: 15000 });
+    const target = await targetOf(machine);
+    const there = folder.replace(/^~\/?/, "") || ".";
+    const r = await exec("sh", ["-c", MODS, "sh", there], { on: machine, timeout: 15000 });
     if (r.code !== 0) throw new Error(r.stderr.trim() || `listing failed (${r.code})`);
-    const { base, files } = parse(r.stdout);
-    if (!files.size) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
-    const changed = [...files.keys()].filter((p) => this.sums.get(p) !== files.get(p)).sort(order);
-    // Only a file gone from a mod still there: a mod missing from the source whole is never removed here.
-    const present = new Set([...files.keys()].map(modOf));
-    const gone = [...this.sums.keys()].filter((p) => !files.has(p) && present.has(modOf(p)));
-    if (changed.length || gone.length) setShared(SYNCING, { gen: (shared(SYNCING)?.gen ?? 0) + 1, busy: Date.now() });
+    const names = r.stdout.split("\n").filter(Boolean);
+    if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
+    // What differs, found first without changing anything (rsync -n), so a sync with nothing to do marks nothing.
+    const differ = [];
+    for (const mod of names) {
+      const args = ["--delete", `${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`];
+      if (await pull(["-n", ...args])) differ.push([mod, args]);
+      else mods[mod] ??= null;
+    }
+    const gen = shared(SYNCING)?.gen ?? 0;
+    if (differ.length) setShared(SYNCING, { gen, busy: Date.now() });
     try {
-      await this.write(base, machine, files, changed, gone, mods);
-    } finally {
-      setShared(SYNCING, { ...shared(SYNCING), busy: null });
-    }
-    for (const path of [...this.sums.keys()].filter((p) => !present.has(modOf(p)))) this.sums.delete(path);
-    for (const mod of present) mods[mod] ??= null;
-    for (const mod of Object.keys(mods)) if (!present.has(mod)) delete mods[mod];
-    await fs.mkdir(dir(sumsFile()), { recursive: true });
-    await fs.writeFile(sumsFile(), JSON.stringify({ from: this.from, sums: [...this.sums] }));
-    await retireModSync();
-  }
-
-  async write(base, machine, files, changed, gone, mods) {
-    for (const path of changed) {
-      const text = await readTextFile(remote(base, path), { on: machine });
-      if (text === null) continue;
-      const target = local(path);
-      if ((await readTextFile(target).catch(() => null)) !== text) {
-        await fs.mkdir(dir(target), { recursive: true });
-        await fs.writeFile(target, text);
-        mods[modOf(path)] = Date.now();
+      // Each mod made exactly the folder's (a mod missing from the folder whole is never removed here).
+      for (const [mod, args] of differ) {
+        await pull(args);
+        mods[mod] = Date.now();
       }
-      this.sums.set(path, files.get(path));
+    } finally {
+      if (differ.length) setShared(SYNCING, { gen: gen + (differ.some(([m]) => m === "coordinator") ? 1 : 0), busy: null });
     }
-    for (const path of gone) {
-      await exec("rm", ["-f", local(path)]);
-      this.sums.delete(path);
-      mods[modOf(path)] = Date.now();
-    }
+    // The layouts beside it, added or changed; Herdr's own there are left alone.
+    if (await pull(["--include=*.json", "--exclude=*", `${target}:${there}/../layouts/`, `${appHome()}/layouts/`]).catch(() => false)) mods[LAYOUTS] = Date.now();
+    for (const mod of Object.keys(mods)) if (mod !== LAYOUTS && !names.includes(mod)) delete mods[mod];
+    await retireModSync();
   }
 }
 
