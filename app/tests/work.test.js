@@ -237,6 +237,27 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   assert.equal(JSON.parse(hubRun(home, "hub", "settings")).last_machine, "mini", "kept as the last pick");
 });
 
+test("a track's slots on different machines: started on m, a slot already on mini starts there, and only the one on no machine starts on m", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo,web");
+  assert.equal(await slots.startIssue("m", "~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo: started on mini");
+  // Its agent ended; the slot stays on mini.
+  const file = join(home, ".fake-hc.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), terminals: [] }));
+  // Every repo, as the console's start or the throttle's asks, on m.
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const asked = [];
+    const out = await runHere(["issue", "start", "t2", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(JSON.parse(r.out).said, "demo: resumed on mini, web: started on m");
+  assert.deepEqual(r.asked.map((s) => [s.on, s.repos]), [["mini", ["demo"]], ["m", ["web"]]], "each machine's throttle asked for its own");
+  assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t2")), "no second worktree of demo on m");
+  assert.ok(existsSync(join(home, ".herdr/worktrees/web/t2/.git")));
+  assert.deepEqual([slotRecord(home, "demo@t2").machine, slotRecord(home, "web@t2").machine], ["mini", "m"]);
+  assert.deepEqual(fakeTerminals(home).map((x) => [x.labels["coord.slot"], x.address.includes("/") ? x.address.split("/")[0] : "m"]).sort(), [["demo@t2", "mini"], ["web@t2", "m"]]);
+});
+
 test("an issue waiting on another, or held by the throttle, doesn't start; one with no repos is refused", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t3", "First", "--repos", "demo");

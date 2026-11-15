@@ -164,26 +164,37 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
   return before ? `resumed on ${on}` : `started on ${on}`;
 }
 
-// An agent in each of an issue's repos' slots (`repos`, else all of them) on its track, on machine `on` (else the
-// preset); held while memory is short there unless `admitted` ({ admit }: the throttle's). Says what happened.
+// An agent in each of an issue's repos' slots (`repos`, else all of them) on its track: a slot already on a machine
+// on that one, the rest on machine `on` (else the preset); each machine's held while memory is short there unless
+// `admitted` ({ admit }: the throttle's). Says what happened.
 export async function startIssue(slug, { on: picked = null, task = "", repos = null, admitted = false, kept, admit }) {
   const issue = issues.show(slug);
   if (issue.blocked?.length) throw new Refusal(`${slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   const names = repos?.length ? repos : issue.repos;
   if (!names.length) throw new Refusal("Pick the repos it touches first (Edit).", 2);
   const on = machineFor(picked);
-  ready(on);
-  if (!admitted && (await admit({ slot: slug, issue: slug, repos: names, on })).held)
-    return `held: memory is short on ${on}, so it starts there once it's clear.`;
+  const groups = new Map();
+  for (const name of names) {
+    const at = readSlot(slotName(name, slug))?.machine ?? on;
+    groups.set(at, [...(groups.get(at) ?? []), name]);
+  }
+  for (const at of groups.keys()) ready(at);
   const said = [];
   let failed = false;
-  for (const name of names) {
-    try {
-      said.push(`${name}: ${await startSlot(name, slug, on, { task, kept })}`);
-    } catch (e) {
-      if (!(e instanceof Refusal)) throw e;
-      failed = true;
-      said.push(`${name}: ${e.message}`);
+  for (const [at, group] of groups) {
+    if (!admitted && (await admit({ slot: slug, issue: slug, repos: group, on: at })).held) {
+      const held = `held: memory is short on ${at}, so it starts there once it's clear.`;
+      said.push(groups.size > 1 ? `${group.join(", ")}: ${held}` : held);
+      continue;
+    }
+    for (const name of group) {
+      try {
+        said.push(`${name}: ${await startSlot(name, slug, at, { task, kept })}`);
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        failed = true;
+        said.push(`${name}: ${e.message}`);
+      }
     }
   }
   if (failed) throw new Refusal(said.join(", "), 3);
@@ -466,5 +477,5 @@ export function trust(machine) {
 // The machine checked, refused with what it lacks when that stops agents working there.
 export function ready(machine) {
   const errors = check(machine).problems.filter((p) => p.level === "error");
-  if (errors.length) throw new Refusal(`${machine} isn't ready: ${errors.map((p) => p.say).join(" ")} Its heading in Coordinator says what to do.`, 3);
+  if (errors.length) throw new Refusal(`${machine} isn't ready: ${errors.map((p) => p.say).join(" ")}`, 3);
 }
