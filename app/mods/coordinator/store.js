@@ -9,6 +9,7 @@ import { sameMachine } from "./machine.js";
 import { probeMachines } from "./bootstrap.js";
 import { findNode } from "./layout.js";
 import { parseJson } from "./shared/shared.js";
+import { timed } from "./timing.js";
 
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [], running: [] };
@@ -71,7 +72,7 @@ async function probeHubs() {
 
 // The chosen hub (none chosen yet: the one machine running a hub, if only one is), and the others left running.
 async function readHubs(chosen) {
-  const found = await probeHubs();
+  const found = await timed("hub probe, every machine", probeHubs);
   const key = (h) => h.machine ?? "";
   const hub = chosen !== undefined && chosen !== null ? chosen : found.length === 1 ? key(found[0]) : null;
   return { hubs: found.filter((h) => key(h) === hub), running: found.filter((h) => key(h) !== hub).map((h) => h.machine) };
@@ -91,8 +92,8 @@ export function followSettings(cx, changed = () => {}) {
     applyPanels();
     changed(cx);
   };
-  // Only settings.json counts: Mod sync and the State cache write beside it, and reloading for those (probing every
-  // machine, keeping the hub working) made a loop.
+  // Only settings.json counts: reloading for other files written beside it (probing every machine, keeping the hub
+  // working) made a loop.
   cx.spawn(async () => {
     await again();
     for (;;) {

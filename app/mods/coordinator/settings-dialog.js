@@ -109,8 +109,9 @@ export class SettingsDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await work(cx);
-        if (done) this.notes[id] = { ok: true, message: done };
+        const r = await work(cx);
+        const message = typeof done === "function" ? done(r) : done;
+        if (message) this.notes[id] = { ok: true, message };
       } catch (e) {
         this.notes[id] = { ok: false, message: String(e?.message ?? e) };
       }
@@ -531,10 +532,12 @@ export class SettingsDialog {
       .children(mods.map(([mod, at]) => settingRow(t, mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
       .child(h_flex().pt(8).gap(12).items_center()
         .child(button(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
+          const was = syncStatus()?.at ?? null;
           const r = await syncer.tick(settings().sync);
           if (r?.error) throw new Error(r.error);
-        }, "Synced.")))
-        .when(Boolean(st?.at), (el) => el.child(words(t, `Last synced ${time(st.at)}`, { size: "small", tone: "dim" }))));
+          return r?.at !== was;
+        }, (pulled) => (pulled ? "Updated." : "Already current."))))
+        .when(Boolean(st?.at), (el) => el.child(words(t, `Updated ${time(st.at)}`, { size: "small", tone: "dim" }))));
   }
 
   render(t) {

@@ -7,6 +7,7 @@ import { apply } from "./shared/state.js";
 import { hub } from "./store.js";
 import { hubGet } from "./install.js";
 import { machineKey } from "./machine.js";
+import { timed } from "./timing.js";
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
@@ -60,7 +61,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     if (held && held.key !== key) held = null;
     try {
       if (!held || held.behind) {
-        const r = await get(h.machine, "/state");
+        const r = await timed("State from the hub", () => get(h.machine, "/state"));
         held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
         changed();
       }

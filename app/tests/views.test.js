@@ -610,6 +610,38 @@ test("Settings, Hub probes the machines for the hub as it opens only while no hu
   }
 });
 
+test("Settings, Mod sync: when a mod was last updated here, and Sync now says whether it pulled anything", async () => {
+  const { syncer, STATUS } = await import(join(MOD, "sync.js"));
+  const kept = { settings: fake.shared["coordinator.settings"], status: fake.shared[STATUS], tick: syncer.tick };
+  const at = new Date(2026, 10, 15, 11, 11, 25).getTime();
+  fake.shared["coordinator.settings"] = { ...kept.settings, sync: { machine: "mini", folder: "~/app/mods" } };
+  fake.shared[STATUS] = { from: "mini:~/app/mods", at, error: null, mods: { coordinator: at } };
+  let pulls = false;
+  syncer.tick = async () => {
+    if (pulls) fake.shared[STATUS] = { ...fake.shared[STATUS], at: at + 60000 };
+    return fake.shared[STATUS];
+  };
+  try {
+    fake.props = { dialog: "settings" };
+    const cx = fakeCx();
+    const dialog = new SettingsDialog(null, cx);
+    dialog.section = "sync";
+    assert.ok(textOf(dialog.render(theme)).includes("Updated 11:11:25"), "when a new version last came, not when it last checked");
+    find(dialog.render(theme), "st-sync-now").handlers.on_click(null, cx);
+    await cx.settle();
+    assert.ok(textOf(dialog.render(theme)).includes("Already current."), "nothing new: said so");
+    pulls = true;
+    find(dialog.render(theme), "st-sync-now").handlers.on_click(null, cx);
+    await cx.settle();
+    const text = textOf(dialog.render(theme));
+    assert.ok(text.includes("Updated.") && text.includes("Updated 11:12:25"), text);
+  } finally {
+    fake.shared["coordinator.settings"] = kept.settings;
+    fake.shared[STATUS] = kept.status;
+    syncer.tick = kept.tick;
+  }
+});
+
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {
   await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }], orgs: {} } });
   fake.props = { dialog: "settings" };

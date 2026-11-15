@@ -11,6 +11,7 @@ import { bringUnder } from "./hub-machines.js";
 import { writeHubSettings } from "./hub.js";
 import { hubState } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
+import { timed } from "./timing.js";
 
 const MACHINES = "coordinator.machines";
 const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatus()) && setShared(MACHINES, status);
@@ -20,18 +21,18 @@ export const machinesStatus = () => shared(MACHINES) ?? null;
 
 // Says what the hub lacks (its check's problems).
 export async function upkeep(hub) {
-  const boot = await bootCheck(hub.machine, hub.development);
+  const boot = await timed("upkeep: the hub's setup check", () => bootCheck(hub.machine, hub.development));
   if (boot.length) return boot;
   let problems = [];
   try {
-    await keepCurrent(hub.machine);
+    await timed("upkeep: coord current on the hub", () => keepCurrent(hub.machine));
     // The hub's own computer, by the name the user's Herdr gives it, so it checks and reaches itself.
     const self = machineLabel(hub.machine);
-    if (hubState()?.hub?.self !== self) await writeHubSettings(hub.machine, { self });
-    problems = await recheck(hub.machine, hub.development);
-    keep({ error: null, machines: await bringUnder(hub.machine, hub.machines) });
+    if (hubState()?.hub?.self !== self) await timed("upkeep: the hub's own name", () => writeHubSettings(hub.machine, { self }));
+    problems = await timed("upkeep: the hub's check of itself", () => recheck(hub.machine, hub.development));
+    keep({ error: null, machines: await timed("upkeep: machines brought under the hub", () => bringUnder(hub.machine, hub.machines)) });
     // Every install made wherever it's missing, a machine just switched on included; in the background there.
-    await coord(hub.machine, ["skills", "sync-soon"]);
+    await timed("upkeep: skill installs", () => coord(hub.machine, ["skills", "sync-soon"]));
   } catch (e) {
     console.log(String(e?.message ?? e));
     keep({ error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });

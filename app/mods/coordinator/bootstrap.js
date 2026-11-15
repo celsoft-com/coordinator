@@ -13,6 +13,7 @@ import { COORD_HOME, RUN_INSTALL, WITH_NODE, parseJson } from "./shared/shared.j
 import * as fs from "fs/promises";
 import { SYNCING, syncing } from "./sync.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf } from "./shared/checks.js";
+import { timed } from "./timing.js";
 
 const HUB = ".local/state/coordinator/hub";
 const DEFAULTS = { development: "~/Development" };
@@ -124,7 +125,7 @@ export async function probeMachines() {
   const probed = await Promise.all(
     ready.map(async (machine) => {
       // A hub's settings are its State's: coord reads them there (a hub always has coord).
-      const r = await sh(machine, `[ -d "$HOME/${HUB}" ] || exit 9; c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] && exec "$c" hub settings; exit 0`, [], { timeout: 20000 }).catch(() => null);
+      const r = await timed(`hub probe of ${machine}`, () => sh(machine, `[ -d "$HOME/${HUB}" ] || exit 9; c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] && exec "$c" hub settings; exit 0`, [], { timeout: 20000 })).catch(() => null);
       if (!r || (r.code !== 0 && r.code !== 9)) return null;
       const kept = parseJson(r.stdout.trim()) ?? {};
       return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false, machines: Array.isArray(kept.machines) ? kept.machines : [] } };

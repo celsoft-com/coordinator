@@ -625,3 +625,20 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   fake.spaces = [];
   fake.agents = [];
 });
+
+test("the mod's work at load is timed in Herdr's log: each step once per load, with how long it took and when it ended", async () => {
+  const { timed } = await import(join(MOD, "timing.js"));
+  const lines = [];
+  const log = console.log;
+  console.log = (line) => lines.push(line);
+  try {
+    assert.equal(await timed("step a", async () => 7), 7);
+    await timed("step a", async () => 8);
+    await assert.rejects(timed("step b", async () => { throw new Error("out of reach"); }));
+  } finally {
+    console.log = log;
+  }
+  assert.equal(lines.length, 2, "once per step");
+  assert.match(lines[0], /^coordinator load: step a took \d+ms, done \d+ms after load$/);
+  assert.match(lines[1], /^coordinator load: step b took/, "a step that fails is timed too");
+});

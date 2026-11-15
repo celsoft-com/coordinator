@@ -6,6 +6,7 @@ import { theme, props, shared, nextCommand } from "herdr";
 import { handle } from "./commands.js";
 import { syncer } from "./sync.js";
 import { settings } from "./store.js";
+import { timed } from "./timing.js";
 import { PanelView } from "./panel-view.js";
 import { PanelButtons } from "./layout.js";
 import { IssueDialog } from "./issue-dialog.js";
@@ -31,7 +32,7 @@ export default class Coordinator extends View {
     // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
     // sidebar panel is lost.
     if (Shown === PanelButtons) {
-      cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
+      cx.timer.every(SYNC_MS, () => timed("Mod sync's first check", () => syncer.tick(settings().sync)));
       // The mod's own commands (coordinator.<command>), heard here, where Coordinator always is.
       cx.spawn(async (cx) => {
         for (;;) handle(await nextCommand(), cx);
