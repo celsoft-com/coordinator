@@ -74,6 +74,52 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(find(view.render(cx), "start-ns-mini-herdr-mod-api"), "Start on hover");
 });
 
+test("a one-slot track is one row naming its track and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
+  const HEADING = "tr-mini-herdr-mod";
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  const flat = () => {
+    const tree = view.render(cx);
+    const row = find(tree, ROW_ID);
+    assert.ok(row, "its slot's row");
+    assert.ok(!find(tree, HEADING), "no track heading");
+    const text = textOf(row);
+    assert.ok(text.includes("herdr-mod") && text.includes("coordinator"), "names its track and its repo");
+    return tree;
+  };
+  const nested = (rows) => {
+    const tree = view.render(cx);
+    assert.ok(find(tree, HEADING), "its track heading");
+    for (const r of rows) assert.ok(find(tree, r), r);
+    const list = find(tree, "co-list").kids.map((k) => k._id);
+    assert.ok(rows.every((r) => list.indexOf(r) > list.indexOf(HEADING)), "its rows under its heading");
+    return tree;
+  };
+  // One slot: one row, its plan waiting shown on it, and its issue's title when its agent says nothing.
+  await hubSlot({ slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
+  let tree = flat();
+  fake.terminals = [];
+  tree = view.render(cx);
+  assert.ok(textOf(find(tree, ROW_ID)).includes("The rebuild"), "its issue's title on its second line");
+  assert.ok(find(tree, "tr-waits-herdr-mod"), "Plan waits on its row");
+  // A second slot on the track: it nests, both slots under its heading.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
+  await followHub(() => {});
+  nested([ROW_ID, "hs-api@herdr-mod"]);
+  // Down to one again: one row.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } } };
+  await followHub(() => {});
+  flat();
+  // One started and a repo not started yet: two rows, so it nests, Start on the one not started.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
+  await followHub(() => {});
+  nested([ROW_ID, "ns-mini-herdr-mod-api"]);
+  await cx.settle();
+});
+
 test("the console is always first in the panel: stopped, a placeholder that starts it; running, focused and shut down from its row, back to the placeholder", async (t) => {
   const { folder } = await import(join(MOD, "console.js"));
   const { realExec } = await import("herdr");
