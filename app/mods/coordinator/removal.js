@@ -11,8 +11,8 @@ const short = (r) => r.split("/").pop();
 
 // What a removal reaches ({ machine } or { repo: its short name }), read by the hub: { live: [slot], unreachable:
 // [machine], slots: [{ slot, machine, path, state }], worktrees: [{ machine, repo, path, branch, state }] }.
-export const whatsTied = (hub, scope) =>
-  coordJson(hub.machine, "machine" in scope ? ["machine", "tied", scope.machine] : ["repos", "tied", scope.repo], { timeout: 300000 });
+export const whatsTied = (scope) =>
+  coordJson("machine" in scope ? ["machine", "tied", scope.machine] : ["repos", "tied", scope.repo], { timeout: 300000 });
 
 // Each worktree found, with what removing it would lose; then each machine whose worktrees couldn't be read.
 export function worktreeLines(found) {
@@ -30,9 +30,9 @@ export const hasWork = (found) => found.slots.length + found.worktrees.length + 
 const decided = (found, remove) => ["--decided", JSON.stringify(found), ...(remove ? ["--remove-worktrees"] : [])];
 
 // A machine agents run on removed by the hub, as decided on what `found` (whatsTied) showed.
-export const removeMachine = (hub, machine, found, { remove = false } = {}) =>
-  coordJson(hub.machine, ["machine", "rm", machine, ...decided(found, remove)], { timeout: 600000 });
+export const removeMachine = (machine, found, { remove = false } = {}) =>
+  coordJson(["machine", "rm", machine, ...decided(found, remove)], { timeout: 600000 });
 
 // A repo (org/repo) taken off the hub's list by the hub, as decided on what `found` showed.
-export const removeRepo = (hub, repo, found, { remove = false } = {}) =>
-  coordJson(hub.machine, ["repos", "rm", repo, ...decided(found, remove)], { timeout: 600000 });
+export const removeRepo = (repo, found, { remove = false } = {}) =>
+  coordJson(["repos", "rm", repo, ...decided(found, remove)], { timeout: 600000 });

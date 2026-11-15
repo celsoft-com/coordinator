@@ -28,10 +28,15 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   assert.deepEqual((await boot.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
   await boot.switchHub("a", true);
-  await hub.writeHubSettings("a", { development: "~/Dev" });
-  await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't the hub/);
+  fakeHubApi(fake);
+  const choose = (m) => (fake.shared["coordinator.settings"] = { hubs: [{ machine: m, online: true }], api: { [m]: API(m) } });
+  choose("a");
+  await hub.writeHubSettings({ development: "~/Dev" });
+  choose("b");
+  await assert.rejects(hub.writeHubSettings({ development: "x" }), /isn't the hub/);
+  choose("a");
   assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: true, machines: [] });
-  await hub.writeHubSettings("a", { throttle: false });
+  await hub.writeHubSettings({ throttle: false });
   assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] }, "one setting changed, the rest kept");
   await boot.switchHub("a", false);
   assert.equal((await boot.probeMachines())[0].hub, null);
@@ -135,17 +140,17 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   const hubIssues = await import(join(MOD, "hub-issues.js"));
   fakeHubApi(fake);
   fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
-  const first = await hubIssues.openDoc("m", "fix-login", "plan");
+  const first = await hubIssues.openDoc("fix-login", "plan");
   const url = first.url;
   assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");
   assert.deepEqual(hubIssues.pairingNote(first), { title: "Pair this browser", body: `Click to copy ${first.code}, then paste it on the page that opened. It works once, for 10 minutes.`, level: "info", action: { name: "coordinator.copy-pairing" } });
   assert.equal(fake.shared["coordinator.pairing"], first.code, "kept for the click that copies it");
   writeFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), JSON.stringify([{ sha256: "x", paired: "now" }]));
-  const later = await hubIssues.openDoc("m", "fix-login", "plan", 1);
+  const later = await hubIssues.openDoc("fix-login", "plan", 1);
   const old = later.url;
   assert.equal(later.code, undefined, "a browser paired: no code");
   assert.equal(hubIssues.pairingNote(later), null);
-  const paired = await hubIssues.pairBrowser("m");
+  const paired = await hubIssues.pairBrowser();
   assert.equal(url, "http://m.hub.test/docs/fix-login/plan/", "live on the hub, never copied");
   assert.ok(old.endsWith("/docs/fix-login/plan/v1/"));
   assert.match(paired.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
@@ -273,12 +278,14 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   fake.coordCurrent = ["mini"];
   const state = { seq: 7, github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "broken", fp: null, active: false }], orgs: {} }, given: { box: { at: "x", error: null, accounts: { alice: { state: "ok" } } } } };
   let events = [{ seq: 8, type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } }];
-  const get = async (_m, path) => (path === "/state" ? { seq: 7, state } : { events: events.filter((e) => e.seq > Number(path.split("=")[1])) });
+  const get = async (path) => (path === "/state" ? { seq: 7, state } : { events: events.filter((e) => e.seq > Number(path.split("=")[1])) });
   // State loaded, then the Events after it applied: a step each.
   await followHub(() => {}, { get });
   await followHub(() => {}, { get });
-  // Commands to the hub go through Herdr here (no API), where the test answers them.
-  fake.shared = { "coordinator.settings": { hubs: [] } };
+  // Commands to the hub go through its API, where the test answers them.
+  fakeHubApi(fake);
+  fake.coordCurrent = ["gh-hub"];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }], api: { "gh-hub": API("gh-hub") } } };
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
     calls.push(a);
@@ -289,7 +296,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   assert.deepEqual(st.accounts, [{ login: "alice", fp: "a" }], "an account without a token isn't listed");
   assert.deepEqual(st.machines.box.accounts, { alice: { state: "ok" } });
   assert.equal(st.signIn.code, "AB12-CD34", "the code from State");
-  assert.equal((await startSignIn("mini")).code, "AB12-CD34");
+  assert.equal((await startSignIn()).code, "AB12-CD34");
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }] } };
   events = [...events, { seq: 9, type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "alice-work", error: null, at: 1 } }];
   await followHub(() => {}, { get });
@@ -324,12 +331,30 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: `ran ${JSON.parse(init.body).args.join(" ")}`, stderr: "" }) };
   };
   try {
-    assert.equal((await coord("hub", ["issue", "ls"])).stdout, "ran issue ls");
+    assert.equal((await coord(["issue", "ls"])).stdout, "ran issue ls");
     assert.deepEqual(fake.shared["coordinator.settings"].api.hub, { url: "http://hub:7787", token: "tok1" }, "kept on this computer");
     assert.deepEqual(seen[0], ["http://hub:7787/coord", "Bearer tok1"]);
-    assert.equal((await coord("hub", ["issue", "ls"])).stdout, "ran issue ls", "a refused token is replaced, once");
+    assert.equal((await coord(["issue", "ls"])).stdout, "ran issue ls", "a refused token is replaced, once");
     assert.equal(fake.shared["coordinator.settings"].api.hub.token, "tok2");
     assert.ok(!runs.some((r) => r.endsWith(" issue ls")), "hub commands never go through Herdr");
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+  }
+});
+
+test("with no hub chosen, a hub command fails saying so, and runs nothing on any machine", async () => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const { openDoc } = await import(join(MOD, "hub-issues.js"));
+  const real = globalThis.fetch;
+  const runs = [];
+  fake.shared = { "coordinator.settings": { hubs: [] } };
+  fake.exec = async (cmd, args, opts) => (runs.push([opts?.on ?? null, (args ?? []).join(" ")]), { code: 0, stdout: "{}", stderr: "" });
+  globalThis.fetch = async (url) => (runs.push(["fetch", String(url)]), { ok: true, status: 200, json: async () => ({ code: 0, stdout: "{}", stderr: "" }) });
+  try {
+    await assert.rejects(coord(["repos"]), /No hub chosen/);
+    await assert.rejects(openDoc("fix-login", "plan"), /No hub chosen/);
+    assert.deepEqual(runs, []);
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
@@ -370,8 +395,8 @@ test("the first call to a hub after the mod loads makes its coord this mod's ver
   const { coord } = await import(join(MOD, "install.js"));
   const hub = scratch(t);
   const order = hubThroughHerdr(t, "fresh", hub);
-  await coord("fresh", ["repos"]);
-  await coord("fresh", ["repos"]);
+  await coord(["repos"]);
+  await coord(["repos"]);
   assert.deepEqual(order, ["version", "install", "status", "api repos", "api repos"], "once per load, before the first call; never through the API");
   assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
   assert.equal(readFileSync(join(hubCoord(hub), "current/hub/server.js"), "utf8"), readFileSync(join(MOD, "hub/server.js"), "utf8"), "the hub gets hub/ too");
@@ -385,14 +410,14 @@ test("a hub whose coord can't start, or whose copy was damaged, gets this mod's 
   writeFileSync(join(hubCoord(hub), "api.js"), 'import { compactTool } from "./port.js";\n');
   writeFileSync(join(hubCoord(hub), "port.js"), "export const x = 1;\n");
   const broken = hubThroughHerdr(t, "broken", hub);
-  await coord("broken", ["repos"]);
+  await coord(["repos"]);
   assert.deepEqual(broken.slice(0, 2), ["version", "install"]);
   const ran = execFileSync(join(hubCoord(hub), "bin/coord"), ["hub", "key"], { env: env(hub), encoding: "utf8" });
   assert.match(ran, /^ssh-ed25519 /, "coord starts there again");
   // Damaged since: the next load (another name for the same hub) finds it and installs it whole again.
   writeFileSync(join(hubCoord(hub), "current/worker/steps.js"), "broken");
   const damaged = hubThroughHerdr(t, "broken-again", hub);
-  await coord("broken-again", ["repos"]);
+  await coord(["repos"]);
   assert.deepEqual(damaged.slice(0, 2), ["version", "install"]);
   assert.equal(readFileSync(join(hubCoord(hub), "current/worker/steps.js"), "utf8"), readFileSync(join(MOD, "worker/steps.js"), "utf8"));
 });
@@ -406,7 +431,7 @@ test("a hub on a newer version than this mod's is left alone: nothing is sent, a
   mkdirSync(join(hubCoord(hub), "versions/x/shared"), { recursive: true });
   writeFileSync(join(hubCoord(hub), "versions/x/shared/version.json"), JSON.stringify({ ...mine, version: mine.version + 1 }));
   execFileSync("ln", ["-s", "versions/x", join(hubCoord(hub), "current")]);
-  await assert.rejects(coord("newer", ["repos"]), /older than the hub's/);
+  await assert.rejects(coord(["repos"]), /older than the hub's/);
   assert.deepEqual(order, ["version"], "nothing staged, installed or asked of the hub");
   const problem = checksOf("newer").problems.find((p) => p.id === "mod-old");
   assert.match(problem.say, new RegExp(`version ${mine.version}, older than the hub's version ${mine.version + 1}`));
@@ -452,9 +477,9 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "fine", stderr: "" }) };
   };
   try {
-    assert.match((await coord("down", ["repos"])).stderr, /restarting on new code; try again/);
+    assert.match((await coord(["repos"])).stderr, /restarting on new code; try again/);
     assert.deepEqual(order, ["repos down", "status through Herdr", "repos up"], "started once through Herdr");
-    assert.equal((await coord("down", ["repos"])).stdout, "fine", "and answering when tried again");
+    assert.equal((await coord(["repos"])).stdout, "fine", "and answering when tried again");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
@@ -490,9 +515,9 @@ test("machines the user switched on are brought under the hub: the hub's key add
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: JSON.stringify(out), stderr: "" }) };
   };
   try {
-    assert.deepEqual(await bringUnder("hub", []), {}, "none switched on: nothing touched");
+    assert.deepEqual(await bringUnder([]), {}, "none switched on: nothing touched");
     assert.deepEqual(calls, []);
-    const r = await bringUnder("hub", ["box", "far", "wsl", "old"]);
+    const r = await bringUnder(["box", "far", "wsl", "old"]);
     assert.deepEqual(Object.keys(r).sort(), ["box", "old", "wsl"]);
     assert.deepEqual(r.box, { name: "box", added: true, changed: ["coord.js"] });
     assert.deepEqual(r.old, { changed: [] }, "already under the hub: only kept current");
@@ -524,7 +549,7 @@ test("a start asks the throttle of the machine it's going to", async () => {
     calls.push((args ?? []).join(" "));
     return { code: 0, stdout: JSON.stringify({ held: true, level: "soft" }), stderr: "" };
   };
-  const r = await admit("mini", { slot: "fix", issue: "fix", repos: ["api"], on: "box" });
+  const r = await admit({ slot: "fix", issue: "fix", repos: ["api"], on: "box" });
   assert.equal(r.held, true);
   assert.ok(calls.some((c) => c.includes("throttle admit fix --issue fix --repos api --on box")), calls.join("\n"));
   fake.exec = null;
@@ -547,7 +572,7 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   let down = false;
   let gone = false;
   const asked = [];
-  const get = async (_m, path) => {
+  const get = async (path) => {
     asked.push(path);
     if (down) throw new Error("out of reach");
     if (path === "/state") return { seq: hubSide.seq, state: hubSide };
@@ -589,7 +614,7 @@ test("the mod's copy of State is kept in memory only: a fresh copy reads nothing
   mkdirSync(join(fake.appHome, "coordinator"));
   writeFileSync(join(fake.appHome, "coordinator/hub-state.json"), JSON.stringify({ key: "mini", seq: 1, state: { seq: 1, seen: { old: "1" } } }));
   let down = true;
-  const get = async (_m, path) => {
+  const get = async (path) => {
     if (down) throw new Error("out of reach");
     return path === "/state" ? { seq: 1, state: { seq: 1, seen: { "api@fix": "2" } } } : { events: [] };
   };

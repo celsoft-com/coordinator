@@ -40,14 +40,14 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
 
 // Closes what's ticked (`ticked`: slots' names, and "issue"), each slot with what its worktree was found to hold
 // (`states`, by name), slots first, then the issue on the hub. Says what it closed.
-export async function closeTicked(hubMachine, choices, ticked, states) {
+export async function closeTicked(choices, ticked, states) {
   const closed = [];
   for (const s of choices.slots.filter((s) => ticked.has(s.name))) {
-    await removeSlot(s.name, s.machine, states[s.name], hubMachine);
+    await removeSlot(s.name, s.machine, states[s.name]);
     closed.push(s.name);
   }
   if (choices.issue && ticked.has("issue")) {
-    await closeIssue(hubMachine, choices.issue.slug);
+    await closeIssue(choices.issue.slug);
     closed.push(`issue ${choices.issue.slug}`);
   }
   return closed;

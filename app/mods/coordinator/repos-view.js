@@ -37,7 +37,7 @@ export class ReposView {
     if (!hub || this.reading || !this.repos) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      await readWorktrees(hub).catch(() => null);
+      await readWorktrees().catch(() => null);
       this.reading = false;
       cx.notify();
     });

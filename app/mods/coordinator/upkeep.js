@@ -25,14 +25,14 @@ export async function upkeep(hub) {
   if (boot.length) return boot;
   let problems = [];
   try {
-    await timed("upkeep: coord current on the hub", () => keepCurrent(hub.machine));
+    await timed("upkeep: coord current on the hub", () => keepCurrent());
     // The hub's own computer, by the name the user's Herdr gives it, so it checks and reaches itself.
     const self = machineLabel(hub.machine);
-    if (hubState()?.hub?.self !== self) await timed("upkeep: the hub's own name", () => writeHubSettings(hub.machine, { self }));
+    if (hubState()?.hub?.self !== self) await timed("upkeep: the hub's own name", () => writeHubSettings({ self }));
     problems = await timed("upkeep: the hub's check of itself", () => recheck(hub.machine, hub.development));
-    keep({ error: null, machines: await timed("upkeep: machines brought under the hub", () => bringUnder(hub.machine, hub.machines)) });
+    keep({ error: null, machines: await timed("upkeep: machines brought under the hub", () => bringUnder(hub.machines)) });
     // Every install made wherever it's missing, a machine just switched on included; in the background there.
-    await timed("upkeep: skill installs", () => coord(hub.machine, ["skills", "sync-soon"]));
+    await timed("upkeep: skill installs", () => coord(["skills", "sync-soon"]));
   } catch (e) {
     console.log(String(e?.message ?? e));
     keep({ error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });

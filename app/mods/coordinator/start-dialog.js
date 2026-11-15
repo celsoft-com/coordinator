@@ -101,13 +101,12 @@ export class StartDialog {
     const wrong = trackError(track);
     if (wrong) throw new Error(wrong);
     const repo = short(this.repo);
-    const machine = this.hub?.machine ?? null;
     const task = this.task.value().trim();
     const kept = hubState()?.issues?.[track];
-    if (!kept) await createIssue(machine, track, { title: (task.split("\n")[0] || track).slice(0, 120), body: task, repos: [repo] });
-    else if (!(kept.repos ?? []).includes(repo)) await editIssue(machine, track, { repos: [...(kept.repos ?? []), repo] });
+    if (!kept) await createIssue(track, { title: (task.split("\n")[0] || track).slice(0, 120), body: task, repos: [repo] });
+    else if (!(kept.repos ?? []).includes(repo)) await editIssue(track, { repos: [...(kept.repos ?? []), repo] });
     const issue = issueOf(hubState() ?? {}, track) ?? { slug: track, repos: [repo] };
-    const said = await startIssue(machine, this.hub?.development ?? "~/Development", { ...issue, slug: track, repos: [repo] }, { on: this.machineOn(), task });
+    const said = await startIssue(this.hub?.development ?? "~/Development", { ...issue, slug: track, repos: [repo] }, { on: this.machineOn(), task });
     return `${repo}@${track}: ${said}`;
   }
 
@@ -126,7 +125,7 @@ export class StartDialog {
   // The worktree taken on by the hub: a space on it closed first (it moves), then it becomes its repo's slot.
   async adopt() {
     if (this.refusal) throw new Error(this.refusal);
-    const slot = await takeOn(this.hub?.machine ?? null, this.worktree);
+    const slot = await takeOn(this.worktree);
     return `${slot} taken on: Resume starts its agent.`;
   }
 

@@ -134,12 +134,12 @@ export class PanelView {
         (this.brought ??= new Set()).add(k);
         if (r.why === "held" && r.start) {
           const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
-          if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
+          if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
         } else {
           const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
-          if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space), h.machine));
+          if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space)));
         }
-        broughtBack(h.machine, r.slot);
+        broughtBack(r.slot);
       }
     }
   }
@@ -245,7 +245,7 @@ export class PanelView {
       .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
       .when(this.hovered === id, (el) => el.child(link(t, `start-${id}`, "Start", (_e, cx) => {
         cx.stop_propagation();
-        act(`Couldn't start ${repo}@${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: [repo] }));
+        act(`Couldn't start ${repo}@${issue.slug}`, () => startIssue(h.development, { ...issue, repos: [repo] }));
       })))
       .when(this.hovered !== id, (el) => el.child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" })));
   }
@@ -286,7 +286,7 @@ export class PanelView {
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { truncate: true, size: "tiny", tone: "dim" })))))
       .when(hovered && resumable, (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
-        act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));
+        act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }));
       })))
       .when(Boolean(flat?.waits), (el) => el.child(badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open it from here" })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))

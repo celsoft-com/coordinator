@@ -112,7 +112,7 @@ export class IssuesView {
           .child(priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)))
           .child(words(t, [i.slug, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, grow: true, size: "tiny", tone: "dim" }))
           // Its place among the open ones of its priority, on hover: the order they're started in.
-          .when(hovered && i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${i.slug}-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.machine, i.slug, w))))))))
+          .when(hovered && i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${i.slug}-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.slug, w))))))))
       .when(waits, (el) => el.child(badge(t, "Plan waits", "warning", { tooltip: "A plan waits for your approval" })))
       .when(!waits && (i.blocked ?? []).length > 0, (el) => el.child(badge(t, "Blocked", "warning", { tooltip: `Waits on ${(i.blocked ?? []).join(", ")}` })))
       .when(!waits && started, (el) => el.child(badge(t, "Held", "info")))
@@ -154,7 +154,7 @@ export class IssuesView {
     const words = this.commentInput.value().trim();
     if (!i || !words) return;
     this.act(cx, "comment", async () => {
-      await addComment(i.machine, i.slug, words);
+      await addComment(i.slug, words);
       this.commentInput.set_value("");
     });
   }
@@ -165,7 +165,7 @@ export class IssuesView {
     const url = this.linkUrl.value().trim();
     if (!i || !label || !url) return;
     this.act(cx, "link", async () => {
-      await addLink(i.machine, i.slug, label, url);
+      await addLink(i.slug, label, url);
       this.linkLabel.set_value("");
       this.linkUrl.set_value("");
       this.adding = null;
@@ -177,7 +177,7 @@ export class IssuesView {
     const other = this.waitInput.value().trim();
     if (!i || !other) return;
     this.act(cx, "wait", async () => {
-      await blockOn(i.machine, i.slug, other);
+      await blockOn(i.slug, other);
       this.waitInput.set_value("");
       this.adding = null;
     });
@@ -203,8 +203,8 @@ export class IssuesView {
     const development = hub?.development ?? "~/Development";
     const fresh = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = [];
-    if (fresh.length) said.push(await startIssue(i.machine, development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub, fresh) }));
-    for (const x of i.slots.filter((x) => x.status === "stopped" || x.status === "failed")) said.push(await startIssue(i.machine, development, { ...i, repos: [x.repo] }, { on: x.machine }));
+    if (fresh.length) said.push(await startIssue(development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub, fresh) }));
+    for (const x of i.slots.filter((x) => x.status === "stopped" || x.status === "failed")) said.push(await startIssue(development, { ...i, repos: [x.repo] }, { on: x.machine }));
     return said.join(", ");
   }
 
@@ -222,7 +222,7 @@ export class IssuesView {
     const waiting = (i.plans ?? []).filter((p) => !p.approved);
     const blocked = i.blocked ?? [];
     const open = (name, version) => (cx) => this.act(cx, "open", async () => {
-      const note = pairingNote(await openDoc(i.machine, i.slug, name, version));
+      const note = pairingNote(await openDoc(i.slug, name, version));
       if (note) notify(note);
     });
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
@@ -235,15 +235,15 @@ export class IssuesView {
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
       .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
-        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.machine, i.slug, p.name)), { kind: "primary" }),
+        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.slug, p.name)), { kind: "primary" }),
       ])) : [])
       // A lead's ask to bring another repo on, its slot following the lead on the lead's machine.
       .children(live ? (i.follower_requests ?? []).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} onto it, following its lead.`, [
-        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.machine, i.slug, r.repo, false))),
+        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.slug, r.repo, false))),
         button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
-          const after = await answerFollower(i.machine, i.slug, r.repo, true);
+          const after = await answerFollower(i.slug, r.repo, true);
           const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
-          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
+          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
         }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
@@ -252,13 +252,13 @@ export class IssuesView {
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
         .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), on, (v, cx) => { this.on = v; cx.notify(); })))
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
-          await runAction(i.machine, hub?.development ?? "~/Development", i, a);
+          await runAction(hub?.development ?? "~/Development", i, a);
           notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
         }))))))
       .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
 
-      .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, leash === "gated" ? "free" : "gated"))) : null))
+      .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.slug, leash === "gated" ? "free" : "gated"))) : null))
       .when(live, (el) => el.child(div().px(2).pb(4).child(words(t, leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.", { size: "meta", tone: "dim" }))))
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.repo}`, {
         glyph: slotGlyph(t, x.status),
@@ -266,7 +266,7 @@ export class IssuesView {
         detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
         right: [
           x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." }),
-          live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)); }),
+          live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.slug, x.lead ? null : x.repo)); }),
         ],
         onClick: x.status !== "not started" ? () => this.goTo(i, x.repo) : null,
       })) : [note(t, "No repos yet: Edit adds them.")])
@@ -293,7 +293,7 @@ export class IssuesView {
         glyph: icon(t, "mods/workspace-chrome/chevron-right.svg", { size: "tiny" }),
         name: l.label,
         detail: l.url,
-        right: link(t, `iv-link-drop-${n}`, "Remove", (_e, cx) => { cx.stop_propagation(); this.act(cx, "link", () => removeLink(i.machine, i.slug, l.url)); }),
+        right: link(t, `iv-link-drop-${n}`, "Remove", (_e, cx) => { cx.stop_propagation(); this.act(cx, "link", () => removeLink(i.slug, l.url)); }),
         onClick: () => openLink(l.url),
       })))
       .when(!(i.links ?? []).length && this.adding !== "link", (el) => el.child(note(t, "None: a ticket or a page about it goes here.")))
@@ -307,7 +307,7 @@ export class IssuesView {
         glyph: slotGlyph(t, blocked.includes(d) ? "working" : "landed"),
         name: d,
         detail: blocked.includes(d) ? "not landed yet" : "landed",
-        right: link(t, `iv-unblock-${n}`, "Drop", (_e, cx) => this.act(cx, "unblock", () => unblockOn(i.machine, i.slug, d))),
+        right: link(t, `iv-unblock-${n}`, "Drop", (_e, cx) => this.act(cx, "unblock", () => unblockOn(i.slug, d))),
       })))
       .when(!(i.blocked_by ?? []).length && this.adding !== "wait", (el) => el.child(note(t, "Nothing: it can start any time.")))
       .when(this.adding === "wait", (el) => el.child(h_flex().pt(4).gap(8).items_center()
@@ -351,7 +351,7 @@ export class IssuesView {
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
           .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
           .child(i.state === "closed"
-            ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.machine, i.slug)))
+            ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.slug)))
             : link(t, "iv-state", "Close", () => openClose({ slug: i.slug })))
         : chosenHub() ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
     });

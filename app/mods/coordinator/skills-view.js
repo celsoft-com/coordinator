@@ -95,7 +95,7 @@ export class SkillsSettings {
     if (!hub?.online) return;
     cx.spawn(async (cx) => {
       try {
-        this.data = await skillsOf(hub.machine);
+        this.data = await skillsOf();
         this.error = null;
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -113,7 +113,7 @@ export class SkillsSettings {
       try {
         await work();
         this.done = { ok: true, message: said };
-        this.data = await skillsOf(this.hub().machine);
+        this.data = await skillsOf();
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };
       }
@@ -126,13 +126,13 @@ export class SkillsSettings {
     const source = this.typed();
     if (!source) return;
     this.act(cx, `Adding ${source}…`, async () => {
-      await addSkills(this.hub().machine, source);
+      await addSkills(source);
       for (const s of [this.draft, this.plugin]) s.set_value("");
     }, `${source} is installing on every machine.`);
   }
 
   remove(cx, source) {
-    this.act(cx, `Removing ${source}…`, () => removeSkills(this.hub().machine, source), `${source} is coming off every machine.`);
+    this.act(cx, `Removing ${source}…`, () => removeSkills(source), `${source} is coming off every machine.`);
   }
 
   machinesLine(t, machines) {

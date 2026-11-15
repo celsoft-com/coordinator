@@ -22,14 +22,13 @@ export class SecretsEditor {
   }
 
   // Reads a target's names afresh (a repo, or repo@track), with an empty field for each.
-  load(cx, machine, target) {
-    this.machine = machine;
+  load(cx, target) {
     this.target = target;
     this.view = null;
     this.done = null;
     cx.spawn(async (cx) => {
       try {
-        this.show(await secretsOf(machine, target));
+        this.show(await secretsOf(target));
       } catch (e) {
         this.view = { ignored: true, keys: [] };
         this.done = { ok: false, message: String(e?.message ?? e) };
@@ -57,7 +56,7 @@ export class SecretsEditor {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        this.show(await setSecrets(this.machine, this.target, values));
+        this.show(await setSecrets(this.target, values));
         this.done = { ok: true, message: `Saved ${Object.keys(values).join(", ")}.` };
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };

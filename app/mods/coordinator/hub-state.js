@@ -79,7 +79,7 @@ export function follow(cx, changed) {
 // changes. `get` is the test's hook; the app's is the hub's API.
 export function followHub(changed, { get = hubGet } = {}) {
   const load = async (key, h) => {
-    const r = await timed("State from the hub", () => get(h.machine, "/state", { copying: () => ((updating = true), changed()) }));
+    const r = await timed("State from the hub", () => get("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
     changed();
@@ -91,7 +91,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     if (held && held.key !== key) held = null;
     try {
       if (!held || held.behind) return await load(key, h);
-      const { events } = await get(h.machine, `/events?after=${held.seq}`);
+      const { events } = await get(`/events?after=${held.seq}`);
       // The Events since this copy's are gone from the hub's log (saved over): State loaded again, at once.
       if (events === null) return await load(key, h);
       let state = held.state;

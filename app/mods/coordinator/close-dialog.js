@@ -8,7 +8,6 @@ import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, openOverlay, props, notify } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf } from "./shared/derive.js";
-import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { slotState, placeOf } from "./slots.js";
 import { closeChoices, closeTicked } from "./close.js";
@@ -51,7 +50,7 @@ export class CloseDialog {
       this.states[s.name] = null;
       cx.spawn(async (cx) => {
         try {
-          this.states[s.name] = await slotState(s.name, s.machine, chosenHub()?.machine ?? null);
+          this.states[s.name] = await slotState(s.name, s.machine);
         } catch (e) {
           this.states[s.name] = { error: String(e?.message ?? e) };
         }
@@ -81,7 +80,7 @@ export class CloseDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const closed = await closeTicked(chosenHub()?.machine ?? null, choices, keys, this.states);
+        const closed = await closeTicked(choices, keys, this.states);
         notify({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "Each slot's branch stays." : "", level: "info" });
         this.close();
       } catch (e) {

@@ -7,10 +7,10 @@ import { lacks } from "./hub-issues.js";
 import { machineKey } from "./machine.js";
 
 // The user's message to a slot's agent: delivered, or kept for its next agent.
-export const sendToSlot = (machine, slot, text) => coordJson(machine, ["send", slot, text]);
+export const sendToSlot = (slot, text) => coordJson(["send", slot, text]);
 
 // The user has seen a slot's messages.
-export const markSeen = (machine, slot) => coordJson(machine, ["seen", slot]);
+export const markSeen = (slot) => coordJson(["seen", slot]);
 
 
 // The user's messages new since `before` ({ key: { slot: last.at } }), as [{ machine, slot, message }].

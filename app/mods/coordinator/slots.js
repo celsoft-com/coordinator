@@ -4,7 +4,7 @@
 // to draw them.
 
 import { panes } from "herdr";
-import { hub as chosenHub, settings } from "./store.js";
+import { settings } from "./store.js";
 import { syncStatus } from "./sync.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
@@ -48,31 +48,30 @@ export function offSync(repos, on) {
   return `Mod sync syncs from ${sync}: ${syncStatus().repo.split("/").pop()} started on ${on} won't reach your Herdr.`;
 }
 
-const hubOr = (hub) => hub ?? chosenHub()?.machine ?? null;
 const slotKey = (slot) => `${slot.repo}@${slot.track}`;
 
 // A slot's agent brought back in its space, on its machine, prepared afresh by the hub.
-export const resume = (_space, slot, hub) => coordJson(hubOr(hub), ["slot", "resume", slotKey(slot)], { timeout: 300000 });
+export const resume = (_space, slot) => coordJson(["slot", "resume", slotKey(slot)], { timeout: 300000 });
 
 // A Claude started in a slot's space outside Coordinator (`agent`, as Herdr lists it), taken on by the hub: the same
 // conversation carries on in a new tab of that space as the slot's agent, and its old tab closes.
-export const adopt = (space, slot, agent, hub) =>
-  coordJson(hubOr(hub), ["adopt", agent.address.split("/").pop(), "--slot", slotKey(slot), "--on", space.machine ?? ""], { timeout: 300000 });
+export const adopt = (space, slot, agent) =>
+  coordJson(["adopt", agent.address.split("/").pop(), "--slot", slotKey(slot), "--on", space.machine ?? ""], { timeout: 300000 });
 
 // What closing the slot `name` (repo@track) on `machine` would lose, read there by the hub: { gone } or { dirty,
 // unpushed, unlanded, main }.
-export const slotState = (name, machine, hub) => coordJson(hubOr(hub), ["slot", "lose", name, "--on", machine ?? ""]);
+export const slotState = (name, machine) => coordJson(["slot", "lose", name, "--on", machine ?? ""]);
 
 // The slot closed by the hub: its space's terminals ended, its worktree removed (over what `shown` told the user it
 // would lose, and nothing more), its branch kept.
-export const removeSlot = (name, machine, shown, hub) =>
-  coordJson(hubOr(hub), ["slot", "close", name, "--on", machine ?? "", "--shown", JSON.stringify(shown)], { timeout: 600000 });
+export const removeSlot = (name, machine, shown) =>
+  coordJson(["slot", "close", name, "--on", machine ?? "", "--shown", JSON.stringify(shown)], { timeout: 600000 });
 
 // An agent in each of an issue's repos' slots on its track, on machine `on` (picked by the user, kept as the hub's
 // last pick; else the preset), started by the hub once it has checked the machine is ready; says what happened in
 // each. `admitted`: the throttle let it.
-export async function startIssue(hubMachine, _development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
+export async function startIssue(_development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
   const on = picked ?? presetMachine(hubState()?.hub);
-  const { said } = await coordJson(hubMachine, ["issue", "start", issue.slug, ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(admitted ? ["--admitted"] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
+  const { said } = await coordJson(["issue", "start", issue.slug, ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(admitted ? ["--admitted"] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
   return said;
 }

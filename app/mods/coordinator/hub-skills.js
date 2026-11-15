@@ -5,10 +5,10 @@ import { coordJson } from "./install.js";
 
 // { shipped: [{ name, title, skills }], installs: [{ kind, source, group, skills, machines: { [m]: { state, error } } }],
 // groups: [{ name, title, kind, skills }] }.
-export const skillsOf = (machine) => coordJson(machine, ["skills"]);
+export const skillsOf = () => coordJson(["skills"]);
 
 // Added to the hub's list, then installed everywhere in the background.
-export const addSkills = (machine, source) => coordJson(machine, ["skills", "add", source]);
+export const addSkills = (source) => coordJson(["skills", "add", source]);
 
 // Taken off the list, then uninstalled everywhere in the background.
-export const removeSkills = (machine, source) => coordJson(machine, ["skills", "rm", source]);
+export const removeSkills = (source) => coordJson(["skills", "rm", source]);

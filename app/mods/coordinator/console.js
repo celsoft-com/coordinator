@@ -36,7 +36,7 @@ const START = `[ "$3" = --continue ] && ${CLAUDE} --continue && exit 0; exec ${C
 async function prepare() {
   const hub = chosenHub();
   if (!hub) throw new Error("No hub yet: choose one in Coordinator's Settings, Hub.");
-  const url = await hubUrl(hub.machine);
+  const url = await hubUrl();
   const token = settings().api?.[machineKey(hub.machine)]?.token;
   if (!token) throw new Error("This computer has no token for the hub's API yet.");
   const dir = folder();

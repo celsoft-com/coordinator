@@ -139,10 +139,11 @@ export class SettingsDialog {
   setUpHub(cx, machine, { shutDown = false } = {}) {
     const was = chosenHub();
     this.act(cx, "hub", "Setting up the hub…", async () => {
-      if (!(await switchHub(machine, true))) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
+      const kept = await switchHub(machine, true);
       if (was && shutDown) await shutDownHub(was.machine);
       await this.saveLocal({ hub: machineKey(machine) });
       await load();
+      if (!kept) await writeHubSettings({ development: this.dev(machine).value().trim() || "~/Development" });
       this.pending = null;
       this.changingHub = false;
     }, `${machineLabel(machine)} is the hub.${was ? shutDown ? ` ${machineLabel(was.machine)} is shut down; its issues and settings are kept there.` : ` ${machineLabel(was.machine)} is still running a hub.` : ""}`);
@@ -176,7 +177,7 @@ export class SettingsDialog {
   // its row asks (refused while agents run there).
   switchOff(cx, hub, machine, self) {
     this.act(cx, "machines", `Looking at what's on ${machine}…`, async () => {
-      const found = await whatsTied(hub, { machine });
+      const found = await whatsTied({ machine });
       if (found.live.length) throw new Error(`${machine} still has agents running: ${found.live.join(", ")}. Stop them first.`);
       if (!hasWork(found)) return this.finishRemoval(hub, machine, found, { self });
       this.removal = { machine, self, found };
@@ -184,7 +185,7 @@ export class SettingsDialog {
   }
 
   async finishRemoval(hub, machine, found, { self, remove = false }) {
-    await removeMachine(hub, machine, found, { self, remove });
+    await removeMachine(machine, found, { self, remove });
     this.removal = null;
     await load();
   }
@@ -223,7 +224,7 @@ export class SettingsDialog {
     const development = this.devs[machine ?? ""]?.value().trim() || "~/Development";
     if (!hubOf(machine) || development === hubOf(machine).development) return;
     this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
-      await writeHubSettings(machine, { development });
+      await writeHubSettings({ development });
       await load();
     }, "Saved.");
   }
@@ -256,7 +257,7 @@ export class SettingsDialog {
           this.devs[machineKey(machine)] ? field(t, Input.new(this.devs[machineKey(machine)]), this.focused === `dev-${machineKey(machine)}`).w(240) : null))
         .child(settingRow(t, "Throttle", "When memory runs short on a machine: hold new starts and close idle agents; when it nearly runs out, ask working ones to stop. All come back once it's clear.",
           toggle(t, `st-throttle-${id}`, hub.throttle !== false, (_e, cx) => this.act(cx, "hub", "Saving…", async () => {
-            await writeHubSettings(machine, { throttle: hub.throttle === false });
+            await writeHubSettings({ throttle: hub.throttle === false });
             await load();
           }))))
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
@@ -264,7 +265,7 @@ export class SettingsDialog {
         // Plans and documents are pages on the hub, read in a browser paired once with a code typed there.
         .child(settingRow(t, "Browser", this.pairing ? `Type ${this.pairing.code} on the hub's page that opened. It works once, for ${this.pairing.minutes} minutes.` : "Pair your browser once to read plans and documents on the hub.",
           button(t, `st-pair-${id}`, this.pairing ? "New code" : "Pair a browser", (cx) => this.act(cx, "pair", "Getting a code…", async () => {
-            this.pairing = await pairBrowser(machine);
+            this.pairing = await pairBrowser();
           })))));
   }
 
@@ -289,7 +290,7 @@ export class SettingsDialog {
       const name = nameOf(m);
       if (on.has(name)) return this.switchOff(cx, hub, name, self(m));
       this.act(cx, "machines", "Getting it ready…", async () => {
-        await writeHubSettings(hub.machine, { machines: [...on, name], self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
+        await writeHubSettings({ machines: [...on, name], self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
         await load();
         await upkeep(hubOf(hub.machine));
       });
@@ -344,7 +345,7 @@ export class SettingsDialog {
   saveOrg(cx) {
     const o = this.openOrg;
     this.act(cx, "github", "Saving…", async () => {
-      await setGithubOrg(chosenHub()?.machine ?? null, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
+      await setGithubOrg(o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
       this.openOrg = null;
     }, `${o.org}'s repos act as ${o.login ?? "gh's active account"} from now on.`);
   }
@@ -403,7 +404,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     this.act(cx, "profiles", "Saving…", async () => {
-      await saveProfile(this.profilesHub, name, body);
+      await saveProfile(name, body);
       if (o.isNew) this.openProfile = null;
     }, "Saved: agents started from now on get it.");
   }
@@ -411,7 +412,7 @@ export class SettingsDialog {
   deleteProfile(cx) {
     const o = this.openProfile;
     this.act(cx, "profiles", "Deleting…", async () => {
-      await deleteProfile(this.profilesHub, o.name);
+      await deleteProfile(o.name);
       this.openProfile = null;
     }, `Deleted ${o.name}.`);
   }
@@ -460,7 +461,7 @@ export class SettingsDialog {
     const wait = g?.signIn?.state === "waiting" ? g.signIn.code : null;
     const accounts = g?.accounts ?? [];
     const start = (cx) => this.act(cx, "github", "Starting GitHub's sign-in…", async (cx) => {
-      const r = await startSignIn(hub.machine);
+      const r = await startSignIn();
       cx.write_to_clipboard(r.code);
       await openLink(r.url ?? DEVICE);
     });
@@ -478,7 +479,7 @@ export class SettingsDialog {
       .children(accounts.map((a) => listRow(t, `st-gh-acct-${a.login}`, {
         icon: "mods/coordinator/github.svg",
         name: a.login,
-        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login, hubs()), `Signed out ${a.login}.`)),
+        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(a.login), `Signed out ${a.login}.`)),
       })))
       // Each machine agents run on, given these accounts by the hub.
       .when(accounts.length > 0, (el) => el.children(Object.entries(g?.machines ?? {}).map(([m, x]) => {

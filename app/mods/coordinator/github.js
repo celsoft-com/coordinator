@@ -16,13 +16,13 @@ export const githubStatus = () => {
 };
 
 // The hub's accounts given to its machines now (after a sign-out), not at its next round; State brings how it went.
-const giveNow = (machine) => coordJson(machine, ["github", "give"], { timeout: 600000 }).catch(() => null);
+const giveNow = () => coordJson(["github", "give"], { timeout: 600000 }).catch(() => null);
 
 // gh's browser sign-in on a hub, kept there by its coord server: its one-time code, at once.
-export const startSignIn = (machine) => coordJson(machine, ["github", "sign-in"], { timeout: 40000 });
+export const startSignIn = () => coordJson(["github", "sign-in"], { timeout: 40000 });
 
 // An account signed out on the hub, and on its machines.
-export async function signOut(machine, login, hubs) {
-  await coordJson(machine, ["github", "forget", login]);
-  await giveNow(machine);
+export async function signOut(login) {
+  await coordJson(["github", "forget", login]);
+  await giveNow();
 }

@@ -7,8 +7,8 @@ import { LABEL } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 
 // Changes some of a hub's settings, keeping the rest as they are on the hub: an Event on its log, through coord.
-export async function writeHubSettings(machine, change) {
-  await coordJson(machine, ["hub", "settings", "--set", JSON.stringify(change)]);
+export async function writeHubSettings(change) {
+  await coordJson(["hub", "settings", "--set", JSON.stringify(change)]);
 }
 
 // What the hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),

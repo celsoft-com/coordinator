@@ -6,8 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared/shared.js";
-import { hub as chosenHub } from "./store.js";
-import { machineLabel, machineKey, openLink } from "./machine.js";
+import { machineLabel, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf } from "./shared/derive.js";
@@ -74,7 +73,7 @@ export class SlotView {
     const marking = c && unread ? `${c.name}|${hubState().seq}` : null;
     if (marking && marking !== this.marked) {
       this.marked = marking;
-      markSeen(c.space.machine ?? null, c.name).catch(() => null);
+      markSeen(c.name).catch(() => null);
     }
     const key = c ? c.space.id : null;
     if (key === this.key) return;
@@ -83,24 +82,22 @@ export class SlotView {
     if (c?.name !== this.errorOn) this.error = null;
     this.errorOn = c?.name ?? null;
     if (!c) return cx.notify();
-    const machine = c.space.machine ?? null;
     // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
-    if (this.secrets.target !== c.name) this.secrets.load(cx, machine, c.name);
+    if (this.secrets.target !== c.name) this.secrets.load(cx, c.name);
     cx.notify();
   }
 
   // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
   plans(t, c) {
-    const machine = c.space.machine ?? null;
     const slug = c.slot.track;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
-    const open = (p) => (p.doc ? () => openDoc(machine, slug, p.target).then((o) => pairingNote(o) && notify(pairingNote(o)), (e) => this.fail(e)) : () => openLink(p.target));
+    const open = (p) => (p.doc ? () => openDoc(slug, p.target).then((o) => pairingNote(o) && notify(pairingNote(o)), (e) => this.fail(e)) : () => openLink(p.target));
     const approve = (p) => (cx) => {
       if (this.approving) return;
       this.approving = p.name;
       cx.notify();
       cx.spawn(async (cx) => {
-        await approvePlan(machine, slug, p.name).catch((e) => this.fail(e));
+        await approvePlan(slug, p.name).catch((e) => this.fail(e));
         this.approving = null;
         cx.notify();
       });
@@ -137,8 +134,7 @@ export class SlotView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const machine = chosenHub()?.machine ?? null;
-        await sendToSlot(machine, c.name, `${action.label}: ${action.task}`);
+        await sendToSlot(c.name, `${action.label}: ${action.task}`);
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
@@ -178,7 +174,7 @@ export class SlotView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const m = await sendToSlot(chosenHub()?.machine ?? null, c.name, message);
+        const m = await sendToSlot(c.name, message);
         this.draft.set_value("");
         if (m.state === "queued")
           notify(m.wake?.how

@@ -5,7 +5,7 @@
 import { run } from "herdr";
 import { machineLabel } from "./machine.js";
 import { hubState } from "./hub-state.js";
-import { hub as chosenHub, hubOf } from "./store.js";
+import { hubOf } from "./store.js";
 import { coordJson } from "./install.js";
 import { bootCheck, bootChecked } from "./bootstrap.js";
 
@@ -27,13 +27,12 @@ export function openShell(machine) {
 // The machine checked again: a hub first for whether it can run coord at all (bootstrap.js), then by the hub itself.
 // Its problems.
 export async function recheck(machine, development) {
-  const hub = chosenHub()?.machine ?? null;
   if (hubOf(machine)) {
     const boot = await bootCheck(machine, development);
     if (boot.length) return boot;
   }
-  return (await coordJson(hubOf(machine) ? machine : hub, ["machine", "check", named(machine)], { timeout: 180000 })).problems;
+  return (await coordJson(["machine", "check", named(machine)], { timeout: 180000 })).problems;
 }
 
 // Herdr's worktrees folder trusted in Claude's settings on the machine by the hub (the user's click is the answer).
-export const trustWorktrees = (machine) => coordJson(hubOf(machine) ? machine : chosenHub()?.machine ?? null, ["machine", "trust", named(machine)], { timeout: 120000 });
+export const trustWorktrees = (machine) => coordJson(["machine", "trust", named(machine)], { timeout: 120000 });

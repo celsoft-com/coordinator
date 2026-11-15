@@ -4,7 +4,6 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props } from "herdr";
-import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, setRepoSetting } from "./hub-repos.js";
 import { whatsTied, removeRepo, worktreeLines } from "./removal.js";
@@ -29,14 +28,13 @@ export class RepoDialog {
     follow(cx, () => this.fill());
     this.repo = props()?.repo ?? "";
     this.name = this.repo.split("/").pop();
-    this.machine = chosenHub()?.machine ?? null;
     this.error = null;
     this.busy = null;
     this.focused = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.secrets = new SecretsEditor("rd-secrets");
-    this.secrets.load(cx, this.machine, this.name);
+    this.secrets.load(cx, this.name);
     this.inputs = {};
     for (const [key] of [...SCRIPTS, ["during_every"]]) this.inputs[key] = this.input(`rd-${key}`, key === "during_every" ? "2" : "path/in/the/repo", (cx) => this.save(cx, key));
     this.fill();
@@ -101,14 +99,14 @@ export class RepoDialog {
     const now = s.from[key] === "yours" ? s[key] : null;
     if (value === undefined && String(v ?? "") === String(now ?? "")) return;
     this.act(cx, "Saving…", async () => {
-      await setRepoSetting(this.machine, this.name, key, key === "during_every" && v !== null ? Number(v) : v);
+      await setRepoSetting(this.name, key, key === "during_every" && v !== null ? Number(v) : v);
     });
   }
 
   // Remove: what it would take read first (its slots' and other worktrees on the machines), then decided below.
   remove(cx) {
     this.act(cx, "Looking at what's tied to it…", async () => {
-      const found = await whatsTied(chosenHub(), { repo: this.name });
+      const found = await whatsTied({ repo: this.name });
       if (found.live.length) throw new Error(`Agents are still running in its slots: ${found.live.join(", ")}. Stop them first.`);
       this.removal = found;
     });
@@ -117,7 +115,7 @@ export class RepoDialog {
   // Taken off the hub's list as decided: its worktrees removed too, or left on their machines.
   confirmRemove(cx, remove) {
     this.act(cx, "Removing…", async () => {
-      await removeRepo(chosenHub(), this.repo, this.removal, { remove });
+      await removeRepo(this.repo, this.removal, { remove });
       this.close();
     });
   }
@@ -201,7 +199,6 @@ export const openAddRepo = () => openOverlay({ mod: "coordinator", kind: "dialog
 // A repo added to the hub's list, from Repos' +: org/repo or its GitHub URL.
 export class AddRepoDialog {
   constructor(_view, cx) {
-    this.machine = chosenHub()?.machine ?? null;
     this.error = null;
     this.busy = false;
     this.focused = true;
@@ -225,7 +222,7 @@ export class AddRepoDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await addRepo(this.machine, typed);
+        await addRepo(typed);
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);

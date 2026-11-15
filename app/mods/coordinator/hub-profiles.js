@@ -4,8 +4,8 @@ import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
 import { sendToSlot } from "./hub-messages.js";
 
-export const saveProfile = (machine, name, profile) => coordJson(machine, ["profiles", "save", name, JSON.stringify(profile)]);
-export const deleteProfile = (machine, name) => coordJson(machine, ["profiles", "delete", name]);
+export const saveProfile = (name, profile) => coordJson(["profiles", "save", name, JSON.stringify(profile)]);
+export const deleteProfile = (name) => coordJson(["profiles", "delete", name]);
 
 // A new profile to start from: every field, as an example.
 // The moments a profile's handlers are told at, as the user reads them (profiles.js on the hub has the same names).
@@ -31,7 +31,7 @@ export const TEMPLATE = {
 
 // An action pressed on an issue: its repos' slots started where they aren't, then each given the action's task
 // (kept for an agent still starting, which begins with it).
-export async function runAction(machine, development, issue, action) {
-  if (issue.slots.some((s) => s.status === "not started")) await startIssue(machine, development, { ...issue, repos: issue.slots.filter((s) => s.status === "not started").map((s) => s.repo) });
-  for (const s of issue.slots.filter((s) => s.status !== "landed")) await sendToSlot(machine, s.slot, `${action.label}: ${action.task}`);
+export async function runAction(development, issue, action) {
+  if (issue.slots.some((s) => s.status === "not started")) await startIssue(development, { ...issue, repos: issue.slots.filter((s) => s.status === "not started").map((s) => s.repo) });
+  for (const s of issue.slots.filter((s) => s.status !== "landed")) await sendToSlot(s.slot, `${action.label}: ${action.task}`);
 }

@@ -701,6 +701,43 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Click to copy ABCD-2345, then paste it on the page that opened. It works once, for 10 minutes.", level: "info", action: { name: "coordinator.copy-pairing" } });
 });
 
+test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan, messages and secrets", async () => {
+  hubAnswers({
+    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] },
+    messages: [{ at: "2026-11-12T00:00:00Z", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "PR is up" }],
+    agent: { machine: "box", address: "box/t2", status: "working" },
+  });
+  fake.machines = [...fake.machines, { name: "box", layout: "ready" }];
+  fake.spaces = [{ ...SPACE, machine: "box" }];
+  fake.agents = [{ ...AGENT, address: "box/t2" }];
+  fake.terminals = [{ address: "box/t2", labels: LABELS }];
+  const answer = fake.exec;
+  const ran = [];
+  const opened = [];
+  fake.exec = async (cmd, args, opts) => {
+    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
+    const a = (args ?? []).join(" ");
+    if (!a.includes("printenv")) ran.push([opts?.on ?? null, a]);
+    return a.includes("hub pair --unless-paired") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : answer(cmd, args, opts);
+  };
+  fake.notes = [];
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  assert.ok(textOf(view.render(theme)).includes("herdr-mod · box"));
+  find(view.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && !fake.notes.length; n++) await new Promise((r) => setTimeout(r, 10));
+  find(view.render(theme), "slot-plan-approve-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(view.error, null);
+  assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
+  assert.equal(fake.notes.at(-1).title, "Pair this browser");
+  const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
+  for (const what of ["hub pair --unless-paired", "plan approve Doc plan --issue herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
+  fake.exec = answer;
+});
+
 test("clicking the pairing notification copies its code: Coordinator hears its own command where its buttons are", async () => {
   fake.props = { view: "issues-button" };
   fake.shared["coordinator.pairing"] = "ABCD-2345";
@@ -1044,6 +1081,12 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   const kept = { settings: fake.shared["coordinator.settings"], appHome: fake.appHome };
   t.after(() => Object.assign(fake, { appHome: kept.appHome, exec: null }) && (fake.shared["coordinator.settings"] = kept.settings));
   fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  // This computer's API, as it answers once it's the hub.
+  fake.shared["coordinator.settings"] = { ...kept.settings, api: { ...kept.settings.api, "": API("local") } };
+  const current = fake.coordCurrent;
+  fake.coordCurrent = [...current, null];
+  t.after(() => { fake.coordCurrent = current; });
   const calls = [];
   fake.exec = async (cmd, args, opts) => {
     // What was run (the stand-in API's runner, hub-run.js, left out: it's in every call to the hub).
@@ -1071,6 +1114,9 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   assert.ok(calls.some(([on, a]) => on === "mini" && a.includes("hc rm coordinator")), "the old hub's server stopped");
   assert.ok(calls.some(([on, a]) => on === "mini" && a.includes(".off-")), "its folder switched off, kept");
   assert.ok(calls.some(([on, a]) => on === null && a.includes("mkdir -p")), "this computer made the hub");
+  const made = calls.findIndex(([on, a]) => on === null && a.includes("mkdir -p"));
+  const set = calls.findIndex(([on, a]) => on === null && a.includes("hub settings --set") && a.includes("development"));
+  assert.ok(set > made, "its development folder written to it once it's the hub, through its API");
   assert.ok(!find(view.render(theme), "st-hub-") && find(view.render(theme), "st-hub-change"), "once moved, the choice is hidden again");
   assert.equal(JSON.parse(readFileSync(join(fake.appHome, "coordinator/settings.json"), "utf8")).hub, "", "the chosen hub kept on this computer");
   fake.exec = null;

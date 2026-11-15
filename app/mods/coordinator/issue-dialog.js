@@ -27,7 +27,6 @@ export class IssueDialog {
     const p = props() ?? {};
     // The hub keeps it; where its slots run is picked below.
     this.hub = chosenHub();
-    this.machine = this.hub?.machine ?? null;
     // Where its slots start, once picked; until then the preset for its repos (on()).
     this.on = null;
     this.slug = p.slug ?? null;
@@ -112,7 +111,7 @@ export class IssueDialog {
     this.act(cx, "draft", async () => {
       if (!this.hub) throw new Error("No hub yet: choose one in Coordinator's Settings.");
       if (!this.body.value().trim()) throw new Error("Say what it's about first.");
-      const d = await draftIssue(this.machine, this.body.value());
+      const d = await draftIssue(this.body.value());
       this.slugInput.set_value(d.track);
       this.title.set_value(d.title);
       this.type = d.type;
@@ -132,9 +131,9 @@ export class IssueDialog {
     const wrong = this.problem();
     if (wrong) throw new Error(wrong);
     const change = { title: this.title.value().trim(), body: this.body.value(), repos: [...this.chosen], type: this.type, priority: this.priority };
-    this.issue = this.slug ? await editIssue(this.machine, this.slug, change) : await createIssue(this.machine, this.slugInput.value().trim(), change);
+    this.issue = this.slug ? await editIssue(this.slug, change) : await createIssue(this.slugInput.value().trim(), change);
     this.slug = this.issue.slug;
-    if ((this.issue.leash ?? "gated") !== this.leash) this.issue = await setLeash(this.machine, this.slug, this.leash);
+    if ((this.issue.leash ?? "gated") !== this.leash) this.issue = await setLeash(this.slug, this.leash);
   }
 
   // One of the machines agents run on: the one picked, else the preset for the repos checked.
@@ -157,7 +156,7 @@ export class IssueDialog {
     if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
     await this.write();
     const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
-    const said = await startIssue(this.machine, this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn() });
+    const said = await startIssue(this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn() });
     notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
@@ -165,14 +164,14 @@ export class IssueDialog {
   // Adds a repo to the hub's list, then checks it for the issue.
   clone(cx, repo) {
     this.act(cx, "clone", async () => {
-      await addRepo(this.machine, repo);
+      await addRepo(repo);
       this.chosen.add(short(repo));
       this.filter.set_value("");
     });
   }
 
   async reopen() {
-    this.issue = await reopenIssue(this.machine, this.slug);
+    this.issue = await reopenIssue(this.slug);
   }
 
   // Closing it is the Close Prompt's, in place of this dialog.

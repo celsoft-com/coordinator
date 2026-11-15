@@ -2,7 +2,7 @@
 // of the hub's code brought there through it. Only before a server answers does bootstrap.js reach the hub itself.
 
 import { machineLabel, machineKey } from "./machine.js";
-import { settings, hubOf } from "./store.js";
+import { settings, hub } from "./store.js";
 import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared/shared.js";
 import { installCoord, connectApi, startServer, coordThere } from "./bootstrap.js";
 
@@ -44,6 +44,13 @@ async function bringCode(machine, copying) {
   if ((await installCoord(machine, { copying })).changed) await coordThere(machine, ["status"], 60000);
 }
 
+// The chosen hub's machine; a call to the hub with none chosen fails, saying so.
+function hubMachine() {
+  const h = hub();
+  if (!h) throw new Error("No hub chosen: choose one in Settings, Hub.");
+  return h.machine ?? null;
+}
+
 // The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so
 // the hub never serves the mod from older code.
 const current = new Map();
@@ -56,39 +63,41 @@ const currentOn = (machine, copying) => {
 // A GET from the hub's API as the user ({ url, token }; connecting first, and once more when the token's refused):
 // its JSON, or an error when the hub can't answer. `copying()`: called if the hub's coord is first brought onto this
 // mod's version.
-export async function hubGet(machine, path, { again = true, copying } = {}) {
+export async function hubGet(path, { again = true, copying } = {}) {
+  const machine = hubMachine();
   await currentOn(machine, copying);
   if (!apiOf(machine)) await connectApi(machine);
   const api = apiOf(machine);
   const res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
   if (res.status === 401 && again) {
     await connectApi(machine);
-    return hubGet(machine, path, { again: false });
+    return hubGet(path, { again: false });
   }
   if (!res.ok) throw new Error(`the hub's API answered ${res.status}`);
   return res.json();
 }
 
 // The hub's web address, as this computer reaches it, its API connected first if it isn't yet.
-export async function hubUrl(machine) {
+export async function hubUrl() {
+  const machine = hubMachine();
   if (!apiOf(machine)) await connectApi(machine);
   return apiOf(machine).url;
 }
 
 // Runs coord with its arguments (within timeout ms) on the hub, through its API (connecting first when this computer
-// has no token for it), given input on its stdin. A machine that isn't the chosen hub yet (one being set up as one)
-// is only asked coord's system work, through Herdr (bootstrap.js).
-export async function coord(machine, args, { timeout = 60000, input } = {}) {
-  if (!hubOf(machine)) return coordThere(machine, args, timeout);
+// has no token for it), given input on its stdin. Only bootstrap.js runs coord on a machine itself.
+export async function coord(args, { timeout = 60000, input } = {}) {
+  const machine = hubMachine();
   await currentOn(machine);
   if (!apiOf(machine)) await connectApi(machine);
   return callApi(machine, args, timeout, input);
 }
 
 // coord current on the hub and its server running, so it watches its landings even after a restart.
-export async function keepCurrent(machine) {
+export async function keepCurrent() {
+  const machine = hubMachine();
   await bringCode(machine);
-  const r = await coord(machine, ["status"]);
+  const r = await coord(["status"]);
   if (r.code !== 0) throw new Error(`coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
 }
 
@@ -98,8 +107,8 @@ export async function keepCurrent(machine) {
 export const briefed = (term) => Boolean(term?.labels?.[LABEL.slot]) || ((term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`)) && Boolean(slotOf(term?.cwd)));
 
 // coord's JSON answer, or its refusal as an error.
-export async function coordJson(machine, args, options) {
-  const r = await coord(machine, [...args, "--json"], options);
+export async function coordJson(args, options) {
+  const r = await coord([...args, "--json"], options);
   if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
   return JSON.parse(r.stdout);
 }
