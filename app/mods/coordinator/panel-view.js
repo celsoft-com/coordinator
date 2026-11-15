@@ -268,6 +268,8 @@ export class PanelView {
     const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
     return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
       .on_click(() => {
+        // Flat, with no agent running: its issue, to start it from there, as its track's heading would open.
+        if (flat?.issue && !agent) return showIssues({ machine: h.machine, slug: x.track });
         if (local?.agent) run("pane.focus", { pane: local.agent.pane });
         else if (local?.space) run("space.select", { id: local.space.id });
         if (local) showSlot();
@@ -289,7 +291,7 @@ export class PanelView {
         cx.stop_propagation();
         act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, track: x.track }, h.machine));
       })))
-      .when(Boolean(flat?.waits), (el) => el.child(badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open its Slot view" })))
+      .when(Boolean(flat?.waits), (el) => el.child(badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open it from here" })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${id}` })))
       .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : agentStatus(t, status)));

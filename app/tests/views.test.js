@@ -105,6 +105,18 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   tree = view.render(cx);
   assert.ok(textOf(find(tree, ROW_ID)).includes("The rebuild"), "its issue's title on its second line");
   assert.ok(find(tree, "tr-waits-herdr-mod"), "Plan waits on its row");
+  // Its agent running, a click opens its Slot view; with none, its issue, to start it from there.
+  fake.runs = [];
+  find(tree, ROW_ID).handlers.on_click();
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };
+  await followHub(() => {});
+  fake.runs = [];
+  find(view.render(cx), ROW_ID).handlers.on_click();
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "nothing to focus");
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } } };
+  await followHub(() => {});
   // A second slot on the track: it nests, both slots under its heading.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
   await followHub(() => {});
