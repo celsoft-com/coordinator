@@ -2,6 +2,37 @@
 
 Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Session starts from here, as an agent the server launches; the bus tracks every one, lets them start and message agents, and the Web Page shows the complete state of everything. [DESIGN.md](DESIGN.md) is the design; this file is the short index.
 
+## Tenets and principles
+
+**Tenets** are what we value: they hold for anything built here, in any design, and survive a rewrite. **Principles** are how one design honors the tenets, and change when its architecture does. When they conflict, the tenet wins and the principle changes. Each tenet lists its only allowed exceptions.
+
+### Tenets
+
+1. **Correct before convenient.** Data is never corrupted, by design, not by care. Exceptions: none.
+2. **One truth.** Everything has one source and one owner; the rest reflect it. Exceptions: bootstrapping, before the owner exists.
+3. **Simple over clever.** One way to do each thing; no fallbacks; failures shown. Exceptions: the platform forces a second way (kept in one place, named).
+4. **Quiet by default.** No work, writes or traffic unless something changed. Exceptions: the outside world gives no other way to know it changed.
+5. **Free agents, rigid core.** Code enforces only what prevents corruption, never a way of working. Exceptions: none.
+6. **The user never does the system's work.** It sets itself up, stays current and recovers on its own. Exceptions: decisions only the user can make.
+7. **The user's things are sacred.** Nothing of theirs changes without their informed decision. Exceptions: none.
+8. **Tied to no one place.** No person, machine or path is built in; everything moves. Exceptions: none.
+9. **Least trust.** Each person, agent and machine gets only the access its job needs, granted deliberately and revocable; secrets go only where needed, never exposed on the way. Exceptions: none.
+10. **Trust flows down, never up.** Each link (user, mod, hub, machine, agent) is trusted by the one above and holds nothing that reaches higher; private keys stay where they were made, only public halves and narrow tokens travel, encrypted; revoking a link cuts off everything below it. Exceptions: credentials the work needs on a machine (GitHub accounts, repo secrets), sent as input only, kept private, removed with the machine; known risk: agents run as the OS user who holds them.
+11. **Understand before changing.** Fix causes, not symptoms; prove each change works the way it really runs. Exceptions: none.
+12. **Build on what exists.** Use the platform's way before making one. Exceptions: a real gap.
+
+### Principles (`app/`)
+
+1. **The hub directs.** Machines run agents and do what the hub asks; the mod asks the hub, acting itself only where no hub can (setting one up, and the user's own computer).
+2. **State is the hub's record of everything the system knows.** It changes only by Events (one log, one reducer, the schema enforced); every other copy is a replica.
+3. **Views draw from replicated State.** What a view starts is a request to the hub; its result returns as Events.
+4. **Agents have one tool, `send`.** Everything they do with Coordinator goes through the bus, never `coord`.
+5. **coord does only a machine's system work.** The hub's server does the rest.
+6. **One version covers the whole mod.** Each copy is brought to it only when its own differs.
+7. **Herdr's way.** Terminals, spaces, agent status and delivery come from Herdr and herdr-core, not our own.
+8. **Tested as it runs.** Every change has a test that runs it the real way.
+9. **Herdr's look.** UI copies Herdr's own mods, built in layers: measures, controls, pieces, views.
+
 ## The Herdr app rebuild (`app/`)
 
 On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) as Herdr app mods, one small useful step at a time; everything below this section describes the old system in `src/`, which the rebuild never uses or imitates. [app/README.md](app/README.md) says where things live and how to develop.
@@ -40,7 +71,9 @@ On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) 
 - **Issues written one way.** How an issue is written (its track, title, body ending in its `Tests:` line, type, and priority with each level's meaning) is `draft.js` `WRITING`, the one text Claude gets in `draft`; Create issue's Draft with Claude and the console (which drafts before it opens) both go through it, so one description gives the same type and priority either way.
 - **Found, logged, not fixed.** A problem found outside the work at hand is opened as an issue on the hub (`open` on the bus), never fixed on the spot.
 
-## Principles
+## Principles (old system, `src/`)
+
+These apply only to the old system in `src/`; the tenets above apply everywhere.
 
 - **Free agents, rigid core.** No built-in roles, hierarchy, or rules about who talks to whom. Agents learn what agent types and message types exist and use them as they see fit. Only the core is fixed: identity, starting and stopping Sessions, message delivery, and the record of what happened.
 - **Freedom, with helpful services.** A clean implementation, clear pathways, enablement, and helpful services, but freedom wherever it can be given. A rule in code exists only to prevent corruption, keeping state consistent (one live agent per slot, a holder in its issue's repo, a slug unique in its repo), never to force a way of working.
