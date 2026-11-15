@@ -281,11 +281,14 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.equal(r.note.status, 202, "a notification gets no answer");
   const tool = r.list.body.result.tools[0];
   assert.equal(tool.name, "send");
-  assert.ok(["approve", "follower", "read", "issues"].every((x) => tool.inputSchema.properties.type.enum.includes(x)) && !tool.inputSchema.properties.type.enum.includes("land"), "the user's types, not a slot's own work");
+  const listed = [...tool.description.matchAll(/^- ([a-z]+)\(/gm)].map((m) => m[1]);
+  assert.ok(["approve", "follower", "read", "issues", "catalog"].every((x) => listed.includes(x)) && !listed.includes("land"), "the user's types, not a slot's own work");
+  assert.equal(tool.inputSchema.properties.type.enum, undefined, "any type: one added while it runs can be sent once it's told of it");
   // Its description lists every type on one line, within what Claude Code keeps of a tool loaded up front (4,096
   // characters), so none is cut off.
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
-  for (const x of tool.inputSchema.properties.type.enum) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
+  const { USER_TYPES } = await import(join(MOD, "hub/bus.js"));
+  for (const x of Object.keys(USER_TYPES)) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
   assert.match(tool.description, /^- start\(slug, repos\?, machine\?, task\?\): start an issue's slots/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);

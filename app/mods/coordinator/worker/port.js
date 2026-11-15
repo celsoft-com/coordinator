@@ -33,7 +33,9 @@ export function sendTool(types, what = "Everything you do with Coordinator: mess
   return {
     name: "send",
     description: `${what} One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: types.length ? types.map((t) => t.type) : undefined }, body: { type: "object" } }, required: ["type"] },
+    // The type is any word, never a fixed list: a type added while the agent runs can be sent once it's told of it,
+    // and the hub refuses one it doesn't have, naming those it does.
+    inputSchema: { type: "object", properties: { type: { type: "string", description: "one of the types listed above, or one you were told of since" }, body: { type: "object" } }, required: ["type"] },
   };
 }
 
