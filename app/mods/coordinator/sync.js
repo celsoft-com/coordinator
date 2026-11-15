@@ -1,8 +1,8 @@
 // Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there is pulled into
 // this app with rsync over SSH, as this computer's herdr-core reaches that machine, only when the folder there
-// changed: each tick lists its files with their checksums (one command there), and rsync runs only when that listing
-// differs from the one before. Nothing is written as the app loads: the first tick only takes the listing, since
-// rsync touches every file it compares and Herdr then loads every copy of the mod again, which starts Mod sync again.
+// changed: each tick lists its files with their checksums (one command there), and when that listing is new, this
+// app's copy is listed the same way; rsync runs only for a mod with a file that differs. Never otherwise, since rsync
+// touches every file it compares and Herdr then loads every copy of the mod again, which starts Mod sync again.
 // It writes nothing but the changed mods' files: no record of its own, no deletes, no layouts (a layout in this app is
 // the person's, and Herdr writes it). Polled, since Herdr's folder watching is local only. Run from the Coordinator
 // panel's buttons; its status is shared for Settings.
@@ -83,15 +83,20 @@ export class Syncer {
     const names = [...new Set(files.map((f) => f.split("/")[0]))];
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
     const from = `${machine}:${folder}`;
-    const was = this.listing;
+    // Unchanged there since a tick that found this app's copy the same: nothing to look at here.
+    if (this.listing === `${from}\n${listing}`) return false;
+    // This app's copy listed the same way: only the mods with a file there that isn't here, byte for byte, are pulled.
+    const here = await exec("sh", ["-c", LIST, "sh", `${appHome()}/mods`], { timeout: 15000 });
+    const mine = new Set(here.stdout.split("\n").filter(Boolean));
+    const stale = names.filter((mod) => listing.split("\n").some((l) => l.includes(` ./${mod}/`) && !mine.has(l)));
     this.listing = `${from}\n${listing}`;
-    if (was === null || was === this.listing) return false;
-    console.log("coordinator: Mod sync syncing (the folder there changed)");
+    if (!stale.length) return false;
+    console.log(`coordinator: Mod sync syncing ${stale.join(", ")} (different from the folder there)`);
     const gen = shared(SYNCING)?.gen ?? 0;
     let coordinator = false;
     setShared(SYNCING, { gen, busy: Date.now() });
     try {
-      for (const mod of names) {
+      for (const mod of stale) {
         if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) {
           console.log(`coordinator: Mod sync changed ${mod}`);
           mods[mod] = Date.now();
