@@ -8,15 +8,14 @@ import { installCoord, connectApi, startServer, coordThere } from "./bootstrap.j
 
 export { SHIM };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The hub's API, as this computer reaches it: { url, token } for a machine whose hub gave this mod a token.
 const apiOf = (machine) => settings().api?.[machineKey(machine)] ?? null;
 
 // One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
-// new one) gets this computer a new one, once. A server restarting on new code (503) is waited for, a second at a
-// time, up to a minute; one not answering at all is started (bootstrap.js), once.
-async function callApi(machine, args, timeout, input, again = true, started = false, waits = 0) {
+// new one) gets this computer a new one, once. A server restarting on new code (503) says so, to try again; one not
+// answering at all is started (bootstrap.js), once.
+async function callApi(machine, args, timeout, input, again = true, started = false) {
   const api = apiOf(machine);
   let res = null;
   let error = null;
@@ -27,15 +26,11 @@ async function callApi(machine, args, timeout, input, again = true, started = fa
   }
   if (res?.status === 401 && again) {
     await connectApi(machine);
-    return callApi(machine, args, timeout, input, false, started, waits);
-  }
-  if (res?.status === 503 && waits < 60) {
-    await sleep(1000);
-    return callApi(machine, args, timeout, input, again, started, waits + 1);
+    return callApi(machine, args, timeout, input, false, started);
   }
   if (error && !started) {
     await startServer(machine);
-    return callApi(machine, args, timeout, input, again, true, waits);
+    return callApi(machine, args, timeout, input, again, true);
   }
   if (error) return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${error?.message ?? error}` };
   if (!res.ok) return { code: 1, stdout: "", stderr: res.status === 503 ? "the hub's server is restarting on new code; try again" : `the hub's API answered ${res.status}` };

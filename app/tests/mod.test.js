@@ -2,7 +2,7 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { RUN_INSTALL } from "../mods/coordinator/shared/shared.js";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
@@ -167,7 +167,7 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   assert.equal(out.trim(), "ran hi");
 });
 
-test("Mod sync pulls each mod and the layouts with rsync only when the folder there changed or the app loads, and deletes only files it put here", async (t) => {
+test("Mod sync pulls each mod, never a layout, with rsync only when the folder there changed or the app loads, and deletes only files it put here", async (t) => {
   const { Syncer, syncStatus, SYNCING } = await import(join(MOD, "sync.js"));
   // This computer (its rsync and the stand-in ssh), and the dev machine it reaches as u@dev: a home of its own.
   const home = scratch(t);
@@ -179,6 +179,8 @@ test("Mod sync pulls each mod and the layouts with rsync only when the folder th
   put("app/layouts/main.json", "{}");
   execFileSync("mkdir", ["-p", join(app, "mods/mod-sync"), join(app, "layouts")]);
   writeFileSync(join(app, "layouts/herdr.json"), "{}");
+  // The person's own layout here, as Herdr wrote it: never Mod sync's to replace.
+  writeFileSync(join(app, "layouts/main.json"), '{"mine":true}');
   Object.assign(fake, { appHome: app, homes: { "": home, dev }, bin: standIns(home), layout: { id: "root", children: [{ id: "coordinator" }] } });
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }, { name: "wsl", target: "wsl", via: "wsl.exe" }] }), stderr: "" });
   t.after(() => Object.assign(fake, { hc: null, bin: null, homes: {} }));
@@ -187,9 +189,9 @@ test("Mod sync pulls each mod and the layouts with rsync only when the folder th
   const st = await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.equal(st.error, null);
   assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
-  assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), "{}");
-  assert.ok(existsSync(join(app, "layouts/herdr.json")), "Herdr's own layouts left alone");
-  assert.deepEqual(Object.keys(st.mods).sort(), ["=layouts", "one"]);
+  assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), '{"mine":true}', "a layout here is the person's: never replaced");
+  assert.ok(existsSync(join(app, "layouts/herdr.json")));
+  assert.deepEqual(Object.keys(st.mods), ["one"]);
   assert.ok(!existsSync(join(app, "mods/mod-sync")));
   // Nothing changed there: no rsync, nothing marked, whatever Herdr writes into a mod here.
   writeFileSync(join(app, "mods/one/jsconfig.json"), "{}");
@@ -205,6 +207,19 @@ test("Mod sync pulls each mod and the layouts with rsync only when the folder th
   await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
   assert.ok(existsSync(join(app, "mods/one/jsconfig.json")), "never Mod sync's to delete");
+  // Recording what it put here failing: synced anyway, and not again until the folder there changes.
+  const record = join(app, "coordinator/sync-files.json");
+  rmSync(record);
+  mkdirSync(record);
+  put("app/mods/one/new.js", "export const n = 1;");
+  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.ok(existsSync(join(app, "mods/one/new.js")));
+  const synced = rsyncs();
+  const quiet = syncStatus();
+  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.equal(rsyncs(), synced, "no sync again for a record it couldn't write");
+  assert.equal(syncStatus(), quiet);
+  rmSync(record, { recursive: true });
   // The app loading again, Herdr writing into the mod as it loads it: the sync on load changes nothing, not even the
   // mod folder's time, so it never makes Herdr load the mod again.
   const folder = join(app, "mods/one");
@@ -259,7 +274,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   const state = { seq: 7, github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "broken", fp: null, active: false }], orgs: {} }, given: { box: { at: "x", error: null, accounts: { alice: { state: "ok" } } } } };
   let events = [{ seq: 8, type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } }];
   const get = async (_m, path) => (path === "/state" ? { seq: 7, state } : { events: events.filter((e) => e.seq > Number(path.split("=")[1])) });
-  await followHub(() => {}, { forever: false, wait: async () => {}, get });
+  await followHub(() => {}, { get });
   // Commands to the hub go through Herdr here (no API), where the test answers them.
   fake.shared = { "coordinator.settings": { hubs: [] } };
   fake.exec = async (cmd, args) => {
@@ -275,7 +290,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   assert.equal((await startSignIn("mini")).code, "AB12-CD34");
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }] } };
   events = [...events, { seq: 9, type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "alice-work", error: null, at: 1 } }];
-  await followHub(() => {}, { forever: false, wait: async () => {}, get });
+  await followHub(() => {}, { get });
   assert.equal(githubStatus().signIn.state, "done");
   assert.equal(githubStatus().signIn.login, "alice-work");
   assert.ok(!calls.some((c) => c.includes("github accounts") || c.includes("github given") || c.includes("sign-in-status")), "never asked of the hub: State has them");
@@ -396,27 +411,22 @@ test("a hub on a newer version than this mod's is left alone: nothing is sent, a
   assert.equal(problem.level, "error");
 });
 
-test("the mod's copy of coord is never read while Mod sync writes it: read once a sync is done, again when one ran meanwhile", async () => {
+test("the mod's copy of coord is never read while Mod sync writes it: refused while a sync runs (the next call tries again), read once it's done", async () => {
   const { coordFiles } = await import(join(MOD, "bootstrap.js"));
   const { SYNCING } = await import(join(MOD, "sync.js"));
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.shared = { [SYNCING]: { gen: 4, busy: Date.now() } };
-  let done = false;
-  setTimeout(() => {
-    done = true;
-    fake.shared = { [SYNCING]: { gen: 4, busy: null } };
-  }, 400);
-  const files = await coordFiles();
-  assert.ok(done, "waited for the sync");
+  await assert.rejects(coordFiles(), /Mod sync is writing the mod's files/);
+  fake.shared = { [SYNCING]: { gen: 4, busy: null } };
   const all = ["shared", "worker", "hub"].flatMap((f) => readdirSync(join(MOD, f)).sort().map((n) => `${f}/${n}`));
-  assert.deepEqual(files.map(([p]) => p), all);
-  // A sync cut off by a reload (marked long ago) isn't waited on.
+  assert.deepEqual((await coordFiles()).map(([p]) => p), all);
+  // A sync cut off by a reload (marked long ago) doesn't hold it up.
   fake.shared = { [SYNCING]: { gen: 5, busy: Date.now() - 10 * 60_000 } };
   assert.equal((await coordFiles()).length, all.length);
 });
 
-test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code is waited for through its API", async () => {
+test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code says to try again", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const order = [];
@@ -440,8 +450,9 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "fine", stderr: "" }) };
   };
   try {
-    assert.equal((await coord("down", ["repos"])).stdout, "fine");
-    assert.deepEqual(order, ["repos down", "status through Herdr", "repos up", "repos up"], "started once through Herdr; its restart on new code waited for");
+    assert.match((await coord("down", ["repos"])).stderr, /restarting on new code; try again/);
+    assert.deepEqual(order, ["repos down", "status through Herdr", "repos up"], "started once through Herdr");
+    assert.equal((await coord("down", ["repos"])).stdout, "fine", "and answering when tried again");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
@@ -542,7 +553,7 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
     return { events: gone ? null : log.filter((e) => e.seq > after) };
   };
   let changes = 0;
-  const step = () => hs.followHub(() => changes++, { get, wait: async () => {}, forever: false });
+  const step = () => hs.followHub(() => changes++, { get });
   await step();
   assert.deepEqual(hs.hubState().seen, { "api@fix": "1" }, "loaded");
   assert.deepEqual(asked, ["/state", "/events?after=2"]);

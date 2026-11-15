@@ -528,7 +528,7 @@ export class SettingsDialog {
     return v_flex().w_full().pt(14)
       .child(sectionHeading(t, "Synced"))
       .when(Boolean(st?.error), (el) => el.child(note(t, st.error, "blocked")))
-      .children(mods.map(([mod, at]) => settingRow(t, mod === "=layouts" ? "layouts" : mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
+      .children(mods.map(([mod, at]) => settingRow(t, mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
       .child(h_flex().pt(8).gap(12).items_center()
         .child(button(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
           const r = await syncer.tick(settings().sync);

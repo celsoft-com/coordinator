@@ -18,28 +18,20 @@ const HUB = ".local/state/coordinator/hub";
 const DEFAULTS = { development: "~/Development" };
 
 // coord's folders, as this mod's copy has them: [[path, text]], each path `<folder>/<file>`. Never read while Mod sync
-// writes them, so the copy is one Version whole, never part old and part new: read again when a sync ran meanwhile.
+// writes them, so the copy is one Version whole, never part old and part new: refused while a sync runs, or when one
+// ran while they were read (the next call to the hub tries again; Herdr's mods have no setTimeout to wait with).
 const FOLDERS = ["shared", "worker", "hub"];
 export async function coordFiles() {
   const base = `${appHome()}/mods/coordinator`;
-  const read = async () => {
-    const all = [];
-    for (const f of FOLDERS)
-      for (const n of (await fs.readdir(`${base}/${f}`)).filter((n) => /^[a-z0-9-]+\.(js|json)$/.test(n)).sort()) all.push([`${f}/${n}`, await readTextFile(`${base}/${f}/${n}`)]);
-    return all;
-  };
-  for (let i = 0; i < 240; i++) {
-    const before = shared(SYNCING)?.gen ?? 0;
-    if (!syncing()) {
-      const all = await read();
-      if (!syncing() && (shared(SYNCING)?.gen ?? 0) === before) return all;
-    }
-    await sleep(250);
-  }
-  throw new Error("Mod sync is still writing the mod's files; coord's code goes to the hub once it's done.");
+  const busy = new Error("Mod sync is writing the mod's files; coord's code goes to the hub once it's done.");
+  const before = shared(SYNCING)?.gen ?? 0;
+  if (syncing()) throw busy;
+  const all = [];
+  for (const f of FOLDERS)
+    for (const n of (await fs.readdir(`${base}/${f}`)).filter((n) => /^[a-z0-9-]+\.(js|json)$/.test(n)).sort()) all.push([`${f}/${n}`, await readTextFile(`${base}/${f}/${n}`)]);
+  if (syncing() || (shared(SYNCING)?.gen ?? 0) !== before) throw busy;
+  return all;
 }
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The hub's version.json and, after a `--` line, the Version's name when its installer finds it intact.
 const THEIRS = `${WITH_NODE}

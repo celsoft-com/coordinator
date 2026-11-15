@@ -1,5 +1,5 @@
-// Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there (and the layouts
-// beside it) is pulled into this app with rsync over SSH, as this computer's herdr-core reaches that machine, only when
+// Mod sync, for developing these mods on another machine: each mod folder in the chosen folder there is pulled into
+// this app with rsync over SSH, as this computer's herdr-core reaches that machine, only when
 // the folder changed: each tick lists the folder's files with their checksums there (one command), and rsync runs
 // when that listing differs from the last one synced, or the first time after the app loads (which also puts right
 // anything changed in this app's copy). A file is deleted here only when Mod sync put it here and the folder no longer
@@ -16,14 +16,12 @@ export const STATUS = "coordinator.sync";
 // (bootstrap.js coordFiles) never takes part of one sync and part of another.
 export const SYNCING = "coordinator.syncing";
 export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
-// The layouts beside the mods folder (../layouts/*.json), as Settings names them.
-const LAYOUTS = "=layouts";
+// Layouts are never synced: a layout in this app is the person's own, and Herdr writes it (their clicks, the mod's
+// layout.set), so a copy pulled over it would undo Herdr's and have Herdr start every mod again.
 
-// "sum size ./mod/file" for every file of each mod in the chosen folder there (`~/`-relative or absolute), and
-// "sum size ./=layouts/name.json" for the layouts beside it.
+// "sum size ./mod/file" for every file of each mod in the chosen folder there (`~/`-relative or absolute).
 const LIST = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
 find . -mindepth 2 -type f ! -name '.*' -exec cksum {} +
-[ -d ../layouts ] && cd ../layouts && find . -maxdepth 1 -type f -name '*.json' -exec cksum {} + | sed 's|\\./|./${LAYOUTS}/|'
 exit 0`;
 // Folder times are left alone (-O): Herdr writes into a mod as it loads it, and putting the folder's time back would
 // count as a change and make Herdr load the mod again.
@@ -87,7 +85,7 @@ export class Syncer {
     if (r.code !== 0) throw new Error(r.stderr.trim() || `listing failed (${r.code})`);
     const listing = r.stdout.split("\n").filter(Boolean).sort().join("\n");
     const files = listing.split("\n").map((l) => l.replace(/^\S+ \S+ \.\//, "")).filter(Boolean);
-    const names = [...new Set(files.filter((f) => !f.startsWith(`${LAYOUTS}/`)).map((f) => f.split("/")[0]))];
+    const names = [...new Set(files.map((f) => f.split("/")[0]))];
     if (!names.length) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
     const from = `${machine}:${folder}`;
     if (this.listing === `${from}\n${listing}`) return false;
@@ -103,7 +101,6 @@ export class Syncer {
           if (mod === "coordinator") coordinator = true;
         } else mods[mod] ??= null;
       }
-      if (files.some((f) => f.startsWith(`${LAYOUTS}/`)) && (await pull(["--include=*.json", "--exclude=*", `${target}:${there}/../layouts/`, `${appHome()}/layouts/`]))) mods[LAYOUTS] = Date.now();
       // Files Mod sync put here that the folder no longer has, in a mod it still has (a mod missing whole is left).
       for (const f of before.filter((f) => !files.includes(f) && names.includes(f.split("/")[0]))) {
         await exec("rm", ["-f", `${appHome()}/mods/${f}`]);
@@ -113,10 +110,10 @@ export class Syncer {
     } finally {
       setShared(SYNCING, { gen: gen + (coordinator ? 1 : 0), busy: null });
     }
-    await fs.mkdir(`${appHome()}/coordinator`, { recursive: true });
-    await fs.writeFile(KEPT(), JSON.stringify({ from, files }));
+    // Synced: not again until the listing there changes, even when recording what it put here fails.
     this.listing = `${from}\n${listing}`;
-    for (const mod of Object.keys(mods)) if (mod !== LAYOUTS && !names.includes(mod)) delete mods[mod];
+    await fs.mkdir(`${appHome()}/coordinator`, { recursive: true }).then(() => fs.writeFile(KEPT(), JSON.stringify({ from, files }))).catch((e) => console.log(`Mod sync couldn't record its files: ${e?.message ?? e}`));
+    for (const mod of Object.keys(mods)) if (!names.includes(mod)) delete mods[mod];
     await retireModSync();
     return true;
   }

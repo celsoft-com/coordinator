@@ -10,7 +10,6 @@ import { hub } from "./store.js";
 import { hubGet } from "./install.js";
 import { machineKey } from "./machine.js";
 
-const RETRY_MS = 3000;
 const KEEP_EVERY_MS = 30_000;
 const file = () => `${appHome()}/coordinator/hub-state.json`;
 
@@ -28,8 +27,8 @@ export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? 
 async function keep() {
   if (!held) return;
   await fs.mkdir(`${appHome()}/coordinator`, { recursive: true });
-  await fs.writeFile(`${file()}.tmp`, JSON.stringify(held));
-  await fs.rename(`${file()}.tmp`, file());
+  // Herdr's fs has no rename: written in place (a copy cut short reads as none, and the hub's comes next).
+  await fs.writeFile(file(), JSON.stringify(held));
 }
 
 // Keeps the mod's copy following the chosen hub from a view, every view on its own timer: one request to the hub at a
@@ -43,7 +42,7 @@ const ask = (cx, told) => {
   if (asking && Date.now() - asking < STUCK_MS) return;
   const mine = (asking = Date.now());
   cx.spawn(async () => {
-    await followHub(() => version++, { forever: false, wait: async () => {} }).catch(() => null);
+    await followHub(() => version++).catch(() => null);
     if (asking === mine) asking = 0;
     told();
   });
@@ -65,12 +64,12 @@ export function follow(cx, changed) {
   cx.timer.every(1000, tick);
 }
 
-// Follows the chosen hub: `changed()` whenever State or how current it is changes. One step (forever false) or for
-// as long as this copy runs. `wait(ms)` and `get` are the test's hooks; the app's are a timer and the hub's API.
-export function followHub(changed, { wait = (ms) => new Promise((r) => setTimeout(r, ms)), get = hubGet, forever = true } = {}) {
+// One step of following the chosen hub: `changed()` whenever State or how current it is changes. Each view's follow
+// takes the next step on its own timer. `get` is the test's hook; the app's is the hub's API.
+export function followHub(changed, { get = hubGet } = {}) {
   const step = async () => {
     const h = hub();
-    if (!h) return wait(RETRY_MS);
+    if (!h) return;
     const key = machineKey(h.machine);
     if (held && held.key !== key) held = null;
     if (!held) {
@@ -109,11 +108,7 @@ export function followHub(changed, { wait = (ms) => new Promise((r) => setTimeou
         held = { ...held, behind: true };
         changed();
       }
-      await wait(RETRY_MS);
     }
   };
-  return (async () => {
-    do await step();
-    while (forever);
-  })();
+  return step();
 }

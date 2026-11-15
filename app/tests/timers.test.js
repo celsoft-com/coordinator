@@ -22,6 +22,11 @@ test("no mod file runs on a timer but Mod sync's check, State's replication and 
   }
 });
 
+test("no mod file uses setTimeout, which Herdr's mods don't have", () => {
+  for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js")))
+    assert.ok(!/setTimeout\(/.test(readFileSync(join(MOD, f), "utf8")), `${f} uses setTimeout: Herdr's mods have only cx.timer`);
+});
+
 test("a hub's setup check before it can run coord writes shared state only when its problems change", async () => {
   const { bootCheck, bootChecked } = await import(join(MOD, "bootstrap.js"));
   fake.exec = async () => ({ code: 255, stdout: "", stderr: "ssh: connect to host far: refused" });

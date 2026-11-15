@@ -3,7 +3,6 @@
 A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old code in `src/`.
 
 - `mods/coordinator/`: the mod, as it goes into the app's `~/.config/herdr-app/mods/`, and `coord`, the command it installs on the hub and every machine.
-- `layouts/coordinator.json`: Herdr's main layout with Coordinator in the sidebar.
 - `tests/`: every test (`mise run app-test`); `mise run app-check` parses every file and checks the shipped skills bundle.
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design and its build steps.
 
@@ -34,13 +33,12 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 
 The app runs on your own computer; the code lives on the machine you develop on, which the app has as a machine (Settings, Machines).
 
-1. Copy Coordinator and the layout into the app once, on your own computer, and switch to the layout:
+1. On your own computer, make a layout of your own from Herdr's main (Herdr docks a new mod only into a layout that isn't its own), then copy Coordinator into the app; it adds its panel, views and buttons to that layout, which is yours from then on:
 
    ```sh
-   scp -r <machine>:<checkout>/app/mods/coordinator ~/.config/herdr-app/mods/
-   scp <machine>:<checkout>/app/layouts/coordinator.json ~/.config/herdr-app/layouts/
-   herdr-app do layout.switch '{"name":"coordinator"}'
+   herdr-app do layout.clone '{"name":"main","as":"coordinator"}'
+   rsync -a <machine>:<checkout>/app/mods/coordinator/ ~/.config/herdr-app/mods/coordinator/
    ```
 
 2. In Coordinator's Settings, under Mod sync, pick the machine and type the folder of mods there (`<checkout>/app/mods`, `~/` allowed). Mod sync pulls with rsync over SSH, as this computer's Herdr reaches that machine, so it must be one reached by SSH.
-3. Every mod and layout lands in the app and reloads within two seconds of a save, Coordinator itself included. After changing coord's files (`shared/`, `worker/`, `hub/`), run `mise run app-version` to raise its version: the mod then copies it to the hub, the hub's server restarts on it, and the hub brings every machine's copy up to date before it next runs coord there. Run `herdr-app check ~/.config/herdr-app/mods/<name>` after a change.
+3. Every mod lands in the app (never a layout: the app's layouts are yours, and Herdr writes them) and reloads within two seconds of a save, Coordinator itself included. After changing coord's files (`shared/`, `worker/`, `hub/`), run `mise run app-version` to raise its version: the mod then copies it to the hub, the hub's server restarts on it, and the hub brings every machine's copy up to date before it next runs coord there. Run `herdr-app check ~/.config/herdr-app/mods/<name>` after a change.

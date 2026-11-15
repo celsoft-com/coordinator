@@ -49,7 +49,7 @@ async function hubSlot(more = {}) {
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [], stage: { name: "building", text: "adding the badge", at: "t" } } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } }, docs: {}, changes: {}, hub: {}, ...more };
   fake.hubEvents = [];
   const { followHub } = await import(join(MOD, "hub-state.js"));
-  await followHub(() => {}, { forever: false, wait: async () => {} });
+  await followHub(() => {});
 }
 const ROW_ID = "hs-coordinator@herdr-mod";
 
@@ -67,7 +67,7 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
   const { followHub } = await import(join(MOD, "hub-state.js"));
-  await followHub(() => {}, { forever: false, wait: async () => {} });
+  await followHub(() => {});
   const tree = view.render(cx);
   for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
   find(tree, "ns-mini-herdr-mod-api").handlers.on_hover(true, cx);
@@ -185,7 +185,8 @@ test("a slot opens in Zed from its Slot view (never its panel row, where clicks 
 
 test("the tab bar's buttons put back a sidebar panel Herdr dropped from Coordinator's layout, and Mod sync runs from them", async () => {
   const { readFileSync } = await import("node:fs");
-  const saved = JSON.parse(readFileSync(join(MOD, "../../layouts/coordinator.json"), "utf8"));
+  // A layout of the user's (Herdr's main cloned, Coordinator added) as Herdr saved it.
+  const saved = JSON.parse(readFileSync(join(MOD, "../../tests/fixtures/layout.json"), "utf8"));
   const lists = (function find(n) { return n.id === "sidebar-lists" ? n : (n.children ?? []).map(find).find(Boolean); })(saved);
   lists.children = lists.children.filter((c) => c.id !== "coordinator");
   fake.layout = saved;
@@ -242,7 +243,7 @@ function hubEvent(e) {
 // This copy of the mod catching up with the test's hub.
 async function stepHub() {
   const { followHub } = await import(join(MOD, "hub-state.js"));
-  await followHub(() => {}, { forever: false, wait: async () => {} });
+  await followHub(() => {});
 }
 
 test("every open view keeps up with the hub's State on its own timer, one request at a time between them, so each redraws when it changes", async () => {
@@ -1399,7 +1400,7 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   view.init({}, cx);
   await cx.settle();
   const { followHub } = await import(join(MOD, "hub-state.js"));
-  const step = () => followHub(() => view.shown.onState(), { forever: false, wait: async () => {} });
+  const step = () => followHub(() => view.shown.onState());
   await step();
   assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)), "nothing told for what was there when State came");
   fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "issue.saved", slug: "t1", issue: kept([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]), at: "t" }];
