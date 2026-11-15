@@ -1,0 +1,32 @@
+---
+name: herdr-mod
+description: "MUST READ before writing or debugging code in this repo's Herdr mods (app/mods). What a Herdr mod is, how Herdr runs it, and what to watch out for: the reloads and redraws that make the app flash, and the runtime's limits."
+---
+
+# Working on a Herdr mod
+
+## What it is
+
+A Herdr mod is a folder of JavaScript the Herdr app loads and runs. Herdr shows it in many places at once (the panel,
+each view, each dialog), each a copy of the mod, all running from one loaded module. Herdr's own reference is
+`AGENTS.md` and `herdr.d.ts` in herdrdev/herdr-app's `defaults/`; read its changelog after an update.
+
+## What to watch out for
+
+1. **The user's app is on another computer.** You can't see it. Ask the user to run what you need there, each command
+   ending in `| pbcopy`, and to run `herdr-app check` on the mod after a change.
+2. **Any change in the mod's folder reloads it,** times and permissions included, restarting every copy. Anything a copy
+   does as it starts runs again on every reload; if it changes that folder, the app reloads in a loop and flashes.
+   To avoid it:
+   1. **Nothing a copy does as it starts changes the mod's folder.** A new version is installed only when the version
+      differs.
+   2. **Copying into the folder leaves unchanged files untouched,** times and permissions included. Some tools reset
+      them on every run, such as macOS's rsync with `-a`.
+3. **A shared write redraws every copy,** even when the value is the same. Write only what changed.
+4. **Module state is shared by every copy.** One loaded module serves them all; keep one of anything that should be
+   one.
+5. **Herdr writes into the mod's folder** (`jsconfig.json`, typings) as it loads it. Leave them alone.
+6. **Layouts are the user's.** Herdr writes them; a mod never replaces one.
+7. **The runtime isn't Node or a browser:** no `setTimeout` (use the view's timer), no rename in its fs, and a limit
+   on outstanding host calls.
+8. **A watched folder reports every change in it,** your own writes included. Act only on the files you mean.
