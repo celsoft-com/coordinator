@@ -11,14 +11,16 @@ export const STATUS = "coordinator.sync";
 export const SYNCING = "coordinator.syncing";
 export const syncing = (s = shared(SYNCING)) => Boolean(s?.busy) && Date.now() - s.busy < 120000;
 
-// The folder's (`~/`-relative or absolute) git origin on its first line (empty outside a repo), then "name<TAB>version"
-// for each mod folder in it: its version.json, one line.
+// "name<TAB>version" for each mod folder in a folder (`~/`-relative or absolute): its version.json, one line; and
+// "/origin<TAB>url", the folder's git origin, when it's in a repo (no folder's name starts with "/"). Read by what each
+// line says, never by where it is, since output may come trimmed.
 const VERSIONS = `cd "$HOME" && cd "$1" 2>/dev/null || { echo "no folder $1 there" >&2; exit 3; }
-git remote get-url origin 2>/dev/null || echo
+o=$(git remote get-url origin 2>/dev/null) && printf '/origin\t%s\n' "$o"
 for d in */; do [ -d "$d" ] || continue; printf '%s\t%s\n' "\${d%/}" "$(tr -d ' \n' < "$d/shared/version.json" 2>/dev/null)"; done`;
-const versions = (out) => Object.fromEntries(out.split("\n").slice(1).filter(Boolean).map((l) => l.split("\t")));
-// The repo (org/name) a git origin names, or null.
-const repoOf = (out) => out.split("\n")[0].trim().replace(/\.git$/, "").split(/[:/]/).slice(-2).filter(Boolean).join("/") || null;
+const lines = (out) => out.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split("\t"));
+const versions = (out) => Object.fromEntries(lines(out).filter(([name]) => !name.startsWith("/")));
+// The repo (org/name) the folder's git origin names, or null.
+const repoOf = (out) => (lines(out).find(([name]) => name === "/origin")?.[1] ?? "").replace(/\.git$/, "").split(/[:/]/).slice(-2).filter(Boolean).join("/") || null;
 // Herdr writes jsconfig.json and its typings into each mod as it loads it: those are the app's, never synced or
 // deleted. Folder times are left alone (-O): putting a folder's time back would count as a change and make Herdr load
 // the mod again.

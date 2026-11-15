@@ -223,6 +223,19 @@ test("Mod sync reads each mod's version there and here, and mirrors a mod only w
   const kept = syncStatus();
   await new Syncer().tick(source);
   assert.equal(syncStatus(), kept, "unchanged: nothing written");
+  // Output that comes back trimmed reads the same: nothing taken for stale, so no rsync, and the repo still read.
+  const { realExec } = await import("herdr");
+  fake.exec = async (...a) => { const r = await realExec(...a); return { ...r, stdout: r.stdout.trim() }; };
+  t.after(() => (fake.exec = null));
+  const before = rsyncs();
+  const trimmed = await new Syncer().tick(source);
+  assert.equal(rsyncs(), before, "the same version both sides: no rsync");
+  assert.equal(trimmed.repo, "org/coordinator");
+  rmSync(join(dev, "app/.git"), { recursive: true, force: true });
+  await new Syncer().tick(source);
+  assert.equal(rsyncs(), before, "outside a repo, trimmed: still no rsync");
+  assert.equal(syncStatus().repo, null);
+  fake.exec = null;
   // A folder with no mods is refused; one that isn't there, or a machine reached through a command, says so.
   put("empty/.keep", "");
   assert.match((await s.tick({ machine: "dev", folder: "~/empty" })).error, /No mods/);
