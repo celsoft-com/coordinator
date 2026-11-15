@@ -101,7 +101,8 @@ export const closeOverlay = (...args) => {
   return null;
 };
 export const knownAgents = async (o) => (fake.knownAgents ? fake.knownAgents(o) : []);
-export const watchFolder = () => Promise.reject(new Error("no watching in tests"));
+// A test gives batches of changed paths with fake.watching (a list of batches, then rejected: watching ends).
+export const watchFolder = () => (fake.watching?.length ? new Promise((r) => setImmediate(() => r(fake.watching.shift()))) : Promise.reject(new Error("no watching in tests")));
 export const readTextFile = async (path) => {
   try {
     return readFileSync(path, "utf8");

@@ -43,3 +43,27 @@ test("a hub's setup check before it can run coord writes shared state only when 
     fake.exec = null;
   }
 });
+
+test("Coordinator's settings are reloaded only when settings.json changes, not for what Mod sync or the State cache write beside it", async () => {
+  const { followSettings } = await import(join(MOD, "store.js"));
+  const { fakeCx } = await import("gpui-kit");
+  const home = (await import("./helpers.js")).scratch();
+  const kept = { appHome: fake.appHome, exec: fake.exec, watching: fake.watching };
+  fake.appHome = home;
+  let probes = 0;
+  fake.exec = async (_cmd, args) => {
+    if ((args ?? []).join(" ").includes("hub settings")) probes++;
+    return { code: 9, stdout: "", stderr: "" };
+  };
+  fake.watching = [[`${home}/coordinator/sync-files.json`], [`${home}/coordinator/hub-state.json`], [`${home}/coordinator/settings.json`]];
+  let loads = 0;
+  try {
+    const cx = fakeCx();
+    followSettings(cx, () => loads++);
+    for (let i = 0; i < 20 && fake.watching.length; i++) await cx.settle();
+    await cx.settle();
+    assert.equal(loads, 2, "once as it starts, once for settings.json; never for the files beside it");
+  } finally {
+    Object.assign(fake, kept);
+  }
+});

@@ -91,11 +91,14 @@ export function followSettings(cx, changed = () => {}) {
     applyPanels();
     changed(cx);
   };
+  // Only settings.json counts: Mod sync and the State cache write beside it, and reloading for those (probing every
+  // machine, keeping the hub working) made a loop.
   cx.spawn(async () => {
     await again();
     for (;;) {
-      if (!(await watchFolder(folder()).then(() => true, () => false))) return;
-      await again();
+      const changed = await watchFolder(folder()).catch(() => null);
+      if (!changed) return;
+      if (changed.some((p) => String(p).endsWith("/settings.json"))) await again();
     }
   });
 }
