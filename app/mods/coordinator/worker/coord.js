@@ -943,9 +943,10 @@ else if (command === "send") {
     print(JSON.stringify(r, null, 2));
   }
 } else if (command === "stats") {
-  // This machine's memory and each of its agents', for the hub's throttle.
+  // This machine's memory and each of its agents', for the hub's throttle: their process ids from hc with no command,
+  // since ls --json leaves them out.
   const { stats } = await import("./throttle.js");
-  print(JSON.stringify(stats(JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals)));
+  print(JSON.stringify(stats(JSON.parse(execFileSync(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })).terminals)));
 } else if (command === "status") {
   print(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);

@@ -174,8 +174,10 @@ state.terminals ??= [];
 const save = () => fs.writeFileSync(file, JSON.stringify(state));
 fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
-// Terminals: listed with their labels (as hc with no command lists them), started, labelled and ended.
-if (!a.length || a[0] === "ls" || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ terminals: state.terminals })); process.exit(0); }
+// Terminals: listed whole with their labels and process ids by hc with no command, and by ls --json with only the
+// fields the real one gives (no labels, no pid); started, labelled and ended.
+if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ terminals: state.terminals })); process.exit(0); }
+if (a[0] === "ls") { console.log(JSON.stringify({ terminals: state.terminals.map(({ address, cwd, state, status, turn }) => ({ address, cwd, state, status, turn })) })); process.exit(0); }
 if (a[0] === "run") {
   if (a.includes("--name") && a[a.indexOf("--name") + 1] === "coordinator") { console.error("no server in tests"); process.exit(1); }
   const at = a.includes("--") ? a.indexOf("--") : a.length, opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};

@@ -147,6 +147,16 @@ test("coord stats on a machine gives its memory, and for the Machines panel its 
   assert.deepEqual(r.code, JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8")), "the code coord runs there: its version.json");
 });
 
+test("coord stats gives each of this machine's agents' memory by its terminal's process, as herdr-core lists it", async (t) => {
+  const { hubHome, json, putTerminal } = await import("./helpers.js");
+  const home = hubHome(t);
+  putTerminal(home, { address: "t4", pid: process.pid, status: { state: "working" }, turn: 2 });
+  putTerminal(home, { address: "far/t5", pid: process.pid });
+  const r = json(home, ["stats"]);
+  assert.deepEqual(Object.keys(r.memory), ["t4"]);
+  assert.ok(r.memory.t4 > 0);
+});
+
 test("the Machines panel's readings come from the hub, as its throttle last read each machine: memory, swap, disk and load, or why not", async (t) => {
   const { hubHome, node } = await import("./helpers.js");
   const home = hubHome(t);
