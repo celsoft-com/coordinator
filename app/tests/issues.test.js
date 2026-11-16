@@ -305,6 +305,76 @@ test("comments are kept in order, by who wrote them", (t) => {
   assert.deepEqual(i.comments.map((c) => [c.by, c.text]), [["the user", "first"], ["the user", "second thought"]]);
 });
 
+test("a comment is edited, marked edited, or removed by when it was made; an unknown one is refused", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "a", "A"]);
+  json(home, ["issue", "comment", "a", "first"]);
+  const [first, second] = json(home, ["issue", "comment", "a", "second"]).comments;
+  const edited = json(home, ["issue", "comment", "a", "--at", first.at, "first,", "narrower"]).comments;
+  assert.deepEqual(edited.map((c) => [c.by, c.at, c.text]), [["the user", first.at, "first, narrower"], ["the user", second.at, "second"]]);
+  assert.ok(edited[0].edited && !edited[1].edited);
+  assert.match(coord(home, ["issue", "a"]).out, /first, narrower/);
+  assert.deepEqual(json(home, ["issue", "comment", "a", "--at", second.at, "--remove"]).comments.map((c) => c.text), ["first, narrower"]);
+  const r = coord(home, ["issue", "comment", "a", "--at", second.at, "--remove"]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /no comment made at/);
+});
+
+test("two comments made in the same millisecond are each named apart", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "a", "A"]);
+  const r = node(home, `
+    const issues = await import(mod + "/worker/issues.js");
+    const now = Date.now; Date.now = () => 1700000000000;
+    issues.comment("a", { text: "one", by: "the user" });
+    const { issue } = issues.comment("a", { text: "two", by: "the user" });
+    Date.now = now;
+    console.log(JSON.stringify(issue.comments.map((c) => c.at)));`);
+  assert.equal(new Set(r).size, 2);
+});
+
+test("an agent changes only its own comments; the user changes any", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  makeRepo(home, "other");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo,other"]);
+  const demo = startSlot(home, "demo", "a");
+  const other = startSlot(home, "other", "a");
+  const [mine] = json(home, ["issue", "comment", "a", "demo's"], demo).comments;
+  const users = json(home, ["issue", "comment", "a", "the user's"]).comments[1];
+  for (const [c, words] of [[mine, "demo@a"], [users, "the user"]])
+    for (const args of [["--at", c.at, "changed"], ["--at", c.at, "--remove"]]) {
+      const r = coord(home, ["issue", "comment", "a", ...args], other);
+      assert.equal(r.code, 4);
+      assert.match(r.err, new RegExp(`Only ${words} or the user can change that comment`));
+    }
+  assert.deepEqual(json(home, ["issue", "a"]).comments.map((c) => [c.by, c.text, Boolean(c.edited)]), [["demo@a", "demo's", false], ["the user", "the user's", false]]);
+  assert.equal(json(home, ["issue", "comment", "a", "--at", mine.at, "demo's, again"], demo).comments[0].text, "demo's, again");
+  assert.equal(json(home, ["issue", "comment", "a", "--at", mine.at, "the user's word"]).comments[0].text, "the user's word");
+  assert.deepEqual(json(home, ["issue", "comment", "a", "--at", mine.at, "--remove"]).comments.map((c) => c.by), ["the user"]);
+});
+
+test("the user's edit or removal of their comment is told to the issue's started slots; an agent's isn't", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
+  const demo = startSlot(home, "demo", "a");
+  const [theirs] = json(home, ["issue", "comment", "a", "go wide"]).comments;
+  const agents = json(home, ["issue", "comment", "a", "noted"], demo).comments[1];
+  const r = node(home, `
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const run = (argv) => runHere(argv, { methods: { send: (m) => (sent.push(m), { state: "delivered" }) } });
+    for (const argv of [["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "go", "narrow"], ["issue", "comment", "a", "--at", ${JSON.stringify(agents.at)}, "noted, fixed"], ["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "--remove"]])
+      if ((await run(argv)).code) throw new Error(argv.join(" "));
+    console.log(JSON.stringify(sent.map((m) => [m.to, m.message])));`);
+  assert.deepEqual(r, [["demo@a", "The user edited their comment on a: go narrow"], ["demo@a", "The user removed their comment on a: go narrow"]]);
+});
+
 test("an issue waits on others until they've landed; cycles, itself and dead ends are refused", (t) => {
   const home = scratch(t);
   makeHub(home);

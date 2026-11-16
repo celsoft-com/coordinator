@@ -61,6 +61,8 @@ export async function pairBrowser() {
 export const addLink = (slug, label, url) => coordJson(["issue", "link", slug, label, url]);
 export const removeLink = (slug, url) => coordJson(["issue", "link", slug, "-", url, "--remove"]);
 export const addComment = (slug, text) => coordJson(["issue", "comment", slug, text]);
+export const editComment = (slug, at, text) => coordJson(["issue", "comment", slug, "--at", at, text]);
+export const removeComment = (slug, at) => coordJson(["issue", "comment", slug, "--at", at, "--remove"]);
 export const blockOn = (slug, other) => coordJson(["issue", "block", slug, other]);
 export const unblockOn = (slug, other) => coordJson(["issue", "unblock", slug, other]);
 export const moveIssue = (slug, where) => coordJson(["issue", "move", slug, where]);

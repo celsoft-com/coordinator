@@ -13,7 +13,7 @@ import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf, approvalOf } from "./shared/derive.js";
-import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
@@ -55,6 +55,9 @@ export class IssuesView {
       return s;
     };
     this.commentInput = input("comment", "Comment", (cx) => this.comment(cx));
+    // The comment being edited (its `at`), its new text in a field under it.
+    this.editing = null;
+    this.editInput = input("comment-edit", "Comment", (cx) => this.saveEdit(cx));
     this.linkLabel = input("link-label", "Label, such as Ticket", (cx) => this.addLink(cx));
     this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
     this.waitInput = input("wait", "Another issue's track", (cx) => this.waitOn(cx));
@@ -157,6 +160,23 @@ export class IssuesView {
     this.act(cx, "comment", async () => {
       await addComment(i.slug, words);
       this.commentInput.set_value("");
+    });
+  }
+
+  startEdit(cx, c) {
+    this.editing = c?.at ?? null;
+    if (c) this.editInput.set_value(c.text);
+    cx.notify();
+  }
+
+  saveEdit(cx) {
+    const i = this.shownIssue();
+    const words = this.editInput.value().trim();
+    const at = this.editing;
+    if (!i || !at || !words) return;
+    this.act(cx, "comment-edit", async () => {
+      await editComment(i.slug, at, words);
+      this.editing = null;
     });
   }
 
@@ -317,7 +337,26 @@ export class IssuesView {
 
       .child(panelSection(t, "Comments"))
       .when(!(i.comments ?? []).length, (el) => el.child(note(t, "None yet. Yours are told to its working agents.")))
-      .children((i.comments ?? []).map((c) => messageRow(t, c.by === "the user" ? "You" : c.by, when(c.at), c.text)));
+      // Each comment's Edit and Remove on hover; one being edited has its field under it.
+      .children((i.comments ?? []).map((c, n) => {
+        const id = `iv-comment-${n}`;
+        const editing = this.editing === c.at;
+        return v_flex().id(id).w_full().min_w(0)
+          .on_hover((on, cx) => {
+            if (on) this.hoveredComment = id;
+            else if (this.hoveredComment === id) this.hoveredComment = null;
+            cx.notify();
+          })
+          .child(messageRow(t, c.by === "the user" ? "You" : c.by, c.edited ? `${when(c.at)} · edited` : when(c.at), c.text, {
+            extra: this.hoveredComment === id && !editing ? h_flex().gap(8).items_center()
+              .child(link(t, `${id}-edit`, "Edit", (_e, cx) => this.startEdit(cx, c)))
+              .child(link(t, `${id}-remove`, "Remove", (_e, cx) => this.act(cx, "comment-remove", () => removeComment(i.slug, c.at)))) : null,
+          }))
+          .when(editing, (el) => el.child(h_flex().pt(4).pb(6).gap(8).items_center()
+            .child(field(t, Input.new(this.editInput), this.focused === "comment-edit").flex_1())
+            .child(link(t, `${id}-cancel`, "Cancel", (_e, cx) => this.startEdit(cx, null)))
+            .child(button(t, `${id}-save`, this.busy === "comment-edit" ? "Saving…" : "Save", (cx) => this.saveEdit(cx), { kind: "primary" }))));
+      }));
 
     return v_flex().flex_1().min_h(0)
       .child(body)
@@ -346,7 +385,7 @@ export class IssuesView {
     const i = this.shownIssue();
     const state = i && (i.state === "closed" ? [i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral"] : i.state === "held" ? ["Held", "info"] : ["Open", "neutral"]);
     return panelFrame(t, "issues", i ? i.title : "Issues", i ? this.detail(t, i) : this.list(t), {
-      back: i ? (cx) => { this.open = null; this.error = null; this.adding = null; cx.notify(); } : null,
+      back: i ? (cx) => { this.open = null; this.error = null; this.adding = null; this.editing = null; cx.notify(); } : null,
       right: i
         ? h_flex().gap(10).items_center()
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))

@@ -243,11 +243,25 @@ function link_(slug, { label, url, by, remove = false }) {
 }
 export const link = atomic(link_);
 
-// A comment on the issue, by a slot or the user.
-function comment_(slug, { text, by }) {
+// A comment on the issue, by a slot or the user, named by when it was made (`at`, unique on its issue). Given `at`,
+// that comment is edited (`text`, marked `edited`) or taken off (`remove`), only by its author or the user. Answers
+// the issue and the comment as it was before (`was`, null for a new one).
+function comment_(slug, { text, by, at, remove = false }) {
   const issue = show(slug);
-  if (!text?.trim()) throw new Refusal("Say something.", 2);
-  return save({ ...issue, comments: [...(issue.comments ?? []), { by, at: now(), text: text.trim() }] });
+  const comments = issue.comments ?? [];
+  if (!remove && !text?.trim()) throw new Refusal("Say something.", 2);
+  if (at === undefined) {
+    let made = Date.now();
+    while (comments.some((c) => c.at === new Date(made).toISOString())) made++;
+    return { issue: save({ ...issue, comments: [...comments, { by, at: new Date(made).toISOString(), text: text.trim() }] }), was: null };
+  }
+  const found = comments.filter((c) => c.at === at);
+  if (!found.length) throw new Refusal(`${slug} has no comment made at ${at}.`, 2);
+  if (found.length > 1) throw new Refusal(`${slug} has ${found.length} comments made at ${at}; none was changed.`, 4);
+  const [was] = found;
+  if (by !== "the user" && by !== was.by) throw new Refusal(`Only ${was.by} or the user can change that comment.`, 4);
+  const kept = remove ? comments.filter((c) => c !== was) : comments.map((c) => (c === was ? { ...c, text: text.trim(), edited: now() } : c));
+  return { issue: save({ ...issue, comments: kept }), was };
 }
 export const comment = atomic(comment_);
 

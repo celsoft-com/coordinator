@@ -1,9 +1,9 @@
 {
-  "version": 41,
+  "version": 42,
   "hashes": {
-    "mod": "d3d6c70ff34fd51e",
-    "shared": "7ee63f58df27e768",
-    "worker": "571c6f25f6fe7367",
-    "hub": "438fb3f6c4165b6f"
+    "mod": "518b0d3f3d304691",
+    "shared": "d1d0db15abc27350",
+    "worker": "9cddc41f8ada57a0",
+    "hub": "b70798b98fc83fce"
   }
 }

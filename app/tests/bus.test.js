@@ -322,3 +322,21 @@ test("the console and Create issue draft an issue the same way: one description 
   assert.deepEqual([dialogDraft.type, dialogDraft.priority], [consoleDraft.type, consoleDraft.priority]);
   assert.equal(dialogDraft.body, consoleDraft.body);
 });
+
+test("comment on the bus edits or removes a comment by when it was made, as the slot", (t) => {
+  const home = scratch(t);
+  const r = node(home, `
+    const bus = await import(mod + "/hub/bus.js");
+    const ran = [];
+    const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "ok", stderr: "" }; };
+    await bus.handle("api@fix", "comment", { text: "new" }, run);
+    await bus.handle("api@fix", "comment", { at: "2026-11-15T00:00:00.000Z", text: "better" }, run);
+    await bus.handle("api@fix", "comment", { slug: "other", at: "2026-11-15T00:00:00.000Z", remove: true }, run);
+    console.log(JSON.stringify(ran));`);
+  assert.deepEqual(r.map((x) => x.args), [
+    ["issue", "comment", "fix", "new"],
+    ["issue", "comment", "fix", "--at", "2026-11-15T00:00:00.000Z", "better"],
+    ["issue", "comment", "other", "--at", "2026-11-15T00:00:00.000Z", "--remove"],
+  ]);
+  assert.ok(r.every((x) => x.env.COORD_AS_SLOT === "api@fix"));
+});

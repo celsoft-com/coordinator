@@ -209,7 +209,7 @@ function printIssue(i, json) {
   print(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${PRIORITIES[i.priority] ?? i.priority} · ${i.leash ?? "gated"}`);
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
-  for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}: ${c.text}`);
+  for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   for (const r of i.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} on, following it`);
@@ -230,11 +230,14 @@ async function issue(args) {
     } else if (sub === "link") {
       printIssue(issues.link(slug, { label: title, url: f.rest[2] ?? f.url, by: me().slot ?? "the user", remove: Boolean(f.remove) }), f.json);
     } else if (sub === "comment") {
+      // A new comment, or with --at the one made then edited (or --remove'd); the user's are told to started slots.
       const by = me().slot ?? "the user";
-      const issue = issues.comment(slug, { text: f.rest.slice(1).join(" "), by });
-      if (!me().slot)
+      const text = f.rest.slice(1).join(" ");
+      const { issue, was } = issues.comment(slug, { text, by, at: f.at, remove: Boolean(f.remove) });
+      const told = !was ? `Comment on ${slug}: ${text}` : f.remove ? `The user removed their comment on ${slug}: ${was.text}` : `The user edited their comment on ${slug}: ${text}`;
+      if (!me().slot && (!was || was.by === "the user"))
         for (const x of issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status)))
-          await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: `Comment on ${slug}: ${f.rest.slice(1).join(" ")}` });
+          await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: told });
       printIssue(issue, f.json);
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);

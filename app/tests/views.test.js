@@ -1662,6 +1662,38 @@ test("an issue's comments, links, what it waits on, and its order are shown and 
   for (const want of ["issue comment t3 now faster", "issue block t3 second", "issue link t3 Spec https://x.example.com/spec", "issue move t3 top"]) assert.ok(calls.some((c) => c.includes(want)), want);
 });
 
+test("an issue's comment is edited or removed from its view, on hover, and an edited one says so", async () => {
+  const issue = { slug: "t3", title: "Third", state: "open", repos: [], slots: [], body: "",
+    comments: [{ by: "the user", at: "2026-11-12T00:00:00.000Z", text: "go wide" }, { by: "api@t3", at: "2026-11-12T01:00:00.000Z", edited: "2026-11-12T02:00:00.000Z", text: "on it" }] };
+  useIssues([issue]);
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    return { code: 0, stdout: JSON.stringify(issue), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  view.open = { machine: "mini", slug: "t3" };
+  await cx.settle();
+  const text = textOf(view.render(theme));
+  assert.ok(text.includes("edited") && text.includes("on it"));
+  assert.equal(find(view.render(theme), "iv-comment-0-edit"), null, "nothing to change until hovered");
+  find(view.render(theme), "iv-comment-0").handlers.on_hover(true, cx);
+  find(view.render(theme), "iv-comment-0-edit").handlers.on_click(null, cx);
+  assert.equal(view.editInput.value(), "go wide");
+  view.editInput.set_value("go narrow");
+  find(view.render(theme), "iv-comment-0-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(view.editing, null);
+  find(view.render(theme), "iv-comment-1").handlers.on_hover(true, cx);
+  find(view.render(theme), "iv-comment-1-remove").handlers.on_click(null, cx);
+  await cx.settle();
+  for (const want of ["issue comment t3 --at 2026-11-12T00:00:00.000Z go narrow", "issue comment t3 --at 2026-11-12T01:00:00.000Z --remove"]) assert.ok(calls.some((c) => c.includes(want)), want);
+});
+
 test("Settings, GitHub: who acts for each org on the hub, opened and set there", async () => {
   const calls = [];
   fake.exec = async (_cmd, args) => {
