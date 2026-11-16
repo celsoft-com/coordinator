@@ -32,7 +32,7 @@ beforeEach(() => {
     coordCurrent: ["mini"],
     exec: async () => ({ code: 1, stdout: "", stderr: "not in this test" }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
-    shared: { "coordinator.settings": { hub: "mini", hubs: [HUB], github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
+    shared: { "coordinator.settings": { hub: "mini", seen: HUB, github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
     spaces: [SPACE],
     agents: [AGENT],
     terminals: [{ address: "mini/t2", labels: LABELS }],
@@ -73,12 +73,12 @@ test("the panel lists the hub's tracks and slots with no machine band, each slot
   await followHub(() => {});
   const tree = view.render(cx);
   for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
-  find(tree, "ns-mini-herdr-mod-api").handlers.on_hover(true, cx);
-  assert.ok(find(view.render(cx), "start-ns-mini-herdr-mod-api"), "Start on hover");
+  find(tree, "ns-herdr-mod-api").handlers.on_hover(true, cx);
+  assert.ok(find(view.render(cx), "start-ns-herdr-mod-api"), "Start on hover");
 });
 
 test("a one-slot track is one row naming its track and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
-  const HEADING = "tr-mini-herdr-mod";
+  const HEADING = "tr-herdr-mod";
   const SLOT = { machine: "mini", properties: [], badges: [] };
   const view = new Coordinator();
   const cx = fakeCx();
@@ -124,6 +124,10 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
   await followHub(() => {});
   nested([ROW_ID, "hs-api@herdr-mod"]);
+  // Its heading opens Issues at its issue.
+  const issues = new IssuesView(null, fakeCx());
+  find(view.render(cx), HEADING).handlers.on_click();
+  assert.equal(issues.render(theme) && issues.shownIssue()?.title, "The rebuild");
   // Down to one again: one row.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } } };
   await followHub(() => {});
@@ -131,7 +135,7 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   // One started and a repo not started yet: two rows, so it nests, Start on the one not started.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
   await followHub(() => {});
-  nested([ROW_ID, "ns-mini-herdr-mod-api"]);
+  nested([ROW_ID, "ns-herdr-mod-api"]);
   await cx.settle();
 });
 
@@ -146,7 +150,7 @@ test("a track's slots on two machines: each slot's row names its own machine on 
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  const heading = textOf(find(tree, "tr-mini-herdr-mod"));
+  const heading = textOf(find(tree, "tr-herdr-mod"));
   assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a track has no machine");
   const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
   assert.deepEqual(lines(ROW_ID), ["coordinator", "mini"]);
@@ -417,7 +421,7 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
   view.init({}, cx);
   const tree = view.render(cx);
   assert.ok(textOf(tree).includes("Needs setup"));
-  find(tree, "hub-check-mini").handlers.on_click();
+  find(tree, "hub-check").handlers.on_click();
   assert.equal(fake.overlays.at(-1).props.dialog, "check");
   await cx.settle();
 });
@@ -442,7 +446,7 @@ async function stepHub() {
 // but loading State itself can redraw a view; each cx counts its redraws.
 function freshHub(t, name, more = {}) {
   Object.assign(fake, { spaces: [], agents: [], machines: [...fake.machines, { name, layout: "ready" }], ...more });
-  fake.shared["coordinator.settings"] = { hub: name, hubs: [{ machine: name, development: "~/Development", online: true }], github: { home: "x" }, api: { [name]: API(name) } };
+  fake.shared["coordinator.settings"] = { hub: name, seen: { machine: name, development: "~/Development", online: true }, github: { home: "x" }, api: { [name]: API(name) } };
   let release;
   const held = new Promise((r) => (release = r));
   const real = globalThis.fetch;
@@ -855,7 +859,7 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
   await cx.settle();
-  view.open = { machine: "mini", slug: "t3" };
+  view.open = "t3";
   view.watch(cx);
   await cx.settle();
   const tree = view.render(theme);
@@ -902,7 +906,7 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, as the 
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
   await cx.settle();
-  view.open = { machine: "mini", slug: "t8" };
+  view.open = "t8";
   let tree = view.render(theme);
   assert.ok(find(tree, "iv-on-mini") && !textOf(tree).includes(WARN));
   find(tree, "iv-start").handlers.on_click(null, cx);
@@ -918,7 +922,7 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, as the 
   assert.ok(!textOf(view.render(theme)).includes(WARN), "back on mini: no warning");
   // Another repo: the last pick, no warning.
   view.on = null;
-  view.open = { machine: "mini", slug: "t9" };
+  view.open = "t9";
   tree = view.render(theme);
   assert.ok(!textOf(tree).includes("Mod sync syncs"));
   find(tree, "iv-start").handlers.on_click(null, cx);
@@ -982,7 +986,7 @@ test("Issues: a slot started whose agent isn't running is stopped, and Start bri
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
   await cx.settle();
-  view.open = { machine: "mini", slug: "t7" };
+  view.open = "t7";
   const tree = view.render(theme);
   assert.ok(textOf(tree).includes("stopped · box"), "its agent closed: stopped, on its machine");
   assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
@@ -1020,7 +1024,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   const list = textOf(view.render(theme));
   assert.ok(list.indexOf("Two repos") < list.indexOf("Later"));
   assert.ok(list.includes("Plan waits"), "a plan waiting for the user shows first");
-  view.open = { machine: "mini", slug: "t1" };
+  view.open = "t1";
   view.watch(cx);
   await cx.settle();
   const tree = view.render(theme);
@@ -1059,7 +1063,7 @@ test("Settings, Hub probes the machines for the hub as it opens only while no hu
     new SettingsDialog(null, cx);
     await cx.settle();
     assert.deepEqual(probes, [], "the hub reached: nothing probed");
-    fake.shared["coordinator.settings"] = { ...kept, hubs: [{ ...HUB, online: false }] };
+    fake.shared["coordinator.settings"] = { ...kept, seen: { ...HUB, online: false } };
     new SettingsDialog(null, cx);
     await cx.settle();
     assert.ok(probes.length > 0, "out of reach: probed again as Settings, Hub opens");
@@ -1168,8 +1172,8 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   assert.ok(textOf(pairing.render(theme)).includes("Type ABCD-2345 on the hub's page that opened. It works once, for 10 minutes."));
   assert.deepEqual(opened, ["http://mini.hub.test/docs/"]);
 
-  const hubs = fake.shared["coordinator.settings"].hubs;
-  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: hubs.map((h) => (h.machine === "mini" ? { ...h, machines: ["box", "far"] } : h)) };
+  const seen = fake.shared["coordinator.settings"].seen;
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: { ...seen, machines: ["box", "far"] } };
   fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] }, far: { error: "ssh: connect refused" } } };
   const saved = fake.machines;
   fake.machines = [...saved, { name: "box", layout: "ready" }, { name: "far", layout: "ready" }, { name: "media", layout: "ready" }];
@@ -1180,7 +1184,7 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
     assert.ok(find(under, "st-m-mini"), "the hub's own computer too, like any other: being the hub has nothing to do with running agents");
   } finally {
     fake.machines = saved;
-    fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs };
+    fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen };
     delete fake.shared["coordinator.machines"];
   }
 });
@@ -1234,8 +1238,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
 test("a machine with agents still running can't be switched off, naming them", async () => {
   fake.props = { dialog: "settings" };
   const kept = { settings: fake.shared["coordinator.settings"], machines: fake.machines, spaces: fake.spaces, agents: fake.agents };
-  const hubs = kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] }));
-  fake.shared["coordinator.settings"] = { ...kept.settings, hubs };
+  fake.shared["coordinator.settings"] = { ...kept.settings, seen: { ...kept.settings.seen, machines: ["box"] } };
   fake.machines = [...kept.machines, { name: "box", layout: "ready" }];
   fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/home/u/.herdr/worktrees/demo/t1", tabs: [] }];
   fake.agents = [{ address: "box/t4", space: "sb", pane: "p9", status: "working" }];
@@ -1274,7 +1277,7 @@ test("switching a machine off reads what's there first: its slots' and other wor
   const calls = [];
   const use = async (slots) => {
     // As the hub was before each switch (the last one's reload read the stand-in hub's settings).
-    fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+    fake.shared["coordinator.settings"] = { ...kept.settings, seen: { ...kept.settings.seen, machines: ["box"] } };
     await hubWith({ repos: ["org/demo"], hub: { machines: ["box"] }, slots });
     fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/.herdr/worktrees/demo/t1", tabs: [] }];
     fake.runs = [];
@@ -1342,7 +1345,7 @@ test("taking a repo off the hub's list reads first what it would take: its issue
     Object.assign(fake, { spaces: kept.spaces, agents: kept.agents, exec: null });
     fake.shared["coordinator.settings"] = kept.settings;
   });
-  fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  fake.shared["coordinator.settings"] = { ...kept.settings, seen: { ...kept.settings.seen, machines: ["box"] } };
   useIssues([{ slug: "t1", title: "One", repos: ["demo", "api"] }], {}, { repos: ["org/demo", "org/api"], hub: { machines: ["box"] }, slots: { "demo@t1": { machine: "box" }, "api@t1": { machine: "box" } }, changes: { demo: [{ n: 1, at: "2026-11-12T00:00:00Z", slot: "demo@a", title: "A" }, { n: 2, at: "2026-11-13T00:00:00Z", slot: "demo@b", title: "B" }] } });
   await stepHub();
   fake.spaces = [];
@@ -1383,7 +1386,7 @@ test("Settings, Hub: a machine still running a hub that isn't the chosen one is 
 
 test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; nothing to send anywhere", async () => {
   fake.props = { dialog: "settings", section: "github" };
-  fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
+  fake.shared["coordinator.settings"] = { seen: HUB, github: { home: "mini" }, api: { mini: API("mini") } };
   await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }, { login: "someone-work", fp: "b", active: false }], orgs: {} }, given: { box: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } }, other: { at: 0, error: "out of reach", accounts: {} } } });
   hubEvent({ type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } });
   await stepHub();
@@ -1460,7 +1463,7 @@ test("New issue says where it runs: a choice of the machines agents run on, pres
   try {
     let text = textOf(new IssueDialog(null, fakeCx()).render(theme));
     assert.ok(text.includes("Runs on") && text.includes("No machine runs agents yet: switch one on in Settings, Hub, Machines."));
-    fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: ["box", "far"], last_machine: "far" })) };
+    fake.shared["coordinator.settings"] = { ...kept, seen: { ...kept.seen, machines: ["box", "far"], last_machine: "far" } };
     const dialog = new IssueDialog(null, fakeCx());
     assert.equal(dialog.machineOn(), "far", "the last pick, preset");
     const tree = dialog.render(theme);
@@ -1626,7 +1629,7 @@ test("the Slot view's Close and an issue's Close open the Close Prompt; Reopen r
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", space: "sp1" });
   const issues = new IssuesView(null, cx);
   await cx.settle();
-  issues.open = { machine: "mini", slug: "herdr-mod" };
+  issues.open = "herdr-mod";
   find(issues.render(theme), "iv-state").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slug: "herdr-mod" });
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
@@ -1657,10 +1660,10 @@ test("an issue's comments, links, what it waits on, and its order are shown and 
   await cx.settle();
   assert.ok(textOf(view.render(theme)).includes("Blocked"));
   // Its order, on hover in the list.
-  find(view.render(theme), "iv-mini--t3").handlers.on_hover(true, cx);
+  find(view.render(theme), "iv--t3").handlers.on_hover(true, cx);
   find(view.render(theme), "iv-move-t3-top").handlers.on_click(null, cx);
   await cx.settle();
-  view.open = { machine: "mini", slug: "t3" };
+  view.open = "t3";
   const text = textOf(view.render(theme));
   for (const want of ["Waits on first: it starts once that has landed.", "Waits on", "not landed yet", "Links", "Ticket", "https://x.example.com/9", "Comments", "You", "go slow"]) assert.ok(text.includes(want), want);
   view.commentInput.set_value("now faster");
@@ -1692,7 +1695,7 @@ test("an issue's comment is edited or removed from its view, on hover, and an ed
   };
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
-  view.open = { machine: "mini", slug: "t3" };
+  view.open = "t3";
   await cx.settle();
   const text = textOf(view.render(theme));
   assert.ok(text.includes("edited") && text.includes("on it"));
@@ -1865,7 +1868,7 @@ test("Settings, Skills: what ships with Coordinator, each install and how every 
   assert.ok(calls.some((c) => c.includes("skills rm widgetco@Widgetco/widgetco-skills")));
   // Shown again after something changed meanwhile: read again, never stale.
   const before = calls.filter((c) => c.endsWith(" skills --json")).length;
-  find(dialog.render(theme), "st-s-hubs").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-s-hub").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-s-skills").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, before + 1, "read each time Skills is shown");
@@ -1946,7 +1949,7 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
   await cx.settle();
-  view.open = { machine: "mini", slug: "t5" };
+  view.open = "t5";
   view.watch(cx);
   await cx.settle();
   const tree = view.render(theme);
@@ -1975,6 +1978,32 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   await step();
   await step();
   assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
+});
+
+test("a message newly to the user is told once, never one there when the app started", async () => {
+  const sent = (from, at, message) => ({ from: { slot: from }, to: "user", at, message, state: "delivered" });
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [sent("demo@t1", "2026-11-15T01:00:00Z", "old news")], pending: {}, seen: {}, slots: {}, issues: { t1: { title: "One", repos: ["demo"], body: "" } }, docs: {}, changes: {}, hub: {} };
+  fake.hubEvents = [];
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
+  fake.notes = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  await cx.settle();
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  const step = () => followHub(() => view.shown.onState());
+  await step();
+  const told = () => fake.notes.filter((n) => /^From /.test(n.title)).map((n) => [n.title, n.body]);
+  assert.deepEqual(told(), [], "nothing told for what was there when State came");
+  fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "message.sent", message: sent("demo@t1", "2026-11-15T02:00:00Z", "ready for review"), at: "t" }];
+  await step();
+  await step();
+  assert.deepEqual(told(), [["From demo@t1", "ready for review"]]);
+  fake.hubEvents = [{ seq: fake.hubState.seq + 2, type: "message.sent", message: sent("api@t1", "2026-11-15T03:00:00Z", "first word"), at: "t" }];
+  await step();
+  await step();
+  assert.deepEqual(told().at(-1), ["From api@t1", "first word"], "a slot new since is told too");
+  assert.equal(told().length, 2);
 });
 
 test("an issue opened to edit fills in from State as soon as this copy has it", async () => {
@@ -2106,7 +2135,7 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
   // The hub read box's worktrees into its State (a repo not on its list never reaches State).
   await hubWith({ repos: ["org/demo", "org/coordinator"], worktrees: { box: [{ repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" }] } });
   const kept = fake.shared["coordinator.settings"];
-  fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  fake.shared["coordinator.settings"] = { ...kept, seen: { ...kept.seen, machines: ["box"] } };
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -2124,7 +2153,7 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
     assert.ok(text.includes("spike") && text.includes("box · not a slot"), "under its repo");
     assert.ok(calls.some((c) => c.includes(" worktrees read")), "the hub asked to read them again");
     // The machine switched off: its worktrees gone at once, not at the next read.
-    fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: [] })) };
+    fake.shared["coordinator.settings"] = { ...kept, seen: { ...kept.seen, machines: [] } };
     assert.ok(!textOf(view.render(theme)).includes("box · not a slot"), "a machine switched off takes its worktrees with it");
     fake.props = { dialog: "start", mode: "adopt", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
     let d = new StartDialog(null, fakeCx());
@@ -2166,7 +2195,7 @@ test("Machines: each machine agents run on, as the hub's throttle reads it: memo
     Object.assign(fake, { spaces: kept.spaces, agents: kept.agents, exec: null });
     fake.shared["coordinator.settings"] = kept.settings;
   });
-  fake.shared["coordinator.settings"] = { ...kept.settings, hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box", "far"] })) };
+  fake.shared["coordinator.settings"] = { ...kept.settings, seen: { ...kept.settings.seen, machines: ["box", "far"] } };
   // The hub's throttle reads each machine and keeps it in State: box, and far out of reach. Nobody is asked.
   await hubWith({ hub: { machines: ["box", "far"] }, throttle: { machines: { box: { level: "soft" } } }, stats: { box: { reading: { memory: { total: 16 * GB, available: 1.9 * GB }, swap: 9.1 * GB, disk: { free: 41 * GB, total: 228 * GB }, load: { now: 6.4, cores: 8 } } }, far: { error: "ssh: connect to host far: refused" } } });
   fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/u/x", tabs: [] }];
@@ -2187,7 +2216,7 @@ test("Machines: each machine agents run on, as the hub's throttle reads it: memo
   await stepHub();
   cx.tick();
   assert.ok(textOf(view.render(theme)).includes("3.2 GB free"), "a new reading drawn as its Event comes");
-  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: { ...kept.settings.seen, machines: ["box"] } };
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();
   assert.ok(!textOf(view.render(theme)).includes("far"), "a machine switched off is gone at once");
@@ -2214,15 +2243,15 @@ test("Issues: each row shows its whole title wrapped, its type as a chip in the 
   assert.ok(at(long) < at("High one") && at("High one") < at("First medium") && at("First medium") < at("Second medium") && at("Second medium") < at("Low one"), "Urgent, High, Medium in move's order, then Low");
   const title = drawing(tree, long);
   assert.ok(title && !title.truncated, "the whole title, wrapping");
-  const row = (slug) => find(tree, `iv-mini-demo-${slug}-meta`);
+  const row = (slug) => find(tree, `iv-demo-${slug}-meta`);
   for (const [slug, label, color] of [["fix-login", "Bug", "#ansi1"], ["m-first", "Feature", "#ansi5"], ["low-one", "Task", "#ansi4"], ["m-second", "Chore", "#muted"]])
     assert.equal(drawing(row(slug), label)?.color, color, `${slug}: its ${label} chip`);
   for (const [slug, word, color] of [["fix-login", "Urgent", "#blocked"], ["high-one", "High", "#ansi3"], ["m-first", "Medium", "#dim"], ["low-one", "Low", "#dim"]])
     assert.equal(drawing(row(slug), word)?.color, color, `${slug}: ${word}`);
   // The move icons show on hover, on the line under the title, and move it among its priority's.
-  find(tree, "iv-mini-demo-m-second").handlers.on_hover(true, cx);
+  find(tree, "iv-demo-m-second").handlers.on_hover(true, cx);
   const hovered = view.render(theme);
-  assert.ok(find(find(hovered, "iv-mini-demo-m-second-meta"), "iv-move-m-second-up"), "on the line under the title");
+  assert.ok(find(find(hovered, "iv-demo-m-second-meta"), "iv-move-m-second-up"), "on the line under the title");
   const calls = [];
   fake.exec = async (_cmd, args) => {
     calls.push(args.join(" "));
@@ -2247,17 +2276,17 @@ test("Issues: the list is by repo, an issue on several repos under each with the
   const text = textOf(tree);
   const at = (s) => text.indexOf(s);
   assert.ok(at("with web") < at("Speed up") && at("Speed up") < at("with api") && at("with api") < at("No repo") && at("No repo") < at("Loose"), "api's, then web's, then those with no repo");
-  assert.ok(find(tree, "iv-mini-api-fix-login") && find(tree, "iv-mini-web-fix-login"), "under each of its repos");
+  assert.ok(find(tree, "iv-api-fix-login") && find(tree, "iv-web-fix-login"), "under each of its repos");
   assert.ok(text.includes("fix-login · with web") && text.includes("fix-login · with api"));
-  view.open = { machine: "mini", slug: "fix-login" };
+  view.open = "fix-login";
   assert.ok(textOf(view.render(theme)).includes("Slots"), "an issue shown");
   // The button: the panel hidden, opened again at the list, not the issue last shown.
   fake.layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "issues", children: [] }] }] };
   showIssues();
   assert.ok(textOf(view.render(theme)).includes("Speed up") && view.open === null, "the list, on the very next draw");
   // A track's heading: its issue shown on the very next draw, with no waiting for a check.
-  showIssues({ machine: "mini", slug: "speed-up" });
-  assert.ok(textOf(view.render(theme)).includes("Slots") && view.open?.slug === "speed-up", "the issue at once");
+  showIssues({ slug: "speed-up" });
+  assert.ok(textOf(view.render(theme)).includes("Slots") && view.open === "speed-up", "the issue at once");
 });
 
 test("Settings shows the code the hub runs beside Mod sync's Synced, and each machine's in Hub, Machines, against this app's mod", async (t) => {
@@ -2276,8 +2305,8 @@ test("Settings shows the code the hub runs beside Mod sync's Synced, and each ma
   const v = mine.version;
   const older = { version: v - 1, hashes: { ...mine.hashes, shared: "old" } };
   const reading = { memory: { total: 16, available: 4 }, swap: 0 };
-  const open = async (section, hubs = [HUB]) => {
-    fake.shared["coordinator.settings"] = { ...kept.settings, hubs, sync: { machine: "mini", folder: "~/app/mods" } };
+  const open = async (section, seen = HUB) => {
+    fake.shared["coordinator.settings"] = { ...kept.settings, seen, sync: { machine: "mini", folder: "~/app/mods" } };
     fake.shared[STATUS] = { from: "mini:~/app/mods", at: null, error: null, mods: { coordinator: null } };
     fake.props = { dialog: "settings" };
     const cx = fakeCx();
@@ -2295,12 +2324,12 @@ test("Settings shows the code the hub runs beside Mod sync's Synced, and each ma
   assert.ok((await open("sync")).includes(`Runs version ${v}; this app has ${v}.`), "the same number from other code isn't this app's");
   await hubWith({});
   assert.ok((await open("sync")).includes("Not known yet."), "a hub that hasn't said");
-  assert.ok((await open("sync", [{ ...HUB, online: false }])).includes("Out of reach now."), "a hub out of reach: what State last had is stale");
+  assert.ok((await open("sync", { ...HUB, online: false })).includes("Out of reach now."), "a hub out of reach: what State last had is stale");
 
   fake.machines = [...kept.machines.filter((m) => m.name !== "box"), { name: "box", layout: "ready" }];
   fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] } } };
   await hubWith({ stats: { mini: { reading, code: mine }, box: { reading, code: older } } });
-  const text = await open("hubs", [{ ...HUB, machines: ["mini", "box"] }]);
+  const text = await open("hub", { ...HUB, machines: ["mini", "box"] });
   assert.ok(text.includes(`Ready. Runs version ${v}, this app's.`), "the hub's own computer, like any other");
   assert.ok(text.includes(`Ready. Runs version ${v - 1}; this app has ${v}, not there yet.`), "a machine still on older code");
 });

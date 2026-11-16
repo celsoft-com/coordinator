@@ -29,7 +29,7 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   assert.deepEqual((await boot.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
   await boot.switchHub("a", true);
   fakeHubApi(fake);
-  const choose = (m) => (fake.shared["coordinator.settings"] = { hubs: [{ machine: m, online: true }], api: { [m]: API(m) } });
+  const choose = (m) => (fake.shared["coordinator.settings"] = { seen: { machine: m, online: true }, api: { [m]: API(m) } });
   choose("a");
   await hub.writeHubSettings({ development: "~/Dev" });
   choose("b");
@@ -42,6 +42,27 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   assert.equal((await boot.probeMachines())[0].hub, null);
   await boot.switchHub("a", true);
   assert.deepEqual((await boot.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] });
+});
+
+test("the mod keeps one hub: the one machine running a hub, the chosen one of several, none chosen of two", async (t) => {
+  fake.homes = { a: scratch(t), b: scratch(t) };
+  fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
+  fake.appHome = scratch(t);
+  const store = await import(join(MOD, "store.js"));
+  fake.shared["coordinator.settings"] = { hubs: [{ machine: "old", online: true }] };
+  await boot.switchHub("a", true);
+  await store.load();
+  assert.deepEqual([store.hub()?.machine, store.hub()?.online, store.settings().running], ["a", true, []], "the one hub found is the hub");
+  assert.ok(!("hubs" in fake.shared["coordinator.settings"]), "the list of hubs from before is gone");
+  assert.equal(store.hubOf("a"), store.hub());
+  assert.equal(store.hubOf("b"), null);
+  await boot.switchHub("b", true);
+  await store.load();
+  assert.deepEqual([store.hub(), store.settings().running], [null, ["a", "b"]], "two running and none chosen: no hub, both offered Shut down");
+  mkdirSync(join(fake.appHome, "coordinator"), { recursive: true });
+  writeFileSync(join(fake.appHome, "coordinator", "settings.json"), JSON.stringify({ hub: "b" }));
+  await store.load();
+  assert.deepEqual([store.hub()?.machine, store.settings().running], ["b", ["a"]], "the chosen one is the hub");
 });
 
 test("commands run with the PATH the user's own shell sets", async (t) => {
@@ -114,7 +135,7 @@ function agentHub(home) {
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
   fakeHubApi(fake);
-  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
+  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } };
   fake.coordCurrent = ["m"];
 }
 
@@ -139,7 +160,7 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   };
   const hubIssues = await import(join(MOD, "hub-issues.js"));
   fakeHubApi(fake);
-  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
+  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } };
   const first = await hubIssues.openDoc("fix-login", "plan");
   const url = first.url;
   assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");
@@ -259,7 +280,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   const { followHub } = await import(join(MOD, "hub-state.js"));
   const calls = [];
   // A hub of its own name, so its copy of State is this test's alone.
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }] } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "gh-hub", online: true } } };
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.coordCurrent = ["mini"];
@@ -272,7 +293,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   // Commands to the hub go through its API, where the test answers them.
   fakeHubApi(fake);
   fake.coordCurrent = ["gh-hub"];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }], api: { "gh-hub": API("gh-hub") } } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "gh-hub", online: true }, api: { "gh-hub": API("gh-hub") } } };
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
     calls.push(a);
@@ -284,7 +305,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   assert.deepEqual(st.machines.box.accounts, { alice: { state: "ok" } });
   assert.equal(st.signIn.code, "AB12-CD34", "the code from State");
   assert.equal((await startSignIn()).code, "AB12-CD34");
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "gh-hub", online: true }] } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "gh-hub", online: true } } };
   events = [...events, { seq: 9, type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "alice-work", error: null, at: 1 } }];
   await followHub(() => {}, { get });
   assert.equal(githubStatus().signIn.state, "done");
@@ -299,7 +320,7 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   const real = globalThis.fetch;
   const runs = [];
   let tokens = 0;
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }] } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "hub", development: "~/Development", online: true } } };
   fake.coordCurrent = ["hub"];
   // An app folder with this mod in it, so coord's files can be installed from it.
   fake.appHome = scratch();
@@ -335,7 +356,7 @@ test("with no hub chosen, a hub command fails saying so, and runs nothing on any
   const { openDoc } = await import(join(MOD, "hub-issues.js"));
   const real = globalThis.fetch;
   const runs = [];
-  fake.shared = { "coordinator.settings": { hubs: [] } };
+  fake.shared = { "coordinator.settings": { seen: null } };
   fake.exec = async (cmd, args, opts) => (runs.push([opts?.on ?? null, (args ?? []).join(" ")]), { code: 0, stdout: "{}", stderr: "" });
   globalThis.fetch = async (url) => (runs.push(["fetch", String(url)]), { ok: true, status: 200, json: async () => ({ code: 0, stdout: "{}", stderr: "" }) });
   try {
@@ -354,7 +375,7 @@ function hubThroughHerdr(t, machine, hub, answer = () => ({ code: 0, stdout: "fi
   const real = globalThis.fetch;
   const order = [];
   fake.homes[machine] = hub;
-  fake.shared = { "coordinator.settings": { hubs: [{ machine, development: "~/Development", online: true }], api: { [machine]: { url: `http://${machine}:7787`, token: "t" } } } };
+  fake.shared = { "coordinator.settings": { seen: { machine, development: "~/Development", online: true }, api: { [machine]: { url: `http://${machine}:7787`, token: "t" } } } };
   fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args, opts) => {
@@ -485,7 +506,7 @@ test("Mod sync keeps the mod's copy of State just before it reloads the coordina
   const hs = await import(join(MOD, "hub-state.js"));
   fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-  fake.shared["coordinator.settings"] = { hubs: [{ machine: "keep", online: true }] };
+  fake.shared["coordinator.settings"] = { seen: { machine: "keep", online: true } };
   const state = { seq: 7, seen: { "api@fix": "1" } };
   await hs.followHub(() => {}, { get: async (path) => (path === "/state" ? { seq: 7, state } : { events: [] }) });
   // A sync of another mod alone keeps nothing; one of the coordinator mod keeps State before its files land.
@@ -517,7 +538,7 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const order = [];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "down", development: "~/Development", online: true }], api: { down: { url: "http://down:7787", token: "t" } } } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "down", development: "~/Development", online: true }, api: { down: { url: "http://down:7787", token: "t" } } } };
   fake.coordCurrent = ["down"];
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
@@ -551,7 +572,7 @@ test("machines the user switched on are brought under the hub: the hub's key add
   const { bringUnder } = await import(join(MOD, "hub-machines.js"));
   const real = globalThis.fetch;
   fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }, { name: "media", layout: "ready" }];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: API("hub") } } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "hub", development: "~/Development", online: true }, api: { hub: API("hub") } } };
   fake.coordCurrent = ["hub"];
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "hub", target: "u@hub" }, { name: "box", target: "u@box" }, { name: "wsl", target: "wsl", via: "wsl.exe -e sh -c" }, { name: "old", target: "u@old" }] }), stderr: "" });
   const onBox = [];
@@ -604,7 +625,7 @@ test("a start asks the throttle of the machine it's going to", async () => {
   const { admit } = await import(join(MOD, "hub-throttle.js"));
   fakeHubApi(fake);
   const calls = [];
-  fake.shared["coordinator.settings"] = { hub: "mini", hubs: [{ machine: "mini" }], api: { mini: API("mini") } };
+  fake.shared["coordinator.settings"] = { hub: "mini", seen: { machine: "mini" }, api: { mini: API("mini") } };
   fake.exec = async (cmd, args) => {
     calls.push((args ?? []).join(" "));
     return { code: 0, stdout: JSON.stringify({ held: true, level: "soft" }), stderr: "" };
@@ -619,7 +640,7 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   const hs = await import(join(MOD, "hub-state.js"));
   const { apply, empty } = await import(join(MOD, "shared/state.js"));
   fake.appHome = scratch(t);
-  fake.shared["coordinator.settings"] = { hubs: [{ machine: "mini", online: true }] };
+  fake.shared["coordinator.settings"] = { seen: { machine: "mini", online: true } };
   let hubSide = empty();
   const log = [];
   const append = (e) => {
@@ -670,7 +691,7 @@ test("the mod's copy of State is kept in memory only: a fresh copy reads nothing
   // A module of its own, so it starts as a fresh copy does.
   const hs = await import(`${join(MOD, "hub-state.js")}?memory-only`);
   fake.appHome = scratch(t);
-  fake.shared["coordinator.settings"] = { hubs: [{ machine: "mini", online: true }] };
+  fake.shared["coordinator.settings"] = { seen: { machine: "mini", online: true } };
   mkdirSync(join(fake.appHome, "coordinator"));
   writeFileSync(join(fake.appHome, "coordinator/hub-state.json"), JSON.stringify({ key: "mini", seq: 1, state: { seq: 1, seen: { old: "1" } } }));
   let down = true;
@@ -692,7 +713,7 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   fake.appHome = realpathSync(scratch(t));
   fake.homes = { "": scratch(t) };
   fake.exec = null;
-  fake.shared = { "coordinator.settings": { hub: "mini", hubs: [{ machine: "mini", online: true }], api: { mini: { url: "http://mini.example:7787", token: "tok-secret" } } } };
+  fake.shared = { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: { url: "http://mini.example:7787", token: "tok-secret" } } } };
   fake.spaces = [];
   fake.agents = [];
   fake.runs = [];

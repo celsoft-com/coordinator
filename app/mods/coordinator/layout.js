@@ -83,7 +83,7 @@ export function showPanel(id) {
   run("layout.show", { id: "panel" });
 }
 
-// Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it, opening on its list.
+// Shows the Issues view, at one issue ({ slug }) when given; without one, toggles it, opening on its list.
 // Each ask told apart from the last, even two in the same millisecond.
 const ask = (what) => setShared(SHOW, { ...what, at: Math.max(Date.now(), (shared(SHOW)?.at ?? 0) + 1) });
 

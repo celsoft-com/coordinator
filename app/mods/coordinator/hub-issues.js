@@ -1,10 +1,9 @@
 // The hub's issues, read through its API: the one way the panel and Issues read them.
 
-import { hubs } from "./store.js";
 import { checksOf } from "./check.js";
 import { coordJson, hubUrl } from "./install.js";
 import { keepPairing } from "./commands.js";
-import { machineKey, openLink } from "./machine.js";
+import { openLink } from "./machine.js";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");

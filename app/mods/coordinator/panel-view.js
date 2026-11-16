@@ -16,7 +16,7 @@ import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
-import { followSettings, hubs } from "./store.js";
+import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
@@ -59,49 +59,46 @@ export class PanelView {
     tellTheConsole(hubState()).catch((e) => notify({ title: "Couldn't tell the console", body: String(e?.message ?? e), level: "error" }));
   }
 
-  // The hubs as Settings has them: one newly chosen or newly reached kept working.
+  // The hub as Settings has it: newly chosen or newly reached, kept working.
   onHubs(cx) {
-    const now = hubs().filter((h) => h.online).map((h) => machineKey(h.machine));
-    for (const h of hubs()) if (h.online && !this.reached?.includes(machineKey(h.machine))) this.keep(cx, h);
+    const h = hub();
+    const now = h?.online ? machineKey(h.machine) : null;
+    if (now !== null && now !== this.reached) this.keep(cx, h);
     this.reached = now;
   }
 
-  // The hub's State as this copy has it, by the hub's machine key, as the panel draws it: its issues, the user's
-  // messages and the slots whose messages wait, and its throttles.
+  // The hub's State as this copy has it, as the panel draws it: its issues, the user's messages and the slots whose
+  // messages wait, and its throttle.
   get issues() {
-    const h = hubs()[0];
-    return h && hubState() ? { [machineKey(h.machine)]: issuesOf(hubState(), { all: true }).map((i) => ({ machine: h.machine, ...i })) } : {};
+    return hub() && hubState() ? issuesOf(hubState(), { all: true }) : [];
   }
   get mail() {
-    const h = hubs()[0];
-    return h && hubState() ? { [machineKey(h.machine)]: { inbox: inboxOf(hubState()), waiting: waitingOf(hubState()) } } : {};
+    return hub() && hubState() ? { inbox: inboxOf(hubState()), waiting: waitingOf(hubState()) } : { inbox: {}, waiting: {} };
   }
-  get throttles() {
-    const h = hubs()[0];
-    return h && hubState() ? { [machineKey(h.machine)]: throttleOf(hubState()) } : {};
+  get throttle() {
+    return hub() && hubState() ? throttleOf(hubState()) : null;
   }
 
   // State changed: a plan newly waiting and a message newly to the user each told once (none for what was there
   // when State first came).
   onState() {
-    const issues = this.issues;
-    for (const h of hubs()) {
-      const key = machineKey(h.machine);
-      const waiting = (issues[key] ?? []).filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
-      this.plansSeen ??= {};
-      if (this.plansSeen[key])
+    if (hub() && hubState()) {
+      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
+      if (this.plansSeen)
         for (const [k, i, p] of waiting)
-          if (!this.plansSeen[key].has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
-      this.plansSeen[key] = new Set(waiting.map(([k]) => k));
+          if (!this.plansSeen.has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
+      this.plansSeen = new Set(waiting.map(([k]) => k));
     }
     const { next, notes } = stageNotices(this.stages, this.agentStages());
     this.stages = next;
     for (const n of notes) notify(n);
-    const mail = this.mail;
-    if (this.mailSeen !== undefined)
-      for (const n of newForUser(this.mailSeen, mail))
-        notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
-    this.mailSeen = lastSeenTimes(mail);
+    if (hub() && hubState()) {
+      const { inbox } = this.mail;
+      if (this.mailSeen !== undefined)
+        for (const n of newForUser(this.mailSeen, inbox))
+          notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
+      this.mailSeen = lastSeenTimes(inbox);
+    }
     this.tellConsole();
   }
 
@@ -140,12 +137,12 @@ export class PanelView {
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
     const setup = !h.online ? null : errors ? "Needs setup" : problems.length ? `${problems.length} note${problems.length > 1 ? "s" : ""}` : null;
-    const th = this.throttles[machineKey(h.machine)];
+    const th = this.throttle;
     const memory = h.online && THROTTLE_NOTE[th?.level];
     return [
-      memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: memoryTip(th) }),
+      memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
-      setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine)),
+      setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
     ];
   }
 
@@ -212,7 +209,7 @@ export class PanelView {
 
   // A repo on a started issue whose slot isn't started yet: dim, with Start on hover.
   unstartedRow(t, h, issue, repo) {
-    const id = `ns-${machineKey(h.machine)}-${issue.slug}-${repo}`;
+    const id = `ns-${issue.slug}-${repo}`;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { hover: true })
       .on_hover((on, cx) => {
         if (on) this.hovered = id;
@@ -237,7 +234,7 @@ export class PanelView {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
     const agent = state.agents?.[x.slot] ?? null;
-    const unread = this.mail[machineKey(h.machine)]?.inbox?.[x.slot]?.unread ?? 0;
+    const unread = this.mail.inbox[x.slot]?.unread ?? 0;
     const hovered = this.hovered === id;
     const stage = x.stage?.name;
     const status = agent ? agent.status : x.status === "landed" ? null : x.status === "failed" ? "failed" : "stopped";
@@ -246,7 +243,7 @@ export class PanelView {
     return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
       .on_click(() => {
         // Flat, with no agent running: its issue, to start it from there, as its track's heading would open.
-        if (flat?.issue && !agent) return showIssues({ machine: h.machine, slug: x.track });
+        if (flat?.issue && !agent) return showIssues({ slug: x.track });
         if (local?.agent) run("pane.focus", { pane: local.agent.pane });
         else if (local?.space) run("space.select", { id: local.space.id });
         if (local) showSlot();
@@ -278,7 +275,7 @@ export class PanelView {
   hubRows(t, h, labels) {
     const state = hubState() ?? {};
     const local = agents();
-    const issueList = this.issues[machineKey(h.machine)] ?? [];
+    const issueList = this.issues;
     const issues = new Map(issueList.map((i) => [i.slug, i]));
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const started = issueList.filter((i) => i.state !== "closed").flatMap((i) => i.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status) || (x.status === "landed" && x.machine)));
@@ -318,7 +315,7 @@ export class PanelView {
       }
       if (x.track !== last) {
         const landed = issue ? issue.slots.filter((y) => y.status === "landed").length : 0;
-        rows.push(trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null, [
+        rows.push(trackHeader(t, `tr-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ slug: x.track }) : null, [
           waits && badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open the issue" }),
           !waits && issue && issue.slots.length > 1 && words(t, `${landed}/${issue.slots.length}`, { fixed: true, size: "tiny", tone: "dim" }),
         ]));
@@ -338,15 +335,15 @@ export class PanelView {
 
   render(t) {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    const rows = hubs().flatMap((h) => this.hubRows(t, h, labels));
-    const h = hubs()[0] ?? null;
+    const h = hub();
+    const rows = h ? this.hubRows(t, h, labels) : [];
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
         h?.online && iconButton(t, "co-start", "mods/workspace-chrome/plus.svg", "Start an agent", () => openStart(null)),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
-      .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
+      .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t)).children(rows));
   }
 }

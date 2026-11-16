@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
 import { SHOW } from "./layout.js";
-import { hub as chosenHub, hubOf, hubs } from "./store.js";
+import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
@@ -16,7 +16,6 @@ import { issuesOf, docsOf, actionsOf, approvalOf } from "./shared/derive.js";
 import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
-import { machineKey } from "./machine.js";
 import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
 import { PRIORITIES } from "./shared/shared.js";
@@ -38,7 +37,7 @@ const byRepo = (issues) => {
 
 export class IssuesView {
   constructor(_view, cx) {
-    this.open = null; // { machine, slug }
+    this.open = null; // the slug of the issue shown
     this.closed = false;
     this.error = null;
     this.busy = null;
@@ -64,10 +63,9 @@ export class IssuesView {
     follow(cx);
   }
 
-  // The hub's issues as this copy's State has them ([{ machine, ...issue }]), or null before it has State.
+  // The hub's issues as this copy's State has them, or null before it has State.
   get issues() {
-    const h = hubs()[0];
-    return h && hubState() ? issuesOf(hubState(), { all: true }).map((i) => ({ machine: h.machine, ...i })) : null;
+    return chosenHub() && hubState() ? issuesOf(hubState(), { all: true }) : null;
   }
 
   // The documents of the issue shown, from State.
@@ -95,7 +93,7 @@ export class IssuesView {
   // An issue under one of its repos (`repo`): its other repos named beside its track.
   row(t, i, repo = null) {
     const started = i.state === "held";
-    const id = `iv-${machineKey(i.machine)}-${repo ?? ""}-${i.slug}`;
+    const id = `iv-${repo ?? ""}-${i.slug}`;
     const hovered = this.hoveredRow === id;
     const waits = i.state !== "closed" && (i.plans ?? []).some((p) => !p.approved);
     const landed = i.slots.filter((x) => x.status === "landed").length;
@@ -105,7 +103,7 @@ export class IssuesView {
         else if (this.hoveredRow === id) this.hoveredRow = null;
         cx.notify();
       })
-      .on_click((_e, cx) => { this.open = { machine: i.machine, slug: i.slug }; this.error = null; cx.notify(); })
+      .on_click((_e, cx) => { this.open = i.slug; this.error = null; cx.notify(); })
       .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
       // Its whole title, wrapped; under it, one line that never wraps, so what shows on hover never moves the title.
       .child(v_flex().flex_1().min_w(0).gap(3)
@@ -124,28 +122,25 @@ export class IssuesView {
 
   list(t) {
     const q = this.filter.value().trim().toLowerCase();
-    const one = chosenHub();
-    const all = one ? [one] : [];
+    const h = chosenHub();
     const out = [];
-    if (all.length === 0) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
+    if (!h) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
     else if (this.issues === null) out.push(note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading issues…"));
-    else
-      for (const h of all) {
-        const mine = this.issues
-          .filter((i) => machineKey(i.machine) === machineKey(h.machine))
-          .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
-          .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-        const missing = lacks(h.machine);
-        // Out of reach or behind, it keeps showing what it last had, saying so.
-        if (!h.online || hubStatus().behind) out.push(note(t, `${machineLabel(h.machine)} isn't answering; these are its issues as last heard.`));
-        else if (hubStatus().updating) out.push(note(t, "Updating the hub to this mod's version; these are its issues as last heard."));
-        if (h.online && missing.length)
-          out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
-            .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
-            .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
-        else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
-        else out.push(...byRepo(mine).flatMap(([repo, issues]) => [panelSection(t, repo ?? "No repo"), ...issues.map((i) => this.row(t, i, repo))]));
-      }
+    else {
+      const mine = this.issues
+        .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
+        .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
+      const missing = lacks(h.machine);
+      // Out of reach or behind, it keeps showing what it last had, saying so.
+      if (!h.online || hubStatus().behind) out.push(note(t, `${machineLabel(h.machine)} isn't answering; these are its issues as last heard.`));
+      else if (hubStatus().updating) out.push(note(t, "Updating the hub to this mod's version; these are its issues as last heard."));
+      if (h.online && missing.length)
+        out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
+          .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
+          .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
+      else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
+      else out.push(...byRepo(mine).flatMap(([repo, issues]) => [panelSection(t, repo ?? "No repo"), ...issues.map((i) => this.row(t, i, repo))]));
+    }
     return v_flex().flex_1().min_h(0)
       .child(h_flex().px(10).pt(8).pb(4).gap(8).items_center()
         .child(inputField(t, "iv-filter", this.filter))
@@ -231,7 +226,7 @@ export class IssuesView {
 
   // Each slot's status is the hub's (derive.js, from its State): stopped when started with no agent running.
   detail(t, i) {
-    const hub = hubOf(i.machine);
+    const hub = chosenHub();
     const live = i.state !== "closed";
     const toStart = i.slots.filter((x) => ["not started", "stopped", "failed"].includes(x.status)).map((x) => x.repo);
     // Where the slots never started go: the machine picked, else the preset for them.
@@ -292,7 +287,7 @@ export class IssuesView {
         onClick: x.status !== "not started" ? () => this.goTo(i, x.repo) : null,
       })) : [note(t, "No repos yet: Edit adds them.")])
 
-      .when(i.body.trim().length > 0, (el) => el.child(panelSection(t, "Description")).child(div().px(2).child(TextView.markdown(`iv-body-${machineKey(i.machine)}-${i.slug}`, i.body))))
+      .when(i.body.trim().length > 0, (el) => el.child(panelSection(t, "Description")).child(div().px(2).child(TextView.markdown(`iv-body-${i.slug}`, i.body))))
 
       .when((i.plans ?? []).length > 0 || docs.length > 0, (el) => el.child(panelSection(t, "Documents"))
         .children((i.plans ?? []).map((p, n) => panelRow(t, `iv-plan-${n}`, {
@@ -370,14 +365,13 @@ export class IssuesView {
     const asked = shared(SHOW);
     if (asked && asked.at !== this.asked) {
       this.asked = asked.at;
-      this.open = asked.list ? null : { machine: asked.machine ?? null, slug: asked.slug };
+      this.open = asked.list ? null : asked.slug;
       this.error = null;
     }
   }
 
   shownIssue() {
-    const o = this.open;
-    return o ? (this.issues ?? []).find((x) => machineKey(x.machine) === machineKey(o.machine) && x.slug === o.slug) ?? null : null;
+    return this.open ? (this.issues ?? []).find((x) => x.slug === this.open) ?? null : null;
   }
 
   render(t) {
@@ -389,7 +383,7 @@ export class IssuesView {
       right: i
         ? h_flex().gap(10).items_center()
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
-          .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
+          .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ slug: i.slug })))
           .child(i.state === "closed"
             ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.slug)))
             : link(t, "iv-state", "Close", () => openClose({ slug: i.slug })))

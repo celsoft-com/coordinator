@@ -47,3 +47,10 @@ test("the mod loads only coord's shared/: worker/ and hub/ run under Node on the
     for (const [, path] of readFileSync(join(MOD, f), "utf8").matchAll(/(?:from|import\()\s*"\.\/(worker|hub)\//g))
       assert.fail(`${f} imports from ${path}/: the mod takes only shared/ of coord's code`);
 });
+
+test("the mod has one hub: no mod file reads a list of hubs, only hub()", () => {
+  for (const f of modFiles()) {
+    const src = readFileSync(join(MOD, f), "utf8");
+    assert.ok(!/\bhubs\(\)|\.hubs\b|\bhubs:/.test(src), `${f} reads a list of hubs: the mod has one, hub() in store.js`);
+  }
+});

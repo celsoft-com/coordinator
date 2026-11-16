@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, closeOverlay, props, settings as appSettings } from "herdr";
-import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, hub as chosenHub } from "./store.js";
+import { settings, hubOf, load, writeLocal, publish, applyPanels, hub as chosenHub } from "./store.js";
 import { syncer, syncStatus, ownVersion } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
@@ -26,7 +26,7 @@ import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navI
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
-  { id: "hubs", title: "Hub", icon: I("server") },
+  { id: "hub", title: "Hub", icon: I("server") },
   { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
   { id: "skills", title: "Skills", icon: "mods/coordinator/skills.svg" },
   { id: "profiles", title: "Profiles", icon: I("shield") },
@@ -39,7 +39,7 @@ export class SettingsDialog {
     this.signIn = githubStatus().signIn;
     follow(cx, () => this.onState(cx));
     this.handle = cx.focus_handle();
-    this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
+    this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hub";
     this.busy = {}; // by row id: what it's doing
     this.notes = {}; // by row id: { ok, message }
     this.devs = {}; // by hub: its development folder input
@@ -49,7 +49,7 @@ export class SettingsDialog {
     for (const m of machines()) this.dev(m.name ?? null);
     this.skillsView = new SkillsSettings(cx);
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
-    if (this.section === "hubs") this.probe(cx);
+    if (this.section === "hub") this.probe(cx);
     // This app's own mod's version.json, which the code the hub and each machine run is shown against.
     this.mine = null;
     cx.spawn(async (cx) => {
@@ -313,7 +313,7 @@ export class SettingsDialog {
       .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
   }
 
-  hubs(t) {
+  hubSection(t) {
     const hub = chosenHub();
     const choices = machines().filter((m) => m.layout === "ready" || (hub && sameMachine(m.name ?? null, hub.machine))).map((m) => [machineKey(m.name ?? null), machineLabel(m.name ?? null)]);
     const note = progress(t, this.busy.hub, this.notes.hub);
@@ -564,7 +564,7 @@ export class SettingsDialog {
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.
             if (x.id === "skills") this.skillsView.read(cx);
-            if (x.id === "hubs") this.probe(cx);
+            if (x.id === "hub") this.probe(cx);
             this.handle.focus();
             cx.notify();
           });
@@ -579,7 +579,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "skills" ? this.skillsSection(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hub" ? this.hubSection(t) : this.section === "github" ? this.github(t) : this.section === "skills" ? this.skillsSection(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }

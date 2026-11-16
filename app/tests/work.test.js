@@ -31,7 +31,7 @@ function workHub(t, { machines = ["m"] } = {}) {
   makeHub(home);
   setHub(home, { self: "m", machines });
   fakeHubApi(fake);
-  fake.shared["coordinator.settings"] = { hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
+  fake.shared["coordinator.settings"] = { seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);

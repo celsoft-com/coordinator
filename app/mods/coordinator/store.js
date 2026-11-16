@@ -12,22 +12,23 @@ import { parseJson } from "./shared/shared.js";
 import { timed } from "./timing.js";
 
 const KEY = "coordinator.settings";
-const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [], running: [] };
+const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, seen: null, running: [] };
 // What this computer keeps: its lists, Mod sync, the hub it chose (its machine key), the hub API it reaches (url
 // and token, by machine), GitHub.
 const LOCAL = ["spaces", "agents", "sync", "hub", "api", "github"];
+const pick = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => keys.includes(k)));
 
-// { spaces, agents, sync, hub, hubs: [the chosen hub: { machine, development, online, ... }], running: [machines
-// still running a hub that isn't the chosen one] }
+// { spaces, agents, sync, hub, seen: the chosen hub as last seen ({ machine, development, online, ... }) or null,
+// running: [machines still running a hub that isn't the chosen one] }
 export function settings() {
-  const s = shared(KEY) ?? {};
-  return { ...DEFAULTS, ...s, sync: { ...DEFAULTS.sync, ...(s.sync ?? {}) }, hubs: Array.isArray(s.hubs) ? s.hubs.filter((h) => h && typeof h === "object") : [], running: Array.isArray(s.running) ? s.running : [] };
+  const s = pick(shared(KEY) ?? {}, [...LOCAL, "seen", "running"]);
+  return { ...DEFAULTS, ...s, sync: { ...DEFAULTS.sync, ...(s.sync ?? {}) }, seen: s.seen && typeof s.seen === "object" ? s.seen : null, running: Array.isArray(s.running) ? s.running : [] };
 }
 
-export const hubs = () => settings().hubs;
 // The user's one hub, or null before they've chosen one.
-export const hub = () => settings().hubs[0] ?? null;
-export const hubOf = (machine) => hubs().find((h) => sameMachine(h.machine, machine)) ?? null;
+export const hub = () => settings().seen;
+// The hub when it's on this machine, else null.
+export const hubOf = (machine) => (hub() && sameMachine(hub().machine, machine) ? hub() : null);
 
 
 // Show or hide Herdr's own Spaces and Agents lists to match the settings.
@@ -40,7 +41,6 @@ export function applyPanels(s = settings()) {
 
 const folder = () => `${appHome()}/coordinator`;
 const file = () => `${folder()}/settings.json`;
-const pick = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => keys.includes(k)));
 
 export async function writeLocal(next) {
   await fs.mkdir(folder(), { recursive: true });
@@ -51,11 +51,11 @@ export function publish(next) {
   if (JSON.stringify(next) !== JSON.stringify(shared(KEY))) setShared(KEY, next);
 }
 
-// The hubs as the machines say now: a reachable machine is or isn't one; one out of reach keeps its last
+// Every hub the machines say they run now: a reachable machine is or isn't one; one out of reach keeps its last
 // known entry, marked offline. Ordered as Herdr lists machines.
 async function probeHubs() {
   const probed = await probeMachines();
-  const known = settings().hubs;
+  const known = hub();
   const order = machines().map((m) => m.name ?? null);
   const out = [];
   for (const m of order) {
@@ -63,8 +63,7 @@ async function probeHubs() {
     if (p) {
       if (p.hub) out.push({ machine: m, ...p.hub, online: true });
     } else {
-      const k = known.find((h) => sameMachine(h.machine, m));
-      if (k) out.push({ ...k, online: false });
+      if (known && sameMachine(known.machine, m)) out.push({ ...known, online: false });
     }
   }
   return out;
@@ -75,7 +74,7 @@ async function readHubs(chosen) {
   const found = await timed("hub probe, every machine", probeHubs);
   const key = (h) => h.machine ?? "";
   const hub = chosen !== undefined && chosen !== null ? chosen : found.length === 1 ? key(found[0]) : null;
-  return { hubs: found.filter((h) => key(h) === hub), running: found.filter((h) => key(h) !== hub).map((h) => h.machine) };
+  return { seen: found.find((h) => key(h) === hub) ?? null, running: found.filter((h) => key(h) !== hub).map((h) => h.machine) };
 }
 
 export async function load() {
@@ -83,7 +82,7 @@ export async function load() {
   publish({ ...settings(), ...pick(local, LOCAL), ...(await readHubs(local.hub)) });
 }
 
-// Keeps shared state and Herdr's lists in step with this computer's file (hand edits included), the hubs probed
+// Keeps shared state and Herdr's lists in step with this computer's file (hand edits included), the machines probed
 // with it (when the app loads and whenever the file changes; Settings, Hub probes again as it opens); `changed` after
 // each.
 export function followSettings(cx, changed = () => {}) {
