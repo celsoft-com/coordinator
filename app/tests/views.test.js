@@ -15,6 +15,9 @@ const { SlotView } = await import(join(MOD, "slot-view.js"));
 const { IssuesView } = await import(join(MOD, "issues-view.js"));
 const { SettingsDialog } = await import(join(MOD, "settings-dialog.js"));
 const { CheckDialog } = await import(join(MOD, "check-view.js"));
+const { NOTICES } = await import(join(MOD, "notices.js"));
+// The notices Coordinator posted, oldest first, as Herdr's notify was called.
+const notes = () => [...(fake.shared[NOTICES] ?? [])].reverse().map(({ at, ...n }) => n);
 
 const HUB = { machine: "mini", development: "~/Development", online: true };
 const SPACE = { id: "sp1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod", machine: "mini", name: "herdr-mod", status: "working" };
@@ -199,7 +202,7 @@ test("the console is always first in the panel: stopped, a placeholder that star
   // Only the console's own files are made for real; nothing else reaches a machine.
   fake.exec = async (cmd, args, opts) => (args.join(" ").includes("umask 077") ? realExec(cmd, args, opts) : { code: 1, stdout: "", stderr: "not in this test" });
   fake.runs = [];
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
@@ -214,7 +217,7 @@ test("the console is always first in the panel: stopped, a placeholder that star
   // Started: its space opened on this computer with its Claude in it.
   find(tree, "console-start").handlers.on_click(null, cx);
   for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(fake.notes, [], "started without a complaint");
+  assert.deepEqual(notes(), [], "started without a complaint");
   const [name, args] = fake.runs.at(-1);
   assert.deepEqual([name, args.folder, args.machine], ["space.new", folder(), ""], "a real space, in its folder on this computer");
   assert.match(args.argv.join(" "), /claude --tools ""/, "with Claude started in it");
@@ -310,7 +313,7 @@ test("the hub's address moved: a running console whose MCP config names the old 
   fake.hc = async () => ({ code: 0, stdout: "", stderr: "" });
   t.after(() => (fake.hc = null));
   fake.runs = [];
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   // Stopped: nothing restarted.
   await hubSlot();
   const stopped = new Coordinator();
@@ -325,7 +328,7 @@ test("the hub's address moved: a running console whose MCP config names the old 
   view.init({}, cx);
   for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
   await cx.settle();
-  assert.deepEqual(fake.notes, [], "without a complaint");
+  assert.deepEqual(notes(), [], "without a complaint");
   const spaces = fake.runs.filter(([n]) => n.startsWith("space."));
   assert.deepEqual(spaces[0], ["space.close", { id: "sp-c", confirmed: true }]);
   assert.deepEqual([spaces[1][0], spaces[1][1].folder, spaces[1][1].argv.at(-1)], ["space.new", folder(), "--continue"], "started again, its conversation carried on");
@@ -769,7 +772,7 @@ test("the Slot view says when its space has a Claude the hub doesn't count as it
 
 test("the Slot view sends the user's message to its agent, and says when it's kept for the next one", async () => {
   const calls = hubAnswers({ sent: { state: "queued", at: "2026-11-12T00:02:00Z" } });
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const cx = fakeCx();
   const view = new SlotView(null, cx);
   await cx.settle();
@@ -778,7 +781,7 @@ test("the Slot view sends the user's message to its agent, and says when it's ke
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("send") && c.includes("please rebase")));
   assert.equal(view.draft.value(), "");
-  assert.match(fake.notes.at(-1).title, /Kept for coordinator@herdr-mod/);
+  assert.match(notes().at(-1).title, /Kept for coordinator@herdr-mod/);
 });
 
 test("the Slot view shows the plans its own agent made, waiting ones first with Approve; never another slot's", async () => {
@@ -809,7 +812,7 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
     return answer(cmd, args, opts);
   };
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const docs = new SlotView(null, cx);
   await cx.settle();
   find(docs.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
@@ -818,7 +821,7 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   assert.equal(docs.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
   assert.ok(!docCalls.some((c) => c.includes("hub pair")), "no code asked for");
-  assert.deepEqual(fake.notes, []);
+  assert.deepEqual(notes(), []);
 });
 
 test("the Slot view shows its agent's Landing Ask with Land, which asks the hub to land it; none without one", async () => {
@@ -893,7 +896,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
     if (!a.includes("printenv")) ran.push([opts?.on ?? null, a]);
     return answer(cmd, args, opts);
   };
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const cx = fakeCx();
   const view = new SlotView(null, cx);
   await cx.settle();
@@ -916,7 +919,7 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   fake.exec = async (cmd, args, opts) => ((args ?? []).join(" ").includes("hub pair") ? (calls.push((args ?? []).join(" ")), { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10, url: "https://mini.ts.net/docs/" }), stderr: "" }) : answer(cmd, args, opts));
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), pairingAsked: "2026-11-16T01:00:00Z" };
   fake.hubEvents = [];
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
@@ -924,7 +927,7 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   const { followHub } = await import(join(MOD, "hub-state.js"));
   const step = () => followHub(() => view.shown.onState());
   await step();
-  const asked = () => fake.notes.filter((n) => n.title === "Pair a browser");
+  const asked = () => notes().filter((n) => n.title === "Pair a browser");
   assert.deepEqual(asked(), [], "nothing for an ask there when State came");
   hubEvent({ type: "pairing.asked", at: "2026-11-16T02:00:00Z" });
   await step();
@@ -942,7 +945,7 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   fake.command("pair-browser");
   for (let n = 0; n < 100 && !bcx.clipboard; n++) await new Promise((r) => setTimeout(r, 5));
   assert.equal(bcx.clipboard, "ABCD-2345");
-  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "ABCD-2345 is on the clipboard: paste it on the hub's page. It works once, for 10 minutes.", level: "info" });
+  assert.deepEqual(notes().at(-1), { title: "Pair this browser", body: "ABCD-2345 is on the clipboard: paste it on the hub's page. It works once, for 10 minutes.", level: "info" });
   assert.ok(calls.some((c) => c.includes("hub pair")), "the code made by the hub, through its API");
   fake.exec = answer;
   fake.props = {};
@@ -1660,7 +1663,7 @@ test("closing a slot that is its issue's last open slot offers the issue, untick
   assert.ok(p.calls.findIndex((c) => c.includes(" slot close ")) < p.calls.findIndex((c) => c.includes("issue close herdr-mod")), "the slot first, then the issue");
   assert.ok(p.calls.some((c) => c.includes("slot close coordinator@herdr-mod --on mini --shown") && c.includes('"dirty":2')), "closed by the hub, over what it showed");
   assert.ok(!fake.runs.some(([n]) => n === "space.close"), "the mod closes no space itself");
-  assert.equal(fake.notes.at(-1).title, "Closed coordinator@herdr-mod, issue herdr-mod");
+  assert.equal(notes().at(-1).title, "Closed coordinator@herdr-mod, issue herdr-mod");
 });
 
 test("an unticked issue stays open: closing just the slot leaves it", async () => {
@@ -2078,7 +2081,7 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Old plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
@@ -2086,11 +2089,11 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   const { followHub } = await import(join(MOD, "hub-state.js"));
   const step = () => followHub(() => view.shown.onState());
   await step();
-  assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)), "nothing told for what was there when State came");
+  assert.ok(!notes().some((n) => /waits for you/.test(n.title)), "nothing told for what was there when State came");
   fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "issue.saved", slug: "t1", issue: kept([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]), at: "t" }];
   await step();
   await step();
-  assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
+  assert.deepEqual(notes().filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
 });
 
 test("a message newly to the user is told once, never one there when the app started", async () => {
@@ -2098,7 +2101,7 @@ test("a message newly to the user is told once, never one there when the app sta
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [sent("demo@t1", "2026-11-15T01:00:00Z", "old news")], pending: {}, seen: {}, slots: {}, issues: { t1: { title: "One", repos: ["demo"], body: "" } }, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
-  fake.notes = [];
+  delete fake.shared[NOTICES];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
@@ -2106,7 +2109,7 @@ test("a message newly to the user is told once, never one there when the app sta
   const { followHub } = await import(join(MOD, "hub-state.js"));
   const step = () => followHub(() => view.shown.onState());
   await step();
-  const told = () => fake.notes.filter((n) => /^From /.test(n.title)).map((n) => [n.title, n.body]);
+  const told = () => notes().filter((n) => /^From /.test(n.title)).map((n) => [n.title, n.body]);
   assert.deepEqual(told(), [], "nothing told for what was there when State came");
   fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "message.sent", message: sent("demo@t1", "2026-11-15T02:00:00Z", "ready for review"), at: "t" }];
   await step();
@@ -2445,4 +2448,57 @@ test("Settings shows the code the hub runs beside Mod sync's Synced, and each ma
   const text = await open("hub", { ...HUB, machines: ["mini", "box"] });
   assert.ok(text.includes(`Ready. Runs version ${v}, this app's.`), "the hub's own computer, like any other");
   assert.ok(text.includes(`Ready. Runs version ${v - 1}; this app has ${v}, not there yet.`), "a machine still on older code");
+});
+
+test("Coordinator's notices go to the bell, never a popup: the bell is last after the tab bar with their count, and its list shows them newest first, read ones cleared", async (t) => {
+  t.after(() => { fake.props = {}; });
+  const { post } = await import(join(MOD, "notices.js"));
+  fake.notes = [];
+  fake.closed = [];
+  fake.props = { view: "issues-button" };
+  const cx = fakeCx();
+  const buttons = new Coordinator();
+  buttons.init({}, cx);
+  const bar = () => buttons.render(cx);
+  assert.equal(bar().kids.at(-1)._id, "bell", "the bell is rightmost, after Machines");
+  assert.equal(bar().kids.at(-2)._id, "panel-machines");
+  assert.equal(find(bar(), "bell-count"), null, "no count while none wait");
+  post({ title: "coordinator@a landed", level: "success" });
+  post({ title: "From coordinator@b", body: "ready to land", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
+  post({ title: "Couldn't resume coordinator@c", body: "short of memory", level: "error" });
+  assert.deepEqual(fake.notes, [], "no popup");
+  assert.equal(textOf(find(bar(), "bell-count")), "3");
+  assert.equal(find(bar(), "bell-count").color, theme.blocked, "red while an error waits");
+  find(bar(), "bell").handlers.on_click(null, cx);
+  assert.equal(fake.overlays.at(-1).kind, "popup");
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "notices" });
+
+  fake.props = { dialog: "notices", overlay: "ov1" };
+  const list = new Coordinator();
+  list.init({}, cx);
+  const rows = () => find(list.render(cx), "nt-list").kids;
+  assert.deepEqual(rows().map((r) => textOf(r).split(" now")[0].trim()), ["Couldn't resume coordinator@c short of memory", "From coordinator@b ready to land", "coordinator@a landed"], "newest first, each with its age");
+  // Mark read, on the hovered row, clears that one alone.
+  const [error, from] = fake.shared[NOTICES];
+  find(list.render(cx), `nt-${error.at}`).handlers.on_hover(true, cx);
+  find(list.render(cx), `nt-${error.at}-read`).handlers.on_click(null, cx);
+  assert.equal(rows().length, 2);
+  assert.ok(!textOf(list.render(cx)).includes("Couldn't resume"));
+  fake.props = { view: "issues-button" };
+  assert.equal(textOf(find(bar(), "bell-count")), "2");
+  assert.equal(find(bar(), "bell-count").color, theme.accent, "no longer red");
+  // A click does what the notice is for, clears it and closes the list.
+  fake.props = { dialog: "notices", overlay: "ov1" };
+  fake.runs = [];
+  find(list.render(cx), `nt-${from.at}`).handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs, [["layout.select", { stack: "panel-body", child: "slot" }]]);
+  assert.deepEqual(fake.closed, ["ov1"]);
+  assert.deepEqual(fake.shared[NOTICES].map((n) => n.title), ["coordinator@a landed"]);
+  // Mark all read clears them all.
+  find(list.render(cx), "nt-all").handlers.on_click(null, cx);
+  assert.deepEqual(fake.shared[NOTICES], []);
+  assert.ok(textOf(list.render(cx)).includes("No notifications"));
+  assert.equal(find(list.render(cx), "nt-all"), null);
+  fake.props = { view: "issues-button" };
+  assert.equal(find(bar(), "bell-count"), null);
 });

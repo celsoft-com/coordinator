@@ -139,6 +139,26 @@ export const groupLabel = (t, s) => h_flex().px(8).mt(6).h(ROW.slot).flex_none()
 // A button after Herdr's tab bar, as its Files and Changes: highlighted while its view shows.
 export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, title, () => onClick(), { kind: "quiet", icon: path, selected: on });
 
+// The bell after the tab bar, as its buttons: how many notices wait, on it, red while one is an error.
+export const bellButton = (t, id, count, error, onClick) =>
+  button(t, id, count ? badge(t, String(count), "neutral", { id: `${id}-count`, color: error ? "blocked" : "accent" }) : "", () => onClick(), { kind: "quiet", icon: "mods/coordinator/bell.svg", tooltip: "Notifications" });
+
+// A notice in the bell's list, as Herdr's toast draws one: its level's dot, its title, its body under it, and how
+// long ago it came; hovered, Mark read in its place.
+const NOTICE_DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+export function noticeRow(t, id, { level, title, body, age, hovered, onClick, onHover, onRead }) {
+  return surface(h_flex().id(id).px(10).py(8).gap(12).flex_none().items_center(), t, "row", { onClick })
+    .on_hover((on, cx) => onHover(on, cx))
+    .child(dot(t, NOTICE_DOT[level] ?? "accent"))
+    .child(v_flex().flex_1().min_w(0)
+      .child(words(t, title, { size: "body", weight: "bold", truncate: true }))
+      .when(Boolean(body), (el) => el.child(words(t, body, { size: "small", tone: "muted" }))))
+    .child(hovered ? iconButton(t, `${id}-read`, "mods/workspace-chrome/check.svg", "Mark read", (cx) => onRead(cx)) : words(t, age, { size: "tiny", tone: "dim", fixed: true }));
+}
+
+// A list's word when it has nothing to show.
+export const emptyList = (t, s) => div().py(28).flex().justify_center().child(words(t, s, { tone: "dim" }));
+
 // A button on a list row's right end, drawn over the row so the row keeps its size.
 export const rowButton = (t, id, path, title, onClick) => div().absolute().right(1).top(1).child(button(t, id, title, onClick, { kind: "quiet", icon: path, stop: true }));
 // A row's buttons on hover: small icons in its own line, named by their tooltips, no taller than the row and narrow

@@ -42,7 +42,7 @@ export function button(t, id, label, onClick, { size = "panel", kind = "secondar
       }))
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .when(Boolean(path), (el) => el.child(svg(path).size(m.icon).flex_none()))
-    .child(label);
+    .when(label !== "", (el) => el.child(label));
 }
 
 // A quiet link in text: a header's action, a choice beside a list.

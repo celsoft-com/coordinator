@@ -1,10 +1,53 @@
+// What Coordinator tells the user, kept as this computer's notices in Herdr's shared notes (never a popup), drawn by
+// the bell after the tab bar and its list (notices-dialog.js). This module alone writes them; marking one read
+// clears it.
+
+import { shared, setShared, run } from "herdr";
+
+export const NOTICES = "coordinator.notices";
+const MAX = 100;
+
+// The notices, newest first: { at (when, also its id), title, body?, level, action? }.
+export const notices = () => shared(NOTICES) ?? [];
+
+// Tells the user something, as a popup took it: { title, body?, level?, action? }. The oldest past MAX are dropped.
+export function post({ title, body, level = "info", action }) {
+  const list = notices();
+  const at = Math.max(Date.now(), (list[0]?.at ?? 0) + 1);
+  setShared(NOTICES, [{ at, title, ...(body ? { body } : {}), level, ...(action ? { action } : {}) }, ...list].slice(0, MAX));
+}
+
+export function markRead(at) {
+  const list = notices();
+  if (list.some((n) => n.at === at)) setShared(NOTICES, list.filter((n) => n.at !== at));
+}
+
+export function markAllRead() {
+  if (notices().length) setShared(NOTICES, []);
+}
+
+// A notice clicked: its action run, as its popup's click did, and it marked read.
+export function follow(n) {
+  if (n.action?.name) run(n.action.name, n.action.args ?? {});
+  markRead(n.at);
+}
+
+// How long ago a notice came, as a list shows it: now, 5m, 2h, 3d.
+export function age(at, now = Date.now()) {
+  const m = Math.floor((now - at) / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}h`;
+  return `${Math.floor(m / (60 * 24))}d`;
+}
+
 // What to tell the user when slots' stages move on: a PR opened, work landed. Only changes count, never what a
 // stage was when the panel first saw it.
 
 const SAID = { pr: (slot) => [`${slot}: PR open`, "info"], landed: (slot) => [`${slot} landed`, "success"] };
 
-// From the stages last seen ({ address: stage }) and now ([{ address, slot, stage, pane }]): the notifications
-// to post, and the stages to remember.
+// From the stages last seen ({ address: stage }) and now ([{ address, slot, stage, pane }]): the notices to post,
+// and the stages to remember.
 export function stageNotices(seen, now) {
   const next = {};
   const notes = [];

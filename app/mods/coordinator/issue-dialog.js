@@ -6,7 +6,7 @@ import { hubState, follow } from "./hub-state.js";
 import { issueOf } from "./shared/derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
+import { closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared/shared.js";
@@ -17,6 +17,7 @@ import { openClose } from "./close-dialog.js";
 import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
+import { post } from "./notices.js";
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -157,7 +158,7 @@ export class IssueDialog {
     await this.write();
     const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = await startIssue(this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn() });
-    notify({ title: `${this.slug} started`, body: said, level: "info" });
+    post({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
 

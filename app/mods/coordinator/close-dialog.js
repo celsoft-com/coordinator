@@ -5,7 +5,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, notify } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf } from "./shared/derive.js";
 import { machineLabel } from "./machine.js";
@@ -13,6 +13,7 @@ import { slotState, placeOf } from "./slots.js";
 import { closeChoices, closeTicked } from "./close.js";
 import { words, button } from "./ui-controls.js";
 import { tilde, dialogFrame, dialogHeader, intro, checkRow, note } from "./ui.js";
+import { post } from "./notices.js";
 
 // Opens the Close Prompt for a slot's space ({ space }: its id) or an issue ({ slug }).
 export const openClose = (from) => openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 440, props: { dialog: "close", ...from } });
@@ -81,7 +82,7 @@ export class CloseDialog {
     cx.spawn(async (cx) => {
       try {
         const closed = await closeTicked(choices, keys, this.states);
-        notify({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "Each slot's branch stays." : "", level: "info" });
+        post({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "Each slot's branch stays." : "", level: "info" });
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);

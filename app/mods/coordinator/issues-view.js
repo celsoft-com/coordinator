@@ -6,7 +6,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
+import { openOverlay, shared, spaces, agents, run } from "herdr";
 import { SHOW } from "./layout.js";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
@@ -20,6 +20,7 @@ import { openClose } from "./close-dialog.js";
 import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
 import { PRIORITIES } from "./shared/shared.js";
 import { panelFrame, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
+import { post } from "./notices.js";
 
 
 
@@ -256,17 +257,17 @@ export class IssuesView {
         button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
           const after = await answerFollower(i.slug, r.repo, true);
           const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
-          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
+          post({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
         }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
-          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
+          (cx) => this.act(cx, "start", async () => post({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
         .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), on, (v, cx) => { this.on = v; cx.notify(); })))
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(hub?.development ?? "~/Development", i, a);
-          notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
+          post({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
         }))))))
       .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))

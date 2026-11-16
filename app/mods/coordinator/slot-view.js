@@ -4,7 +4,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { focused, spaces, agents, terminals, notify } from "herdr";
+import { focused, spaces, agents, terminals } from "herdr";
 import { LABEL, sender, ordinal } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
@@ -18,6 +18,7 @@ import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js"
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
+import { post } from "./notices.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -156,7 +157,7 @@ export class SlotView {
     cx.spawn(async (cx) => {
       try {
         await adopt(c.space, c.slot, a);
-        notify({ title: `${c.name} ${done}`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
+        post({ title: `${c.name} ${done}`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
@@ -177,7 +178,7 @@ export class SlotView {
         const m = await sendToSlot(c.name, message);
         this.draft.set_value("");
         if (m.state === "queued")
-          notify(m.wake?.how
+          post(m.wake?.how
             ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message; you're told if it fails to start.`, level: "info" }
             : { title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
 
@@ -244,7 +245,7 @@ export class SlotView {
       cx.notify();
       cx.spawn(async (cx) => {
         const r = await updatePr(c.name).catch((e) => this.fail(e));
-        if (r?.conflict) notify({ title: `${c.name}'s PR conflicts with ${l.base}`, body: "Its agent is asked to rebase it; it will need review again.", level: "warning" });
+        if (r?.conflict) post({ title: `${c.name}'s PR conflicts with ${l.base}`, body: "Its agent is asked to rebase it; it will need review again.", level: "warning" });
         this.updating = false;
         cx.notify();
       });
@@ -283,7 +284,7 @@ export class SlotView {
         .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
         .when(Boolean(placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
-          openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
+          openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
         .child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id }))))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.

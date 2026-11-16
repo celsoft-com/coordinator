@@ -4,7 +4,9 @@
 import { layout as current, run, shared, setShared, openOverlay } from "herdr";
 import { h_flex } from "gpui-base";
 import { surface } from "./ui-controls.js";
-import { tabBarButton } from "./ui.js";
+import { tabBarButton, bellButton } from "./ui.js";
+import { notices } from "./notices.js";
+import { openNotices } from "./notices-dialog.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
 export const SHOW = "coordinator.issue";
@@ -27,7 +29,7 @@ export const panelShown = (id) => {
   const panel = findNode(current(), "panel");
   return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
 };
-const BUTTONS_PX = 350;
+const BUTTONS_PX = 410;
 const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_PX }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
 
 // The shown coordinator layout given what a saved copy may lack: each view's block in the side panel, and
@@ -108,7 +110,8 @@ export function showSlot() {
 // Coordinator's Settings, at one section when given.
 export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
-// Slot and Issues, after Herdr's tab bar, opened and closed like its Files and Changes.
+// Slot, Issues, Repos and Machines, after Herdr's tab bar, opened and closed like its Files and Changes, then the
+// bell, rightmost, which opens Coordinator's notices.
 export class PanelButtons {
   // The buttons are in every coordinator layout, so they put back what it lacks, even the sidebar panel.
   constructor() {
@@ -117,6 +120,7 @@ export class PanelButtons {
 
   render(t) {
     return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
-      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => (p.id === "issues" ? showIssues() : showPanel(p.id)))));
+      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => (p.id === "issues" ? showIssues() : showPanel(p.id)))))
+      .child(bellButton(t, "bell", notices().length, notices().some((n) => n.level === "error"), () => openNotices()));
   }
 }

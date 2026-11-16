@@ -7,7 +7,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, terminals, run, notify, focused } from "herdr";
+import { agents, spaces, terminals, run, focused } from "herdr";
 import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
@@ -22,7 +22,7 @@ import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
-import { stageNotices } from "./notices.js";
+import { stageNotices, post } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn, openStart } from "./start-dialog.js";
 import { openConsole, shutDownConsole, consoleSpace, tellConsole as tellTheConsole } from "./console.js";
@@ -41,7 +41,7 @@ const memoryTip = (th) => {
   const where = short.length ? short.map(([name, m]) => `${name || "the hub"} (${m.level === "hard" ? "nearly out" : "short"})`).join(", ") : "a machine";
   return th?.level === "hard" ? `Memory is nearly out on ${where}: working agents there are asked to stop at a safe point; new starts there are held.` : `Memory is short on ${where}: new starts there are held, and idle agents closed, until it's clear.`;
 };
-const act = (title, work) => work().catch((e) => notify({ title, body: String(e?.message ?? e), level: "error" }));
+const act = (title, work) => work().catch((e) => post({ title, body: String(e?.message ?? e), level: "error" }));
 
 export class PanelView {
   constructor(_view, cx) {
@@ -57,7 +57,7 @@ export class PanelView {
 
   // The console told what changed for it (console.js), as the mod loads and as State changes.
   tellConsole() {
-    tellTheConsole(hubState()).catch((e) => notify({ title: "Couldn't tell the console", body: String(e?.message ?? e), level: "error" }));
+    tellTheConsole(hubState()).catch((e) => post({ title: "Couldn't tell the console", body: String(e?.message ?? e), level: "error" }));
   }
 
   // The hub as Settings has it: newly chosen or newly reached, kept working.
@@ -85,22 +85,22 @@ export class PanelView {
   onState() {
     if (hub() && hubState()) {
       const asked = hubState().pairingAsked ?? null;
-      if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) notify(PAIRING_ASKED);
+      if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
       this.askedSeen = asked;
       const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)
-          if (!this.plansSeen.has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
+          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
       this.plansSeen = new Set(waiting.map(([k]) => k));
     }
     const { next, notes } = stageNotices(this.stages, this.agentStages());
     this.stages = next;
-    for (const n of notes) notify(n);
+    for (const n of notes) post(n);
     if (hub() && hubState()) {
       const { inbox } = this.mail;
       if (this.mailSeen !== undefined)
         for (const n of newForUser(this.mailSeen, inbox))
-          notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
+          post({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
       this.mailSeen = lastSeenTimes(inbox);
     }
     this.tellConsole();

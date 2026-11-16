@@ -3,7 +3,7 @@
 // slot, from the panel); and deleting a worktree with no space. Each says what it will do before the button.
 
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme, notify, spaces, agents, settings as appSettings } from "herdr";
+import { closeOverlay, openOverlay, props, theme, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { trackError } from "./shared/shared.js";
 import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
@@ -14,6 +14,7 @@ import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
 import { words, button, field, box, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning } from "./ui.js";
+import { post } from "./notices.js";
 
 const short = (repo) => repo.split("/").pop();
 const open = (props, height) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height, props: { dialog: "start", ...props } });
@@ -78,7 +79,7 @@ export class StartDialog {
     cx.spawn(async (cx) => {
       try {
         const said = await work();
-        if (said) notify({ title: said, level: "info" });
+        if (said) post({ title: said, level: "info" });
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
