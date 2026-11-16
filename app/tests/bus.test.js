@@ -41,16 +41,19 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
     const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
     const mine = await bus({ type: "open", body: { slug: "hub-one-loop", title: "One hub in the mod", body: "panel-view still loops over hubs." } });
     const theirs = await bus({ type: "open", body: { slug: "fix-login", title: "Fix login", repos: "api, web", type: "bug", priority: 1 } });
+    const listed = await bus({ type: "open", body: { slug: "listed", title: "Listed", repos: ["api", "web"] } });
     const seven = await bus({ type: "open", body: { slug: "too-urgent", title: "Seven", priority: 7 } });
     const again = await bus({ type: "open", body: { slug: "hub-one-loop", title: "Again" } });
     const bad = await bus({ type: "open", body: { slug: "Not A Branch", title: "x" } });
-    s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, seven, again, bad }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, listed, seven, again, bad }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.mine.code, 0, r.mine.stderr);
   const mine = JSON.parse(r.mine.stdout);
   assert.deepEqual([mine.track ?? mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
   assert.equal(mine.priority, 3, "opened without a priority, it's Medium");
   const theirs = JSON.parse(r.theirs.stdout);
   assert.deepEqual([theirs.repos, theirs.type, theirs.priority], [["api", "web"], "bug", 1]);
+  assert.equal(r.listed.code, 0, r.listed.stderr);
+  assert.deepEqual(JSON.parse(r.listed.stdout).repos, ["api", "web"], "repos as a list, as an issue's answer gives them");
   assert.match(r.seven.stderr, /A priority is 1 Urgent, 2 High, 3 Medium, 4 Low\./);
   assert.match(r.again.stderr, /There's an issue hub-one-loop already/);
   assert.notEqual(r.bad.code, 0);
@@ -300,6 +303,40 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.match(r.start.body.result.content[0].text, /Say which machine to start it on: box or far\./, "two machines run agents: no machine is picked for the user, not even the last pick");
   assert.equal(r.agent.status, 401, "an agent's token isn't the user's");
   assert.equal(r.get, 405);
+});
+
+test("the console's newer types run through /mcp, and its repos are text or a list", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  for (const r of ["org/demo", "org/api"]) execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", r], { env: env(home) });
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
+    const mcp = (msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + made.token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then((r) => r.json());
+    const call = async (type, body) => { const x = (await mcp({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send", arguments: { type, body } } })).result; return { isError: x.isError, text: x.content[0].text }; };
+    const out = {};
+    out.list = (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" })).result.tools[0];
+    out.catalog = await call("catalog", { type: "close_slot" });
+    out.closeSlot = await call("close_slot", { slot: "demo@nowhere" });
+    out.moveSlot = await call("move_slot", { slot: "demo@nowhere", to: "box" });
+    out.text = await call("open", { slug: "as-text", title: "As text", repos: "demo" });
+    out.list1 = await call("open", { slug: "as-list", title: "As a list", repos: ["demo"] });
+    out.edit = await call("edit", { slug: "as-list", repos: ["demo", "api"] });
+    out.bad = await call("open", { slug: "bad-list", title: "Bad", repos: [1] });
+    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.list.inputSchema.properties.type.enum, undefined);
+  for (const x of ["catalog", "close_slot", "move_slot", "approve_land", "update_pr", "pair"]) assert.match(r.list.description, new RegExp(`^- ${x}\\(`, "m"), x);
+  assert.equal(r.catalog.isError, false, r.catalog.text);
+  assert.match(r.catalog.text, /^- close_slot: Closes a slot/, "catalog gives the console's own type in full");
+  for (const k of ["closeSlot", "moveSlot"]) assert.doesNotMatch(r[k].text, /There's no type|needs |takes /, `${k} reaches its command: ${r[k].text}`);
+  assert.equal(r.text.isError, false, r.text.text);
+  assert.deepEqual(JSON.parse(r.text.text).repos, ["demo"]);
+  assert.equal(r.list1.isError, false, r.list1.text);
+  assert.deepEqual(JSON.parse(r.list1.text).repos, ["demo"], "a list opens the same issue as text");
+  assert.equal(r.edit.isError, false, r.edit.text);
+  assert.deepEqual(JSON.parse(r.edit.text).repos, ["demo", "api"]);
+  assert.equal(r.bad.isError, true);
+  assert.match(r.bad.text, /repos is text or a list of text/);
 });
 
 test("the console gets a code that pairs the user's browser, and the page to type it on; an agent has no such type", async (t) => {

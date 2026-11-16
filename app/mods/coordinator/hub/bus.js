@@ -12,6 +12,8 @@ import { compactTool } from "../worker/port.js";
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const bool = (description) => ({ type: "boolean", description });
+// Comma-separated values, taken as text or as a list of text; a list is joined with commas before its command runs.
+const list = (description) => ({ type: ["string", "array"], items: { type: "string" }, description });
 
 // Each type: when to use it, its body (JSON schema), and the coord command it runs for the slot (`me`: repo@track,
 // `track`: its track). A file the command needs is written here first (`file`).
@@ -45,7 +47,7 @@ export const TYPES = {
   },
   open: {
     about: "Opens a new issue on the hub, for work you found that isn't yours to do now; the user starts it from Coordinator's Issues. Its slug names its track (a branch name, such as fix-login); its repos default to yours.",
-    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional; default: 3)") },
+    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: list("its repos, comma-separated or a list (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional; default: 3)") },
     required: ["slug", "title"],
     args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--priority", String(b.priority ?? 3), "--json"],
   },
@@ -132,7 +134,7 @@ export const TYPES = {
   },
   edit: {
     about: "Changes an issue (default: your track's): its title, what it's about, its repos, its type or its priority; what you leave out stays.",
-    body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional)"), type: str("bug, feature, task or chore (optional)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional)") },
+    body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: list("its repos, comma-separated or a list (optional)"), type: str("bug, feature, task or chore (optional)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional)") },
     args: (b, _me, track) => ["issue", "edit", b.slug ?? track, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), ...(b.priority !== undefined ? ["--priority", String(b.priority)] : []), "--json"],
   },
   close: {
@@ -294,7 +296,7 @@ export const USER_TYPES = {
   draft: TYPES.draft,
   start: {
     about: "Starts an issue's slots: an agent in each of its repos (or those given) with none running, on the machine given (needed when more than one machine runs agents: ask the user which; the repo Mod sync syncs from defaults to Mod sync's machine, and the answer warns when it's started elsewhere), each opening with the task; a slot whose agent already runs gets the task as a message.",
-    body: { slug: str("the issue"), repos: str("its repos to start, comma-separated (optional; default: all)"), machine: str("the machine (needed when more than one runs agents, but for Mod sync's repo: ask the user which)"), task: str("the first task (optional)") },
+    body: { slug: str("the issue"), repos: list("its repos to start, comma-separated or a list (optional; default: all)"), machine: str("the machine (needed when more than one runs agents, but for Mod sync's repo: ask the user which)"), task: str("the first task (optional)") },
     required: ["slug"],
     input: (b) => b.task,
     args: (b) => ["issue", "start", b.slug, ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],
@@ -460,11 +462,15 @@ function wrong(type, body, types = TYPES) {
     const s = t.body[k];
     if (!s) return `${type} takes ${Object.keys(t.body).join(", ") || "nothing"}; not ${k}.`;
     if (s.type === "string" && typeof v !== "string") return `${k} is text.`;
+    if (Array.isArray(s.type) && typeof v !== "string" && !(Array.isArray(v) && v.every((x) => typeof x === "string"))) return `${k} is text or a list of text.`;
     if (s.type === "integer" && !Number.isInteger(v)) return `${k} is a whole number.`;
     if (s.type === "boolean" && typeof v !== "boolean") return `${k} is true or false.`;
   }
   return null;
 }
+
+// The body as its command takes it: each list field's list joined with commas.
+const joined = (t, body = {}) => Object.fromEntries(Object.entries(body).map(([k, v]) => [k, Array.isArray(t.body[k]?.type) && Array.isArray(v) ? v.join(",") : v]));
 
 // One request from `slot`'s agent: run as that slot by `run(args, env)` (a coord command), answered as
 // { code, stdout, stderr }.
@@ -472,6 +478,7 @@ export async function handle(slot, type, body, run) {
   const bad = wrong(type, body);
   if (bad) return { code: 2, stdout: "", stderr: bad };
   const t = TYPES[type];
+  body = joined(t, body);
   const { track } = parseSlot(slot);
   let dir = null;
   let file = null;
@@ -494,5 +501,6 @@ export async function handleUser(type, body, run) {
   const bad = wrong(type, body, USER_TYPES);
   if (bad) return { code: 2, stdout: "", stderr: bad };
   const t = USER_TYPES[type];
-  return run(t.args(body ?? {}, null, undefined, null), {}, t.input?.(body ?? {}));
+  body = joined(t, body);
+  return run(t.args(body, null, undefined, null), {}, t.input?.(body));
 }
