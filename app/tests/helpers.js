@@ -237,8 +237,12 @@ export function fakeHubApi(fake) {
     const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
     if (!m) return real(url, init);
     const { args, input } = JSON.parse(init.body);
-    // Run as the hub runs its commands (hub-run.js, any command), on that machine, unless the test answers.
-    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub/hub-run.js"), ...args], { on: m[1] === "local" ? null : m[1], input });
+    // Run as the hub runs its commands (hub-run.js, any command), on that machine, unless the test answers; with the
+    // stand-ins first on PATH (its tailscale), as every command a test runs there. A machine the test gives no home
+    // has its stand-ins in a scratch folder of their own.
+    const on = m[1] === "local" ? null : m[1];
+    const home = fake.homes[on ?? ""] ?? (fake.standInHome ??= scratch());
+    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub/hub-run.js"), ...args], { on, input, env: env(home) });
     return { ok: true, status: 200, json: async () => r };
   };
 }

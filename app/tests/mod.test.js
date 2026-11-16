@@ -175,7 +175,7 @@ test("opening a document opens it live on the hub, newest or a version, asking f
   assert.ok(!existsSync(pairing), "nor does Pair a browser");
   execFileSync("node", ["--input-type=module", "-e", `const a = await import(${JSON.stringify(MOD)} + "/hub/api.js"); a.newToken();`], { env: env(home) });
   const code = await hubIssues.pairingCode();
-  assert.match(code.url, /^https:\/\/[^/]+\/docs\/$/, "with the hub's page to type it on");
+  assert.match(code.url, /^https:\/\/localhost:\d+\/docs\/$/, "with the hub's page to type it on, named by the stand-in Tailscale");
   assert.equal(url, "http://m.hub.test/docs/fix-login/plan/", "live on the hub, never copied");
   assert.ok(old.endsWith("/docs/fix-login/plan/v1/"));
   assert.deepEqual(opened, [url, old, url.replace("fix-login/plan/", "")], "Pair a browser opens the hub's page");

@@ -46,13 +46,14 @@ chmodSync(join(STAND_IN, "hc"), 0o755);
 const NO_HOME = mkdtempSync(join(tmpdir(), "coord-test-home-"));
 process.on("exit", () => [STAND_IN, NO_HOME].forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-export function realExec(cmd, args = [], { on = null, timeout = 30000, input } = {}) {
+// `env` (helpers.js env(home)) is what the command runs with, as a test's own commands there do.
+export function realExec(cmd, args = [], { on = null, timeout = 30000, input, env = process.env } = {}) {
   const home = fake.homes[on ?? ""] ?? NO_HOME;
   const first = fake.bin ? `${fake.bin}:${STAND_IN}` : STAND_IN;
   // machine.js runs commands as `sh -c '…PATH="$1:$PATH"…' sh <the user's PATH> …`: the stand-in goes first there too.
   const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${first}:${args[3] ?? ""}`, ...args.slice(4)] : args;
   try {
-    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], env: { ...process.env, PATH: `${first}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
+    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], env: { ...env, PATH: `${first}:${env.PATH}`, ...(home ? { HOME: home } : {}) } });
     return { code: 0, stdout, stderr: "" };
   } catch (e) {
     return { code: e.status ?? -1, stdout: e.stdout ?? "", stderr: e.stderr ?? String(e.message) };

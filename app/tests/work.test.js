@@ -893,7 +893,10 @@ const onHub = (home, code, more) => node(home, `
   const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(listed()).terminals), hc, deliver });
   const keep = () => agentKeeper(hubLog(), (done) => done(listed()), () => mail.release()).read();
   const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
-  const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((d) => setTimeout(d, 50)); };
+  const until = async (ok) => {
+    for (let i = 0; i < 600; i++) if (ok()) return; else await new Promise((d) => setTimeout(d, 50));
+    throw new Error("Waited 30 seconds for " + ok);
+  };
   const sent = (to) => hubLog().state().messages.filter((m) => m.to === to).map((m) => [m.message.replace(/ on .*$/, ""), m.state]);
   ${code}`, more);
 
