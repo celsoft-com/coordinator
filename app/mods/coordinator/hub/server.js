@@ -23,7 +23,7 @@ import { Throttles, stats } from "../worker/throttle.js";
 import { HUB } from "../worker/issues.js";
 import { hc, HC } from "../worker/hc.js";
 import { Refusal } from "../worker/refusal.js";
-import { live, liveVersion, versionOf } from "../worker/install-code.js";
+import { live, liveVersion, versionOf, versionFile, ROOT } from "../worker/install-code.js";
 import { startSignIn } from "../worker/accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
@@ -55,7 +55,7 @@ export const machineStats = (machines, readings, unread = {}) => Object.fromEntr
     swap: percent(swap, total),
     ...(r.disk ? { disk: { total: r.disk.total, free: percent(r.disk.free, r.disk.total) } } : {}),
     ...(r.load ? { load: { now: Math.round(r.load.now * 10) / 10, cores: r.load.cores } } : {}),
-  } }];
+  }, ...(r.code ? { code: r.code } : {}) }];
 }));
 
 // Each machine's reading into State for the Machines panel, only when what it shows changed.
@@ -68,6 +68,11 @@ export function recordStats(log, machines, readings, unread) {
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
 // The Version this process runs (install-code.js): a server whose isn't current any more restarts on the current one.
 export const codeVersion = () => versionOf();
+
+// The code this server runs (its version.json) in State for the user to see, only when State has it otherwise.
+export function recordCode(log, code = versionFile(ROOT)) {
+  if (code && JSON.stringify(log.state().server?.code) !== JSON.stringify(code)) log.append({ type: "server.code", code });
+}
 
 
 // This machine's own terminals only: herdr-core also lists those of the machines it reaches (machine/t7), and a
@@ -274,7 +279,7 @@ export function serve(path) {
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
           const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
-          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
+          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
           delete unread[m];
         } catch (e) {
           delete readings[m];
@@ -394,6 +399,7 @@ export function serve(path) {
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
+  recordCode(hubLog);
   // A GitHub sign-in a server before this one was running ended with it.
   const signIn = hubLog.state().signIn;
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });

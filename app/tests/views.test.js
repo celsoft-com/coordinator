@@ -2211,3 +2211,48 @@ test("Issues: the list is by repo, an issue on several repos under each with the
   showIssues({ machine: "mini", slug: "speed-up" });
   assert.ok(textOf(view.render(theme)).includes("Slots") && view.open?.slug === "speed-up", "the issue at once");
 });
+
+test("Settings shows the code the hub runs beside Mod sync's Synced, and each machine's in Hub, Machines, against this app's mod", async (t) => {
+  const { STATUS } = await import(join(MOD, "sync.js"));
+  const kept = { settings: fake.shared["coordinator.settings"], status: fake.shared[STATUS], appHome: fake.appHome, machines: fake.machines };
+  t.after(() => {
+    Object.assign(fake, { appHome: kept.appHome, machines: kept.machines });
+    fake.shared["coordinator.settings"] = kept.settings;
+    fake.shared[STATUS] = kept.status;
+    delete fake.shared["coordinator.machines"];
+  });
+  // This app's mod, as the app holds it.
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  const mine = JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8"));
+  const v = mine.version;
+  const older = { version: v - 1, hashes: { ...mine.hashes, shared: "old" } };
+  const reading = { memory: { total: 16, available: 4 }, swap: 0 };
+  const open = async (section, hubs = [HUB]) => {
+    fake.shared["coordinator.settings"] = { ...kept.settings, hubs, sync: { machine: "mini", folder: "~/app/mods" } };
+    fake.shared[STATUS] = { from: "mini:~/app/mods", at: null, error: null, mods: { coordinator: null } };
+    fake.props = { dialog: "settings" };
+    const cx = fakeCx();
+    const dialog = new SettingsDialog(null, cx);
+    dialog.section = section;
+    await cx.settle();
+    return textOf(dialog.render(theme));
+  };
+
+  await hubWith({ server: { code: mine } });
+  assert.ok((await open("sync")).includes(`Runs version ${v}, this app's.`), "the hub on this app's code");
+  await hubWith({ server: { code: older } });
+  assert.ok((await open("sync")).includes(`Runs version ${v - 1}; this app has ${v}, not there yet.`), "the hub behind it");
+  await hubWith({ server: { code: { ...mine, hashes: { ...mine.hashes, shared: "other" } } } });
+  assert.ok((await open("sync")).includes(`Runs version ${v}; this app has ${v}.`), "the same number from other code isn't this app's");
+  await hubWith({});
+  assert.ok((await open("sync")).includes("Not known yet."), "a hub that hasn't said");
+  assert.ok((await open("sync", [{ ...HUB, online: false }])).includes("Out of reach now."), "a hub out of reach: what State last had is stale");
+
+  fake.machines = [...kept.machines.filter((m) => m.name !== "box"), { name: "box", layout: "ready" }];
+  fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] } } };
+  await hubWith({ stats: { mini: { reading, code: mine }, box: { reading, code: older } } });
+  const text = await open("hubs", [{ ...HUB, machines: ["mini", "box"] }]);
+  assert.ok(text.includes(`Ready. Runs version ${v}, this app's.`), "the hub's own computer, like any other");
+  assert.ok(text.includes(`Ready. Runs version ${v - 1}; this app has ${v}, not there yet.`), "a machine still on older code");
+});

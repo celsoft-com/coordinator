@@ -88,6 +88,5 @@ export class Syncer {
 // One for the whole mod, so the panel's loop and Settings' Sync now never sync at once.
 export const syncer = new Syncer();
 
-// This app's own coordinator mod's version.json, read once per load (a new version reloads the mod).
-let own = null;
-export const ownVersion = () => (own ??= readTextFile(`${appHome()}/mods/coordinator/shared/version.json`).then((t) => JSON.parse(t)).catch(() => null));
+// This app's own coordinator mod's version.json, or null.
+export const ownVersion = () => readTextFile(`${appHome()}/mods/coordinator/shared/version.json`).then((t) => JSON.parse(t)).catch(() => null);

@@ -173,3 +173,25 @@ test("a hub on the last layout (flat files, a flat Version current) moves to the
   assert.deepEqual(readdirSync(flat).filter((n) => !n.startsWith(".")).sort(), ["bin", "current", "versions"]);
   assert.match(runs(home), /^ssh-ed25519 /);
 });
+
+test("the hub's server puts the code it runs in State as it starts, only when State has it otherwise", async (t) => {
+  const { hubHome, node } = await import("./helpers.js");
+  const home = hubHome(t);
+  const r = node(home, `const { recordCode } = await import(mod + "/hub/server.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const log = hubLog();
+    const seqs = [];
+    recordCode(log);
+    seqs.push(log.state().seq);
+    recordCode(log);
+    seqs.push(log.state().seq);
+    recordCode(log, { version: 99, hashes: { shared: "x" } });
+    seqs.push(log.state().seq);
+    const after = log.state().server.code;
+    recordCode(log);
+    console.log(JSON.stringify({ seqs, after, code: log.state().server.code }));`);
+  assert.equal(r.seqs[1], r.seqs[0], "started again on the same code: nothing appended");
+  assert.equal(r.seqs[2], r.seqs[1] + 1, "started on other code: one Event");
+  assert.deepEqual(r.after, { version: 99, hashes: { shared: "x" } });
+  assert.deepEqual(r.code, JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8")), "the code it runs: its version.json");
+});

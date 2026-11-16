@@ -110,7 +110,9 @@ export const DATA = [
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",
   "throttle.machines.*.ready.[].**",
   "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
-  "stats.*.reading.**", "stats.*.error",
+  "stats.*.reading.**", "stats.*.error", "stats.*.code.**",
+  // The code the hub's server runs: its version.json.
+  "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status",
   "fingerprint.**", "consoleNotice.**",

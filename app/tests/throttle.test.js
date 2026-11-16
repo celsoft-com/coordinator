@@ -143,6 +143,8 @@ test("coord stats on a machine gives its memory, and for the Machines panel its 
   assert.ok(r.sample.total > 0 && r.sample.available >= 0, "memory");
   assert.ok(r.disk.total > 0 && r.disk.free >= 0 && r.disk.free <= r.disk.total, "the disk holding its home");
   assert.ok(r.load.cores > 0 && r.load.now >= 0, "the last minute's load, and its cores");
+  const { readFileSync } = await import("node:fs");
+  assert.deepEqual(r.code, JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8")), "the code coord runs there: its version.json");
 });
 
 test("the Machines panel's readings come from the hub, as its throttle last read each machine: memory, swap, disk and load, or why not", async (t) => {
@@ -166,15 +168,18 @@ test("the hub keeps each machine's reading in State, rounded as the Machines pan
   const r = node(home, `const { recordStats } = await import(mod + "/hub/server.js");
     const { hubLog } = await import(mod + "/worker/hub-log.js");
     const log = hubLog();
-    const read = (available, now) => ({ box: { sample: { total: 16 * ${GB}, available, swap: 0 }, disk: { free: 41 * ${GB}, total: 228 * ${GB} }, load: { now, cores: 8 } } });
+    const read = (available, now, version) => ({ box: { sample: { total: 16 * ${GB}, available, swap: 0 }, disk: { free: 41 * ${GB}, total: 228 * ${GB} }, load: { now, cores: 8 }, code: { version, hashes: { shared: "s" + version } } } });
     const seqs = [];
-    for (const [available, now] of [[1.9 * ${GB}, 6.41], [1.9 * ${GB} + 1000, 6.44], [3.2 * ${GB}, 6.44]]) {
-      recordStats(log, ["box", "far"], read(available, now), { far: "out of reach" });
+    for (const [available, now, version] of [[1.9 * ${GB}, 6.41, 33], [1.9 * ${GB} + 1000, 6.44, 33], [3.2 * ${GB}, 6.44, 33], [3.2 * ${GB}, 6.44, 34], [3.2 * ${GB}, 6.44, 34]]) {
+      recordStats(log, ["box", "far"], read(available, now, version), { far: "out of reach" });
       seqs.push(log.state().seq);
     }
     console.log(JSON.stringify({ seqs, stats: log.state().stats }));`);
   assert.equal(r.seqs[1], r.seqs[0], "a change too small to show: nothing appended");
   assert.equal(r.seqs[2], r.seqs[1] + 1, "a change that shows: one Event, for that machine");
+  assert.equal(r.seqs[3], r.seqs[2] + 1, "new code there: one Event");
+  assert.equal(r.seqs[4], r.seqs[3], "the same code read again: nothing appended");
+  assert.deepEqual(r.stats.box.code, { version: 34, hashes: { shared: "s34" } });
   assert.equal(r.stats.box.reading.load.now, 6.4);
   assert.equal(r.stats.box.reading.memory.available, (20 * 16 * GB) / 100);
   assert.deepEqual(r.stats.far, { error: "out of reach" });

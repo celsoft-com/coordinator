@@ -50,7 +50,7 @@ export class SettingsDialog {
     this.skillsView = new SkillsSettings(cx);
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
     if (this.section === "hubs") this.probe(cx);
-    // This app's own mod's version, which each place's code is shown against.
+    // This app's own mod's version.json, which the code the hub and each machine run is shown against.
     this.mine = null;
     cx.spawn(async (cx) => {
       this.mine = await ownVersion();
@@ -59,12 +59,6 @@ export class SettingsDialog {
     this.handle.focus();
   }
 
-  // How the code a place runs reads against this app's mod: the hub's server (`server.code`) or a machine's coord (its
-  // stats' `code`). Sample until the hub reports them.
-  codeOf(code) {
-    if (code) return codeLine(code, this.mine);
-    return this.mine ? `${codeLine({ version: this.mine.version - 1, hashes: {} }, this.mine)} (Sample)` : null;
-  }
   // As Settings, Hub is shown with no hub reached (none chosen, or out of reach), the machines probed for one again;
   // a hub reached now kept working.
   probe(cx) {
@@ -293,7 +287,7 @@ export class SettingsDialog {
     const self = (m) => sameMachine(m.name ?? null, hub.machine);
     const on = new Set(hub.machines ?? []);
     const st = machinesStatus()?.machines ?? {};
-    const ready = (m) => ["Ready.", this.codeOf(hubState()?.stats?.[nameOf(m)]?.code)].filter(Boolean).join(" ");
+    const ready = (m) => ["Ready.", codeLine(hubState()?.stats?.[nameOf(m)]?.code, this.mine)].filter(Boolean).join(" ");
     const line = (m) => {
       if (!on.has(nameOf(m))) return "Not used.";
       if (self(m)) return ready(m);
@@ -548,7 +542,7 @@ export class SettingsDialog {
       .when(Boolean(st?.error), (el) => el.child(note(t, st.error, "blocked")))
       .children(mods.map(([mod, at]) => settingRow(t, mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
       // The code the hub's server runs, so the user sees when a change has reached it.
-      .when(Boolean(chosenHub()), (el) => el.child(settingRow(t, "Hub", !chosenHub()?.online ? "Out of reach now." : this.codeOf(hubState()?.server?.code) ?? "Not known yet.", null)))
+      .when(Boolean(chosenHub()), (el) => el.child(settingRow(t, "Hub", !chosenHub()?.online ? "Out of reach now." : codeLine(hubState()?.server?.code, this.mine) ?? "Not known yet.", null)))
       .child(h_flex().pt(8).gap(12).items_center()
         .child(button(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
           const was = syncStatus()?.at ?? null;

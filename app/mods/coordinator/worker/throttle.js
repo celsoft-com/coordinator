@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { availableParallelism, cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { readFileSync, statfsSync } from "node:fs";
 import { LABEL, THROTTLE_LIMITS } from "../shared/shared.js";
+import { ROOT, versionFile } from "./install-code.js";
 
 export const DEFAULTS = THROTTLE_LIMITS;
 const RISE = 2; // samples in a row past a mark before the level rises
@@ -271,6 +272,8 @@ export function stats(terminals) {
     memory: Object.fromEntries(terminals.filter((t) => t.pid && !String(t.address).includes("/")).map((t) => [t.address, tree.of(t.pid)])),
     disk: disk(),
     load: { now: loadavg()[0], cores: availableParallelism?.() ?? cpus().length },
+    // The code coord runs here (its version.json), for the user to see when a change has reached it.
+    code: versionFile(ROOT),
   };
 }
 

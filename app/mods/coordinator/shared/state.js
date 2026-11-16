@@ -88,6 +88,8 @@ const EVENTS = {
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
   // A machine's memory, swap, disk and load as the hub's throttle last read it (rounded as shown), or why not.
   "stats.read": (s, { machine, stats }) => ({ ...s, stats: { ...(s.stats ?? {}), [machine]: stats } }),
+  // The code the hub's server runs (its version.json), as it last started on code State didn't have.
+  "server.code": (s, { code }) => ({ ...s, server: { ...(s.server ?? {}), code } }),
   // A machine's setup check, as the hub last ran it there.
   "checks.read": (s, { machine, check }) => ({ ...s, checks: { ...(s.checks ?? {}), [machine]: check } }),
   // The worktrees of the hub's repos on one machine, as the hub last read them there, whole.
