@@ -7,15 +7,13 @@ import { notices, follow, markRead, markAllRead, age } from "./notices.js";
 import { link } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, noticeRow, emptyList } from "./ui.js";
 
+// A popup is as tall as what it draws, `height` only the most, so the list is as tall as its rows and scrolls past
+// what fits under the header.
 const WIDTH = 380;
 const MOST = 440;
 const HEADER = 41;
-const ROW = 56;
 
-export const openNotices = () => {
-  const n = Math.max(1, notices().length);
-  return openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: Math.min(MOST, HEADER + 8 + n * ROW), props: { dialog: "notices" } });
-};
+export const openNotices = () => openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: MOST, props: { dialog: "notices" } });
 
 export class NoticesDialog {
   constructor() {
@@ -41,8 +39,8 @@ export class NoticesDialog {
       },
       onRead: () => markRead(n.at),
     }));
-    return dialogFrame(v_flex().id("nt").size_full(), t)
+    return dialogFrame(v_flex().id("nt").w_full(), t)
       .child(sidebarHeader(t, "Notifications", [list.length ? link(t, "nt-all", "Mark all read", () => { markAllRead(); close(); }) : null]))
-      .child(list.length ? v_flex().id("nt-list").flex_1().min_h(0).overflow_y_scrollbar().px(6).pb(6).children(rows) : emptyList(t, "No notifications"));
+      .child(list.length ? v_flex().id("nt-list").max_h(MOST - HEADER).overflow_y_scrollbar().px(6).pb(6).children(rows) : emptyList(t, "No notifications"));
   }
 }
