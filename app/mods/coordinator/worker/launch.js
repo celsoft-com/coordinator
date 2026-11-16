@@ -4,9 +4,10 @@
 // kept for its slot as its first prompt; or a Claude taken on, carrying on its own session the same way. Run by Node, never loaded by the mod.
 
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
+import { accessSync, constants, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { HC } from "./hc.js";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "../shared/shared.js";
 import { leadBrief } from "./issues.js";
@@ -173,8 +174,21 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   return { args, missing };
 }
 
-// Runs Claude for the slot in this terminal until it ends; a resume with nothing to continue starts fresh.
+// Whether `claude` is on this terminal's PATH, as spawnSync finds it.
+const claudeHere = () =>
+  (process.env.PATH ?? "").split(delimiter).filter(Boolean).some((d) => {
+    try {
+      accessSync(join(d, "claude"), constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+// Runs Claude for the slot in this terminal until it ends; a resume with nothing to continue starts fresh. A session
+// taken on from terminal `replaces` ends that terminal only once Claude can run here, so a start that can't leaves it.
 export function launch(opts) {
+  if (!claudeHere()) return cantRun({ code: "ENOENT" });
   const { checkout } = repoOf(opts.cwd);
   if (opts.handed?.secrets) give(opts.cwd, opts.handed.secrets);
   else seed(opts.cwd, checkout);
@@ -182,6 +196,11 @@ export function launch(opts) {
   try {
     apply(checkout, dirname(dirname(dirname(checkout))));
   } catch {}
+  if (opts.replaces) {
+    try {
+      execFileSync(HC, ["kill", opts.replaces], { stdio: "ignore" });
+    } catch {}
+  }
   if (typeof opts.resume === "string") whenFree(opts.resume);
   // Starting afresh, it's given its issue first; carrying its conversation on, only what's new.
   const fresh = [opts.handed?.work, opts.first].filter(Boolean).join("\n\n");

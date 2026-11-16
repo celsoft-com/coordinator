@@ -31,7 +31,7 @@ coord status                   the hub's server running on this code, started wh
 coord stats                    this machine's memory and each of its agents', for the hub's throttle
 coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
 coord slot receive <slot>      a slot's start handed to this machine by the hub (its launch file on stdin)
-coord agent [--resume] [--session <id>]   start this slot's agent here (what Herdr runs in its tab), from its launch file
+coord agent [--resume] [--session <id> [--replaces <terminal>]]   start this slot's agent here (what Herdr runs in its tab), from its launch file
 coord session <address> --slot <repo@track>   the Claude session running in that terminal here, and the slot's worktree
 coord skills install-here|uninstall-here '<install>'   one of the hub's skill installs, applied on this machine
 coord github accounts | receive <login> | forget <login> | orgs-receive | clone <org/repo>
@@ -542,7 +542,7 @@ else if (command === "send") {
   if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
   const { launch } = await import("./launch.js");
   const f = flags(args);
-  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: f.session || Boolean(f.resume), first, handed }));
+  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: f.session || Boolean(f.resume), replaces: f.replaces || null, first, handed }));
 } else if (command === "github") {
   // GitHub by org on this hub: gh's accounts, and which acts for each org with its commit name, email and SSH.
   const accounts = await import("./accounts.js");

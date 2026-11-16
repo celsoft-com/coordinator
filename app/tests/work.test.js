@@ -4,7 +4,7 @@
 // terminals by. The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake, realExec } from "herdr";
@@ -384,31 +384,55 @@ test("a terminal herdr-core refuses to open is a failed start: Resume says herdr
   assert.match(slot.failed.why, /Permission denied/);
 });
 
-test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in a new tab of its space, and ends the old terminal", async (t) => {
-  const home = workHub(t);
+// A slot's worktree with a Claude started in it by hand: a process under terminal t7's in space sp1, with Claude's
+// own record of its session. The process, ended by the test.
+function handStarted(t, home) {
   hubRun(home, "repos", "add", "org/demo");
   const worktree = join(home, ".herdr/worktrees/demo/t5");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t5", worktree], { env: env(home) });
-  // The hand-started Claude: a process under terminal t7's, with Claude's own record of its session.
   const old = spawn("sleep", ["30"]);
   t.after(() => old.kill());
   execFileSync("mkdir", ["-p", join(home, ".claude/sessions")]);
   writeFileSync(join(home, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));
   putTerminal(home, { address: "t7", pid: process.pid, cwd: home, argv: ["claude"], status: "idle", labels: { "herdr.space": "sp1", "herdr.tab": "tb1" } });
+  return { worktree, old };
+}
+
+test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in a new tab of its space, whose start ends the old terminal", async (t) => {
+  const home = workHub(t);
+  const { worktree, old } = handStarted(t, home);
   await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", track: "t5" }, { address: "m/t7", tab: "m/tb1" });
   const terms = fakeTerminals(home);
-  assert.deepEqual(terms.map((x) => x.address), ["t1"], "the old terminal ended");
-  assert.equal(terms[0].labels["herdr.space"], "sp1", "a tab of the same space");
-  assert.equal(terms[0].cwd, worktree, "in the slot's worktree, not the space's folder");
+  assert.deepEqual(terms.map((x) => x.address), ["t7", "t1"], "the old terminal runs until the new start can");
+  const term = terms[1];
+  assert.equal(term.labels["herdr.space"], "sp1", "a tab of the same space");
+  assert.equal(term.cwd, worktree, "in the slot's worktree, not the space's folder");
+  assert.deepEqual(term.argv.slice(-4), ["--session", "abc-123", "--replaces", "t7"]);
   assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t5/launch.json"), "utf8")).token.length, 64, "prepared as any start");
   assert.deepEqual(fake.runs, [], "the mod opens and closes nothing");
-  // The tab's own command: Claude carries the session on, with the bus, only once the old one has ended.
+  // The tab's own command: it ends the old terminal, then Claude carries the session on, with the bus, only once
+  // the old Claude has ended.
   setTimeout(() => old.kill(), 600);
   const began = Date.now();
-  const tab = await runTab(t, home, terms[0]);
+  const tab = await runTab(t, home, term);
   assert.equal(tab.code, 0);
+  assert.deepEqual(fakeTerminals(home).map((x) => x.address), ["t1"], "the old terminal ended");
   assert.ok(Date.now() - began >= 500, "waited for the old Claude to end");
   assert.match(tab.args, /^--resume abc-123 .*--mcp-config /);
+});
+
+test("Take it on: a new agent that can't start leaves the old one running", async (t) => {
+  const home = workHub(t);
+  handStarted(t, home);
+  await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", track: "t5" }, { address: "m/t7", tab: "m/tb1" });
+  const term = fakeTerminals(home).find((x) => x.address === "t1");
+  // Herdr runs the tab where claude isn't on the user's PATH; herdr-core's hc is where it is on a machine.
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  copyFileSync(join(home, ".test-bin/hc"), join(home, ".local/bin/hc"));
+  const tab = await herdrRuns(t, home, term, []);
+  assert.equal(tab.code, 127);
+  assert.match(tab.out, /Couldn't run claude: it isn't on PATH here\./);
+  assert.ok(fakeTerminals(home).some((x) => x.address === "t7" && x.state === "live"), "the old terminal still runs");
 });
 
 test("closing a slot: the hub says what would be lost, ends its space's terminals (its running agent's too), and deletes its worktree, keeping the branch; more than was shown is refused", async (t) => {

@@ -11,9 +11,9 @@ export const COORD_HOME = ".local/share/coordinator";
 
 // The argv a slot's terminal runs: coord's own start for its agent, which works out its brief, profiles, skills and
 // first prompt from its launch file; resuming continues the worktree's latest conversation (or `session`, a Claude
-// taken on), or starts afresh.
-export function agentArgv(resume = false, session = null) {
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH:${LOGIN_PATH}"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
+// taken on, whose old terminal `replaces` names: the start ends it once it can run), or starts afresh.
+export function agentArgv(resume = false, session = null, replaces = null) {
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH:${LOGIN_PATH}"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : []), ...(replaces ? ["--replaces", replaces] : [])];
 }
 
 // What a Version's folder holds beside its folders: its package, so Node runs every module as ES.

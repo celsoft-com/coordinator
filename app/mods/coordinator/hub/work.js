@@ -292,7 +292,7 @@ export async function resume(slot, { kept }) {
 
 // A Claude started in a slot's space outside Coordinator (terminal `local` on machine `on`), taken on: the hub
 // prepares the slot there as for any start, then the same conversation carries on as the slot's agent in a new tab
-// of that space, and the old terminal ends (the new one waits for it).
+// of that space, whose start ends the old terminal once it can run (a start that can't leaves it running).
 export async function adopt(local, slot, on, { kept }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
@@ -302,8 +302,7 @@ export async function adopt(local, slot, on, { kept }) {
   const { session, folder } = JSON.parse(coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
   const { waiting } = await prepare(slot, full, on, "", kept);
-  const carried = openAgent(slot, on, folder, agentArgv(true, session), old.labels?.[SPACE] || null);
-  hc("kill", address);
+  const carried = openAgent(slot, on, folder, agentArgv(true, session, local), old.labels?.[SPACE] || null);
   await settle(slot, on, carried, kept, waiting);
   return { slot, machine: on, session, folder };
 }
