@@ -7,11 +7,12 @@ import { notices, follow, markRead, markAllRead, age } from "./notices.js";
 import { link } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, noticeRow, emptyList } from "./ui.js";
 
-// A popup is as tall as what it draws, `height` only the most. Its root and the list can shrink (`min_h(0)`), so past
-// the most the list takes the room under the header and scrolls; a max height on the list would cap its scrolled
-// content too, since Herdr's scroll area keeps it on both.
+// A popup is as tall as what it draws, `height` only the most, laid out at the smallest its root allows: the root
+// can't shrink below its notices, and a box around the list holds it to the room under the header, where it shrinks
+// and scrolls. The cap isn't on the list itself, since Herdr's scroll area keeps it on the scrolled content too.
 const WIDTH = 380;
 const MOST = 440;
+const HEADER = 41;
 
 export const openNotices = () => openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: MOST, props: { dialog: "notices" } });
 
@@ -43,8 +44,10 @@ export class NoticesDialog {
         markRead(n.at);
       },
     }));
-    return dialogFrame(v_flex().id("nt").w_full().min_h(0), t)
+    return dialogFrame(v_flex().id("nt").w_full(), t)
       .child(sidebarHeader(t, "Notifications", [list.length ? link(t, "nt-all", "Mark all read", () => { markAllRead(); close(); }) : null]))
-      .child(list.length ? v_flex().id("nt-list").min_h(0).overflow_y_scrollbar().px(6).pb(6).children(rows) : emptyList(t, "No notifications"));
+      .child(list.length
+        ? v_flex().max_h(MOST - HEADER).child(v_flex().id("nt-list").min_h(0).overflow_y_scrollbar().px(6).pb(6).children(rows))
+        : emptyList(t, "No notifications"));
   }
 }
