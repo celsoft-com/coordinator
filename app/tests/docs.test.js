@@ -112,7 +112,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   json(home, ["doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"]);
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const r = node(home, `
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const { newCode, pair } = await import(mod + "/hub/pages.js");
     const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), cors: [r.headers.get("access-control-allow-origin"), r.headers.get("access-control-allow-credentials")], body: await r.text() }));
     const post = (code, back) => fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, back }).toString() }).then(async (r) => ({ status: r.status, location: r.headers.get("location"), cookie: r.headers.get("set-cookie"), body: await r.text() }));
@@ -140,7 +140,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
     const old = newCode(Date.now() - 11 * 60 * 1000).code;
     out.expired = pair(old);
     s.forEach((x) => x.close());
-    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   assert.equal(r.minutes, 10);
   assert.equal(r.unpaired.status, 401);
   assert.match(r.unpaired.body, /Pair this browser/);
@@ -149,7 +149,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   assert.match(r.wrong.body, /wrong or more than 10 minutes old/);
   assert.equal(r.ok.status, 303);
   assert.equal(r.ok.location, "/docs/fix-login/plan/", "back to the page it came from");
-  assert.match(r.ok.cookie, /^coord_browser=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\//);
+  assert.match(r.ok.cookie, /^coord_browser=[0-9a-f]{64}; HttpOnly; Secure; SameSite=Strict; Path=\//);
   assert.equal(r.again.status, 401, "a code works once");
   assert.equal(r.index.status, 200);
   assert.ok(!r.index.body.includes("the plan"), "the hub's page, never the document's own HTML");
@@ -187,7 +187,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const methods = { send: async (p) => { sent.push(p); return {}; } };
-    const s = a.listen(() => {}, () => true, () => methods);
+    const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
     for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
     const { newCode, pair } = await import(mod + "/hub/pages.js");
@@ -222,7 +222,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
     await runHere(["plan", "approve", "Plan", "--issue", "fix-twin", "--json"], { methods });
     out.herdr = { plan: await plan("fix-twin"), sent: sent.splice(0) };
     s.forEach((x) => x.close());
-    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   assert.match(r.waiting.body, /<button class="waiting" id="approve">Approve version 1<\/button>/);
   assert.match(r.waiting.body, /data-load="rendered"/, "a page that can't say it rendered is approved as it is");
   assert.equal(r.waiting.csp, "frame-ancestors 'none'", "no other site frames the hub's page");
@@ -262,7 +262,7 @@ test("an approval the user gave in the agent's own session is recorded on the bu
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const methods = { send: async (p) => { sent.push(p); return {}; } };
-    const s = a.listen(() => {}, () => true, () => methods);
+    const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
     for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
     await runHere(["plan", "other", "--issue", "fix-login", "--name", "Theirs"], { as: "web@fix-login", methods });
@@ -289,7 +289,7 @@ test("an approval the user gave in the agent's own session is recorded on the bu
     out.herdr = { plan: (await plans("fix-twin"))[0], sent: sent.splice(0) };
     out.twinPage = await get("/docs/fix-twin/plan/");
     s.forEach((x) => x.close());
-    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   assert.match(r.refused.theirs.stderr, /isn't demo@fix-login's plan/, "only the slot that recorded a plan");
   assert.match(r.refused.replaced.stderr, /Version 2 of Plan was replaced by version 1/, "only the version the user read, the newest");
   assert.match(r.refused.noVersion.stderr, /Give the version of Plan the user read/);
@@ -355,13 +355,20 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const { chrome } = await import(${JSON.stringify(new URL("./chrome.js", import.meta.url).href)});
     const methods = { send: async () => ({}) };
-    const s = a.listen(() => {}, () => true, () => methods);
+    const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
-    const { newCode, pair } = await import(mod + "/hub/pages.js");
-    const b = await chrome();
+    const { newCode } = await import(mod + "/hub/pages.js");
+    const { createPublicKey, createHash } = await import("node:crypto"); const { readFileSync } = await import("node:fs");
+    const spki = createHash("sha256").update(createPublicKey(readFileSync(process.env.COORD_TEST_TLS + "/hub.key")).export({ type: "spki", format: "der" })).digest("base64");
+    const b = await chrome({ spki });
     const out = {};
     try {
-      await b.send("Network.setCookie", { name: "coord_browser", value: pair(newCode().code), url: made.url });
+      // Paired as the user pairs, on the hub's own page at its link: the code typed, its Secure cookie set over HTTPS.
+      await b.send("Page.navigate", { url: made.url + "/docs/fix-login/plan/" });
+      await b.until('!!document.querySelector("input[name=code]")');
+      await b.evaluate('document.querySelector("input[name=code]").value = ' + JSON.stringify(newCode().code) + '; document.querySelector("form").submit()');
+      await b.until('location.pathname === "/docs/fix-login/plan/" && !!document.getElementById("bar")');
+      out.link = await b.evaluate("location.origin");
       const bar = () => b.evaluate('(() => { const bar = document.getElementById("bar"), btn = document.getElementById("approve"); return { state: bar.dataset.state, load: bar.dataset.load, approve: btn ? getComputedStyle(btn).display !== "none" : false, failed: document.getElementById("failed").textContent }; })()');
       const open = async (path) => { await b.send("Page.navigate", { url: made.url + path }); await b.until('document.readyState === "complete" && !!document.getElementById("bar")'); };
       const frameOf = () => b.evaluate('document.querySelector("iframe").src');
@@ -386,7 +393,8 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
       await b.close();
       s.forEach((x) => x.close());
     }
-    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
+  assert.equal(r.link, `https://localhost:${port}`, "opened at the hub's name, over HTTPS");
   assert.deepEqual(r["fix-login"].bar, { state: "waiting", load: "rendered", approve: true, failed: "" }, "the plan rendered, so Approve is offered");
   assert.equal(r["fix-login"].inFrame, "Sign in again", "the renderer read plan.json in its sandboxed frame");
   assert.equal(r["fix-twin"].bar.approve, false, "no Approve for a plan that didn't load");

@@ -487,12 +487,12 @@ test("the hub's API: coord hub token makes a token (kept only as a hash), and a 
       probe.close(() => done(String(p)));
     });
   });
-  const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
+  const e = { ...env(home), COORD_API_PORT: port };
   const run = (code) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   const made = run(`const a = await import(mod + "/hub/api.js"); console.log(JSON.stringify(a.newToken()));`);
-  assert.equal(made.url, `http://127.0.0.1:${port}`);
+  assert.equal(made.url, `https://localhost:${port}`);
   assert.ok(!readFileSync(join(home, ".local/state/coordinator/hub/api.json"), "utf8").includes(made.token), "only a hash is kept");
-  const answer = run(`const a = await import(mod + "/hub/api.js"); const s = a.listen();
+  const answer = run(`const a = await import(mod + "/hub/api.js"); const s = await a.listen();
     const call = (token) => fetch(${JSON.stringify(made.url)} + "/coord", { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify({ args: ["issue", "ls", "--json"] }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const ok = await call(${JSON.stringify(made.token)}); const none = await call(null); const wrong = await call("nope");
     a.newToken(); const old = await call(${JSON.stringify(made.token)});
@@ -509,9 +509,9 @@ test("the hub's API on code that's no longer coord's files answers 503 to comman
   const home = scratch(t);
   makeHub(home);
   const port = String(20000 + Math.floor(Math.random() * 20000));
-  const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
+  const e = { ...env(home), COORD_API_PORT: port };
   const answer = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));
     await Promise.all(s.map((x) => (x.listening ? null : new Promise((ok, no) => { x.once("listening", ok); x.once("error", no); }))));
     const auth = { authorization: "Bearer " + made.token };
     const r = await fetch(made.url + "/coord", { method: "POST", headers: auth, body: JSON.stringify({ args: ["issue", "ls"] }) });

@@ -28,15 +28,57 @@ export function scratch(t) {
 // command as it is, never a login shell's.
 export function env(home) {
   const bin = join(home, ".test-bin");
-  const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE };
+  const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE, tailscale: FAKE_TAILSCALE };
   for (const [f, text] of Object.entries(stand)) {
     if (existsSync(join(bin, f))) continue;
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, f), text);
     chmodSync(join(bin, f), 0o755);
   }
-  return { ...process.env, ...GIT, HOME: home, PATH: `${bin}:${process.env.PATH}`, COORD_SHELL: join(bin, "plain-shell") };
+  return { ...process.env, ...GIT, HOME: home, PATH: `${bin}:${process.env.PATH}`, COORD_SHELL: join(bin, "plain-shell"), COORD_TEST_TLS: tls(), NODE_EXTRA_CA_CERTS: join(tls(), "ca.crt") };
 }
+
+// A certificate authority of the run's own, made once, and a certificate it signed for localhost (the fake
+// Tailscale's name for every test machine), which `tailscale cert` hands out; Node trusts the authority through
+// NODE_EXTRA_CA_CERTS. issue(name) signs another for localhost, as a renewal would get.
+let tlsDir = null;
+const openssl = (dir, ...args) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
+function issue(dir, name) {
+  openssl(dir, "req", "-new", "-key", "hub.key", "-out", `${name}.csr`, "-subj", "/CN=localhost");
+  openssl(dir, "x509", "-req", "-in", `${name}.csr`, "-CA", "ca.crt", "-CAkey", "ca.key", "-set_serial", String(Date.now()), "-out", `${name}.crt`, "-days", "2", "-extfile", "san.ext");
+}
+export function tls() {
+  if (tlsDir) return tlsDir;
+  const dir = scratch();
+  writeFileSync(join(dir, "san.ext"), "subjectAltName=DNS:localhost\n");
+  openssl(dir, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key", "-out", "ca.crt", "-days", "2", "-subj", "/CN=coord test authority");
+  openssl(dir, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "hub.key");
+  issue(dir, "hub");
+  return (tlsDir = dir);
+}
+// A renewed certificate for localhost, written to `file`: its serial number. Put at <home>/.tailscale-next.crt, the fake
+// Tailscale hands it out from then on.
+export function renewCert(file) {
+  issue(tls(), "next");
+  writeFileSync(file, readFileSync(join(tls(), "next.crt")));
+  return execFileSync("openssl", ["x509", "-in", file, "-noout", "-serial"], { encoding: "utf8" }).trim().split("=")[1];
+}
+
+// Tailscale, running as localhost (127.0.0.1) with HTTPS certificates on, unless the home says it's stopped
+// (.tailscale-stopped) or its certificates are off (.tailscale-no-https); `cert` writes the run's certificate (or a
+// renewed one, .tailscale-next.crt) where it's told, logging each call in .tailscale.log.
+const FAKE_TAILSCALE = `#!/bin/sh
+case "$1" in
+status)
+  if [ -e "$HOME/.tailscale-stopped" ]; then echo '{"BackendState":"Stopped"}'; exit 1; fi
+  certs='["localhost"]'; [ -e "$HOME/.tailscale-no-https" ] && certs='[]'
+  echo '{"BackendState":"Running","Self":{"DNSName":"localhost.","TailscaleIPs":["127.0.0.1","fd7a:115c:a1e0::1"]},"CertDomains":'"$certs"'}' ;;
+cert)
+  crt="$COORD_TEST_TLS/hub.crt"; [ -e "$HOME/.tailscale-next.crt" ] && crt="$HOME/.tailscale-next.crt"
+  cp "$crt" "$3" && cp "$COORD_TEST_TLS/hub.key" "$5" && echo "cert $6" >> "$HOME/.tailscale.log" ;;
+*) echo "the fake tailscale has no $1" >&2; exit 1 ;;
+esac
+`;
 
 const FAKE_NPX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), H = process.env.HOME;

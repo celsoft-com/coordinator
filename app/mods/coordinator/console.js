@@ -84,6 +84,7 @@ export function tellConsole(state) {
   return telling;
 }
 async function tell(state) {
+  if (await moved()) return;
   const dir = folder();
   const notice = state?.consoleNotice ?? null;
   const told = (await readTextFile(`${dir}/.told`).catch(() => null)) ?? "";
@@ -99,6 +100,21 @@ async function tell(state) {
     if (reworded) await fs.writeFile(`${dir}/console.md`, `${PROMPT}\n`);
   }
   if (fresh) await fs.writeFile(`${dir}/.told`, fresh.at);
+}
+
+// A running console whose MCP config names an address the hub no longer has (its address moved, install.js) is
+// restarted onto the new one, carrying its conversation on, since Claude reads its MCP config only as it starts (true).
+async function moved() {
+  const hub = chosenHub();
+  const url = hub && settings().api?.[machineKey(hub.machine)]?.url;
+  const given = await readTextFile(`${folder()}/mcp.json`).catch(() => null);
+  if (!url || !given || JSON.parse(given).mcpServers?.bus?.url === `${url}/mcp`) return false;
+  const { space, agent } = consoleSpace();
+  if (!agent) return false;
+  const { mcp, prompt } = await prepare();
+  run("space.close", { id: space.id, confirmed: true });
+  run("space.new", { folder: folder(), machine: "", argv: ["sh", "-c", START, "sh", mcp, prompt, "--continue"] });
+  return true;
 }
 
 // The console shut down: its space closed, and its Claude with it; its conversation stays, to carry on next time.

@@ -23,10 +23,11 @@ function sweep(since, profile) {
 }
 
 // A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), close() }.
-export async function chrome() {
+// `spki`: the base64 SHA-256 of a certificate's public key it trusts, as the hub's would be by a public authority.
+export async function chrome({ spki } = {}) {
   const since = Date.now();
   const profile = mkdtempSync(join(tmpdir(), "coord-chrome-"));
-  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((d) => setTimeout(d, 50));
   const port = readFileSync(portFile, "utf8").split("\n")[0];

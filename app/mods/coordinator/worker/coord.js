@@ -40,6 +40,8 @@ coord github accounts | receive <login> | forget <login> | orgs-receive | clone 
 coord git-credential get        git's helper for GitHub: the org's account, from gh
 coord hub token                 a new token for the user's mod to reach this hub's API (printed once, as JSON with its url)
 coord hub key                   the hub's public SSH key
+coord hub url                   the address of the hub's API (https at its Tailscale name), as JSON
+coord hub address               the hub's server, its API listening: records its address, and when it moved, forgets paired browsers and moves running agents onto it
 coord hub settings [--set <json>]  this machine's hub settings, if it's the hub (how the mod finds and sets up the hub)
 coord remind                   nothing (agents' hooks from before the hub sent reminders still run it)`;
 const NAME = "coordinator";
@@ -315,7 +317,7 @@ const fingerprintCheck = async () => (await import("../hub/fingerprint.js")).che
 
 // What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
 // (for the user's mod through its API, for an agent through the bus) or a process the server starts (hub-run.js).
-const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here", "unpack-here"] };
+const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings", "url"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here", "unpack-here"] };
 export const system = ([command, sub]) => Object.hasOwn(SYSTEM, command) && (SYSTEM[command] === null || SYSTEM[command].includes(sub));
 const NOT_HERE = (command) => `coord ${command ?? ""} isn't a coord command: coord does only a machine's system work. Agents: use your bus tool, send(type, body) (its types were listed at your start; send type "catalog" lists them again). The user: Coordinator in Herdr.\n\n${USAGE}`;
 
@@ -695,6 +697,26 @@ else if (command === "send") {
     const r = api.newToken();
     await call("listenApi", {});
     print(JSON.stringify(r));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "hub" && args[0] === "url") {
+  // The address of the hub's API, for the mod, through Herdr, when it can't reach the address it kept.
+  if (!existsSync(issues.HUB)) fail("This machine isn't the hub.", 6);
+  try {
+    const r = (await import("../hub/api.js")).reach();
+    if (!r) fail("The hub's API isn't set up yet: it has no token.", 3);
+    print(JSON.stringify(r));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "hub" && args[0] === "address") {
+  // Run by the hub's server once its API listens: its address recorded, and when it moved, everything holding the
+  // old one brought onto it.
+  try {
+    print(JSON.stringify(await (await import("../hub/moved.js")).checkAddress()));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

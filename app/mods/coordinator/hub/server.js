@@ -323,7 +323,25 @@ export function serve(path) {
   setInterval(() => {
     if (!fresh()) process.exit(0);
   }, 5000).unref();
-  let api_ = api.listen((m) => console.error(m), fresh, () => methods);
+  // The hub's API at its Tailscale name, once its certificate is there; refused (logged, and tried again by the next
+  // `hub token`) without Tailscale. Once it listens, the hub checks whether its address moved (`coord hub address`,
+  // in a process of its own) and renews its certificate each day.
+  let api_ = null;
+  const listenApi = () => {
+    api_ ??= api.listen((m) => console.error(m), fresh, () => methods).then(
+      (servers) => {
+        if (servers) api.runCoord(["hub", "address"]).then((r) => r.code !== 0 && console.error(`hub address: ${r.stderr.trim()}`));
+        return servers;
+      },
+      (e) => {
+        console.error(`hub API: ${e.message}`);
+        api_ = null;
+        throw e;
+      });
+    return api_;
+  };
+  listenApi().catch(() => {});
+  setInterval(() => api.renew().catch((e) => console.error(`hub API certificate: ${e.message}`)), 24 * 3600_000).unref();
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
@@ -364,10 +382,7 @@ export function serve(path) {
     },
     // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
     // The hub's API, listening once the hub has a token (coord hub token asks after making one).
-    listenApi: () => {
-      api_ ??= api.listen((m) => console.error(m), fresh, () => methods);
-      return { listening: Boolean(api_) };
-    },
+    listenApi: async () => ({ listening: Boolean(await listenApi()) }),
     githubSignIn: () => startSignIn(),
     stop: () => {
       setImmediate(() => process.exit(0));

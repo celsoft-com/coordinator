@@ -45,6 +45,9 @@ export function pair(typed, now = Date.now()) {
   return secret;
 }
 
+// Every paired browser forgotten: their cookies belong to an address the hub no longer has.
+export const forgetBrowsers = () => writeJson("browsers.json", []);
+
 // Whether any browser has been paired with the hub.
 export const anyPaired = () => readJson("browsers.json", []).length > 0;
 
@@ -54,7 +57,7 @@ export function paired(cookieHeader) {
   return Boolean(secret) && readJson("browsers.json", []).some((b) => same(sha(secret), b.sha256));
 }
 
-export const cookie = (secret) => `${COOKIE}=${secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${400 * 24 * 3600}`;
+export const cookie = (secret) => `${COOKIE}=${secret}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${400 * 24 * 3600}`;
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".woff2": "font/woff2" };
 

@@ -104,7 +104,7 @@ test("the hub's API serves State and the Events after a number to the user's tok
     const log = openLog(process.env.HOME + "/hublog");
     log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
     log.append({ type: "message.seen", slot: "api@fix", at: "a" });
-    const s = a.listen(() => {}, () => true, () => ({ hubState: () => ({ seq: log.state().seq, state: log.state() }), events: ({ after }) => log.wait(after, 3000) }));
+    const s = await a.listen(() => {}, () => true, () => ({ hubState: () => ({ seq: log.state().seq, state: log.state() }), events: ({ after }) => log.wait(after, 3000) }));
     const get = (path, token = made.token) => fetch(made.url + path, { headers: { authorization: "Bearer " + token } }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const state = await get("/state");
     const waiting = get("/events?after=2");
@@ -113,7 +113,7 @@ test("the hub's API serves State and the Events after a number to the user's tok
     const old = await get("/events?after=0");
     const nobody = await get("/state", "nope");
     s.forEach((x) => x.close());
-    console.log(JSON.stringify({ state, next, old, nobody: nobody.status }));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify({ state, next, old, nobody: nobody.status }));`, { COORD_API_PORT: port });
   assert.deepEqual([r.state.status, r.state.body.seq, r.state.body.state.seen], [200, 2, { "api@fix": "a" }]);
   assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[3, "web@fix"]], "the request waited for the next Event");
   assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2, 3]);

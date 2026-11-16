@@ -18,6 +18,7 @@ import { runScript } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import * as secrets from "./secrets.js";
 import { WORKTREES } from "../shared/checks.js";
+import { STATE } from "./issues.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
@@ -327,6 +328,26 @@ export const here = {
     return { trusted: folder };
   },
   // The repo's settings that apply there, for watching a PR (null when they can't be read).
+  // Every launch file here given the hub's new address, so the Ports of agents running here reach it at their next
+  // call: { rewritten } (how many).
+  launchUrl({ url }) {
+    const root = join(STATE, "launch");
+    let rewritten = 0;
+    const walk = (dir) => {
+      for (const e of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
+        const f = join(dir, e.name);
+        if (e.isDirectory()) walk(f);
+        else if (e.name === "launch.json") {
+          const launch = JSON.parse(readFileSync(f, "utf8"));
+          if (!launch.hub || launch.hub.url === url) continue;
+          writeFileSync(f, JSON.stringify({ ...launch, hub: { ...launch.hub, url } }), { mode: 0o600 });
+          rewritten++;
+        }
+      }
+    };
+    walk(root);
+    return { rewritten };
+  },
   settings({ repo, checkout, base, mine }) {
     try {
       return effective(repo, checkout, base, mine);

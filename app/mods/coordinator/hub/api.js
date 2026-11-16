@@ -1,13 +1,13 @@
-// The hub's API, over HTTP on the tailnet (which encrypts it): the user's mod calls /coord with the user's token,
+// The hub's API, over HTTPS at the hub's Tailscale name (tailnet.js): the user's mod calls /coord with the user's token,
 // and each agent's Port calls /bus with the agent's own (start.js). The hub keeps only tokens' hashes (hub/api.json,
 // hub/agents.json); `coord hub token` makes a new user token, printed once for the mod that asked, and the one
 // before stops working. A call runs one coord command, as the user or as the agent's slot: a quick one in this
 // server, the rest in a process of their own; it answers the output and exit code. Run by Node, never loaded by
 // the mod.
 
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer } from "node:https";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -19,6 +19,7 @@ import { handle as ask, handleUser, AGENT_TOOL, USER_TOOL } from "./bus.js";
 import { mcpAnswer } from "../worker/port.js";
 import * as pages from "./pages.js";
 import { live } from "../worker/install-code.js";
+import { tailnet, certify, credentials } from "./tailnet.js";
 
 const FILE = () => join(HUB, "api.json");
 export const PORT = 7787;
@@ -36,22 +37,12 @@ const kept = () => {
   }
 };
 
-// The address the mod reaches the hub at: its tailnet address, else this machine alone.
-export function address() {
-  if (process.env.COORD_API_HOST) return process.env.COORD_API_HOST;
-  for (const bin of ["tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]) {
-    try {
-      const ip = execFileSync(bin, ["ip", "-4"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n")[0];
-      if (ip) return ip;
-    } catch {}
-  }
-  return "127.0.0.1";
-}
+const urlOf = (port) => `https://${tailnet().name}:${port}`;
 
-// How an agent reaches the hub's API ({ url }), or null while the hub has none.
+// How an agent reaches the hub's API ({ url }), or null while the hub has none; refused without Tailscale.
 export function reach() {
   const k = kept();
-  return k ? { url: `http://${address()}:${k.port ?? PORT}` } : null;
+  return k ? { url: urlOf(k.port ?? PORT) } : null;
 }
 
 // A new token for the user's mod: { url, token }, the token printed only now. The one before stops working.
@@ -60,8 +51,9 @@ export function newToken() {
   const token = randomBytes(32).toString("hex");
   const port = kept()?.port ?? Number(process.env.COORD_API_PORT || PORT);
   mkdirSync(HUB, { recursive: true });
+  const url = urlOf(port);
   writeFileSync(FILE(), `${JSON.stringify({ port, token_sha256: sha(token).toString("hex") }, null, 2)}\n`, { mode: 0o600 });
-  return { url: `http://${address()}:${port}`, token };
+  return { url, token };
 }
 
 // Whether a request carries the user's token.
@@ -144,7 +136,7 @@ function approveFromPage(req, res, methods) {
     res.end(JSON.stringify(body));
   };
   if (!pages.paired(req.headers.cookie)) return reply(401, { error: "Pair this browser with the hub first." });
-  if (req.headers.origin !== `http://${req.headers.host}`) return reply(403, { error: "Only the hub's own page approves." });
+  if (req.headers.origin !== `https://${req.headers.host}`) return reply(403, { error: "Only the hub's own page approves." });
   if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return reply(415, { error: "Send JSON." });
   let body = "";
   req.on("data", (c) => {
@@ -189,13 +181,15 @@ function pairing(req, res) {
   });
 }
 
-// The API's HTTP server, on the hub's tailnet address and this machine, when the hub has a token; else null.
-// `current()` says whether coord's files are still this server's code: once they're not (the mod installed new
+// The API's HTTPS servers, at the hub's Tailscale name, once its certificate is there (a promise of them), when the
+// hub has a token; else null. Refused without Tailscale. The certificate is renewed each day (`renew`). `current()` says whether coord's files are still this server's code: once they're not (the mod installed new
 // ones), a call is answered 503 and a server of the new code started, from a process of its own, since stopping
 // this one ends everything it started.
-export function listen(log = () => {}, current = () => true, methods = () => null) {
+export async function listen(log = () => {}, current = () => true, methods = () => null) {
   const k = kept();
   if (!k) return null;
+  const t = tailnet();
+  await certify(t);
   let restarting = false;
   const handle = (req, res) => {
     const reply = (status, body) => {
@@ -290,7 +284,20 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
       reply(200, await answer(call.args, call.input, null, methods()));
     });
   };
-  const servers = [...new Set([address(), "127.0.0.1"])].map((host) =>
-    createServer(handle).on("error", (e) => log(`hub API on ${host}:${k.port}: ${e.message}`)).listen(k.port, host));
-  return servers;
+  const server = createServer(credentials(), handle);
+  await new Promise((done, fail) => server.once("error", fail).listen(k.port ?? PORT, t.ip, done));
+  server.on("error", (e) => log(`hub API on ${t.name}:${k.port ?? PORT}: ${e.message}`));
+  serving = { server, t };
+  server.on("close", () => serving?.server === server && (serving = null));
+  return [server];
+}
+
+// The serving API's certificate renewed (`tailscale cert` gets a new one only near expiry) and served to every
+// connection after; the hub's server runs it once a day.
+let serving = null;
+export async function renew() {
+  if (!serving) return;
+  const { server, t } = serving;
+  await certify(t);
+  server.setSecureContext(credentials());
 }

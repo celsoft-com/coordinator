@@ -351,6 +351,48 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
+test("the hub's address moved: the mod, not reached at the address it kept, asks the hub through Herdr, keeps the new one and is answered there; one that didn't move is started", async () => {
+  const { coord, hubGet } = await import(join(MOD, "install.js"));
+  const real = globalThis.fetch;
+  const runs = [];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: { url: "http://100.64.0.9:7787", token: "tok" } } } };
+  fake.coordCurrent = ["hub"];
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  let where = "https://hub.tail.ts.net:7787";
+  fake.exec = async (cmd, args) => {
+    const a = (args ?? []).join(" ");
+    runs.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.endsWith(" hub url")) return { code: 0, stdout: JSON.stringify({ url: where }), stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push(String(url));
+    if (!String(url).startsWith(where)) throw new TypeError("fetch failed");
+    return { ok: true, status: 200, json: async () => (String(url).endsWith("/state") ? { seq: 1, state: {} } : { code: 0, stdout: `ran ${JSON.parse(init.body).args.join(" ")}`, stderr: "" }) };
+  };
+  try {
+    assert.equal((await coord(["issue", "ls"])).stdout, "ran issue ls");
+    assert.deepEqual(fake.shared["coordinator.settings"].api.hub, { url: "https://hub.tail.ts.net:7787", token: "tok" }, "the new address kept, the token with it");
+    assert.deepEqual(seen, ["http://100.64.0.9:7787/coord", "https://hub.tail.ts.net:7787/coord"]);
+    where = "https://hub.other.ts.net:7787";
+    assert.deepEqual(await hubGet("/state"), { seq: 1, state: {} }, "State's reads follow it too");
+    assert.equal(fake.shared["coordinator.settings"].api.hub.url, "https://hub.other.ts.net:7787");
+    const asked = runs.filter((r) => r.endsWith(" hub url")).length;
+    assert.equal(asked, 2);
+    // Not answering where the hub says it is: started, as before.
+    globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+    const r = await coord(["issue", "ls"]);
+    assert.match(r.stderr, /couldn't reach the hub's API at https:\/\/hub\.other\.ts\.net:7787/);
+    assert.ok(runs.filter((x) => x.endsWith(" hub url")).length === asked + 1, "asked once more, then started");
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+  }
+});
+
 test("with no hub chosen, a hub command fails saying so, and runs nothing on any machine", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const { openDoc } = await import(join(MOD, "hub-issues.js"));
@@ -548,6 +590,7 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
     const a = (args ?? []).join(" ");
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.endsWith(" status")) { order.push("status through Herdr"); up = true; }
+    if (a.endsWith(" hub url")) { order.push("address through Herdr"); return { code: 0, stdout: JSON.stringify({ url: "http://down:7787" }), stderr: "" }; }
     return { code: 0, stdout: "", stderr: "" };
   };
   globalThis.fetch = async (_url, init) => {
@@ -559,7 +602,7 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
   };
   try {
     assert.match((await coord(["repos"])).stderr, /restarting on new code; try again/);
-    assert.deepEqual(order, ["repos down", "status through Herdr", "repos up"], "started once through Herdr");
+    assert.deepEqual(order, ["repos down", "address through Herdr", "status through Herdr", "repos up"], "its address unmoved, started once through Herdr");
     assert.equal((await coord(["repos"])).stdout, "fine", "and answering when tried again");
   } finally {
     globalThis.fetch = real;

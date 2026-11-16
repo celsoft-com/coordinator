@@ -4,7 +4,7 @@
 import { machineLabel, machineKey } from "./machine.js";
 import { settings, hub } from "./store.js";
 import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared/shared.js";
-import { installCoord, connectApi, startServer, coordThere } from "./bootstrap.js";
+import { installCoord, connectApi, startServer, coordThere, readdress } from "./bootstrap.js";
 
 export { SHIM };
 
@@ -14,7 +14,8 @@ const apiOf = (machine) => settings().api?.[machineKey(machine)] ?? null;
 
 // One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
 // new one) gets this computer a new one, once. A server restarting on new code (503) says so, to try again; one not
-// answering at all is started (bootstrap.js), once.
+// answering at all at the address kept is asked its address through Herdr, once, and tried there when that moved,
+// else started (bootstrap.js), once.
 async function callApi(machine, args, timeout, input, again = true, started = false) {
   const api = apiOf(machine);
   let res = null;
@@ -29,6 +30,7 @@ async function callApi(machine, args, timeout, input, again = true, started = fa
     return callApi(machine, args, timeout, input, false, started);
   }
   if (error && !started) {
+    if (await readdress(machine)) return callApi(machine, args, timeout, input, again, true);
     await startServer(machine);
     return callApi(machine, args, timeout, input, again, true);
   }
@@ -68,7 +70,14 @@ export async function hubGet(path, { again = true, copying } = {}) {
   await currentOn(machine, copying);
   if (!apiOf(machine)) await connectApi(machine);
   const api = apiOf(machine);
-  const res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
+  let res;
+  try {
+    res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
+  } catch (e) {
+    // Not answering at the address kept: tried once more where the hub says it is now, when that moved.
+    if (again && (await readdress(machine))) return hubGet(path, { again: false });
+    throw e;
+  }
   if (res.status === 401 && again) {
     await connectApi(machine);
     return hubGet(path, { again: false });

@@ -104,15 +104,30 @@ export async function startServer(machine) {
   return coordThere(machine, ["status"], 60000);
 }
 
-// A token from the hub for this mod (coord's own output, through Herdr), kept on this computer: { url, token }.
+// A token from the hub for this mod (coord's own output, through Herdr), kept on this computer: { url, token }. The
+// hub's first certificate can take half a minute.
 export async function connectApi(machine) {
-  const r = await coordThere(machine, ["hub", "token"], 30000);
+  const r = await coordThere(machine, ["hub", "token"], 180000);
   if (r.code !== 0) throw new Error(`couldn't connect to ${machineLabel(machine)}'s API: ${r.stderr.trim() || r.stdout.trim()}`);
   const got = JSON.parse(r.stdout.trim().split("\n").pop());
   const next = { ...settings(), api: { ...(settings().api ?? {}), [machineKey(machine)]: got } };
   await writeLocal(next);
   publish(next);
   return got;
+}
+
+// The hub's address asked of it through Herdr, when this computer can't reach the one it kept: kept when it moved
+// (true), else false; an error saying why the hub has none (no Tailscale there).
+export async function readdress(machine) {
+  const r = await coordThere(machine, ["hub", "url"], 30000);
+  if (r.code !== 0) throw new Error(`${machineLabel(machine)} has no address for its API: ${r.stderr.trim() || r.stdout.trim()}`);
+  const { url } = JSON.parse(r.stdout.trim().split("\n").pop());
+  const kept = settings().api?.[machineKey(machine)];
+  if (!kept || kept.url === url) return false;
+  const next = { ...settings(), api: { ...settings().api, [machineKey(machine)]: { ...kept, url } } };
+  await writeLocal(next);
+  publish(next);
+  return true;
 }
 
 // Each ready machine as { machine, hub: null | { ...its settings } }; unreachable ones are left out.

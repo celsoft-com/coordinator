@@ -37,14 +37,14 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   for (const r of ["org/coordinator", "org/api", "org/web"]) execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", r], { env: env(home) });
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@herdr-mod": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
     const mine = await bus({ type: "open", body: { slug: "hub-one-loop", title: "One hub in the mod", body: "panel-view still loops over hubs." } });
     const theirs = await bus({ type: "open", body: { slug: "fix-login", title: "Fix login", repos: "api, web", type: "bug", priority: 1 } });
     const seven = await bus({ type: "open", body: { slug: "too-urgent", title: "Seven", priority: 7 } });
     const again = await bus({ type: "open", body: { slug: "hub-one-loop", title: "Again" } });
     const bad = await bus({ type: "open", body: { slug: "Not A Branch", title: "x" } });
-    s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, seven, again, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, seven, again, bad }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.mine.code, 0, r.mine.stderr);
   const mine = JSON.parse(r.mine.stdout);
   assert.deepEqual([mine.track ?? mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
@@ -64,7 +64,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   const port = String(20000 + Math.floor(Math.random() * 20000));
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const call = (token, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const tool = await call("agent-token", { type: "tool" });
     const catalog = await call("agent-token", { type: "catalog", body: {} });
@@ -72,7 +72,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
     const user = await call(made.token, { type: "catalog" });
     const nobody = await call("nope", { type: "catalog" });
     const bad = await call("agent-token", { type: "message", body: { to: "user" } });
-    s.forEach((x) => x.close()); console.log(JSON.stringify({ tool, catalog, one, user: user.status, nobody: nobody.status, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ tool, catalog, one, user: user.status, nobody: nobody.status, bad }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   // The Port's own ask: its tool, every type on one short line, well within what Claude Code keeps of a tool.
   const tool = JSON.parse(r.tool.body.stdout);
   assert.equal(tool.name, "send");
@@ -140,14 +140,14 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const seen = [];
     const methods = { send: (p) => { seen.push(p); return { state: "queued", at: "now" }; }, log: () => [] };
-    const s = a.listen(() => {}, () => true, () => methods);
+    const s = await a.listen(() => {}, () => true, () => methods);
     const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
     const user = (args, input) => fetch(made.url + "/coord", { method: "POST", headers: { authorization: "Bearer " + made.token }, body: JSON.stringify({ args, input }) }).then((r) => r.json());
     const msg = await bus({ type: "message", body: { to: "user", text: "Done." } });
     const two = await Promise.all([bus({ type: "message", body: { to: "web@fix", text: "one" } }), user(["send", "api@fix", "two"])]);
     const slow = await user(["github", "accounts", "--json"]);
     s.forEach((x) => x.close());
-    console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "resume"])] }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "resume"])] }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.msg.code, 0, r.msg.stderr);
   assert.match(r.msg.stdout, /has no agent running|Sent to the user/);
   assert.deepEqual(r.seen.map((p) => [p.from.slot, p.to, p.message]), [["api@fix", "user", "Done."], ["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");
@@ -239,8 +239,8 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); a.newToken(); const s = a.listen();
-    const url = "http://127.0.0.1:" + process.env.COORD_API_PORT;
+    const a = await import(mod + "/hub/api.js"); a.newToken(); const s = await a.listen();
+    const url = "https://localhost:" + process.env.COORD_API_PORT;
     const bus = (type, body) => fetch(url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
     const out = {};
     out.edit = await bus("edit", { title: "Fix the login page", type: "bug", priority: 2 });
@@ -248,7 +248,7 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
     out.leash = await bus("leash", { leash: "free" });
     out.docs = await bus("docs", {});
     out.close = await bus("close", { note: "done elsewhere" });
-    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   for (const [k, v] of Object.entries(r)) assert.equal(v.code, 0, `${k}: ${v.stderr}`);
   const issue = JSON.parse(r.close.stdout);
   assert.deepEqual([issue.title, issue.type, issue.priority, issue.leash, issue.state, issue.closed.note], ["Fix the login page", "bug", 2, "free", "closed", "done elsewhere"]);
@@ -266,7 +266,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
   execFileSync("node", ["--input-type=module", "-e", `const { setHubSettings } = await import(${JSON.stringify(MOD)} + "/worker/hub-settings.js"); setHubSettings({ machines: ["box", "far"], last_machine: "far" });`], { env: env(home) });
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const mcp = (token, msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then(async (r) => ({ status: r.status, body: r.status === 202 ? null : await r.json() }));
     const call = (type, body) => mcp(made.token, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send", arguments: { type, body } } });
     const out = {};
@@ -279,7 +279,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
     out.start = await call("start", { slug: "t1" });
     out.agent = await mcp("agent-token", { jsonrpc: "2.0", id: 3, method: "tools/list" });
     out.get = (await fetch(made.url + "/mcp", { headers: { authorization: "Bearer " + made.token } })).status;
-    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.init.body.result.serverInfo.name, "bus");
   assert.equal(r.note.status, 202, "a notification gets no answer");
   const tool = r.list.body.result.tools[0];
@@ -314,9 +314,9 @@ test("the console and Create issue draft an issue the same way: one description 
   const about = "Nobody can log in since this morning";
   const port = String(20000 + Math.floor(Math.random() * 20000));
   const consoleDraft = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
-    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = a.listen();
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const r = await fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + made.token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "send", arguments: { type: "draft", body: { about: ${JSON.stringify(about)} } } } }) }).then((r) => r.json());
-    s.forEach((x) => x.close()); console.log(r.result.content[0].text.split("\\n").join(" "));`], { env: { ...withClaude, COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+    s.forEach((x) => x.close()); console.log(r.result.content[0].text.split("\\n").join(" "));`], { env: { ...withClaude, COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   const dialogDraft = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "draft", about, "--json"], { env: withClaude, encoding: "utf8" }));
   assert.equal(readFileSync(join(home, "prompt-1"), "utf8"), readFileSync(join(home, "prompt-2"), "utf8"), "Claude is asked the same way");
   assert.deepEqual([consoleDraft.type, consoleDraft.priority], ["bug", 1]);

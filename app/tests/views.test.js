@@ -298,6 +298,40 @@ test("the panel brings nothing back the throttle readied: the hub does", async (
   assert.deepEqual(calls.filter((c) => /throttle|resume|issue start|wake/.test(c)), [], "no resume, start or throttle done from the panel");
 });
 
+test("the hub's address moved: a running console whose MCP config names the old one is restarted onto the new one, carrying its conversation on; a stopped one is left for its next start", async (t) => {
+  const { folder } = await import(join(MOD, "console.js"));
+  const { realExec } = await import("herdr");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(folder(), { recursive: true });
+  writeFileSync(join(folder(), "mcp.json"), JSON.stringify({ mcpServers: { bus: { type: "http", url: "http://100.64.0.9:7787/mcp", headers: { Authorization: "Bearer test-token" } } } }));
+  writeFileSync(join(folder(), "console.md"), "");
+  writeFileSync(join(folder(), ".started"), "");
+  fake.exec = async (cmd, args, opts) => (args.join(" ").includes("umask 077") ? realExec(cmd, args, opts) : { code: 1, stdout: "", stderr: "not in this test" });
+  fake.hc = async () => ({ code: 0, stdout: "", stderr: "" });
+  t.after(() => (fake.hc = null));
+  fake.runs = [];
+  fake.notes = [];
+  // Stopped: nothing restarted.
+  await hubSlot();
+  const stopped = new Coordinator();
+  stopped.init({}, fakeCx());
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(fake.runs.filter(([n]) => n.startsWith("space.")), [], "a stopped console reads its config fresh at its next start");
+  // Running, on the old address.
+  fake.spaces = [...fake.spaces, { id: "sp-c", machine: null, folder: folder(), name: "console", status: "idle" }];
+  fake.agents = [...fake.agents, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
+  await cx.settle();
+  assert.deepEqual(fake.notes, [], "without a complaint");
+  const spaces = fake.runs.filter(([n]) => n.startsWith("space."));
+  assert.deepEqual(spaces[0], ["space.close", { id: "sp-c", confirmed: true }]);
+  assert.deepEqual([spaces[1][0], spaces[1][1].folder, spaces[1][1].argv.at(-1)], ["space.new", folder(), "--continue"], "started again, its conversation carried on");
+  assert.equal(JSON.parse(readFileSync(join(folder(), "mcp.json"), "utf8")).mcpServers.bus.url, `${API("mini").url}/mcp`, "onto the hub's address now");
+});
+
 test("the panel's slots are the hub's, from its State: one whose space this app doesn't show is listed with its agent's status, and a space that isn't a hub slot goes under Other", async () => {
   await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
   fake.spaces = [{ id: "sp5", machine: "mini", name: "scratch", folder: "/Users/u/scratch", status: "idle" }];

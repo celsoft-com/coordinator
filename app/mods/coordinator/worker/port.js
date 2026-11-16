@@ -9,9 +9,12 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const PROTOCOL = "2025-06-18";
+let file = null;
 let launch = null;
 
+// Its launch file is read at every call: the hub rewrites the address in it when its own moves (hub/moved.js).
 async function ask(type, body) {
+  launch = JSON.parse(readFileSync(file, "utf8"));
   if (!launch.hub?.url) return { code: 1, stdout: "", stderr: "This agent has no hub to reach: the hub's API isn't set up." };
   try {
     const res = await fetch(`${launch.hub.url}/bus`, { method: "POST", headers: { authorization: `Bearer ${launch.token}`, "content-type": "application/json" }, body: JSON.stringify({ type, body }) });
@@ -73,8 +76,9 @@ async function tool() {
   }
 }
 
-// Serves MCP on stdin and stdout for the agent whose launch file is at `file`.
-export async function serve(file, input = process.stdin) {
+// Serves MCP on stdin and stdout for the agent whose launch file is at `path`.
+export async function serve(path, input = process.stdin) {
+  file = path;
   launch = JSON.parse(readFileSync(file, "utf8"));
   let described = null;
   const describe = async () => (described ??= await tool());

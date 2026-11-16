@@ -106,6 +106,8 @@ export const DATA = [
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.
   "hub.mod_sync.machine", "hub.mod_sync.folder",
+  // The address of the hub's API as its server last recorded it (hub/moved.js).
+  "hub.url",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
   "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**", "landings.*.behind",
   // A push repo's Landing Queue: its Turn (since when, its step, the landing's process, what it lands with) and the
