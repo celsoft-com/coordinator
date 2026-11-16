@@ -271,10 +271,8 @@ export class SettingsDialog {
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
           link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); })))
         // Plans and documents are pages on the hub, read in a browser paired once with a code typed there.
-        .child(settingRow(t, "Browser", this.pairing ? `Type ${this.pairing.code} on the hub's page that opened. It works once, for ${this.pairing.minutes} minutes.` : "Pair your browser once to read plans and documents on the hub.",
-          button(t, `st-pair-${id}`, this.pairing ? "New code" : "Pair a browser", (cx) => this.act(cx, "pair", "Getting a code…", async () => {
-            this.pairing = await pairBrowser();
-          })))));
+        .child(settingRow(t, "Browser", "Pair your browser once to read plans and documents on the hub: its page asks, and a notification offers a code.",
+          button(t, `st-pair-${id}`, "Pair a browser", (cx) => this.act(cx, "pair", "Opening…", () => pairBrowser())))));
   }
 
   // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was

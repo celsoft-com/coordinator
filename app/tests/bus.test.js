@@ -302,6 +302,30 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.equal(r.get, 405);
 });
 
+test("the console gets a code that pairs the user's browser, and the page to type it on; an agent has no such type", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
+    const bus = await import(mod + "/hub/bus.js");
+    const mcp = (msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + made.token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then((r) => r.json());
+    const answer = (await mcp({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send", arguments: { type: "pair", body: {} } } })).result;
+    const got = JSON.parse(answer.content[0].text);
+    const paired = await fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: got.code, back: "/docs/" }).toString() });
+    const agent = await bus.handle("demo@t1", "pair", {}, async () => ({ code: 0, stdout: "ran", stderr: "" }));
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify({ isError: answer.isError, got, made: made.url, paired: [paired.status, paired.headers.get("set-cookie")], agent }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.isError, false);
+  assert.match(r.got.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal(r.got.minutes, 10);
+  assert.equal(r.got.url, `${r.made}/docs/`, "the hub's page to type it on, at its name");
+  assert.equal(r.paired[0], 303, "the code pairs a browser");
+  assert.match(r.paired[1], /^coord_browser=[0-9a-f]{64};/);
+  assert.equal(r.agent.code, 2);
+  assert.match(r.agent.stderr, /There's no type pair/, "an agent never gets a code");
+});
+
 test("the console and Create issue draft an issue the same way: one description gives the same prompt, type and priority", async (t) => {
   const home = scratch(t);
   makeHub(home);

@@ -139,7 +139,7 @@ function agentHub(home) {
   fake.coordCurrent = ["m"];
 }
 
-test("opening a document opens it live on the hub, newest or a version; pairing gets a code and opens the hub's page to type it", async (t) => {
+test("opening a document opens it live on the hub, newest or a version, asking for no code; Pair a browser opens the hub's page; a pairing code comes from the hub with its page", async (t) => {
   const home = scratch(t);
   const app = scratch(t);
   fake.homes = { m: home };
@@ -161,22 +161,22 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   const hubIssues = await import(join(MOD, "hub-issues.js"));
   fakeHubApi(fake);
   fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } };
-  const first = await hubIssues.openDoc("fix-login", "plan");
-  const url = first.url;
-  assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");
-  assert.deepEqual(hubIssues.pairingNote(first), { title: "Pair this browser", body: `Click to copy ${first.code}, then paste it on the page that opened. It works once, for 10 minutes.`, level: "info", action: { name: "coordinator.copy-pairing" } });
-  assert.equal(fake.shared["coordinator.pairing"], first.code, "kept for the click that copies it");
-  writeFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), JSON.stringify([{ sha256: "x", paired: "now" }]));
-  const later = await hubIssues.openDoc("fix-login", "plan", 1);
-  const old = later.url;
-  assert.equal(later.code, undefined, "a browser paired: no code");
-  assert.equal(hubIssues.pairingNote(later), null);
-  const paired = await hubIssues.pairBrowser();
+  const pairing = join(home, ".local/state/coordinator/hub/pairing.json");
+  const { url } = await hubIssues.openDoc("fix-login", "plan");
+  const { url: old } = await hubIssues.openDoc("fix-login", "plan", 1);
+  assert.ok(!existsSync(pairing), "opening a document makes no code: the hub's page asks if it needs one");
+  await hubIssues.pairBrowser();
+  assert.ok(!existsSync(pairing), "nor does Pair a browser");
+  execFileSync("node", ["--input-type=module", "-e", `const a = await import(${JSON.stringify(MOD)} + "/hub/api.js"); a.newToken();`], { env: env(home) });
+  const code = await hubIssues.pairingCode();
+  assert.match(code.url, /^https:\/\/[^/]+\/docs\/$/, "with the hub's page to type it on");
   assert.equal(url, "http://m.hub.test/docs/fix-login/plan/", "live on the hub, never copied");
   assert.ok(old.endsWith("/docs/fix-login/plan/v1/"));
-  assert.match(paired.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  assert.deepEqual(opened, [url, old, url.replace("fix-login/plan/", "")], "the hub's pairing page opened to type it");
-  assert.ok(!opened.some((o) => o.includes(paired.code) || o.includes(first.code)), "the code never in a link");
+  assert.deepEqual(opened, [url, old, url.replace("fix-login/plan/", "")], "Pair a browser opens the hub's page");
+  assert.match(code.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal(code.minutes, 10);
+  assert.ok(existsSync(pairing), "the code made on the hub");
+  assert.ok(!opened.some((o) => o.includes(code.code)), "the code never in a link");
 });
 
 test("coord's shim finds node through the login shell when a bare terminal's PATH has none", () => {

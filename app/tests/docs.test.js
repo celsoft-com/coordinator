@@ -102,7 +102,7 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
   assert.deepEqual(r.files.files.map((f) => f.path ?? f).sort(), ["index.html", "plan.json", "screens/a.png"]);
 });
 
-test("the hub serves an issue's documents live to a browser paired once with a code: never to any other, never outside the document", async (t) => {
+test("the hub serves an issue's documents live to a browser paired once with a code: never to any other, never outside the document; the pairing page asks every Coordinator for a code", async (t) => {
   const home = hubWithIssue(t);
   mkdirSync(join(home, "site/css"), { recursive: true });
   writeFileSync(join(home, "site/index.html"), "<p>the plan</p>");
@@ -116,7 +116,11 @@ test("the hub serves an issue's documents live to a browser paired once with a c
     const { newCode, pair } = await import(mod + "/hub/pages.js");
     const get = (path, cookie) => fetch(made.url + path, { redirect: "manual", headers: cookie ? { cookie } : {} }).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), location: r.headers.get("location"), cors: [r.headers.get("access-control-allow-origin"), r.headers.get("access-control-allow-credentials")], body: await r.text() }));
     const post = (code, back) => fetch(made.url + "/pair", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, back }).toString() }).then(async (r) => ({ status: r.status, location: r.headers.get("location"), cookie: r.headers.get("set-cookie"), body: await r.text() }));
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { existsSync } = await import("node:fs");
     const unpaired = await get("/docs/fix-login/plan/");
+    const asked = hubLog().state().pairingAsked;
+    const codeMade = existsSync(process.env.HOME + "/.local/state/coordinator/hub/pairing.json");
     const { code, minutes } = newCode();
     const wrong = await post("AAAA-AAAA", "/docs/fix-login/plan/");
     const ok = await post(code.toLowerCase(), "/docs/fix-login/plan/");
@@ -125,7 +129,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
     const index = await get("/docs/fix-login/plan/", cookie);
     const frame = /<iframe src="([^"]+)"/.exec(index.body)[1];
     const out = {
-      minutes, unpaired, wrong, ok, again, index, frame,
+      minutes, unpaired, wrong, ok, again, index, frame, asked, codeMade, askedAfter: hubLog().state().pairingAsked,
       inner: await get(frame),
       json: await get(frame + "plan.json"),
       css: await get(frame + "css/a.css"),
@@ -145,6 +149,11 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   assert.equal(r.unpaired.status, 401);
   assert.match(r.unpaired.body, /Pair this browser/);
   assert.ok(!r.unpaired.body.includes("the plan"), "nothing of the document before pairing");
+  assert.match(r.unpaired.body, /Coordinator in Herdr shows a notification offering a code/);
+  assert.match(r.unpaired.body, /<a href="\/docs\/fix-login\/plan\/">Ask again<\/a>/, "asking again is opening the page again");
+  assert.ok(Date.now() - Date.parse(r.asked) < 60_000, "the page's ask is in State, for every Coordinator");
+  assert.equal(r.codeMade, false, "an ask makes no code: only the user's click or console does");
+  assert.equal(r.askedAfter, r.asked, "a paired browser, or a wrong code typed, asks nothing");
   assert.equal(r.wrong.status, 401);
   assert.match(r.wrong.body, /wrong or more than 10 minutes old/);
   assert.equal(r.ok.status, 303);
@@ -357,16 +366,19 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
     const methods = { send: async () => ({}) };
     const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
-    const { newCode } = await import(mod + "/hub/pages.js");
     const { createPublicKey, createHash } = await import("node:crypto"); const { readFileSync } = await import("node:fs");
     const spki = createHash("sha256").update(createPublicKey(readFileSync(process.env.COORD_TEST_TLS + "/hub.key")).export({ type: "spki", format: "der" })).digest("base64");
     const b = await chrome({ spki });
     const out = {};
     try {
-      // Paired as the user pairs, on the hub's own page at its link: the code typed, its Secure cookie set over HTTPS.
+      // Paired as the user pairs, on the hub's own page at its link: the page asks, the code the click in Herdr gets
+      // (hub pair) typed, its Secure cookie set over HTTPS.
       await b.send("Page.navigate", { url: made.url + "/docs/fix-login/plan/" });
       await b.until('!!document.querySelector("input[name=code]")');
-      await b.evaluate('document.querySelector("input[name=code]").value = ' + JSON.stringify(newCode().code) + '; document.querySelector("form").submit()');
+      out.asked = (await import(mod + "/worker/hub-log.js")).hubLog().state().pairingAsked ?? null;
+      const { runHere } = await import(mod + "/worker/coord.js");
+      const code = JSON.parse((await runHere(["hub", "pair"], { methods: {} })).stdout).code;
+      await b.evaluate('document.querySelector("input[name=code]").value = ' + JSON.stringify(code) + '; document.querySelector("form").submit()');
       await b.until('location.pathname === "/docs/fix-login/plan/" && !!document.getElementById("bar")');
       out.link = await b.evaluate("location.origin");
       const bar = () => b.evaluate('(() => { const bar = document.getElementById("bar"), btn = document.getElementById("approve"); return { state: bar.dataset.state, load: bar.dataset.load, approve: btn ? getComputedStyle(btn).display !== "none" : false, failed: document.getElementById("failed").textContent }; })()');
@@ -395,6 +407,7 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
     }
     console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   assert.equal(r.link, `https://localhost:${port}`, "opened at the hub's name, over HTTPS");
+  assert.ok(r.asked, "the pairing page in real Chrome asked every Coordinator for a code");
   assert.deepEqual(r["fix-login"].bar, { state: "waiting", load: "rendered", approve: true, failed: "" }, "the plan rendered, so Approve is offered");
   assert.equal(r["fix-login"].inFrame, "Sign in again", "the renderer read plan.json in its sandboxed frame");
   assert.equal(r["fix-twin"].bar.approve, false, "no Approve for a plan that didn't load");

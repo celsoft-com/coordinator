@@ -85,6 +85,8 @@ const EVENTS = {
   "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
   // GitHub's sign-in on the hub as it moves: { state: starting | waiting | done | failed, code, login, error, at }.
   "github.signIn": (s, { signIn }) => ({ ...s, signIn }),
+  // A hub page asked for a code to pair the user's browser (never the code: the user's click in Herdr makes one).
+  "pairing.asked": (s, { at }) => ({ ...s, pairingAsked: at }),
   // How giving the user's GitHub accounts to machines last went, by machine (never a token).
   "github.given": (s, { given }) => ({ ...s, given: { ...(s.given ?? {}), ...given } }),
   // A machine's memory, swap, disk and load as the hub's throttle last read it (rounded as shown), or why not.

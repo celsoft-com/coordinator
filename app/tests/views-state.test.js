@@ -9,7 +9,7 @@ import { MOD } from "./helpers.js";
 
 // Changing something on the hub (its answer comes back as State's Events).
 const ACTIONS = new Set([
-  "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "approveLanding", "updatePr", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser",
+  "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "approveLanding", "updatePr", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser", "pairingCode",
   "addLink", "removeLink", "addComment", "editComment", "removeComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
   "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills", "admit",
   "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree", "removeMachine", "removeRepo",
@@ -28,7 +28,7 @@ const READS = {
   changeStamps: "Herdr's live labels on the hub's terminal",
 };
 // Plain helpers that reach nothing.
-const PURE = new Set(["checksOf", "githubOf", "openShell", "lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "statRows", "levelBadge", "statsOf", "hubState", "hubStatus", "follow", "followHub"]);
+const PURE = new Set(["checksOf", "githubOf", "openShell", "lacks", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "statRows", "levelBadge", "statsOf", "hubState", "hubStatus", "follow", "followHub"]);
 // The modules that reach the hub; and what no view may take from anywhere: the hub's API or a machine's shell.
 const REACHING = ["bootstrap.js", "check.js", "hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js", "removal.js", "machine-stats.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);

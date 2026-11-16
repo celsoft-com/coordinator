@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { HUB } from "../worker/issues.js";
+import { hubLog } from "../worker/hub-log.js";
 import { Refusal } from "../worker/refusal.js";
 import { slotOfToken } from "../worker/start.js";
 import { handle as ask, handleUser, AGENT_TOOL, USER_TOOL } from "./bus.js";
@@ -99,14 +100,17 @@ export function runCoord(args, input, env = {}) {
   });
 }
 
-// The hub's page around a document to a paired browser; the pairing page to any other, which comes back here once
-// paired. No other site may frame it.
+// The hub's page around a document to a paired browser; the pairing page to any other, which asks every Coordinator
+// for a code (State's pairingAsked) and comes back here once paired. No other site may frame it.
 function page(req, res) {
   const html = (status, body, headers = {}) => {
     res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "frame-ancestors 'none'", ...headers });
     res.end(body);
   };
-  if (!pages.paired(req.headers.cookie)) return html(401, pages.pairPage(req.url));
+  if (!pages.paired(req.headers.cookie)) {
+    hubLog().append({ type: "pairing.asked", at: new Date().toISOString() });
+    return html(401, pages.pairPage(req.url));
+  }
   if (req.url === "/docs/") return html(200, "<!doctype html><meta charset=utf-8><title>Paired</title><p style=\"font:15px system-ui\">This browser is paired with the hub. Open a plan or document from Coordinator.</p>");
   const p = pages.docPage(req.url);
   if (!p) return html(404, "<!doctype html><p>No such document.</p>");

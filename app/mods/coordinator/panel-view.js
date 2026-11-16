@@ -10,6 +10,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify, focused } from "herdr";
 import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
+import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
@@ -79,10 +80,13 @@ export class PanelView {
     return hub() && hubState() ? throttleOf(hubState()) : null;
   }
 
-  // State changed: a plan newly waiting and a message newly to the user each told once (none for what was there
-  // when State first came).
+  // State changed: a plan newly waiting, a message newly to the user and a hub page newly asking for a pairing code
+  // each told once (none for what was there when State first came).
   onState() {
     if (hub() && hubState()) {
+      const asked = hubState().pairingAsked ?? null;
+      if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) notify(PAIRING_ASKED);
+      this.askedSeen = asked;
       const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)

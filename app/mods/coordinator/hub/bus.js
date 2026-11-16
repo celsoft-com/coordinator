@@ -258,7 +258,7 @@ TYPES.catalog = catalogType(false);
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
-  "issue follower-answer": "the user's answer", "hub pair": "the user's browser", "github sign-in": "the user's GitHub sign-in",
+  "issue follower-answer": "the user's answer", "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
@@ -346,6 +346,11 @@ export const USER_TYPES = {
   throttle: TYPES.throttle,
   machines: TYPES.machines,
   hub: TYPES.hub,
+  pair: {
+    about: "A code to pair the user's browser with the hub's pages (plans and documents), good once for 10 minutes, and url, the hub's page to type it on; the code before stops working. Give it to the user, never to an agent: a paired browser reads every document and approves plans.",
+    body: {},
+    args: () => ["hub", "pair"],
+  },
   github: TYPES.github,
   changes: TYPES.changes,
   catalog: catalogType(true),
@@ -435,6 +440,7 @@ export const USER_SHORT = {
   throttle: "memory throttles and agents away",
   machines: "the machines and which run agents",
   hub: "the hub's settings; set some (JSON)",
+  pair: "a code to pair the user's browser with the hub's pages",
   github: "which GitHub account acts for each org",
   changes: "what landed in a repo, newest first",
   catalog: "every type in full as it is now, or one's",

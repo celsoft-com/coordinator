@@ -108,6 +108,8 @@ export const DATA = [
   "hub.mod_sync.machine", "hub.mod_sync.folder",
   // The address of the hub's API as its server last recorded it (hub/moved.js).
   "hub.url",
+  // When a hub page last asked for a pairing code: every Coordinator shows a notification offering one.
+  "pairingAsked",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
   "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**", "landings.*.behind",
   // A push repo's Landing Queue: its Turn (since when, its step, the landing's process, what it lands with) and the

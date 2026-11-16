@@ -13,7 +13,7 @@ import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf, approvalOf } from "./shared/derive.js";
-import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { openClose } from "./close-dialog.js";
@@ -237,10 +237,7 @@ export class IssuesView {
     const docs = this.docs ?? [];
     const waiting = (i.plans ?? []).filter((p) => !p.approved);
     const blocked = i.blocked ?? [];
-    const open = (name, version) => (cx) => this.act(cx, "open", async () => {
-      const note = pairingNote(await openDoc(i.slug, name, version));
-      if (note) notify(note);
-    });
+    const open = (name, version) => (cx) => this.act(cx, "open", () => openDoc(i.slug, name, version));
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");

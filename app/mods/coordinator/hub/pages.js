@@ -48,9 +48,6 @@ export function pair(typed, now = Date.now()) {
 // Every paired browser forgotten: their cookies belong to an address the hub no longer has.
 export const forgetBrowsers = () => writeJson("browsers.json", []);
 
-// Whether any browser has been paired with the hub.
-export const anyPaired = () => readJson("browsers.json", []).length > 0;
-
 // Whether a request's cookies hold a paired browser's secret.
 export function paired(cookieHeader) {
   const secret = /(?:^|;\s*)coord_browser=([0-9a-f]{64})/.exec(cookieHeader ?? "")?.[1];
@@ -161,15 +158,16 @@ export function standing(slug, name) {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// The page a browser not yet paired gets: where to find the code, and a box to type it.
+// The page a browser not yet paired gets: where the code comes from, a box to type it, and a link asking again.
 export const pairPage = (back, wrong = false) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pair this browser</title>
 <style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;background:#16181d;color:#e6e6e6;display:grid;place-items:center;min-height:100vh;margin:0}
 main{max-width:360px;padding:16px}h1{font-size:20px}input{font:18px ui-monospace,monospace;letter-spacing:2px;padding:8px;width:100%;box-sizing:border-box;background:#22252c;color:inherit;border:1px solid #3a3f4a;border-radius:6px}
-button{margin-top:12px;font:inherit;padding:8px 14px;border-radius:6px;border:0;background:#4c8dff;color:#fff}.wrong{color:#ff7a7a}</style></head>
-<body><main><h1>Pair this browser</h1><p>In Coordinator, open Settings, Hub, and press Pair a browser for a code.</p>
+button{margin-top:12px;font:inherit;padding:8px 14px;border-radius:6px;border:0;background:#4c8dff;color:#fff}.wrong{color:#ff7a7a}a{color:#8ab4ff}</style></head>
+<body><main><h1>Pair this browser</h1><p>Coordinator in Herdr shows a notification offering a code: click it, then paste the code here.</p>
 ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>' : ""}
-<form method="post" action="/pair"><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"><input type="hidden" name="back" value="${esc(back)}"><button>Pair</button></form></main></body></html>`;
+<form method="post" action="/pair"><input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"><input type="hidden" name="back" value="${esc(back)}"><button>Pair</button></form>
+<p>No notification? <a href="${esc(back)}">Ask again</a>.</p></main></body></html>`;
 
 // The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
 // it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else

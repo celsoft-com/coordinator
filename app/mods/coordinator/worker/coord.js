@@ -732,12 +732,13 @@ else if (command === "send") {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "hub" && args[0] === "pair") {
-  // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes; the one
-  // before stops working.
+  // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes, and the hub's
+  // page to type it on; the code before stops working.
   const pages = await import("../hub/pages.js");
   try {
-    // --unless-paired: no code when a browser is paired already (opening a document needs none then).
-    print(JSON.stringify(args.includes("--unless-paired") ? (pages.anyPaired() ? { paired: true } : pages.newCode()) : pages.newCode()));
+    const r = (await import("../hub/api.js")).reach();
+    if (!r) fail("The hub's API isn't set up yet: it has no token.", 3);
+    print(JSON.stringify({ ...pages.newCode(), url: `${r.url}/docs/` }));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

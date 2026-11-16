@@ -2,7 +2,6 @@
 
 import { checksOf } from "./check.js";
 import { coordJson, hubUrl } from "./install.js";
-import { keepPairing } from "./commands.js";
 import { openLink } from "./machine.js";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
@@ -39,27 +38,19 @@ export const setLead = (slug, repo) => coordJson(["issue", "lead", slug, repo ??
 // The user's answer to the lead's ask to bring a repo on (yes adds it, following the lead); says the issue after.
 export const answerFollower = (slug, repo, yes) => coordJson(["issue", "follower-answer", slug, repo, yes ? "yes" : "no"]);
 
-// Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url },
-// with the code to type there ({ code, minutes }) while no browser has been paired yet.
+// Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url }. A
+// browser not paired yet gets the hub's pairing page, which asks every Coordinator for a code (pairingAsked).
 export async function openDoc(slug, name, version) {
-  const pairing = await coordJson(["hub", "pair", "--unless-paired"]);
   const url = `${await hubUrl()}/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
   await openLink(url);
-  if (pairing.code) keepPairing(pairing.code);
-  return { url, ...(pairing.code ? { code: pairing.code, minutes: pairing.minutes } : {}) };
+  return { url };
 }
 
-// What to tell the user about a document just opened: the code to pair the browser with (a click copies it), or
-// nothing.
-export const pairingNote = (opened) =>
-  opened?.code ? { title: "Pair this browser", body: `Click to copy ${opened.code}, then paste it on the page that opened. It works once, for ${opened.minutes} minutes.`, level: "info", action: { name: "coordinator.copy-pairing" } } : null;
+// The hub's page opened in the user's browser, to pair it: the page asks, and the notification offers a code.
+export const pairBrowser = async () => openLink(`${await hubUrl()}/docs/`);
 
-// A code to pair the user's browser with the hub's pages, and the hub's pairing page opened to type it: { code, minutes }.
-export async function pairBrowser() {
-  const r = await coordJson(["hub", "pair"]);
-  await openLink(`${await hubUrl()}/docs/`);
-  return r;
-}
+// A code to pair the user's browser with the hub's pages, the one before stopping working: { code, minutes, url }.
+export const pairingCode = () => coordJson(["hub", "pair"]);
 
 export const addLink = (slug, label, url) => coordJson(["issue", "link", slug, label, url]);
 export const removeLink = (slug, url) => coordJson(["issue", "link", slug, "-", url, "--remove"]);

@@ -801,23 +801,24 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("plan approve Rebuild plan --issue herdr-mod")));
-  // A plan that's a document, opened while no browser is paired: the code to type comes with it.
-  hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
+  // A plan that's a document: opened on the hub, asking for no code (the hub's page asks if the browser needs one).
+  const docCalls = hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
   const answer = fake.exec;
   const opened = [];
   fake.exec = async (cmd, args, opts) => {
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
-    return (args ?? []).join(" ").includes("hub pair --unless-paired") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : answer(cmd, args, opts);
+    return answer(cmd, args, opts);
   };
   fake.notes = [];
   const docs = new SlotView(null, cx);
   await cx.settle();
   find(docs.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !fake.notes.length; n++) await new Promise((r) => setTimeout(r, 10));
+  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   fake.exec = answer;
   assert.equal(docs.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
-  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Click to copy ABCD-2345, then paste it on the page that opened. It works once, for 10 minutes.", level: "info", action: { name: "coordinator.copy-pairing" } });
+  assert.ok(!docCalls.some((c) => c.includes("hub pair")), "no code asked for");
+  assert.deepEqual(fake.notes, []);
 });
 
 test("the Slot view shows its agent's Landing Ask with Land, which asks the hub to land it; none without one", async () => {
@@ -890,7 +891,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
     const a = (args ?? []).join(" ");
     if (!a.includes("printenv")) ran.push([opts?.on ?? null, a]);
-    return a.includes("hub pair --unless-paired") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : answer(cmd, args, opts);
+    return answer(cmd, args, opts);
   };
   fake.notes = [];
   const cx = fakeCx();
@@ -898,31 +899,53 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   await cx.settle();
   assert.ok(textOf(view.render(theme)).includes("herdr-mod · box"));
   find(view.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !fake.notes.length; n++) await new Promise((r) => setTimeout(r, 10));
+  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   find(view.render(theme), "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
-  assert.equal(fake.notes.at(-1).title, "Pair this browser");
   const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
-  for (const what of ["hub pair --unless-paired", "plan approve Doc plan --issue herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  for (const what of ["plan approve Doc plan --issue herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
   assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
   fake.exec = answer;
 });
 
-test("clicking the pairing notification copies its code: Coordinator hears its own command where its buttons are", async () => {
-  fake.props = { view: "issues-button" };
-  fake.shared["coordinator.pairing"] = "ABCD-2345";
+test("a hub page newly asking for a pairing code pops up a notification once, never for an ask there when State came; its click gets a code from the hub and copies it", async () => {
+  const calls = hubAnswers();
+  const answer = fake.exec;
+  fake.exec = async (cmd, args, opts) => ((args ?? []).join(" ").includes("hub pair") ? (calls.push((args ?? []).join(" ")), { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10, url: "https://mini.ts.net/docs/" }), stderr: "" }) : answer(cmd, args, opts));
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), pairingAsked: "2026-11-16T01:00:00Z" };
+  fake.hubEvents = [];
   fake.notes = [];
+  const view = new Coordinator();
   const cx = fakeCx();
-  new Coordinator().init({}, cx);
+  view.init({}, cx);
+  await cx.settle();
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  const step = () => followHub(() => view.shown.onState());
+  await step();
+  const asked = () => fake.notes.filter((n) => n.title === "Pair a browser");
+  assert.deepEqual(asked(), [], "nothing for an ask there when State came");
+  hubEvent({ type: "pairing.asked", at: "2026-11-16T02:00:00Z" });
+  await step();
+  await step();
+  assert.deepEqual(asked(), [{ title: "Pair a browser", body: "A hub page asks for a code. Click for one.", level: "info", action: { name: "coordinator.pair-browser" } }]);
+  hubEvent({ type: "pairing.asked", at: "2026-11-16T02:01:00Z" });
+  await step();
+  await step();
+  assert.equal(asked().length, 2, "every time a page asks");
+  // The click, heard where Coordinator's buttons are.
+  fake.props = { view: "issues-button" };
+  const bcx = fakeCx();
+  new Coordinator().init({}, bcx);
   await new Promise((r) => setTimeout(r, 0));
-  fake.command("copy-pairing");
-  for (let n = 0; n < 50 && !cx.clipboard; n++) await new Promise((r) => setTimeout(r, 5));
-  assert.equal(cx.clipboard, "ABCD-2345");
-  assert.equal(fake.notes.at(-1).title, "Copied");
+  fake.command("pair-browser");
+  for (let n = 0; n < 100 && !bcx.clipboard; n++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(bcx.clipboard, "ABCD-2345");
+  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "ABCD-2345 is on the clipboard: paste it on the hub's page. It works once, for 10 minutes.", level: "info" });
+  assert.ok(calls.some((c) => c.includes("hub pair")), "the code made by the hub, through its API");
+  fake.exec = answer;
   fake.props = {};
-  delete fake.shared["coordinator.pairing"];
 });
 
 test("the Slot view says when the focused space isn't a slot", () => {
@@ -1245,20 +1268,22 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   find(choosing, "st-hub-keep").handlers.on_click(null, cx);
   assert.ok(!find(changing.render(theme), "st-hub-") && find(changing.render(theme), "st-hub-change"), "Keep it hides the choice again");
   assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
-  // Pairing a browser for the hub's pages: a code shown here, the hub's page opened to type it.
-  assert.ok(text.includes("Pair your browser once to read plans and documents on the hub."));
+  // Pairing a browser for the hub's pages: the hub's page opened, which asks; no code made here.
+  assert.ok(text.includes("Pair your browser once to read plans and documents on the hub: its page asks, and a notification offers a code."));
   const opened = [];
+  const ran = [];
   const was = fake.exec;
   fake.exec = async (cmd, args) => {
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
-    return (args ?? []).join(" ").includes("hub pair") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : was(cmd, args);
+    ran.push((args ?? []).join(" "));
+    return was(cmd, args);
   };
   const pairing = new SettingsDialog(null, cx);
   find(pairing.render(theme), "st-pair-hub-mini").handlers.on_click(null, cx);
   await cx.settle();
   fake.exec = was;
-  assert.ok(textOf(pairing.render(theme)).includes("Type ABCD-2345 on the hub's page that opened. It works once, for 10 minutes."));
   assert.deepEqual(opened, ["http://mini.hub.test/docs/"]);
+  assert.ok(!ran.some((a) => a.includes("hub pair")), "no code made by opening the page");
 
   const seen = fake.shared["coordinator.settings"].seen;
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: { ...seen, machines: ["box", "far"] } };
