@@ -686,6 +686,32 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   fake.focused = was;
 });
 
+test("the Slot view says when its space has a Claude the hub doesn't count as its agent, and takes it on", async () => {
+  const calls = hubAnswers({ agent: null, messages: [{ at: "2026-11-12T00:00:00Z", from: { name: "the user" }, to: "coordinator@herdr-mod", message: "Review", state: "queued" }] });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  let text = textOf(view.render(theme));
+  assert.ok(text.includes("the hub doesn't count it as this slot's agent"), "why its message waits");
+  assert.ok(text.includes("Not the hub's") && !text.includes("No agent"), "the header doesn't say no agent while Claude runs there");
+  assert.ok(!text.includes("started outside Coordinator"), "one callout offers Take it on, not two");
+  find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(view.error, null);
+  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --on mini")), "Take it on, by the hub");
+  // Once the hub counts it: no callout, and the header says how it is.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } } };
+  await stepHub();
+  text = textOf(view.render(theme));
+  assert.ok(!text.includes("doesn't count it") && !text.includes("Not the hub's") && text.includes("Working"));
+  // No Claude in its space either: just no agent.
+  fake.agents = [];
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };
+  await stepHub();
+  text = textOf(view.render(theme));
+  assert.ok(!text.includes("doesn't count it") && text.includes("No agent"));
+});
+
 test("the Slot view sends the user's message to its agent, and says when it's kept for the next one", async () => {
   const calls = hubAnswers({ sent: { state: "queued", at: "2026-11-12T00:02:00Z" } });
   fake.notes = [];

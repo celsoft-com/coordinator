@@ -221,7 +221,9 @@ export class SlotView {
     const stage = labels[LABEL.stage];
     // Its agent as the hub has it (read from herdr-core on its machine), not this app's own Herdr.
     const running = hubState()?.agents?.[c.name] ?? null;
-    const agentState = !running ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
+    // A Claude in its space the hub doesn't count as its agent: messages to the slot wait, and nothing is typed in.
+    const uncounted = Boolean(a) && !running;
+    const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
     const r = this.record ?? { properties: [], badges: [] };
     const landing = this.landing(t);
     const plans = this.plans(t, c);
@@ -248,7 +250,10 @@ export class SlotView {
       // Its last start ended before Claude came up (the hub's record), until the next start.
       .when(!running && Boolean(r.failed), (el) => el.child(callout(t, "slot-failed", `Its last start on ${machineLabel(r.failed?.machine)} failed: ${r.failed?.why}`)))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
-      .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it has no bus, profiles' skills or setup. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
+      .when(uncounted, (el) => el.child(callout(t, "slot-uncounted", "Claude runs in this space, but the hub doesn't count it as this slot's agent, so messages to it wait for its next agent and nothing is typed in. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
+        button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
+      ])))
+      .when(Boolean(a) && !uncounted && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it has no bus, profiles' skills or setup. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
       .children(plans.waiting)
