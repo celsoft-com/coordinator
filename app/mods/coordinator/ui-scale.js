@@ -35,6 +35,9 @@ export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
 
 export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11 };
 
+// A status dot.
+export const DOT = 7;
+
 // A checkbox: its box, and the check drawn in it.
 export const CHECK = { box: 16, icon: 11 };
 

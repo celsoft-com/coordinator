@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
-import { ROW } from "./ui-scale.js";
+import { ROW, DOT } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
@@ -144,16 +144,18 @@ export const bellButton = (t, id, count, error, onClick) =>
   button(t, id, count ? badge(t, String(count), "neutral", { id: `${id}-count`, color: error ? "blocked" : "accent" }) : "", () => onClick(), { kind: "quiet", icon: "mods/coordinator/bell.svg", tooltip: "Notifications" });
 
 // A notice in the bell's list, as Herdr's toast draws one: its level's dot, its title, its body under it, and how
-// long ago it came; hovered, Mark read in its place.
+// long ago it came; hovered, Mark read in its place. The dot and the right end sit on the title's line, so Mark
+// read is at the row's upper right whatever its height, and the next row's lands where this one's was.
 const NOTICE_DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
+const NOTICE_GAP = 12;
 export function noticeRow(t, id, { level, title, body, age, hovered, onClick, onHover, onRead }) {
-  return surface(h_flex().id(id).px(10).py(8).gap(12).flex_none().items_center(), t, "row", { onClick })
+  return surface(v_flex().id(id).px(10).py(8).flex_none(), t, "row", { onClick })
     .on_hover((on, cx) => onHover(on, cx))
-    .child(dot(t, NOTICE_DOT[level] ?? "accent"))
-    .child(v_flex().flex_1().min_w(0)
-      .child(words(t, title, { size: "body", weight: "bold", truncate: true }))
-      .when(Boolean(body), (el) => el.child(words(t, body, { size: "small", tone: "muted" }))))
-    .child(hovered ? iconButton(t, `${id}-read`, "mods/workspace-chrome/check.svg", "Mark read", (cx) => onRead(cx)) : words(t, age, { size: "tiny", tone: "dim", fixed: true }));
+    .child(h_flex().gap(NOTICE_GAP).items_center()
+      .child(dot(t, NOTICE_DOT[level] ?? "accent"))
+      .child(words(t, title, { size: "body", weight: "bold", truncate: true, grow: true }))
+      .child(hovered ? iconButton(t, `${id}-read`, "mods/workspace-chrome/check.svg", "Mark read", (cx) => onRead(cx)) : words(t, age, { size: "tiny", tone: "dim", fixed: true })))
+    .when(Boolean(body), (el) => el.child(div().pl(DOT + NOTICE_GAP).child(words(t, body, { size: "small", tone: "muted" }))));
 }
 
 // A list's word when it has nothing to show.

@@ -7,11 +7,11 @@ import { notices, follow, markRead, markAllRead, age } from "./notices.js";
 import { link } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, noticeRow, emptyList } from "./ui.js";
 
-// A popup is as tall as what it draws, `height` only the most, so the list is as tall as its rows and scrolls past
-// what fits under the header.
+// A popup is as tall as what it draws, `height` only the most. Its root and the list can shrink (`min_h(0)`), so past
+// the most the list takes the room under the header and scrolls; a max height on the list would cap its scrolled
+// content too, since Herdr's scroll area keeps it on both.
 const WIDTH = 380;
 const MOST = 440;
-const HEADER = 41;
 
 export const openNotices = () => openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: MOST, props: { dialog: "notices" } });
 
@@ -24,7 +24,7 @@ export class NoticesDialog {
     const list = notices();
     const now = Date.now();
     const close = () => closeOverlay(props().overlay);
-    const rows = list.map((n) => noticeRow(t, `nt-${n.at}`, {
+    const rows = list.map((n, i) => noticeRow(t, `nt-${n.at}`, {
       ...n,
       age: age(n.at, now),
       hovered: this.hovered === n.at,
@@ -37,10 +37,14 @@ export class NoticesDialog {
         else if (this.hovered === n.at) this.hovered = null;
         cx.notify();
       },
-      onRead: () => markRead(n.at),
+      // The next notice slides up into this one's place, its Mark read under the mouse.
+      onRead: () => {
+        this.hovered = list[i + 1]?.at ?? null;
+        markRead(n.at);
+      },
     }));
-    return dialogFrame(v_flex().id("nt").w_full(), t)
+    return dialogFrame(v_flex().id("nt").w_full().min_h(0), t)
       .child(sidebarHeader(t, "Notifications", [list.length ? link(t, "nt-all", "Mark all read", () => { markAllRead(); close(); }) : null]))
-      .child(list.length ? v_flex().id("nt-list").max_h(MOST - HEADER).overflow_y_scrollbar().px(6).pb(6).children(rows) : emptyList(t, "No notifications"));
+      .child(list.length ? v_flex().id("nt-list").min_h(0).overflow_y_scrollbar().px(6).pb(6).children(rows) : emptyList(t, "No notifications"));
   }
 }

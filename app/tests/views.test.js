@@ -2526,7 +2526,7 @@ test("Coordinator's notices go to the bell, never a popup: the bell is last afte
   const list = new Coordinator();
   list.init({}, cx);
   const rows = () => find(list.render(cx), "nt-list").kids;
-  assert.deepEqual(rows().map((r) => textOf(r).split(" now")[0].trim()), ["Couldn't resume coordinator@c short of memory", "From coordinator@b ready to land", "coordinator@a landed"], "newest first, each with its age");
+  assert.deepEqual(rows().map((r) => textOf(r).trim()), ["Couldn't resume coordinator@c now short of memory", "From coordinator@b now ready to land", "coordinator@a landed now"], "newest first, each with its age on its title's line");
   // Mark read, on the hovered row, clears that one alone.
   const [error, from] = fake.shared[NOTICES];
   find(list.render(cx), `nt-${error.at}`).handlers.on_hover(true, cx);
@@ -2550,4 +2550,30 @@ test("Coordinator's notices go to the bell, never a popup: the bell is last afte
   assert.equal(find(list.render(cx), "nt-all"), null);
   fake.props = { view: "issues-button" };
   assert.equal(find(bar(), "bell-count"), null);
+});
+
+test("the bell's list holds every notice, however many and of whatever height, and reading one puts the next one's Mark read where it was, under the mouse", async (t) => {
+  t.after(() => { fake.props = {}; });
+  const { post } = await import(join(MOD, "notices.js"));
+  fake.shared = {};
+  for (let n = 0; n < 40; n++) post({ title: `notice ${n}`, body: n % 3 ? "" : "a body long enough to wrap onto a second line in the bell's list" });
+  fake.props = { dialog: "notices", overlay: "ov1" };
+  const cx = fakeCx();
+  const list = new Coordinator();
+  list.init({}, cx);
+  const rows = () => find(list.render(cx), "nt-list").kids;
+  assert.equal(rows().length, 40, "every notice is in the scrolled list");
+  const top = () => fake.shared[NOTICES][0].at;
+  find(list.render(cx), `nt-${top()}`).handlers.on_hover(true, cx);
+  for (const left of [39, 38, 37]) {
+    const at = top();
+    find(list.render(cx), `nt-${at}-read`).handlers.on_click(null, cx);
+    assert.equal(rows().length, left);
+    assert.equal(find(list.render(cx), `nt-${at}`), null);
+    assert.ok(find(list.render(cx), `nt-${top()}-read`), "the next notice's Mark read is drawn without the mouse moving");
+  }
+  const last = fake.shared[NOTICES].at(-1).at;
+  find(list.render(cx), `nt-${last}`).handlers.on_hover(true, cx);
+  find(list.render(cx), `nt-${last}-read`).handlers.on_click(null, cx);
+  assert.equal(rows().filter((r) => find(r, `${r._id}-read`)).length, 0, "nothing hovered once the last is read");
 });

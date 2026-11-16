@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT } from "./ui-scale.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
 
@@ -165,7 +165,7 @@ export const meter = (t, used, { marks = [], tone = "accent" } = {}) =>
 
 // A dot: a status as a small circle, filled or a ring.
 export const dot = (t, tone, { ring = false } = {}) =>
-  div().size(7).flex_none().rounded(4).when(ring, (el) => el.border(1.5).border_color(t[tone] ?? t.dim)).when(!ring, (el) => el.bg(t[tone] ?? t.dim));
+  div().size(DOT).flex_none().rounded(4).when(ring, (el) => el.border(1.5).border_color(t[tone] ?? t.dim)).when(!ring, (el) => el.bg(t[tone] ?? t.dim));
 
 // A spinner, in the working color.
 export const spinner = (t, size = "small") => svg("mods/workspace-chrome/spinner.svg").size(ICON[size]).flex_none().text_color(t.working).spin(900);
