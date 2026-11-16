@@ -205,10 +205,11 @@ export function uninstallHere(install) {
 }
 
 // Each install made on every machine that lacks it (through coord there; the hub's own computer directly), one sync at
-// a time: one that finds another running waits for it, which keeps going until nothing new is left.
+// a time: one that finds another running waits for it, then runs itself, since the other may have found nothing left
+// just before an install was added.
 export async function sync() {
   const lock = join(HUB, "skills-sync.lock");
-  await exclusive(lock, { stale: 30 * 60_000 }, async () => {
+  const work = async () => {
     const tried = new Set();
     for (;;) {
       const st = status();
@@ -225,7 +226,9 @@ export async function sync() {
         }
       }
     }
-  }, () => waitWhile(lock, { stale: 30 * 60_000, max: 30 * 60_000 }));
+  };
+  const wait = () => waitWhile(lock, { stale: 30 * 60_000, max: 30 * 60_000 });
+  while (!(await exclusive(lock, { stale: 30 * 60_000 }, work, wait)));
 }
 
 // The install taken off every machine.

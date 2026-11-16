@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { coord, json, node, hubHome, setHub, env, MOD } from "./helpers.js";
 
@@ -112,9 +112,30 @@ test("a skills sync whose hub is removed under it ends with an error at once, ne
   const log = join(home, ".installs.log");
   for (let i = 0; i < 200 && !(existsSync(log) && readFileSync(log, "utf8").includes("skills add")); i++) await new Promise((r) => setTimeout(r, 50));
   assert.match(readFileSync(log, "utf8"), /skills add me\/my-skills/, "held mid-install");
-  rmSync(home, { recursive: true, force: true });
+  // The sync may still write as it dies, so a pass can find the folder refilled.
+  rmSync(home, { recursive: true, force: true, maxRetries: 10 });
   const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 5000))]);
   assert.notEqual(code, "still running", "ended within 5 seconds");
   assert.notEqual(code, 0);
   assert.match(err, /Can't take the lock .*\.lock: ENOENT/);
+});
+
+test("a skills sync that waited for another runs itself once that ends, so an install added as the other finished is made", async (t) => {
+  const home = hubHome(t);
+  switchOn(home, ["hub"]);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "skills.set", installs: [{ kind: "npx", source: "me/my-skills" }] }); console.log("{}");`);
+  // Another sync's lock, held as one that has just found nothing left holds it before letting go.
+  const lock = join(home, ".local/state/coordinator/hub/skills-sync.lock");
+  mkdirSync(lock);
+  const sync = spawn(process.execPath, [join(MOD, "hub/hub-run.js"), "skills", "sync"], { cwd: home, env: env(home), stdio: ["ignore", "ignore", "pipe"] });
+  t.after(() => sync.kill("SIGKILL"));
+  let err = "";
+  sync.stderr.on("data", (d) => (err += d));
+  const exited = new Promise((resolve) => sync.on("exit", resolve));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(!existsSync(join(home, ".installs.log")), "nothing installed while the other holds the lock");
+  rmSync(lock, { recursive: true });
+  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 30000).unref())]);
+  assert.equal(code, 0, err);
+  assert.equal(view(home).installs[0].machines.hub.state, "ok");
 });
