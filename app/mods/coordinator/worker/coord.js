@@ -370,6 +370,7 @@ else if (command === "send") {
   const { Landings, logStore } = await import("../hub/land.js");
   const { changes } = await import("../hub/changes.js");
   const { readSlot } = await import("./records.js");
+  const { BEHIND } = await import("./steps.js");
   const told = [];
   const agents = (await attempt("ls")) ?? [];
   const landings = new Landings(logStore(), {
@@ -401,7 +402,7 @@ else if (command === "send") {
       said = r.method === "push" ? `Your Turn came in ${parseSlot(slot).repo}: landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}` : `Your Turn came: opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
     } catch (e) {
       if (e instanceof Exit) throw e;
-      said = `Your Turn came in ${parseSlot(slot).repo}, but the hub couldn't land it: ${e.message}${e instanceof Refusal ? handlersFor(slot, "land_refused") : ""}`;
+      said = `Your Turn came in ${parseSlot(slot).repo}, but ${e.code === BEHIND ? "it needs a rebase first" : "the hub couldn't land it"}: ${e.message}${e instanceof Refusal ? handlersFor(slot, "land_refused") : ""}`;
     }
     told.push(attempt("send", { from: { name: "coordinator" }, to: slot, message: said }));
     await Promise.all(told);
@@ -418,7 +419,7 @@ else if (command === "send") {
     }
     await Promise.all(told);
     if (f.json) print(JSON.stringify(a, null, 2));
-    else print(`Asked to land ${slot} at ${a.commit.slice(0, 7)}: the user lands it from Coordinator, and you're told how it went. A commit after this asks again.`);
+    else print(`Asked to land ${slot} at ${a.commit.slice(0, 7)}: the user lands it from Coordinator, and you're told how it went. A commit after this asks again.${a.gaveUp ? ` You gave up ${a.gaveUp}'s Turn, so the next slot lands meanwhile; once the user lands this, you wait your turn.` : ""}`);
   } else {
     const approving = sub === "approve" ? f.rest[1] : null;
     if (sub === "approve" && !parseSlot(approving ?? "")) fail(USAGE, 2);
@@ -437,7 +438,7 @@ else if (command === "send") {
       // A refusal carries what the slot's profiles tell it then.
       const s = asked.slot ? parseSlot(asked.slot) : slotOf(asked.cwd);
       const then = e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.track), "land_refused") : "";
-      if (approving) fromUser(`I approved your landing, but the hub couldn't land it: ${e.message}${then}`);
+      if (approving) fromUser(`I approved your landing, but ${e.code === BEHIND ? "it needs a rebase first" : "the hub couldn't land it"}: ${e.message}${then}`);
       await Promise.all(told);
       fail(`${e.message}${approving ? "" : then}`, typeof e.code === "number" ? e.code : 1);
     }

@@ -128,15 +128,18 @@ export class Landings {
   }
 
   // The slot holding its repo's Turn, behind what landed before it, keeps it while its agent rebases: the refusal
-  // that tells it so.
-  toRebase(repo, name, base, more) {
+  // that tells it so. An approved landing stays approved through the rebase (its Turn keeps the approval).
+  toRebase(repo, name, base, more, approved) {
     this.store.locked(() => {
       const q = this.queue(repo);
       if (q.turn?.slot === name) this.setQueue(repo, { ...q, turn: { ...q.turn, step: "rebase", since: new Date().toISOString(), pid: null } });
     });
     this.stage(name, "rebase");
     this.record(name, { method: "push", state: "rebase", more });
-    return new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land again (or ask to land again, when your issue is gated). You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
+    const then = approved
+      ? "rebase onto it and check your work again. Your landing is approved and stays approved, so land again with land; ask to land again (ask_land) only if your rebase changed the work enough that you want the user to see it."
+      : "rebase onto it, check your work again, then land again (or ask to land again, when your issue is gated).";
+    return new Refusal(`origin/${base} has moved on: ${then} You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
   }
 
   // A Waiting slot's landing, its Turn come: what it asked to land with, landed now.
@@ -236,15 +239,23 @@ export class Landings {
   }
 
   // A slot's Landing Ask: what it would land with, and the commit its branch is at on its machine, kept on its record
-  // (replacing one before) until a landing takes it.
+  // (replacing one before) until a landing takes it. Asked while holding a rebase Turn, the Turn goes to the next
+  // slot, so no one waits on the user.
   ask({ slot: name, more = false, title = null, summary = null, built = null, challenges = null }) {
     if (!parseSlot(name)) throw new Refusal(`${name} isn't a slot (repo@track).`, 2);
     if (!summary?.trim()) throw new Refusal("Say what this landing does (summary).", 2);
     const { commit } = this.stepsFor(machineOf(name)).head({ name });
     const ask = { summary, built, challenges, title, more, commit, at: new Date().toISOString() };
     writeSlot(name, { ask });
+    const { repo } = parseSlot(name);
+    const t = this.queue(repo).turn;
+    const gaveUp = t?.slot === name && t.step === "rebase";
+    if (gaveUp) {
+      this.record(name, { method: "push", state: "lost" });
+      this.release(repo, name);
+    }
     this.stage(name, "land_review");
-    return { slot: name, ...ask };
+    return { slot: name, ...ask, ...(gaveUp ? { gaveUp: repo } : {}) };
   }
 
   // A slot's work landed, the git work on the slot's machine: `slot` (repo@track), or `cwd` (its worktree, here).
@@ -258,6 +269,9 @@ export class Landings {
     const steps_ = this.stepsFor(machine);
     const mine = own(slot.repo);
     const where = machine && !isSelf(machine) ? null : cwd;
+    // Landing again after the rebase its Turn asked for: under the approval that landing had.
+    const held = this.queue(slot.repo).turn;
+    if (!approved && held?.slot === name && held.step === "rebase") approved = held.land?.approved ?? null;
     // A push lands only with its repo's Turn: taken when free, else waited for; behind what landed before it, the
     // slot keeps the Turn while its agent rebases.
     let c;
@@ -276,7 +290,7 @@ export class Landings {
         this.record(name, { method: "push", state: "waiting", more });
         return { slot: name, method: "push", waiting: waits.place, behind: waits.behind };
       }
-      if (c.behind) throw this.toRebase(slot.repo, name, c.base, more);
+      if (c.behind) throw this.toRebase(slot.repo, name, c.base, more, approved);
     }
     this.stage(name, "landing");
     let w;
@@ -285,7 +299,7 @@ export class Landings {
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
-      if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more);
+      if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more, approved);
       if (queued) this.release(slot.repo, name);
       throw e;
     }
