@@ -15,7 +15,7 @@ import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
-import { broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
+import { THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hubs } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
@@ -82,7 +82,7 @@ export class PanelView {
   }
 
   // State changed: a plan newly waiting and a message newly to the user each told once (none for what was there
-  // when State first came), and the throttle's ready ones brought back.
+  // when State first came).
   onState() {
     const issues = this.issues;
     for (const h of hubs()) {
@@ -102,7 +102,6 @@ export class PanelView {
       for (const n of newForUser(this.mailSeen, mail))
         notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
     this.mailSeen = lastSeenTimes(mail);
-    this.bringThrottled();
     this.tellConsole();
   }
 
@@ -121,27 +120,6 @@ export class PanelView {
       return slot && `${slot.repo}@${slot.track}` === name;
     });
     return space ? { space, agent: local.find((a) => a.space === space.id) ?? null } : null;
-  }
-
-  // The throttles' agents ready to come back, brought back here (a slot resumed, a held start run), each told back to
-  // the hub once.
-  bringThrottled() {
-    for (const h of hubs().filter((h) => h.online)) {
-      const th = this.throttles[machineKey(h.machine)];
-      for (const r of th?.ready ?? []) {
-        const k = `${machineKey(h.machine)}|${r.slot}|${r.at}`;
-        if (this.brought?.has(k)) continue;
-        (this.brought ??= new Set()).add(k);
-        if (r.why === "held" && r.start) {
-          const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
-          if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
-        } else {
-          const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
-          if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space)));
-        }
-        broughtBack(r.slot);
-      }
-    }
   }
 
   // A hub kept working (upkeep.js), one at a time each.

@@ -64,9 +64,9 @@ export const removeSlot = (name, machine, shown) =>
 
 // An agent in each of an issue's repos' slots on its track, on machine `on` (picked by the user, kept as the hub's
 // last pick; else the preset), started by the hub once it has checked the machine is ready; says what happened in
-// each. `admitted`: the throttle let it.
-export async function startIssue(_development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
+// each.
+export async function startIssue(_development, issue, { on: picked = null, task = "" } = {}) {
   const on = picked ?? presetMachine(hubState()?.hub);
-  const { said } = await coordJson(["issue", "start", issue.slug, ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(admitted ? ["--admitted"] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
+  const { said } = await coordJson(["issue", "start", issue.slug, ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
   return said;
 }

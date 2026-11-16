@@ -493,6 +493,24 @@ else if (command === "send") {
 } else if (command === "paused") {
   await call("paused", { from: me() });
   print("Paused: this agent closes now, and comes back once memory is clear.");
+} else if (command === "throttle" && args[0] === "bring") {
+  // The throttle's ready entry for a slot brought back, in a process the hub's server starts: resumed, or its held
+  // start run, one bring per slot at a time; recorded done either way, the user told when it failed.
+  const slot = args[1];
+  if (!slot) fail("coord throttle bring <slot>", 2);
+  const work = await import("../hub/work.js");
+  mkdirSync(STATE, { recursive: true });
+  let failed = null;
+  await exclusive(join(STATE, `bring-${slot}.lock`), { stale: 15 * 60_000 }, async () => {
+    try {
+      print(JSON.stringify({ said: await work.bring(slot, { kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } }) }));
+    } catch (e) {
+      failed = e;
+      await attempt("send", { from: { name: "coordinator" }, to: "user", message: `Couldn't bring ${slot} back now memory is clear: ${e.message}` });
+    }
+    await attempt("throttleDone", { slot });
+  }, () => print(JSON.stringify({ said: null })));
+  if (failed) fail(failed.message, typeof failed.code === "number" ? failed.code : 1);
 } else if (command === "throttle") {
   const [sub, ...rest] = args;
   const f = flags(rest);

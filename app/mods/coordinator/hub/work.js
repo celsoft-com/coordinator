@@ -226,7 +226,7 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   const said = [];
   let failed = false;
   for (const [at, group] of groups) {
-    if (!admitted && (await admit({ slot: slug, issue: slug, repos: group, on: at })).held) {
+    if (!admitted && (await admit({ slot: slotName(group[0], slug), issue: slug, repos: group, on: at })).held) {
       const held = `held: memory is short on ${at}, so it starts there once it's clear.`;
       said.push(groups.size > 1 ? `${group.join(", ")}: ${held}` : held);
       continue;
@@ -260,6 +260,8 @@ export function wakeFor(slot, state = hubLog().state()) {
   if (mine.status === "landed") return null;
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.away ?? []).some((a) => a.slot === slot)))
     return { why: "memory is short on its machine, so it comes back once that clears" };
+  if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.ready ?? []).some((a) => a.slot === slot)))
+    return { why: "memory is clear on its machine, and the hub is bringing it back" };
   if (mine.machine) return agentMachines().includes(mine.machine) ? { how: "resume", on: mine.machine } : { why: `${mine.machine} doesn't run agents now: start it from Issues on another machine` };
   if (issue.blocked.length) return { why: `${s.track} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
   const sync = modSyncMachine(state, s.repo);
@@ -277,6 +279,31 @@ export async function wake(slot, { kept, admit }) {
   if (!w?.how) return null;
   const s = parseSlot(slot);
   return w.how === "resume" ? resume(slot, { kept }) : startIssue(s.track, { on: w.on, repos: [s.repo], kept, admit });
+}
+
+// What the hub does for the throttle's ready entry for `slot` (closed or paused for memory, or a start held): { how:
+// "resume" } for a slot on its machine, { how: "start", start } for a held start, or null when there's nothing to
+// bring back (its issue closed, the slot closed or landed).
+export function bringFor(slot, state = hubLog().state()) {
+  const r = Object.values(state.throttle?.machines ?? {}).flatMap((m) => m.ready ?? []).find((x) => x.slot === slot);
+  if (!r) return null;
+  if (r.why === "held") {
+    const issue = r.start?.issue ? issueOf(state, r.start.issue) : null;
+    return issue && issue.state !== "closed" ? { how: "start", start: r.start } : null;
+  }
+  const s = parseSlot(slot);
+  const issue = s ? issueOf(state, s.track) : null;
+  const mine = issue && issue.state !== "closed" ? issue.slots.find((x) => x.repo === s.repo) : null;
+  return mine && mine.status !== "landed" && mine.machine ? { how: "resume" } : null;
+}
+
+// The throttle's ready entry for `slot` brought back (bringFor): resumed or started. Says what happened, or null when
+// there was nothing to bring back.
+export async function bring(slot, { kept, admit }) {
+  const b = bringFor(slot);
+  if (!b) return null;
+  if (b.how === "resume") return resume(slot, { kept });
+  return startIssue(b.start.issue, { on: b.start.on ?? null, repos: b.start.repos ?? null, admitted: true, kept, admit });
 }
 
 // The slot's agent brought back on its own machine as Start brings it (startSlot): its worktree made again when it's

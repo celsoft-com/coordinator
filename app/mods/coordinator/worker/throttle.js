@@ -149,7 +149,6 @@ export class Throttle {
       this.s.away = this.s.away.filter((x) => x.slot !== p.slot);
       this.s.ready = [...this.s.ready, back];
       this.s.lastReturn = now;
-      this.d.ready?.(now);
     }
     if (p.act !== "none") {
       if (p.act !== "return") this.s.last = now;
@@ -175,7 +174,7 @@ export class Throttle {
     return { held: true, level: this.s.level };
   }
 
-  // The app brought a ready one back (resumed it, or started it).
+  // The hub brought a ready one back (resumed it, or started it), or found nothing to bring back.
   done(slot) {
     this.s.ready = this.s.ready.filter((x) => x.slot !== slot);
     this.d.save(this.s);
@@ -208,7 +207,6 @@ export class Throttles {
       sample: () => d.readings()[name]?.sample ?? null,
       agents: () => d.agents().filter((a) => (a.machine ?? "") === name).map((a) => ({ ...a, memory: d.readings()[name]?.memory?.[a.address] ?? 0 })),
       save: () => d.save(this.saved()),
-      ready: (now) => d.hc("label", "coordinator", `${LABEL.ready}=${now}`),
     }, name || "this machine");
   }
 

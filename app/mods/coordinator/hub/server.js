@@ -42,6 +42,22 @@ const STAGE_TEXT = LABEL.stageText;
 const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+// The throttle's ready entries brought back (`start(slot)`: coord throttle bring, in a process of its own), each once
+// per readying, however many times it's called while it stays ready; one left by a server that stopped mid-bring is
+// brought by the next server's.
+export function bringer(start) {
+  const bringing = new Set();
+  return (ready) => {
+    const now = new Map(ready.map((r) => [`${r.slot}|${r.at}`, r.slot]));
+    for (const k of bringing) if (!now.has(k)) bringing.delete(k);
+    for (const [key, slot] of now) {
+      if (bringing.has(key)) continue;
+      bringing.add(key);
+      start(slot);
+    }
+  };
+}
+
 // Each machine agents run on as the throttle last read it (`readings`, else why not, `unread`): { [machine]: { reading:
 // { memory, swap, disk, load } } | { error } }, rounded as the Machines panel shows it (free memory, swap and free
 // disk to a whole percent, load to a tenth), so a reading changes only when what's shown does.
@@ -263,6 +279,8 @@ export function serve(path) {
     on: () => hubSettings().throttle !== false,
     save: (all) => hubLog.append({ type: "throttle.saved", throttle: all }),
   });
+  // Each agent the throttle readied to come back brought back by the hub, in a process of its own.
+  const bringBack = bringer((slot) => spawn(process.execPath, [live("hub/hub-run.js"), "throttle", "bring", slot], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
   let reading = false;
   const readMachines = async () => {
     if (reading) return;
@@ -285,6 +303,7 @@ export function serve(path) {
         }
       }));
       throttle.tick();
+      bringBack(throttle.status().ready);
       recordStats(hubLog, agentMachines(), readings, unread);
     } catch (e) {
       console.error(`throttle: ${e.message}`);

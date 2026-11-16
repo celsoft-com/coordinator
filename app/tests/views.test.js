@@ -278,6 +278,22 @@ test("the console told what changed for it as State brings the hub's notice: onc
   assert.equal(sends.length, 1);
 });
 
+test("the panel brings nothing back the throttle readied: the hub does", async (t) => {
+  const calls = [];
+  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
+  t.after(() => (fake.exec = null));
+  fake.spaces = [{ id: "sp7", machine: "mini", name: "herdr-mod", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod", status: "idle" }];
+  fake.agents = [];
+  await hubSlot({ agents: {}, throttle: { machines: { mini: { level: "ok", away: [], asked: {}, ready: [{ slot: "coordinator@herdr-mod", why: "idle", at: 1 }, { slot: "api@herdr-mod", why: "held", at: 2, start: { slot: "api@herdr-mod", issue: "herdr-mod", repos: ["api"], on: "mini" } }] } } } });
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  view.shown.onState();
+  await new Promise((r) => setTimeout(r, 100));
+  await cx.settle();
+  assert.deepEqual(calls.filter((c) => /throttle|resume|issue start|wake/.test(c)), [], "no resume, start or throttle done from the panel");
+});
+
 test("the panel's slots are the hub's, from its State: one whose space this app doesn't show is listed with its agent's status, and a space that isn't a hub slot goes under Other", async () => {
   await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
   fake.spaces = [{ id: "sp5", machine: "mini", name: "scratch", folder: "/Users/u/scratch", status: "idle" }];

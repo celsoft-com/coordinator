@@ -326,7 +326,7 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
     console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
   assert.equal(held.code, 0, held.err);
   assert.match(JSON.parse(held.out).said, /^held: memory is short on m/);
-  assert.deepEqual(held.asked, [{ slot: "t3", issue: "t3", repos: ["demo"], on: "m" }]);
+  assert.deepEqual(held.asked, [{ slot: "demo@t3", issue: "t3", repos: ["demo"], on: "m" }]);
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t3")));
   assert.deepEqual(fakeTerminals(home), []);
 });
@@ -818,4 +818,94 @@ test("a follower's slot, messaged by its lead, starts on the lead's machine", (t
   // Brought onto the issue (as the user's Approve does), not started.
   hubRun(home, "issue", "edit", "t1", "--repos", "demo,web");
   assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini" });
+});
+
+// The throttle as the hub's server keeps it (its Throttles, its bringer, and its methods), on machine m, saving to the
+// hub's log; each script below ticks it and brings back what it readies, as the server does, with no mod loaded.
+const SERVER_THROTTLE = `
+  const { Throttles } = await import(mod + "/worker/throttle.js");
+  const { bringer } = await import(mod + "/hub/server.js");
+  const { runHere } = await import(mod + "/worker/coord.js");
+  const { hubLog } = await import(mod + "/worker/hub-log.js");
+  const work = await import(mod + "/hub/work.js");
+  const log = hubLog();
+  const GB = 1024 ** 3;
+  let available = 8 * GB;
+  const throttle = new Throttles(log.state().throttle, { hc: () => "", tell: () => {}, user: () => {}, on: () => true, agents: () => [],
+    readings: () => ({ m: { sample: { total: 16 * GB, available, swap: 0 }, memory: {} } }), save: (all) => log.append({ type: "throttle.saved", throttle: all }) });
+  const told = [];
+  const methods = { throttleDone: ({ slot }) => throttle.done(slot), admit: (s) => throttle.admit(s), peek: () => "", take: () => {}, send: (m) => (told.push(m.message), m) };
+  const runs = [];
+  const bring = bringer((slot) => runs.push(runHere(["throttle", "bring", slot], { methods })));
+  const ready = () => Object.values(log.state().throttle.machines ?? {}).flatMap((m) => m.ready ?? []);
+  const away = () => Object.values(log.state().throttle.machines ?? {}).flatMap((m) => m.away ?? []);
+  // Memory clears: the level falls after a minute below, and the first away comes back.
+  const clear = (t0) => { available = 8 * GB; for (const now of [t0, t0 + 61_000]) { throttle.tick(now); bring(throttle.status().ready); } };
+`;
+
+test("a slot the throttle closed comes back by the hub once memory clears, with no mod running; a message to it meanwhile waits", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
+  // The throttle closed its agent for memory: its terminal is gone, the slot away on m.
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals = [];
+  writeFileSync(file, JSON.stringify(kept));
+  const r = node(home, `${SERVER_THROTTLE}
+    log.append({ type: "throttle.saved", throttle: { machines: { m: { level: "soft", asked: {}, away: [{ slot: "demo@t1", why: "idle", at: 1 }], ready: [] } } } });
+    throttle.all = new Throttles(log.state().throttle, throttle.d).all;
+    clear(1e12);
+    const readied = ready().map((x) => x.slot);
+    const wake = work.wakeFor("demo@t1");
+    bring(throttle.status().ready);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ readied, wake, out, ready: ready(), away: away(), told }));`);
+  assert.deepEqual(r.readied, ["demo@t1"], "ready once memory cleared");
+  assert.match(r.wake.why, /bringing it back/, "a message meanwhile waits for the bring, starting nothing");
+  assert.equal(r.out.length, 1, "brought once, however often the server ticks while it's coming back");
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  assert.match(JSON.parse(r.out[0].stdout).said, /resumed on m/);
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "its agent opened by the hub");
+  assert.deepEqual([r.ready, r.away, r.told], [[], [], []], "recorded done");
+});
+
+test("a start the throttle held is kept in State and runs by the hub once memory clears", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t3", "Held", "--repos", "demo");
+  const r = node(home, `${SERVER_THROTTLE}
+    available = 0.5 * GB;
+    for (const now of [1e12, 1e12 + 1]) throttle.tick(now);
+    const held = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods });
+    const kept = away();
+    clear(1e12 + 100_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ held, kept, out, ready: ready(), away: away() }));`);
+  assert.match(JSON.parse(r.held.stdout).said, /^held: memory is short on m/);
+  assert.deepEqual(r.kept.map((x) => [x.slot, x.why, x.start.issue]), [["demo@t3", "held", "t3"]], "the held start stays in State");
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  assert.match(JSON.parse(r.out[0].stdout).said, /demo: started on m/);
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
+  assert.deepEqual([r.ready, r.away], [[], []]);
+});
+
+test("a ready slot with nothing to bring back is recorded done; one that can't start tells the user why", (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t4", "Closed", "--repos", "demo");
+  hubRun(home, "issue", "close", "t4");
+  hubRun(home, "issue", "new", "t5", "First", "--repos", "demo");
+  hubRun(home, "issue", "new", "t6", "Waits", "--repos", "demo");
+  hubRun(home, "issue", "block", "t6", "t5");
+  const r = node(home, `${SERVER_THROTTLE}
+    log.append({ type: "throttle.saved", throttle: { machines: { m: { level: "soft", asked: {}, away: [{ slot: "demo@t4", why: "idle", at: 1 }, { slot: "demo@t6", why: "held", at: 2, start: { slot: "demo@t6", issue: "t6", repos: ["demo"], on: "m" } }], ready: [] } } } });
+    throttle.all = new Throttles(log.state().throttle, throttle.d).all;
+    clear(1e12);
+    clear(1e12 + 200_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ out, ready: ready(), away: away(), told }));`);
+  assert.deepEqual(r.out.map((o) => o.code), [0, 2]);
+  assert.equal(JSON.parse(r.out[0].stdout).said, null, "its issue closed: nothing brought back");
+  assert.deepEqual(r.told, ["Couldn't bring demo@t6 back now memory is clear: t6 waits on t5: it starts once that has landed."]);
+  assert.deepEqual([r.ready, r.away], [[], []], "both recorded done");
+  assert.deepEqual(fakeTerminals(home), [], "nothing started");
 });
