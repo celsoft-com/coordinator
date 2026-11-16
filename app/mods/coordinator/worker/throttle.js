@@ -10,6 +10,7 @@ import { availableParallelism, cpus, freemem, homedir, loadavg, totalmem } from 
 import { readFileSync, statfsSync } from "node:fs";
 import { LABEL, THROTTLE_LIMITS } from "../shared/shared.js";
 import { ROOT, versionFile } from "./install-code.js";
+import { Refusal } from "./refusal.js";
 
 export const DEFAULTS = THROTTLE_LIMITS;
 const RISE = 2; // samples in a row past a mark before the level rises
@@ -184,17 +185,20 @@ export class Throttle {
 
 const RANKED = ["ok", "soft", "hard"];
 
-// Every machine's throttle, as the hub's server keeps them: one per machine agents run on ("" for the hub's own
-// computer before it's one of them). deps: { hc, tell, user, agents() → [{ slot, address, status, idleSince,
-// machine }], readings() → { machine: { sample, memory: { address: bytes } } }, on(), save(all) }.
+// Every machine's throttle, as the hub's server keeps them: one per machine agents run on, by its name. deps: { self
+// (the hub's own computer's name), hc, tell, user, agents() → [{ slot, address, status, idleSince, machine }],
+// readings() → { machine: { sample, memory: { address: bytes } } }, on(), save(all) }.
 export class Throttles {
   constructor(saved, deps) {
-    // A throttle kept before there was one per machine is the hub's own computer's.
-    const machines = saved?.machines ?? (saved && Object.keys(saved).length ? { "": saved } : {});
+    // A throttle kept before there was one per machine is the hub's own computer's, saved once as its (once the hub
+    // knows its own name).
+    const old = !saved?.machines && saved && Object.keys(saved).length && deps.self;
+    const machines = old ? { [deps.self]: saved } : saved?.machines ?? {};
     this.d = deps;
     this.all = {};
     for (const [name, state] of Object.entries(machines)) this.all[name] = this.make(name, state);
     this.level = this.worst();
+    if (old) deps.save(this.saved());
   }
 
   make(name, state = {}) {
@@ -205,13 +209,14 @@ export class Throttles {
       user: d.user,
       on: d.on,
       sample: () => d.readings()[name]?.sample ?? null,
-      agents: () => d.agents().filter((a) => (a.machine ?? "") === name).map((a) => ({ ...a, memory: d.readings()[name]?.memory?.[a.address] ?? 0 })),
+      agents: () => d.agents().filter((a) => a.machine === name).map((a) => ({ ...a, memory: d.readings()[name]?.memory?.[a.address] ?? 0 })),
       save: () => d.save(this.saved()),
-    }, name || "this machine");
+    }, name);
   }
 
   of(name) {
-    return (this.all[name ?? ""] ??= this.make(name ?? ""));
+    if (!name) throw new Refusal("The throttle needs the machine's name.", 2);
+    return (this.all[name] ??= this.make(name));
   }
 
   saved() {
@@ -222,10 +227,11 @@ export class Throttles {
     return Object.values(this.all).reduce((w, t) => (RANKED.indexOf(t.s.level) > RANKED.indexOf(w) ? t.s.level : w), "ok");
   }
 
-  // Each machine with a reading ticked; the worst level shown on the server's terminal, which the mod watches.
+  // Each machine with a reading ticked (the hub's own computer only once it knows its name); the worst level shown on
+  // the server's terminal, which the mod watches.
   tick(now = Date.now()) {
     const out = {};
-    for (const name of Object.keys(this.d.readings())) out[name] = this.of(name).tick(now);
+    for (const name of Object.keys(this.d.readings()).filter(Boolean)) out[name] = this.of(name).tick(now);
     const worst = this.worst();
     if (worst !== this.level) {
       this.level = worst;
@@ -243,13 +249,15 @@ export class Throttles {
 
   // A start asked for on machine `on`.
   admit(start) {
-    return this.of(start.on ?? "").admit(start);
+    return this.of(start.on).admit(start);
   }
 
   // An asked agent stopping on its own, on whichever machine asked it.
   paused(slot, address) {
-    const at = Object.values(this.all).find((t) => t.s.asked[slot]) ?? this.of(this.d.agents().find((a) => a.slot === slot)?.machine ?? "");
-    at.paused(slot, address);
+    const at = Object.values(this.all).find((t) => t.s.asked[slot]);
+    const machine = this.d.agents().find((a) => a.slot === slot)?.machine;
+    if (!at && !machine) throw new Refusal(`${slot} has no agent running, so there's nothing to pause.`, 2);
+    (at ?? this.of(machine)).paused(slot, address);
     return this.status();
   }
 

@@ -88,8 +88,29 @@ test("each machine has its own throttle: one short of memory closes its idle age
   th.paused("c@t", "box/t3");
   assert.deepEqual(th.status().away.map((x) => [x.slot, x.why]), [["a@t", "idle"], ["n@t", "held"], ["c@t", "paused"]]);
   assert.ok(saved.at(-1).machines.box, "kept per machine");
-  // A throttle kept before there was one per machine is the hub's own computer's.
-  assert.equal(new t.Throttles({ level: "soft", asked: {}, away: [], ready: [] }, { readings: () => ({}), agents: () => [] }).status().machines[""].level, "soft");
+});
+
+test("a throttle kept before there was one per machine loads as the hub's own computer's and is saved so once; never under an empty name", () => {
+  const saved = [];
+  const deps = { self: "hub-box", hc: () => {}, tell: () => {}, user: () => {}, on: () => true, readings: () => ({}), agents: () => [], save: (all) => saved.push(all) };
+  const th = new t.Throttles({ level: "soft", asked: {}, away: [{ slot: "a@t", why: "idle", at: 1 }], ready: [] }, deps);
+  assert.deepEqual(Object.keys(th.status().machines), ["hub-box"]);
+  assert.equal(th.status().machines["hub-box"].level, "soft");
+  assert.deepEqual(th.status().machines["hub-box"].away.map((x) => x.slot), ["a@t"]);
+  assert.equal(saved.length, 1, "saved once, per machine");
+  assert.deepEqual(Object.keys(saved[0].machines), ["hub-box"]);
+  // Kept per machine already: loaded as it is, nothing saved.
+  const again = new t.Throttles(saved[0], deps);
+  assert.deepEqual(Object.keys(again.status().machines), ["hub-box"]);
+  assert.equal(saved.length, 1);
+  // A start or a pause naming no machine is refused, and nothing is kept under "".
+  assert.throws(() => again.admit({ slot: "n@t", issue: "n" }), /machine's name/);
+  assert.throws(() => again.paused("z@t", null), /no agent running/);
+  // The hub's own computer before it knows its name: its reading isn't ticked, and nothing is converted yet.
+  const unnamed = new t.Throttles({ level: "ok", asked: {}, away: [], ready: [] }, { ...deps, self: "", readings: () => ({ "": { sample: at(0.5), memory: {} } }) });
+  unnamed.tick(0);
+  assert.deepEqual(Object.keys(unnamed.status().machines), []);
+  assert.ok(!saved.some((x) => "" in x.machines), "never saved under an empty name");
 });
 
 test("coord stats: this machine's memory, and each of its own agents' by terminal", () => {

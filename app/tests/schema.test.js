@@ -144,10 +144,10 @@ test("State from before the schema with references to what's gone is put right b
 
 test("what the hub's own processes write is declared: a throttle as it saves itself, and the accounts it received", async () => {
   const { Throttles } = await import(join(MOD, "worker/throttle.js"));
-  const all = new Throttles({ level: "soft", asked: {}, away: [], ready: [], streak: { mark: "soft", count: 2 }, below: 3, last: 4, lastReturn: 5 }, { hc: () => "", tell: () => {}, user: () => {}, on: () => {}, agents: () => [], readings: () => ({}), save: () => {} });
+  const all = new Throttles({ level: "soft", asked: {}, away: [], ready: [], streak: { mark: "soft", count: 2 }, below: 3, last: 4, lastReturn: 5 }, { self: "hub", hc: () => "", tell: () => {}, user: () => {}, on: () => {}, agents: () => [], readings: () => ({}), save: () => {} });
   const s = next({ ...full(), hub: { ...full().hub, github_received: ["me"] } }, { type: "throttle.saved", throttle: all.saved() });
   assert.deepEqual(undeclared(s), []);
-  assert.deepEqual(s.throttle.machines[""].streak, { mark: "soft", count: 2 }, "the hub's own computer's, kept");
+  assert.deepEqual(s.throttle.machines.hub.streak, { mark: "soft", count: 2 }, "the hub's own computer's, kept");
 });
 
 test("Events from before the schema replay exactly as the hub applied them: an issue saved before its repo was listed keeps its repos", (t) => {

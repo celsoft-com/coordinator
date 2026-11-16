@@ -270,6 +270,7 @@ export function serve(path) {
   const unread = {};
   const machineOfTerminal = (t) => (String(t.address).includes("/") ? String(t.address).split("/")[0] : selfName());
   const throttle = new Throttles(hubLog.state().throttle ?? {}, {
+    self: selfName(),
     // On its own, never waiting here (closing an agent waits while the user has a draft in its terminal).
     hc: (...a) => execFile(HC, a, () => {}),
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
