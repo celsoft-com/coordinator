@@ -355,7 +355,7 @@ test("the hub's address moved: the mod, not reached at the address it kept, asks
   const { coord, hubGet } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
   const runs = [];
-  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: { url: "http://100.64.0.9:7787", token: "tok" } } } };
+  fake.shared = { "coordinator.settings": { seen: { machine: "hub", development: "~/Development", online: true }, api: { hub: { url: "http://100.64.0.9:7787", token: "tok" } } } };
   fake.coordCurrent = ["hub"];
   fake.appHome = scratch();
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);

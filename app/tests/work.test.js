@@ -779,7 +779,7 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     const { runHere } = await import(mod + "/worker/coord.js");
     const methods = { send: async (p) => mail.send(p) };
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
-    const s = a.listen(() => {}, () => true, () => methods);
+    const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
     status("idle");
     for (const [doc, name] of [["plan", "Plan"], ["next", "Next"], ["last", "Last"]]) await runHere(["plan", doc, "--issue", "t1", "--name", name], { as: "demo@t1", methods });
@@ -814,7 +814,7 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     status(null);
     out.ended = { sent: sent("demo@t1").at(-1), peek: mail.peek({ slot: "demo@t1" }) };
     s.forEach((x) => x.close());
-    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   const said = (x) => x.replace(/ on .*$/, "");
   assert.equal(r.click, 200);
   assert.deepEqual(r.idle.typed.map(said), ['From the user, about t1: Your plan "Plan"']);
