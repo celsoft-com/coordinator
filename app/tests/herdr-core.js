@@ -1,0 +1,326 @@
+// What Coordinator relies on from herdr-core, checked against the real one (`mise run herdr-core-check`): each hc
+// call Coordinator makes, run the way it runs it, and what comes back held to the fields and behavior its code
+// reads. Tests answer with stand-ins of what we believe herdr-core does; this is where that belief meets the real
+// thing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
+// ends and removes every one, whatever happens. On a full pass it records hc's version (herdr-core-checked.json),
+// which app-check holds the installed hc to (`--stale`).
+
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { HC } from "../mods/coordinator/worker/hc.js";
+
+const CHECKED = join(dirname(fileURLToPath(import.meta.url)), "herdr-core-checked.json");
+const version = () => {
+  const r = spawnSync(HC, ["--version"], { encoding: "utf8" });
+  if (r.error || r.status !== 0) return null;
+  return r.stdout.trim().split(/\s+/).pop();
+};
+
+if (process.argv[2] === "--stale") {
+  const have = version();
+  const want = JSON.parse(readFileSync(CHECKED, "utf8")).hc;
+  if (!have) {
+    console.error(`herdr-core isn't installed here (no hc at ${HC}); Coordinator was checked against ${want}.`);
+    process.exit(1);
+  }
+  if (have !== want) {
+    console.error(`herdr-core is ${have}, checked against ${want}: run mise run herdr-core-check`);
+    process.exit(1);
+  }
+  console.log(`herdr-core ${have}: checked`);
+  process.exit(0);
+}
+
+const ID = `check-${randomBytes(4).toString("hex")}`;
+const LABEL = `coord.check=${ID}`;
+// A program that reports the state=<word> in each line it's sent as its status (herdr-core's OSC 7501), as Claude
+// Code reports its own; herdr-core wraps what's sent into a working terminal from another in <hc from="t7">…</hc>.
+const REPORTER = ["sh", "-c", `while read -r l; do printf '\\033]7501;%s\\007' "$(printf %s "$l" | sed -n 's/.*\\(state=[a-z]*\\).*/\\1/p')"; done`];
+const started = new Set();
+const results = [];
+
+const hc = (args, input) => {
+  const r = spawnSync(HC, args, { encoding: "utf8", input, timeout: 90_000, maxBuffer: 16 * 1024 * 1024 });
+  return { code: r.status, out: r.stdout ?? "", err: (r.stderr ?? "") + (r.error ? String(r.error) : "") };
+};
+const json = (args) => {
+  const r = hc(args);
+  if (r.code !== 0) throw new Error(`hc ${args.join(" ")} exited ${r.code}: ${(r.err || r.out).trim()}`);
+  return JSON.parse(r.out);
+};
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The fields `spec` names, each a type ("string", "number", "object", "array", "null", or several as "number|null")
+// or a nested spec; what's missing or of another type, said by its path.
+function shape(value, spec, at = "") {
+  const out = [];
+  for (const [k, want] of Object.entries(spec)) {
+    const v = value?.[k];
+    const path = at ? `${at}.${k}` : k;
+    if (typeof want === "object") {
+      if (v === null || typeof v !== "object") out.push(`${path} is ${v === undefined ? "missing" : JSON.stringify(v)}, not an object`);
+      else out.push(...shape(v, want, path));
+      continue;
+    }
+    const is = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+    if (!want.split("|").includes(is)) out.push(`${path} is ${v === undefined ? "missing" : `${is} ${JSON.stringify(v)?.slice(0, 60)}`}, not ${want}`);
+  }
+  return out;
+}
+
+// One call: `run` returns what differs (a list), or throws; `skip` says why it went unchecked.
+async function check(call, readBy, run) {
+  let problems;
+  try {
+    problems = await run();
+  } catch (e) {
+    problems = [e.message];
+  }
+  if (typeof problems === "string") return results.push({ call, readBy, skip: problems });
+  results.push({ call, readBy, problems });
+}
+
+// Every line hc events --json gives (filtered to this check's terminals), as it arrives.
+function follow() {
+  const child = spawn(HC, ["events", "--json", "--label", LABEL], { stdio: ["ignore", "pipe", "ignore"] });
+  const lines = [];
+  createInterface({ input: child.stdout }).on("line", (l) => lines.push(l));
+  const waitFor = async (test, ms = 8000) => {
+    for (const until = Date.now() + ms; Date.now() < until; await pause(100)) {
+      const found = lines.map((l) => JSON.parse(l)).find(test);
+      if (found) return found;
+    }
+    return null;
+  };
+  return { lines, waitFor, stop: () => child.kill() };
+}
+
+const TERMINAL = { address: "string", cwd: "string", labels: "object", pid: "number|null", state: "string", turn: "number", status: "object|null", status_ms: "number|null" };
+// Started in a folder named whole, as Coordinator names a slot's worktree on its machine.
+const homeOn = (on) => (on ? hc(["exec", "--on", on, "--timeout", "30", "--", "sh", "-c", 'printf %s "$HOME"']).out : homedir());
+const startScratch = (on, argv = REPORTER, more = []) => {
+  const r = json(["run", "--json", "--bg", "--keep", "--no-parent", ...(on ? ["--on", on] : []), "--cwd", homeOn(on), "--label", LABEL, ...more, "--", ...argv]);
+  if (typeof r.address === "string") started.add(r.address);
+  return r;
+};
+const listed = (address) => json([]).terminals.find((t) => t.address === address);
+
+function cleanUp() {
+  for (const address of started) {
+    hc(["kill", address]);
+    hc(["rm", address]);
+  }
+  started.clear();
+}
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => (cleanUp(), process.exit(130)));
+
+async function here() {
+  let t;
+  await check("hc run --json --bg --keep --no-parent --cwd --label", "work.js open", () => {
+    const r = startScratch(null, REPORTER, ["--label", "k=v"]);
+    t = r.address;
+    return [...shape(r, { address: "string" }), ...(/^t\w+$/.test(t ?? "") ? [] : [`address ${t} isn't this machine's (t…)`])];
+  });
+  if (!t) return;
+
+  await check("hc run --json (refused): its reason, JSON on stderr", "work.js open", () => {
+    const r = hc(["run", "--json", "--bg", "--no-parent", "--cwd", `/nonexistent-${ID}`, "--", "true"]);
+    if (r.code === 0) {
+      const a = JSON.parse(r.out).address;
+      if (a) started.add(a);
+      return ["a folder that isn't there was started in"];
+    }
+    return shape(JSON.parse(r.err), { error: { message: "string" } });
+  });
+
+  await check("hc (no command)", "server.js agentKeeper and inSlots, work.js listing, coord stats", () => {
+    const all = json([]);
+    const mine = all.terminals?.find((x) => x.address === t);
+    if (!mine) return [`${t} isn't in terminals`];
+    return [
+      ...shape(all, { terminals: "array", machines: "array" }),
+      ...shape(mine, { ...TERMINAL, pid: "number" }),
+      ...(mine.labels?.["coord.check"] === ID && mine.labels?.k === "v" ? [] : ["its labels aren't the ones it was started with"]),
+    ];
+  });
+
+  await check("hc get --json", "work.js watchStart, coord session", () => {
+    const g = json(["get", t, "--json"]);
+    return [...shape(g, { ...TERMINAL, pid: "number", exit_code: "number|null" }), ...(g.state === "live" ? [] : [`state is ${g.state}, not live`])];
+  });
+
+  await check("hc label k=v, k=", "land.js, server.js stages, throttle.js, records.js", () => {
+    hc(["label", t, "coord.x=1", "coord.y=two words"]);
+    const set = json(["get", t, "--json"]).labels;
+    hc(["label", t, "coord.x="]);
+    const removed = json(["get", t, "--json"]).labels;
+    return [
+      ...(set["coord.x"] === "1" && set["coord.y"] === "two words" ? [] : [`set: labels are ${JSON.stringify(set)}`]),
+      ...("coord.x" in removed ? ["coord.x= didn't remove it"] : []),
+    ];
+  });
+
+  const events = follow();
+  await check("hc events --json: the snapshot", "server.js followTurns, turns.js", async () => {
+    const snap = await events.waitFor((j) => Array.isArray(j.terminals));
+    if (!snap) return ["no snapshot line with terminals"];
+    const mine = snap.terminals.find((x) => x.address === t);
+    return mine ? shape(mine, { address: "string", turn: "number", status: "object|null", status_ms: "number|null" }) : [`${t} isn't in the snapshot`];
+  });
+
+  await check("hc send", "messages.js, throttle.js, console.js", async () => {
+    const r = hc(["send", t, "state=working"]);
+    if (r.code !== 0) return [`exited ${r.code}: ${(r.err || r.out).trim()}`];
+    await pause(500);
+    const g = json(["get", t, "--json"]);
+    return shape(g, { status: { state: "string" }, status_ms: "number" }).concat(g.status?.state === "working" ? [] : ["the text never reached the program"]);
+  });
+
+  await check("hc events --json: a status event", "turns.js", async () => {
+    const e = await events.waitFor((j) => j.method === "event" && j.params?.type === "status");
+    return e ? shape(e.params, { terminal: "string", type: "string", data: { status: { state: "string" } } }) : ["no status event as the program reported working"];
+  });
+
+  await check("hc send --if working (working)", "messages.js sendArgs: reminders join a working turn", async () => {
+    const r = hc(["send", "--if", "working", t, "state=working"]);
+    return r.code === 0 ? [] : [`refused while working: ${(r.err || r.out).trim()}`];
+  });
+
+  await check("hc events --json: a turn event, as working ends", "turns.js, reminders.js", async () => {
+    hc(["send", t, "state=done"]);
+    const e = await events.waitFor((j) => j.method === "event" && j.params?.type === "turn");
+    if (!e) return ["no turn event as the program left working"];
+    return [...shape(e.params, { terminal: "string", data: { turn: "number", state: "string" } }), ...(e.params.data.turn === 1 ? [] : [`turn is ${e.params.data.turn}, not 1 after its first working ended`])];
+  });
+
+  await check("hc (no command): turn and status", "server.js inSlots, reminders.js", () => {
+    const mine = listed(t);
+    return [...(mine?.turn === 1 ? [] : [`turn is ${mine?.turn}, not 1`]), ...(mine?.status?.state === "done" ? [] : [`status is ${JSON.stringify(mine?.status)}, not done`])];
+  });
+
+  await check("hc send --if working (not working)", "messages.js sendArgs: nothing typed outside a working turn", () => {
+    const r = hc(["send", "--if", "working", t, `not-typed-${ID}`]);
+    const text = json(["read", t, "--json"]).text ?? "";
+    return [...(r.code === 0 ? ["it succeeded while done"] : []), ...(text.includes(`not-typed-${ID}`) ? ["it typed anyway"] : [])];
+  });
+  events.stop();
+
+  await check("hc read --json", "work.js whyEnded", () => {
+    const r = json(["read", t, "--json"]);
+    return [...shape(r, { text: "string" }), ...(r.text.includes("state=working") ? [] : ["what was sent isn't in its text"])];
+  });
+
+  await check("hc keys esc", "throttle.js", () => {
+    const r = hc(["keys", t, "esc"]);
+    return r.code === 0 ? [] : [`exited ${r.code}: ${(r.err || r.out).trim()}`];
+  });
+
+  await check("hc kill", "work.js closeSpace and watchStart, throttle.js", async () => {
+    const r = hc(["kill", t]);
+    if (r.code !== 0) return [`exited ${r.code}: ${(r.err || r.out).trim()}`];
+    await pause(300);
+    const g = json(["get", t, "--json"]);
+    return [...shape(g, { state: "string", exit_code: "number|null" }), ...(g.state === "finished" ? [] : [`state is ${g.state}, not finished`])];
+  });
+
+  await check("hc rm", "coord.js serve", () => {
+    hc(["rm", t]);
+    started.delete(t);
+    return hc(["get", t, "--json"]).code === 0 ? ["still there after rm"] : [];
+  });
+
+  await check("hc run --name, get and rm by name", "coord.js serve", async () => {
+    const name = `coord-${ID}`;
+    const r = hc(["run", "--bg", "--no-parent", "--no-notify", "--name", name, "--label", LABEL, "--", "sleep", "600"]);
+    if (r.code !== 0) return [`run exited ${r.code}: ${(r.err || r.out).trim()}`];
+    const g = json(["get", name, "--json"]);
+    started.add(g.address);
+    hc(["kill", name]);
+    await pause(300);
+    hc(["rm", name]);
+    const gone = hc(["get", name, "--json"]).code !== 0;
+    if (gone) started.delete(g.address);
+    return [...shape(g, { address: "string", name: "string" }), ...(gone ? [] : ["still there after rm by name"])];
+  });
+}
+
+async function on(machine) {
+  await check(`hc exec --on ${machine}`, "machines.js: coord on a machine", () => {
+    const r = hc(["exec", "--on", machine, "--timeout", "30", "--", "sh", "-c", "printf 'out\\n'; echo err >&2; exit 3"]);
+    return [...(r.out === "out\n" ? [] : [`stdout is ${JSON.stringify(r.out)}, not exactly what it wrote`]), ...(r.err.includes("err") ? [] : ["stderr lost"]), ...(r.code === 3 ? [] : [`exit ${r.code}, not its 3`])];
+  });
+
+  await check(`hc exec -i --on ${machine}`, "machines.js: input piped to coord there", () => {
+    const r = hc(["exec", "-i", "--on", machine, "--timeout", "30", "--", "cat"], `piped ${ID}\n`);
+    return r.code === 0 && r.out === `piped ${ID}\n` ? [] : [`exit ${r.code}, stdout ${JSON.stringify(r.out)}`];
+  });
+
+  let t;
+  await check(`hc run --on ${machine}`, "work.js open, addressOn", () => {
+    t = startScratch(machine).address;
+    return t?.startsWith(`${machine}/`) ? [] : [`address ${t}, not ${machine}/…`];
+  });
+  if (!t?.startsWith(`${machine}/`)) return;
+
+  await check(`hc (no command): ${machine}'s terminals`, "server.js onAgentMachine, work.js onMachine", () => {
+    const mine = listed(t);
+    return mine ? [...shape(mine, { ...TERMINAL, pid: "number" }), ...(mine.labels?.["coord.check"] === ID ? [] : ["its labels are missing"])] : [`${t} isn't in terminals`];
+  });
+
+  await check(`hc get, label, send, kill, rm on ${machine}/…`, "work.js, messages.js, land.js", async () => {
+    const out = [];
+    hc(["label", t, "coord.x=1"]);
+    if (json(["get", t, "--json"]).labels?.["coord.x"] !== "1") out.push("label didn't set");
+    if (hc(["send", t, "state=working"]).code !== 0) out.push("send failed");
+    await pause(500);
+    if (json(["get", t, "--json"]).status?.state !== "working") out.push("send didn't reach the program");
+    if (hc(["kill", t]).code !== 0) out.push("kill failed");
+    await pause(300);
+    hc(["rm", t]);
+    if (hc(["get", t, "--json"]).code === 0) out.push("still there after rm");
+    else started.delete(t);
+    return out;
+  });
+}
+
+const hcVersion = version();
+if (!hcVersion) {
+  console.error(`herdr-core isn't installed here (no hc at ${HC}).`);
+  process.exit(1);
+}
+let machines = [];
+try {
+  await check("hc machine ls --json", "sync.js, zed.js, bootstrap.js, machines.js", () => {
+    const r = json(["machine", "ls", "--json"]);
+    machines = r.machines ?? [];
+    return [...shape(r, { machines: "array" }), ...machines.flatMap((m, i) => shape(m, { name: "string", state: "string", target: "string" }, `machines[${i}]`))];
+  });
+  await here();
+  const connected = machines.filter((m) => m.state === "connected").map((m) => m.name);
+  if (!connected.length) results.push({ call: "hc exec --on, run --on", readBy: "machines.js, work.js", skip: "no other machine is connected" });
+  for (const m of connected) await on(m);
+} finally {
+  cleanUp();
+}
+
+let failed = 0;
+for (const r of results) {
+  if (r.skip) console.log(`skip  ${r.call}: ${r.skip}`);
+  else if (!r.problems.length) console.log(`ok    ${r.call}`);
+  else {
+    failed++;
+    console.log(`FAIL  ${r.call} (read by ${r.readBy})`);
+    for (const p of r.problems) console.log(`        ${p}`);
+  }
+}
+if (failed) {
+  console.log(`\nherdr-core ${hcVersion}: ${failed} call${failed > 1 ? "s" : ""} differ from what Coordinator relies on.`);
+  process.exit(1);
+}
+writeFileSync(CHECKED, `${JSON.stringify({ hc: hcVersion }, null, 2)}\n`);
+console.log(`\nherdr-core ${hcVersion}: everything Coordinator relies on holds; recorded in ${CHECKED}.`);

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Check every herdr-core call Coordinator relies on against the real hc (here and on each connected machine), on scratch terminals of its own; run it when herdr-core updates, which app-check catches"
+set -euo pipefail
+exec node "$MISE_PROJECT_ROOT/app/tests/herdr-core.js" "$@"

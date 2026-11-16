@@ -3,7 +3,7 @@
 A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old code in `src/`.
 
 - `mods/coordinator/`: the mod, as it goes into the app's `~/.config/herdr-app/mods/`, and `coord`, the command it installs on the hub and every machine.
-- `tests/`: every test (`mise run app-test`); `mise run app-check` parses every file and checks the shipped skills bundle.
+- `tests/`: every test (`mise run app-test`); `mise run app-check` parses every file and checks the shipped skills bundle; `mise run herdr-core-check` checks what Coordinator relies on from herdr-core against the real one, and app-check fails once herdr-core updates until it's run.
 - [ARCHITECTURE.md](ARCHITECTURE.md): the design and its build steps.
 
 ## How it fits together

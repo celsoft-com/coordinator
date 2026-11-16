@@ -7,3 +7,4 @@ for f in mods/**/*.json ; do node -e 'JSON.parse(require("fs").readFileSync(proc
 echo "app: every file parses"
 "$MISE_PROJECT_ROOT/mise-tasks/app-skills" --check
 "$MISE_PROJECT_ROOT/mise-tasks/app-version" --check
+node "$MISE_PROJECT_ROOT/app/tests/herdr-core.js" --stale
