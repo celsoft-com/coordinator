@@ -622,11 +622,11 @@ async function hubWith(more) {
   useIssues([], {}, more);
   await stepHub();
 }
-function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null, agent = { machine: "mini", address: "mini/t2", status: "working" } } = {}) {
+function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null, agent = { machine: "mini", address: "mini/t2", status: "working" }, more = {} } = {}) {
   const calls = [];
   // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
   const { slots: _s, state: kept, ...meta } = issue ?? {};
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, agents: agent ? { "coordinator@herdr-mod": agent } : {}, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, agents: agent ? { "coordinator@herdr-mod": agent } : {}, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {}, ...more };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
@@ -801,6 +801,42 @@ test("the Slot view shows its agent's Landing Ask with Land, which asks the hub 
   const none = new SlotView(null, cx2);
   await cx2.settle();
   assert.ok(!textOf(none.render(theme)).includes("waits for your word to land"));
+});
+
+test("the Slot view says where its push landing waits in its repo's Landing Queue, and when it holds the Turn to rebase", async () => {
+  const waiting = { landing: { method: "push", state: "waiting", at: "2026-11-16T01:00:00Z" } };
+  hubAnswers({ record: waiting, more: { queues: { coordinator: { turn: { slot: "coordinator@other", since: "t", step: "landing", pid: 1, land: {} }, waiting: [{ slot: "coordinator@first", at: "t", land: {} }, { slot: "coordinator@herdr-mod", at: "t", land: {} }] } } } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const text = textOf(view.render(theme));
+  assert.ok(text.includes("Waiting 2nd"), text);
+  assert.ok(text.includes("behind coordinator@other"));
+  hubAnswers({ record: { landing: { method: "push", state: "rebase", at: "2026-11-16T01:00:00Z" } }, more: { queues: { coordinator: { turn: { slot: "coordinator@herdr-mod", since: "t", step: "rebase", pid: null, land: {} }, waiting: [] } } } });
+  const cx2 = fakeCx();
+  const rebase = new SlotView(null, cx2);
+  await cx2.settle();
+  assert.ok(textOf(rebase.render(theme)).includes("Your turn: rebase"));
+});
+
+test("the Slot view of a landing PR behind its base says why it matters, and Update PR asks the hub to update it", async () => {
+  const pr = { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-16T01:00:00Z" } };
+  const calls = hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind: true } } } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  for (const want of ["Behind main", "Other work has landed on main since this PR was last updated. GitHub needs it up to date before it can merge.", "Update PR"]) assert.ok(text.includes(want), want);
+  find(tree, "slot-update-pr").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("land update coordinator@herdr-mod --json")), calls.join("\n"));
+  hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind: false } } } });
+  const cx2 = fakeCx();
+  const now = new SlotView(null, cx2);
+  await cx2.settle();
+  const current = textOf(now.render(theme));
+  assert.ok(current.includes("PR open") && !current.includes("Update PR"), "a PR up to date has nothing to update");
 });
 
 test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan, messages and secrets", async () => {

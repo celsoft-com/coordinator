@@ -102,7 +102,7 @@ export const text = (t, s, tone = "foreground") => words(t, s, { tone });
 
 // A slot's stage as a badge: landing's own (landing, pr, landed) in their tones, an agent's own word in info, to
 // stand out.
-const STAGES = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"] };
+const STAGES = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"], waiting: ["Waiting to land", "warning"], rebase: ["Rebase to land", "warning"] };
 export function stageBadge(t, stage, { id, tooltip } = {}) {
   const [l, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), "info"];
   return badge(t, l, tone, { id, tooltip });

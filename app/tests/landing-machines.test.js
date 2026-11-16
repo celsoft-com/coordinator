@@ -31,7 +31,7 @@ test("the hub lands a slot on another machine: its git work is done there, the r
     const landed = l.land({ slot: "demo@t5", summary: "Does it" });
     console.log(JSON.stringify({ landed, asked, record: readSlot("demo@t5") }));`);
   assert.equal(r.landed.method, "push");
-  assert.deepEqual(r.asked.map((a) => [a.machine, a.step]), [["mini", "work"], ["mini", "fastForward"]]);
+  assert.deepEqual(r.asked.map((a) => [a.machine, a.step]), [["mini", "check"], ["mini", "work"], ["mini", "fastForward"]]);
   assert.equal(r.asked[0].cwd, null, "the machine finds the worktree itself");
   assert.equal(r.asked[0].name, "demo@t5");
   assert.deepEqual(r.asked[0].mine, {}, "the user's own settings for the repo, from the hub");
@@ -58,7 +58,7 @@ test("a landing PR of a slot on another machine is watched from the hub, gh aske
     console.log(JSON.stringify({ opened, kept, asked, left: Object.keys(store.landings), record: readSlot("demo@t6") }));`, bin);
   assert.equal(r.opened.url, "https://github.com/o/demo/pull/6");
   assert.equal(r.kept.machine, "mini");
-  assert.deepEqual(r.asked.map((a) => [a.machine, a.step]), [["mini", "work"], ["mini", "pr"], ["mini", "settings"], ["mini", "fastForward"]]);
+  assert.deepEqual(r.asked.map((a) => [a.machine, a.step]), [["mini", "check"], ["mini", "work"], ["mini", "pr"], ["mini", "settings"], ["mini", "fastForward"]]);
   assert.deepEqual(r.left, []);
   assert.equal(r.record.landing.state, "landed");
 });

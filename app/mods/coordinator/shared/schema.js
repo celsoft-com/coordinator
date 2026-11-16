@@ -62,6 +62,7 @@ export const REFERENCES = [
   { at: "repoSettings.@", to: "repoAny" },
   { at: "repoOwn.@", to: "repoFull", observed: true },
   { at: "landings.*.repo", to: "repo", remove: "landings.*" },
+  { at: "queues.@", to: "repo" },
   { at: "worktrees.*.[].repo", to: "repoFull", remove: "worktrees.*.[]", observed: true },
   { at: "throttle.machines.*.away.[].start.repos.[]", to: "repo", remove: "throttle.machines.*.away.[]", observed: true },
   // Issues.
@@ -74,6 +75,8 @@ export const REFERENCES = [
   { at: "pending.@", to: "slot" },
   { at: "seen.@", to: "slotOrNone" },
   { at: "landings.@", to: "slot" },
+  { at: "queues.*.turn.slot", to: "slot", remove: "queues.*.turn" },
+  { at: "queues.*.waiting.[].slot", to: "slot", remove: "queues.*.waiting.[]" },
   { at: "stuck.*.slot", to: "slot", remove: "stuck.*" },
   { at: "issues.*.follower_requests.[].by", to: "slot", remove: "issues.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
@@ -104,7 +107,10 @@ export const DATA = [
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.
   "hub.mod_sync.machine", "hub.mod_sync.folder",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
-  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**",
+  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**", "landings.*.behind",
+  // A push repo's Landing Queue: its Turn (since when, its step, the landing's process, what it lands with) and the
+  // slots Waiting, each with when and what it lands with.
+  "queues.*.turn.since", "queues.*.turn.step", "queues.*.turn.pid", "queues.*.turn.land.**", "queues.*.waiting.[].at", "queues.*.waiting.[].land.**",
   "stuck.*.checkout", "stuck.*.base", "stuck.*.why", "stuck.*.since",
   "throttle.machines.*.level", "throttle.machines.*.streak.**", "throttle.machines.*.below.**", "throttle.machines.*.last.**", "throttle.machines.*.lastReturn.**",
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",

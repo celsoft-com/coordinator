@@ -54,24 +54,36 @@ const expand = (p) => p.replace(/^~(?=$|\/)/, homedir());
 export const worktree = (slot) => join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
 const baseOf = (checkout) => (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
 
+// The code of work's refusal of a push whose branch isn't on top of origin's default branch.
+export const BEHIND = 6;
+
+// What landing a slot starts from, refused as it can't land: its worktree, on its track's branch, nothing uncommitted,
+// at the commit asked (`expect`), with commits ahead of origin's default branch (fetched); and its repo's settings.
+function ready({ name, cwd, mine, expect }) {
+  const slot = parseSlot(name);
+  cwd ??= worktree(slot);
+  if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
+  const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+  const branch = git(cwd, "branch", "--show-current");
+  if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
+  if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
+  if (expect && git(cwd, "rev-parse", "HEAD") !== expect) throw new Refusal(`${name}'s branch has moved since it asked to land (it asked at ${expect.slice(0, 7)}, it's at ${git(cwd, "rev-parse", "--short", "HEAD")}), so nothing was landed: ask again with what's there now.`);
+  git(cwd, "fetch", "-q", "origin");
+  const base = baseOf(checkout);
+  if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
+  const settings = mine === undefined ? effective(slot.repo, checkout, base) : effective(slot.repo, checkout, base, mine);
+  return { cwd, checkout, branch, base, settings };
+}
+
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
   work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null }) {
-    const slot = parseSlot(name);
-    cwd ??= worktree(slot);
-    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
-    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-    const branch = git(cwd, "branch", "--show-current");
-    if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
-    if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
-    if (expect && git(cwd, "rev-parse", "HEAD") !== expect) throw new Refusal(`${name}'s branch has moved since it asked to land (it asked at ${expect.slice(0, 7)}, it's at ${git(cwd, "rev-parse", "--short", "HEAD")}), so nothing was landed: ask again with what's there now.`);
-    git(cwd, "fetch", "-q", "origin");
-    const base = baseOf(checkout);
-    if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
-    if (tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
-      throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`);
-    const settings = mine === undefined ? effective(slot.repo, checkout, base) : effective(slot.repo, checkout, base, mine);
+    const { cwd: at, checkout, branch, base, settings } = ready({ name, cwd, mine, expect });
+    cwd = at;
+    // A push must be on top of the default branch; a PR needn't be, since GitHub says whether it can merge.
+    if (settings.land === "push" && tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
+      throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`, BEHIND);
     if (settings.pre_land) {
       const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before" });
       if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
@@ -94,6 +106,13 @@ export const here = {
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
     return { ...out, url };
   },
+  // The quick part of work, before a push landing waits its turn: { method, base, behind (origin's default branch
+  // isn't in HEAD) }, refused as work refuses (its worktree, branch, uncommitted changes, the commit asked, nothing
+  // to land).
+  check({ name, cwd, mine, expect = null }) {
+    const { cwd: at, base, settings } = ready({ name, cwd, mine, expect });
+    return { method: settings.land, base, behind: tryGit(at, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null };
+  },
   // The commit the slot's branch is at, for its Landing Ask: refused while it has uncommitted changes.
   head({ name }) {
     const cwd = worktree(parseSlot(name));
@@ -107,9 +126,27 @@ export const here = {
   // The landing PR as gh sees it, or null when gh can't say.
   pr({ url, checkout }) {
     try {
-      return JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeCommit,title"], checkout));
+      return JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title"], checkout));
     } catch {
       return null;
+    }
+  },
+  // The landing PR brought up to date with its base on GitHub's side, as the user asked: { updated }, or
+  // { conflict } when it can't merge cleanly.
+  updatePr({ url, checkout }) {
+    try {
+      run("gh", ["pr", "update-branch", url], checkout);
+      return { updated: true };
+    } catch (e) {
+      const mergeable = (() => {
+        try {
+          return JSON.parse(run("gh", ["pr", "view", url, "--json", "mergeable"], checkout)).mergeable;
+        } catch {
+          return null;
+        }
+      })();
+      if (mergeable === "CONFLICTING") return { conflict: true };
+      throw e;
     }
   },
   // The slot's own branch pushed under its own name, landing nothing (refused for the default branch).

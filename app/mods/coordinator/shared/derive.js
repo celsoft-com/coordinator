@@ -74,6 +74,15 @@ export function inboxOf(state) {
 // An issue's documents: each record with its name.
 export const docsOf = (state, slug) => Object.entries(state.docs?.[slug] ?? {}).map(([name, d]) => ({ name, ...d }));
 
+// Where a slot stands in its repo's Landing Queue: { step } while it holds the Turn, { place, behind } while it
+// waits, else null.
+export function queueOf(state, slot) {
+  const q = state?.queues?.[slot.split("@")[0]];
+  if (q?.turn?.slot === slot) return { step: q.turn.step };
+  const n = (q?.waiting ?? []).findIndex((w) => w.slot === slot);
+  return n < 0 ? null : { place: n + 1, behind: q.turn?.slot ?? null };
+}
+
 // How a plan's approval reads: where it was given (an agent's session, else Herdr or its page) and its version.
 export const approvalOf = (plan) => (plan.approved ? `Approved${plan.approved.session ? " in the session" : ""}${plan.approved.version ? ` · v${plan.approved.version}` : ""}` : null);
 

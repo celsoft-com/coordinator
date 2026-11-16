@@ -27,7 +27,7 @@ export const icon = (t, path, { size = "small", tone = "muted" } = {}) => svg(pa
 
 // A button: `size` dialog or panel; `kind` primary (the one main action, filled), secondary (outlined) or quiet
 // (no frame until hovered, as the tab bar's); `selected` holds a quiet one highlighted.
-export function button(t, id, label, onClick, { size = "panel", kind = "secondary", icon: path, disabled = false, selected = false, stop = false } = {}) {
+export function button(t, id, label, onClick, { size = "panel", kind = "secondary", icon: path, disabled = false, selected = false, stop = false, tooltip = null } = {}) {
   const m = BUTTON[size];
   return h_flex().id(id).h(m.h).px(m.px).gap(m.gap).flex_none().items_center().rounded(m.radius).text_size(TYPE[m.type])
     .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground).font_medium())
@@ -40,6 +40,7 @@ export function button(t, id, label, onClick, { size = "panel", kind = "secondar
         if (stop) cx.stop_propagation();
         onClick(cx);
       }))
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .when(Boolean(path), (el) => el.child(svg(path).size(m.icon).flex_none()))
     .child(label);
 }

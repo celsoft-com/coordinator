@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY } from "../shared/shared.js";
+import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
 import { homeOf, live, liveVersion, ROOT } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
@@ -161,6 +161,10 @@ async function call(method, params) {
 }
 
 // A call that may go unanswered (the server can't start): null then, never an exit.
+// A Waiting slot's landing, its Turn come: started on the hub in a process of its own, as that slot.
+const startTurn = (slot) =>
+  spawn(process.execPath, [live("hub/hub-run.js"), "land", "--queued"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: slot, HC_TERMINAL_ID: "" } }).unref();
+
 const attempt = async (method, params) => {
   const here = io().methods;
   if (here) {
@@ -191,7 +195,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -349,9 +353,12 @@ else if (command === "send") {
   print(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
   const f = flags(args);
-  // land ask: the slot's Landing Ask, for the user to approve; land approve <slot>: the user's approval, which lands it.
-  const sub = ["ask", "approve"].includes(f.rest[0]) ? f.rest[0] : null;
+  // land ask: the slot's Landing Ask, for the user to approve; land approve <slot>: the user's approval, which lands it;
+  // land update <slot>: the user's Update of its landing PR; land --queued: a Waiting slot's landing, its Turn come,
+  // started by the hub.
+  const sub = ["ask", "approve", "update"].includes(f.rest[0]) ? f.rest[0] : null;
   if (sub === "approve" && io().as()) fail("Only the user approves a landing.", 2);
+  if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
   const here = slotOf(cwd());
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
@@ -368,8 +375,36 @@ else if (command === "send") {
     tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
     history: changes(),
+    startTurn: startTurn,
   });
-  if (sub === "ask") {
+  if (sub === "update") {
+    if (!parseSlot(f.rest[1] ?? "")) fail(USAGE, 2);
+    let r;
+    try {
+      r = landings.update(f.rest[1]);
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      fail(e.message, typeof e.code === "number" ? e.code : 1);
+    }
+    await Promise.all(told);
+    if (f.json) print(JSON.stringify(r, null, 2));
+    else print(r.conflict ? `${r.url} conflicts with its base: its agent is asked to rebase it, and it will need review again.` : `Updated ${r.url} with its base.`);
+  } else if (f.queued) {
+    // Its Turn come: landed now, the slot told how it went (it asked long ago, so no one waits on this answer).
+    const slot = io().as();
+    if (!slot) fail("A Turn's landing runs as its slot.", 2);
+    let said;
+    try {
+      const r = landings.landTurn(slot);
+      said = r.method === "push" ? `Your Turn came in ${parseSlot(slot).repo}: landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}` : `Your Turn came: opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      said = `Your Turn came in ${parseSlot(slot).repo}, but the hub couldn't land it: ${e.message}${e instanceof Refusal ? handlersFor(slot, "land_refused") : ""}`;
+    }
+    told.push(attempt("send", { from: { name: "coordinator" }, to: slot, message: said }));
+    await Promise.all(told);
+    print(said);
+  } else if (sub === "ask") {
     const slot = io().as() || (here && slotName(here.repo, here.track));
     if (!slot) fail("Ask to land from a slot's worktree, or as a slot on the bus.", 2);
     let a;
@@ -404,7 +439,9 @@ else if (command === "send") {
       await Promise.all(told);
       fail(`${e.message}${approving ? "" : then}`, typeof e.code === "number" ? e.code : 1);
     }
-    const said = r.method === "push" ? `Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}` : `Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
+    const said = r.waiting
+      ? `${r.slot} waits ${ordinal(r.waiting)} in line to land in ${parseSlot(r.slot).repo}, behind ${r.behind}. The hub lands its branch as it stands when its Turn comes, and messages it how it went; don't rebase now.`
+      : r.method === "push" ? `Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}` : `Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
     if (approving) fromUser(`I approved your landing. ${said}${r.then ? `\n\n${r.then}` : ""}`);
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
@@ -419,11 +456,14 @@ else if (command === "send") {
   const told = [];
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
     const agents = (await attempt("ls")) ?? [];
+    const { hubLog } = await import("./hub-log.js");
     new Landings(logStore(), {
       hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
       tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
       addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
       history: changes(),
+      startTurn,
+      running: (slot) => slot in (hubLog().state().agents ?? {}),
     }).watch();
     await Promise.all(told);
   }, async () => {});

@@ -8,7 +8,7 @@ import { enforce, undeclared, SCHEMA } from "./schema.js";
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {}, landings: {}, stuck: {}, throttle: {}, given: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {}, landings: {}, stuck: {}, queues: {}, throttle: {}, given: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -73,7 +73,8 @@ const EVENTS = {
     else all[source] = { ...(all[source] ?? {}), [machine]: state };
     return { ...s, skillsStatus: all };
   },
-  // A landing being watched, or a checkout stuck after one, by its key; a null value lets it go.
+  // A landing being watched, a checkout stuck after one, or a push repo's Landing Queue, by its key; a null value lets
+  // it go.
   "watch.put": (s, { kind, key, value }) => {
     const all = { ...(s[kind] ?? {}) };
     if (value === null) delete all[key];

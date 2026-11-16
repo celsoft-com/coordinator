@@ -5,23 +5,23 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
-import { LABEL, sender } from "./shared/shared.js";
+import { LABEL, sender, ordinal } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf } from "./shared/derive.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { approvePlan, approveLanding, openDoc, pairingNote } from "./hub-issues.js";
+import { approvePlan, approveLanding, updatePr, openDoc, pairingNote } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const LANDING = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"], closed: ["PR closed", "neutral"] };
+const LANDING = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"], closed: ["PR closed", "neutral"], waiting: ["Waiting", "warning"], rebase: ["Your turn: rebase", "warning"], lost: ["Turn lost", "neutral"] };
 
 
 export class SlotView {
@@ -217,18 +217,43 @@ export class SlotView {
     ]);
   }
 
-  landing(t) {
+  // Its landing: how it went, where it stands in its repo's Landing Queue, or its PR behind its base.
+  landing(t, c) {
     const l = this.record?.landing;
     if (!l) return null;
-    const [label, tone] = LANDING[l.state] ?? [l.state, "neutral"];
+    const q = queueOf(hubState(), c.name);
+    const behind = hubState()?.landings?.[c.name]?.behind ? hubState().landings[c.name].base : null;
+    const [label, tone] = q?.place ? [`Waiting ${ordinal(q.place)}`, "warning"] : q?.step === "rebase" ? LANDING.rebase : behind ? [`Behind ${behind}`, "warning"] : LANDING[l.state] ?? [l.state, "neutral"];
     const target = l.url ?? null;
     return panelRow(t, "slot-landing-link", {
       glyph: slotGlyph(t, l.state === "landed" ? "landed" : "working"),
       name: target ? target.replace(/^https:\/\/github\.com\//, "") : l.commit ?? l.note ?? "",
-      detail: [l.more ? "a piece of the work" : null, time(l.at)].filter(Boolean).join(" · "),
+      detail: [q?.behind ? `behind ${q.behind}` : null, l.more ? "a piece of the work" : null, time(l.at)].filter(Boolean).join(" · "),
       right: badge(t, label, tone),
       onClick: target ? () => openLink(target) : null,
     });
+  }
+
+  // Its landing PR is behind its base: why that matters, and Update PR, which brings it up to date on GitHub's side.
+  prBehind(t, c) {
+    const l = hubState()?.landings?.[c.name];
+    if (!l?.behind) return null;
+    const update = (cx) => {
+      if (this.updating) return;
+      this.updating = true;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        const r = await updatePr(c.name).catch((e) => this.fail(e));
+        if (r?.conflict) notify({ title: `${c.name}'s PR conflicts with ${l.base}`, body: "Its agent is asked to rebase it; it will need review again.", level: "warning" });
+        this.updating = false;
+        cx.notify();
+      });
+    };
+    return callout(t, "slot-pr-behind", `Other work has landed on ${l.base} since this PR was last updated. GitHub needs it up to date before it can merge.`, [
+      button(t, "slot-update-pr", this.updating ? "Updating…" : "Update PR", update, {
+        tooltip: `Brings this PR up to date with ${l.base} on GitHub. A clean update usually keeps its approval. If it conflicts, its agent rebases it and the PR needs review again.`,
+      }),
+    ]);
   }
 
   render(t) {
@@ -244,7 +269,8 @@ export class SlotView {
     const uncounted = Boolean(a) && !running;
     const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
     const r = this.record ?? { properties: [], badges: [] };
-    const landing = this.landing(t);
+    const landing = this.landing(t, c);
+    const behind = this.prBehind(t, c);
     const plans = this.plans(t, c);
     const ask = this.landAsk(t, c);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
@@ -280,6 +306,7 @@ export class SlotView {
       .when(Boolean(ask), (el) => el.child(ask))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
+      .when(Boolean(behind), (el) => el.child(behind))
       .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
         .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))
       .child(panelSection(t, "Messages"))

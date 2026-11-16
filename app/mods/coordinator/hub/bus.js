@@ -98,7 +98,7 @@ export const TYPES = {
     args: (b) => ["land", "ask", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), "--json"],
   },
   land: {
-    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. On a gated issue, use it when the user told you to land in your own session, giving their words; otherwise ask_land.",
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean, then pushes it to the default branch or opens its PR and watches it. A push lands one at a time in its repo: while another slot's landing holds the repo's Turn you wait in line (don't rebase), and the hub lands your branch as it stands when your Turn comes and messages you how it went; if the default branch moved on meanwhile you're asked to rebase once, holding the Turn until you land again. It records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. On a gated issue, use it when the user told you to land in your own session, giving their words; otherwise ask_land.",
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" }, words: str("the user's approval to land, word for word, when they gave it in your session (optional)") },
     required: ["summary"],
     args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), ...(b.words ? ["--words", b.words] : [])],
@@ -257,7 +257,7 @@ TYPES.catalog = catalogType(false);
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
-  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval",
+  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
   "issue follower-answer": "the user's answer", "hub pair": "the user's browser", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
@@ -323,6 +323,12 @@ export const USER_TYPES = {
     body: { slot: str("repo@track") },
     required: ["slot"],
     args: (b) => ["land", "approve", b.slot, "--json"],
+  },
+  update_pr: {
+    about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent is asked to rebase, and it will need review again.",
+    body: { slot: str("repo@track") },
+    required: ["slot"],
+    args: (b) => ["land", "update", b.slot, "--json"],
   },
   follower: {
     about: "A repo brought onto an issue to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
@@ -417,6 +423,7 @@ export const USER_SHORT = {
   move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
   approve_land: "land a slot's asked work, only when the user says so",
+  update_pr: "update a slot's landing PR with its base, only when the user says so",
   follower: "bring a repo onto an issue, or answer a lead's ask (yes or no)",
   docs: "an issue's documents, or one's files",
   slot: "a slot's record",

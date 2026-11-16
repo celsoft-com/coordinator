@@ -33,7 +33,11 @@ const full = () => ({
   },
   pending: { "api@fix": ["t"], "web@fix": ["t"] },
   seen: { "api@fix": "t", "": "t" },
-  landings: { "web@fix": { url: "u", machine: "far", repo: "web" } },
+  landings: { "web@fix": { url: "u", machine: "far", repo: "web", behind: true } },
+  queues: {
+    api: { turn: { slot: "api@fix", since: "t", step: "rebase", pid: null, land: { summary: "s" } }, waiting: [{ slot: "api@other", at: "t", land: { summary: "o", more: true } }] },
+    web: { turn: null, waiting: [{ slot: "web@fix", at: "t", land: { summary: "w" } }] },
+  },
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
   checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
@@ -62,6 +66,7 @@ test("a repo off the hub's list takes everything naming it: from issues (and the
   assert.deepEqual(Object.keys(s.slots), ["api@fix"]);
   assert.deepEqual(Object.keys(s.pending), ["api@fix"]);
   assert.deepEqual(Object.keys(s.landings), []);
+  assert.deepEqual(Object.keys(s.queues), ["api"], "its Landing Queue");
   assert.deepEqual(Object.keys(s.changes), ["api"]);
   assert.deepEqual(Object.keys(s.repoSettings), ["api"]);
   assert.deepEqual(dangling(s), []);
@@ -112,6 +117,9 @@ test("as the hub appends: a new reference to what isn't there is refused (what's
   const refused = (event, why) => assert.throws(() => next(full(), event), why);
   refused({ type: "slot.set", slot: "api@fix", fields: { machine: "gone" }, at: "t" }, /gone isn't a machine agents run on \(slots\.api@fix\.machine\)/);
   refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["nope"] } }, /nope isn't a repo on the hub's list \(issues\.new\.repos\.0\)/);
+  refused({ type: "watch.put", kind: "queues", key: "nope", value: { turn: null, waiting: [] } }, /nope isn't a repo on the hub's list \(queues\.nope\)/);
+  refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: { slot: "nope@fix", since: "t", step: "landing", pid: 1, land: {} }, waiting: [] } }, /nope@fix isn't a slot of a repo on the hub's list \(queues\.api\.turn\.slot\)/);
+  refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: null, waiting: [], extra: 1 } }, /queues\.api\.extra/);
   refused({ type: "message.sent", message: { at: "t", from: { slot: null }, to: "nope@fix", message: "hi", state: "queued" } }, /nope@fix isn't a slot of a repo on the hub's list/);
   refused({ type: "hub.settings", change: { orgs: { org: { login: "stranger" } } } }, /stranger isn't a GitHub account signed in on the hub/);
   refused({ type: "issue.saved", slug: "fix", issue: { ...full().issues.fix, lead: "db" } }, /db isn't one of the issue's repos \(issues\.fix\.lead\)/);

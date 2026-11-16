@@ -12,27 +12,30 @@ import { hubLog } from "../worker/hub-log.js";
 import { own } from "../worker/repo-settings.js";
 import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
-import { machineOf, stepsOn } from "../worker/steps.js";
+import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 
 const STAGE = LABEL.stage;
 
 
-// The landings being watched and the checkouts stuck after one: { landings, stuck }, read with get() and changed
-// one entry at a time with put(kind, key, value or undefined). logStore keeps them in the hub's State, each change
+// The landings being watched, the checkouts stuck after one and the push repos' Landing Queues: { landings, stuck,
+// queues }, read with get() and changed one entry at a time with put(kind, key, value or undefined); locked(work)
+// runs a read and the changes made from it with no other process changing them between. logStore keeps them in the hub's State, each change
 // an Event on its log, which every process (a landing, the watcher) shares; memoryStore keeps a plain object
 // ({ landings, stuck, save() }).
 export function logStore() {
   return {
     get: () => {
       const s = hubLog().state();
-      return { landings: s.landings ?? {}, stuck: s.stuck ?? {} };
+      return { landings: s.landings ?? {}, stuck: s.stuck ?? {}, queues: s.queues ?? {} };
     },
     put: (kind, key, value) => hubLog().append({ type: "watch.put", kind, key, value: value === undefined ? null : value }),
+    locked: (work) => hubLog().locked(work),
   };
 }
 export function memoryStore(o) {
   o.landings ??= {};
   o.stuck ??= {};
+  o.queues ??= {};
   return {
     get: () => o,
     put: (kind, key, value) => {
@@ -40,20 +43,126 @@ export function memoryStore(o) {
       else o[kind][key] = value;
       o.save?.();
     },
+    locked: (work) => work(),
   };
 }
 
+// A push repo's landings run one at a time, through its Landing Queue (`queues.<repo>`): the Turn, the one slot whose
+// landing may move its default branch now ({ slot, since, step, pid, land }), and the slots Waiting for it, in order
+// ({ slot, at, land }). A Turn's step is `landing` (a coord land process, `pid`, lands it) or `rebase` (its agent
+// rebases onto what landed before it, once, and lands again). `land` is what the slot lands with.
+const REBASE_FOR = 30 * 60_000;
+const START_FOR = 2 * 60_000;
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
-// stepsFor(machine): where a slot's git work is done.
+// stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
+// come, in a process of its own; running(slot): whether its agent runs.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, running = null }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
     this.addressOf = addressOf;
     this.history = history;
     this.stepsFor = stepsFor;
+    this.startTurn = startTurn;
+    this.running = running ?? ((slot) => this.addressOf(slot) !== null);
+  }
+
+  queue(repo) {
+    const q = this.store.get().queues[repo];
+    return { turn: q?.turn ?? null, waiting: q?.waiting ?? [] };
+  }
+
+  setQueue(repo, q) {
+    this.store.put("queues", repo, q.turn || q.waiting.length ? q : undefined);
+  }
+
+  // The slot takes its repo's Turn (free, or already its own), or waits for it: null when it holds the Turn, else
+  // where it waits ({ place, behind }).
+  take(repo, name, land) {
+    return this.store.locked(() => {
+      const q = this.queue(repo);
+      const mine = q.turn?.slot === name || (!q.turn && (!q.waiting.length || q.waiting[0].slot === name));
+      if (mine) {
+        this.setQueue(repo, { turn: { slot: name, since: new Date().toISOString(), step: "landing", pid: process.pid, land }, waiting: q.waiting.filter((w) => w.slot !== name) });
+        return null;
+      }
+      const at = q.waiting.findIndex((w) => w.slot === name);
+      const entry = { slot: name, at: at >= 0 ? q.waiting[at].at : new Date().toISOString(), land };
+      const waiting = at >= 0 ? q.waiting.map((w, n) => (n === at ? entry : w)) : [...q.waiting, entry];
+      this.setQueue(repo, { ...q, waiting });
+      return { place: waiting.findIndex((w) => w.slot === name) + 1, behind: q.turn?.slot ?? waiting[0].slot, free: !q.turn };
+    });
+  }
+
+  // The slot's Turn given up (when it holds it), and the next Waiting slot's started.
+  release(repo, name) {
+    this.store.locked(() => {
+      const q = this.queue(repo);
+      if (q.turn?.slot === name) this.setQueue(repo, { ...q, turn: null });
+    });
+    this.advance(repo);
+  }
+
+  // With the Turn free, the first Waiting slot takes it and its landing starts.
+  advance(repo) {
+    const next = this.store.locked(() => {
+      const q = this.queue(repo);
+      if (q.turn || !q.waiting.length) return null;
+      const [head, ...waiting] = q.waiting;
+      this.setQueue(repo, { turn: { slot: head.slot, since: new Date().toISOString(), step: "landing", pid: null, land: head.land }, waiting });
+      return head.slot;
+    });
+    if (next) this.startTurn(next);
+    return next;
+  }
+
+  // The slot holding its repo's Turn, behind what landed before it, keeps it while its agent rebases: the refusal
+  // that tells it so.
+  toRebase(repo, name, base, more) {
+    this.store.locked(() => {
+      const q = this.queue(repo);
+      if (q.turn?.slot === name) this.setQueue(repo, { ...q, turn: { ...q.turn, step: "rebase", since: new Date().toISOString(), pid: null } });
+    });
+    this.stage(name, "rebase");
+    this.record(name, { method: "push", state: "rebase", more });
+    return new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land again (or ask to land again, when your issue is gated). You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
+  }
+
+  // A Waiting slot's landing, its Turn come: what it asked to land with, landed now.
+  landTurn(name) {
+    const slot = parseSlot(name);
+    const turn = slot ? this.queue(slot.repo).turn : null;
+    if (turn?.slot !== name || turn.step !== "landing") throw new Refusal(`It isn't ${name}'s Turn to land.`, 3);
+    return this.land({ ...turn.land, slot: name });
+  }
+
+  // Each push repo's Turn kept moving: one whose landing process is gone (or never started), or held to rebase past
+  // REBASE_FOR or with no agent running, given up and its slot told; a free Turn with slots Waiting started.
+  keepQueues() {
+    for (const [repo, q] of Object.entries(this.store.get().queues)) {
+      const t = q.turn;
+      const age = t ? Date.now() - Date.parse(t.since) : 0;
+      if (t?.step === "landing" && (t.pid ? !alive(t.pid) : age > START_FOR)) {
+        this.record(t.slot, { method: "push", state: "lost" });
+        this.tell(t.slot, `Your landing in ${repo} stopped before it finished, so its Turn went to the next slot. Land again when you're ready.`);
+        this.release(repo, t.slot);
+      } else if (t?.step === "rebase" && (age > REBASE_FOR || !this.running(t.slot))) {
+        this.record(t.slot, { method: "push", state: "lost" });
+        this.tell(t.slot, `You held ${repo}'s Turn to rebase ${age > REBASE_FOR ? `for ${REBASE_FOR / 60_000} minutes` : "with no agent running"} without landing, so it went to the next slot. Land again when you're ready; you'll wait your turn.`);
+        this.release(repo, t.slot);
+      } else if (!t && q.waiting?.length) this.advance(repo);
+    }
   }
 
   // A main checkout left behind after a landing: kept to retry each minute, the user told once it's stuck and
@@ -148,12 +257,36 @@ export class Landings {
     const machine = machineOf(name);
     const steps_ = this.stepsFor(machine);
     const mine = own(slot.repo);
+    const where = machine && !isSelf(machine) ? null : cwd;
+    // A push lands only with its repo's Turn: taken when free, else waited for; behind what landed before it, the
+    // slot keeps the Turn while its agent rebases.
+    let c;
+    try {
+      c = steps_.check({ name, cwd: where, mine, expect });
+    } catch (e) {
+      if (this.queue(slot.repo).turn?.slot === name) this.release(slot.repo, name);
+      throw e;
+    }
+    const queued = c.method === "push";
+    if (queued) {
+      const waits = this.take(slot.repo, name, { more, title, summary, built, challenges, expect, approved });
+      if (waits) {
+        if (waits.free) this.advance(slot.repo);
+        this.stage(name, "waiting");
+        this.record(name, { method: "push", state: "waiting", more });
+        return { slot: name, method: "push", waiting: waits.place, behind: waits.behind };
+      }
+      if (c.behind) throw this.toRebase(slot.repo, name, c.base, more);
+    }
     this.stage(name, "landing");
     let w;
     try {
-      w = steps_.work({ name, cwd: machine && !isSelf(machine) ? null : cwd, more, title, summary, built, challenges, mine, expect });
+      w = steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect });
     } catch (e) {
       this.stage(name, "");
+      // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
+      if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more);
+      if (queued) this.release(slot.repo, name);
       throw e;
     }
     if (readSlot(name).ask) writeSlot(name, { ask: null });
@@ -163,6 +296,7 @@ export class Landings {
       const change = this.remember(slot.repo, { slot: name, issue: slot.track, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
+      this.release(slot.repo, name);
       this.after(machine, name, w.post_land, w.checkout);
       return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
     }
@@ -172,9 +306,14 @@ export class Landings {
     return { slot: name, method: "pr", url: w.url };
   }
 
-  // One look at every open landing PR (one that fails to settle is tried again next time, never stopping the
-  // rest), and every stuck checkout retried.
+  // Every Landing Queue kept moving, one look at every open landing PR (one that fails to settle is tried again next
+  // time, never stopping the rest), and every stuck checkout retried.
   watch() {
+    try {
+      this.keepQueues();
+    } catch (e) {
+      console.error(`keeping the Landing Queues: ${e.message}`);
+    }
     const { stuck, landings } = this.store.get();
     for (const [key, s] of Object.entries(stuck)) {
       try {
@@ -214,6 +353,9 @@ export class Landings {
       const { told, said } = feedback(l, pr);
       if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
       let next = said.length ? { ...l, told } : l;
+      // Behind its base: shown on the slot for the user's Update, never told.
+      const behind = pr.mergeStateStatus === "BEHIND";
+      if (Boolean(l.behind) !== behind) next = { ...next, behind };
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
         const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during" });
@@ -225,6 +367,19 @@ export class Landings {
     this.store.put("landings", name, undefined);
   }
 
+  // The user's Update of a slot's open landing PR, behind its base: brought up to date on GitHub's side, or, when
+  // it conflicts, its agent asked to rebase and the user told it will need review again.
+  update(name) {
+    const l = this.store.get().landings[name];
+    if (!l) throw new Refusal(`${name} has no landing PR open.`, 3);
+    const r = this.stepsFor(l.machine ?? null).updatePr({ url: l.url, checkout: l.checkout });
+    if (r.conflict) {
+      this.tell(name, `The user asked to update ${l.url} with ${l.base}, and it conflicts: rebase onto origin/${l.base}, check your work again, then land again to update the PR. It will need review again.`);
+      return { slot: name, url: l.url, conflict: true };
+    }
+    this.store.put("landings", name, { ...l, behind: false });
+    return { slot: name, url: l.url, updated: true };
+  }
 }
 
 // What's new on an open landing PR since last told: { told (to keep), said (messages for the slot) }.

@@ -31,7 +31,7 @@ import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js"
 import { note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 
 // Landing's own stages, shown as a badge.
-const LANDING_STAGES = ["landing", "pr", "landed"];
+const LANDING_STAGES = ["landing", "waiting", "rebase", "pr", "landed"];
 
 // Runs a slot action, telling the user when it fails.
 // Which machines are short of memory, and what that means there.
