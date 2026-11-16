@@ -445,8 +445,9 @@ function takeOnRefusal(w) {
 }
 
 // A worktree on `machine` taken on as its repo's slot on its branch's track: any shell in its space ended, moved into
-// the slot layout, its issue made for the track (or the repo brought onto it), and its space opened there with a
-// shell, no agent until Resume. Refused while a program runs in it. Its slot.
+// the slot layout, its issue made for the track (or the repo brought onto it), the slot recorded on that machine, and
+// its space opened there with a shell, no agent until Resume. Refused while a program runs in it; a space herdr-core
+// refuses is a failed start, the slot kept for Resume. Its slot.
 export function take(machine, path) {
   const w = whatIs(machine, path);
   if (!w) throw new Refusal(`${path} isn't in a git repo on ${machine}: only a worktree of one of the hub's repos can be a slot.`, 2);
@@ -467,8 +468,14 @@ export function take(machine, path) {
   if (!issue) issues.create({ slug: w.branch, title: w.branch, repos: [name] });
   else if (!issue.repos.includes(name)) issues.update(w.branch, { repos: [...issue.repos, name] });
   const slot = slotName(name, w.branch);
-  open(slot, machine, folder, []);
+  writeSlot(slot, { machine, ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   readWorktrees(machine);
+  try {
+    open(slot, machine, folder, []);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    failStart(slot, machine, e.message);
+  }
   return { slot, machine, folder };
 }
 

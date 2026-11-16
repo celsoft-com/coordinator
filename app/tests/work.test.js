@@ -631,8 +631,15 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   const terms = fakeTerminals(home);
   assert.ok(!terms.some((x) => x.address === "t30"), "the shell in its old space ended");
   assert.deepEqual([terms.at(-1).cwd, terms.at(-1).argv, terms.at(-1).labels["coord.slot"]], [moved, [], "demo@spike"], "its space, a shell with no agent");
-  assert.deepEqual(JSON.parse(hubRun(home, "issue", "spike", "--json")).repos, ["demo"], "its issue, made for the track");
+  const issue = JSON.parse(hubRun(home, "issue", "spike", "--json"));
+  assert.deepEqual(issue.repos, ["demo"], "its issue, made for the track");
+  assert.deepEqual([issue.slots[0].status, issue.slots[0].machine], ["stopped", "m"], "a slot recorded on its machine, stopped, never left not started");
   assert.ok(stateOf(home).worktrees.m.some((w) => w.path === moved), "State has where it is now");
+  // Resume starts its agent in that space.
+  const space = terms.at(-1).labels["herdr.space"];
+  assert.deepEqual(await slots.resume(null, { repo: "demo", track: "spike" }), { said: "resumed on m" });
+  const agent = fakeTerminals(home).at(-1);
+  assert.deepEqual([agent.cwd, agent.labels["herdr.space"], agent.argv.join(" ")], [moved, space, `${AGENT} --resume`], "its agent, in the space take-on opened");
   // Deleted over what it would lose: more than shown is refused; then gone with its branch.
   const bad = loose.find((w) => w.branch === "Bad_Name");
   writeFileSync(join(bad.path, "notes.txt"), "unsaved");
@@ -656,6 +663,19 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   assert.equal(await wt.whatIs("m", home), null, "not a git repo");
   assert.equal(await wt.whatIs("elsewhere", checkout), null, "a machine the hub doesn't reach");
   assert.deepEqual(fake.runs, [], "the mod opens and closes nothing");
+});
+
+test("a worktree taken on whose space herdr-core refuses says why, and its slot is a failed start, never an issue with no slot", async (t) => {
+  const home = workHub(t);
+  const wt = await import(join(MOD, "worktrees.js"));
+  execFileSync("git", ["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")], { cwd: join(home, "Development/repos/org/demo"), env: env(home) });
+  process.env.HC_RUN_REFUSE = "cannot start \"zsh\": Permission denied (os error 13)";
+  t.after(() => delete process.env.HC_RUN_REFUSE);
+  await assert.rejects(wt.takeOn({ machine: "m", path: join(home, "elsewhere/spike"), branch: "spike", repo: "org/demo" }), /demo@spike didn't start on m: herdr-core couldn't start a terminal in .*demo\/spike: cannot start "zsh": Permission denied/);
+  assert.deepEqual(fakeTerminals(home), [], "nothing left open");
+  const slot = JSON.parse(hubRun(home, "issue", "spike", "--json")).slots.find((x) => x.repo === "demo");
+  assert.deepEqual([slot.status, slot.machine], ["failed", "m"], "its issue keeps the slot, shown as a failed start");
+  assert.match(slot.failed.why, /Permission denied/);
 });
 
 test("removing a repo or a machine: the hub reads what's tied to it, refuses while an agent runs, then closes its slots' spaces and removes the worktrees shown, branches kept; a machine loses the hub's key", async (t) => {
