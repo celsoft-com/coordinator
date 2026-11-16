@@ -109,6 +109,12 @@ while :; do
   sleep 1
 done`;
 
+// The server's PATH: hc's and node's folders, then the PATH it's started from, each folder once. A restart started from
+// the server inherits the PATH this built, so without dropping repeats it would grow by both folders every time.
+export function serverPath(path = process.env.PATH ?? "") {
+  return [...new Set([dirname(HC), dirname(process.execPath), ...path.split(delimiter)].filter(Boolean))].join(delimiter);
+}
+
 // A server running the current Version: the one there is, else one started now in a hidden terminal of herdr-core's
 // (installed, under SERVER_LOOP; run from a checkout, as it is), one restart at a time: a call that finds another
 // restarting waits for its server, and one running older code is told to stop, so its loop starts the current one.
@@ -127,7 +133,7 @@ async function ready() {
   mkdirSync(STATE, { recursive: true });
   await exclusive(join(STATE, "restart.lock"), {}, async () => {
     if ((await request("hello").catch(() => null))?.version === want) return;
-    const path = [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter);
+    const path = serverPath();
     const home = homeOf(ROOT);
     // A loop already running restarts its server on the current Version once that one stops.
     if (home && (await request("stop").catch(() => null)) && (await serving())) return;

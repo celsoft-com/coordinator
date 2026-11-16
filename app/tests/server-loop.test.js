@@ -4,9 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { scratch } from "./helpers.js";
-import { SERVER_LOOP } from "../mods/coordinator/worker/coord.js";
+import { SERVER_LOOP, serverPath } from "../mods/coordinator/worker/coord.js";
+import { HC } from "../mods/coordinator/worker/hc.js";
 
 // A Version whose `coord serve` logs its start, then stays up (`stays`) or exits at once.
 function version(home, name, stays) {
@@ -61,4 +62,13 @@ test("a Version whose server can't stay up is marked bad, and the loop goes back
   assert.ok(existsSync(join(home, "versions/2-bad.bad")), "the bad one marked, so it's never installed again");
   assert.deepEqual(starts(home).map((l) => l.split(" ")[0]).slice(0, 3), ["2-bad", "2-bad", "2-bad"]);
   assert.ok(await until(() => starts(home).some((l) => l.startsWith("1-good "))), "the good one serving");
+});
+
+test("the server's PATH holds each folder once, however many restarts feed it back", () => {
+  const hc = dirname(HC);
+  const node = dirname(process.execPath);
+  const grown = [hc, node, hc, node, "/usr/bin", hc, "", "/bin", node, "/usr/bin"].join(delimiter);
+  const path = serverPath(grown);
+  assert.equal(path, [hc, node, "/usr/bin", "/bin"].join(delimiter));
+  assert.equal(serverPath(path), path, "a restart from the server gives the same PATH");
 });
