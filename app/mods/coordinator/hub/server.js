@@ -126,9 +126,7 @@ const tracker = turnTracker();
 function followTurns(changed = () => {}) {
   const child = spawn(HC, ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
   createInterface({ input: child.stdout }).on("line", (line) => {
-    try {
-      for (const t of JSON.parse(line).terminals ?? []) tracker.update(t);
-    } catch {}
+    tracker.line(line);
     changed();
   });
   child.on("exit", () => setTimeout(() => followTurns(changed), 5000).unref?.());
