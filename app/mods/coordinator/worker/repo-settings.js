@@ -71,7 +71,7 @@ export function checkoutOf(repo) {
   const dev = development();
   const root = join(dev, "repos");
   const org = existsSync(root) ? readdirSync(root).find((o) => existsSync(join(root, o, repo, ".git"))) : null;
-  if (!org) throw new Refusal(`There's no ${repo} in ${development}/repos here.`, 3);
+  if (!org) throw new Refusal(`There's no ${repo} in ${root} here.`, 3);
   const checkout = join(root, org, repo);
   let base = "main";
   try {

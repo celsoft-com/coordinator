@@ -19,7 +19,9 @@ test("the user's settings for a repo win over the repo's, which win over the def
   r = json(home, ["repo", "set", "demo", "--clear", "land"]);
   assert.deepEqual([r.land, r.from.land], ["push", "repo"]);
   assert.match(coord(home, ["repo", "set", "demo", "--land", "fax"]).err, /"push" or "pr"/);
-  assert.match(coord(home, ["repo", "nope"]).err, /no nope/);
+  const refused = coord(home, ["repo", "nope"]).err;
+  assert.ok(refused.includes(`There's no nope in ${join(home, "Development", "repos")} here.`), refused);
+  assert.doesNotMatch(refused, /=>/);
 });
 
 // A script committed to the repo's default branch, as the checkout has it.
