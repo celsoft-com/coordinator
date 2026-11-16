@@ -64,6 +64,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.match(prompt, /^You are the agent for demo on track t1/);
   assert.match(prompt, /subagents \(your Agent tool\) are for your own issue only\. Work on another issue happens only in that issue's slot/);
   assert.match(prompt, /When your change affects another issue .*`message` its slot \(repo@track\)/);
+  assert.match(prompt, /- Problems you run into: one outside your task .* gets logged, not worked around or only mentioned\. Check `issues` first and `comment` on one that matches; else `draft` it and `open` it .* name the issue's slug to the user\. A small fix inside your task is still yours to make in place\./, "a problem outside its task is logged, a duplicate avoided");
   assert.match(prompt, /\n\nBe brief\.$/);
   assert.deepEqual(a.slice(a.indexOf("--model"), a.indexOf("--model") + 4), ["--model", "opus", "--permission-mode", "auto"]);
   assert.deepEqual(a.slice(a.indexOf("--setting-sources"), a.indexOf("--setting-sources") + 2), ["--setting-sources", "project,local"], "none of the user's own skills, plugins or settings");

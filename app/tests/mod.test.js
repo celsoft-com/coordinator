@@ -717,6 +717,7 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   assert.match(brief, /A message to a slot \(repo@track\) with no agent also has the hub start it/);
   assert.match(brief, /Read an issue with issue just before acting on it/);
   assert.match(brief, /Hand such questions to a slot's agent/);
+  assert.match(brief, /A problem you run into yourself .*: check issues and comment on one that matches; else draft it and open it, saying what you saw and how to reproduce it\. Then carry on, and tell the user its slug\./, "a problem it meets is logged, a duplicate avoided");
   assert.ok(!brief.includes("Coordinator in Herdr starts the slot"), "nothing the hub doesn't do");
   fake.spaces = [{ id: "sp-c", machine: null, folder: folder() }];
   await openConsole();
