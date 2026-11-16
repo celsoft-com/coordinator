@@ -209,6 +209,24 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   assert.equal(fakeTerminals(home).length, 2);
 });
 
+test("localhost alone: the hub's own computer the only machine agents run on (as when localhost is the hub) starts a slot reached directly, lands it, and keeps it through a new name for that computer", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo: started on m");
+  const calls = readFileSync(join(home, "hc.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.ok(calls.some((a) => a[0] === "run") && !calls.some((a) => a.includes("--on")), "its terminal started on the hub's own herdr-core, no other machine asked");
+  const worktree = join(home, ".herdr/worktrees/demo/t1");
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "Fix it"], { cwd: worktree, env: env(home) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "land", "--summary", "Fixes it"], { cwd: home, env: { ...env(home), COORD_AS_SLOT: "demo@t1" }, encoding: "utf8" });
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim();
+  assert.equal(execFileSync("git", ["rev-parse", "origin/main"], { cwd: worktree, env: env(home), encoding: "utf8" }).trim(), head, "landed by push");
+  assert.equal(slotRecord(home, "demo@t1").landing.state, "landed");
+  // The mod names the hub's own computer anew (as "this computer" became its Tailscale name): renamed, not lost.
+  const after = setHub(home, { self: "local" });
+  assert.deepEqual([after.self, after.machines], ["local", ["local"]]);
+  assert.equal(slotRecord(home, "demo@t1").machine, "local", "its slot is still on it");
+});
+
 test("a start's first task goes before the messages kept for its slot, which are taken once its machine has them", (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t9", "Speed up", "--repos", "demo", "--body", "Make it fast.");

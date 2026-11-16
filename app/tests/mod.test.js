@@ -411,13 +411,13 @@ test("with no hub chosen, a hub command fails saying so, and runs nothing on any
   }
 });
 
-// The mod reaching a hub (`machine`) whose home is `hub`, its Herdr commands run for real there and recorded by kind,
-// and its API answering as `answer` says: { order, done }.
+// The mod reaching a hub (`machine`, null: this computer) whose home is `hub`, its Herdr commands run for real there
+// and recorded by kind, and its API answering as `answer` says: { order, done }.
 function hubThroughHerdr(t, machine, hub, answer = () => ({ code: 0, stdout: "fine", stderr: "" })) {
   const real = globalThis.fetch;
   const order = [];
-  fake.homes[machine] = hub;
-  fake.shared = { "coordinator.settings": { seen: { machine, development: "~/Development", online: true }, api: { [machine]: { url: `http://${machine}:7787`, token: "t" } } } };
+  fake.homes[machine ?? ""] = hub;
+  fake.shared = { "coordinator.settings": { seen: { machine, development: "~/Development", online: true }, api: { [machine ?? ""]: { url: `http://${machine ?? "localhost"}:7787`, token: "t" } } } };
   fake.appHome = scratch(t);
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args, opts) => {
@@ -435,7 +435,7 @@ function hubThroughHerdr(t, machine, hub, answer = () => ({ code: 0, stdout: "fi
   t.after(() => {
     globalThis.fetch = real;
     fake.exec = null;
-    delete fake.homes[machine];
+    delete fake.homes[machine ?? ""];
   });
   return order;
 }
@@ -450,6 +450,18 @@ test("the first call to a hub after the mod loads makes its coord this mod's ver
   assert.deepEqual(order, ["version", "install", "status", "api repos", "api repos"], "once per load, before the first call; never through the API");
   assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
   assert.equal(readFileSync(join(hubCoord(hub), "current/hub/server.js"), "utf8"), readFileSync(join(MOD, "hub/server.js"), "utf8"), "the hub gets hub/ too");
+});
+
+test("localhost as the hub: its coord made this mod's version on this computer itself, then its server brought up on it", async (t) => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const hub = scratch(t);
+  const kept = fake.homes[""];
+  t.after(() => { fake.homes[""] = kept; });
+  const order = hubThroughHerdr(t, null, hub);
+  await coord(["repos"]);
+  assert.deepEqual(order, ["version", "install", "status", "api repos"], "as any hub: checked, installed, its server up, then asked");
+  assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
+  assert.equal(readFileSync(join(hubCoord(hub), "current/hub/server.js"), "utf8"), readFileSync(join(MOD, "hub/server.js"), "utf8"));
 });
 
 test("a hub whose coord can't start, or whose copy was damaged, gets this mod's copy again at the next load", async (t) => {

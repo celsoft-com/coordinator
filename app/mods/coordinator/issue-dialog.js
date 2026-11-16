@@ -251,7 +251,7 @@ export class IssueDialog {
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
         .child(label(t, "Runs on"))
         .child(agentMachines(this.hub).length
-          ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, m]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
+          ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
           : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))
         .when(Boolean(offSync([...this.chosen], this.machineOn())), (el) => el.child(warning(t, offSync([...this.chosen], this.machineOn()))))
         .when(Boolean(this.slug), (el) => el

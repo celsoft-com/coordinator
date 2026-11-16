@@ -168,6 +168,27 @@ function removeAt(node, at) {
   return copy;
 }
 
+// State with what's at `at` replaced by `value` (a key renamed when `rekey`), copying only the path to it.
+function setAt(node, at, value, rekey = false) {
+  const [step, ...rest] = at;
+  if (Array.isArray(node)) return node.map((v, i) => (i === step ? (rest.length ? setAt(v, rest, value, rekey) : value) : v));
+  if (rest.length) return { ...node, [step]: setAt(node[step], rest, value, rekey) };
+  if (!rekey) return { ...node, [step]: value };
+  return Object.fromEntries(Object.entries(node).filter(([k]) => k !== value).map(([k, v]) => [k === step ? value : k, v]));
+}
+
+// The places a machine is named: the hub's own computer, the machines switched on, Mod sync's, and every reference.
+const MACHINE_AT = ["hub.self", "hub.machines.[]", "hub.mod_sync.machine", ...REFERENCES.filter((r) => r.to === "machine").map((r) => r.at)];
+
+// State with machine `from` named `to` everywhere it's named, keys included (`to`'s own entry, if any, giving way).
+export function renameMachine(state, from, to) {
+  let s = state;
+  for (const at of MACHINE_AT)
+    for (const r of reach(s, steps(at)).filter((x) => x.value === from)) s = setAt(s, r.at, to, r.key);
+  if (s.hub?.machines) s = { ...s, hub: { ...s.hub, machines: [...new Set(s.hub.machines)] } };
+  return s;
+}
+
 const key = (d) => `${JSON.stringify(d.at)}=${JSON.stringify(d.value)}`;
 
 // State with every reference to what's gone taken out (again until none is left, as one going can take others).

@@ -1267,7 +1267,7 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   const changing = new SettingsDialog(null, cx);
   find(changing.render(theme), "st-hub-change").handlers.on_click(null, cx);
   const choosing = changing.render(theme);
-  assert.ok(find(choosing, "st-hub-mini") && find(choosing, "st-hub-") && textOf(choosing).includes("this computer"), "every machine is a choice for the hub");
+  assert.ok(find(choosing, "st-hub-mini") && find(choosing, "st-hub-") && textOf(choosing).includes("localhost") && !textOf(choosing).includes("this computer"), "every machine is a choice for the hub, this computer as localhost");
   find(choosing, "st-hub-keep").handlers.on_click(null, cx);
   assert.ok(!find(changing.render(theme), "st-hub-") && find(changing.render(theme), "st-hub-change"), "Keep it hides the choice again");
   assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
@@ -1298,11 +1298,60 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
     for (const want of ["Ready.", "ssh: connect refused", "Not used."]) assert.ok(textOf(under).includes(want), want);
     assert.ok(find(under, "st-m-media") && find(under, "st-m-box"), "each machine has its switch");
     assert.ok(find(under, "st-m-mini"), "the hub's own computer too, like any other: being the hub has nothing to do with running agents");
+    // This computer, localhost, is listed with the hub elsewhere, but can't be switched on: nothing reaches into it.
+    const local = find(under, "st-m-localhost");
+    assert.ok(local, "localhost has its own row and switch");
+    assert.ok(!local.handlers?.on_click, "its switch can't be flipped while the hub is elsewhere");
+    assert.ok(textOf(under).includes("Runs agents only while it's the hub."), "saying why");
   } finally {
     fake.machines = saved;
     fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen };
     delete fake.shared["coordinator.machines"];
   }
+});
+
+test("localhost: listed in Settings, Hub, Machines with its own switch while it's the hub, named in State by its Tailscale name and shown as localhost everywhere", async (t) => {
+  const { machineLabel } = await import(join(MOD, "machine.js"));
+  const { tellModSync } = await import(join(MOD, "upkeep.js"));
+  const kept = { settings: fake.shared["coordinator.settings"], machines: fake.machines, props: fake.props };
+  t.after(async () => {
+    Object.assign(fake, { machines: kept.machines, props: kept.props, exec: null });
+    fake.shared["coordinator.settings"] = kept.settings;
+    await hubWith({});
+  });
+  const sets = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("hub settings --set")) sets.push(JSON.parse(args[args.indexOf("--set") + 1]));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  fake.machines = [{ name: null, layout: "ready" }, { name: "box", layout: "ready" }];
+  // The hub is this computer, its API at its Tailscale name (here local.hub.test, so it's named local).
+  fake.shared["coordinator.settings"] = { ...kept.settings, hub: "", seen: { machine: null, development: "~/Development", online: true }, api: { "": API("local") } };
+  await hubWith({ hub: { self: "local", machines: [] } });
+  fake.props = { dialog: "settings" };
+  const cx = fakeCx();
+  let tree = new SettingsDialog(null, cx).render(theme);
+  const row = find(tree, "st-m-localhost");
+  assert.ok(row?.handlers?.on_click, "localhost has its own switch, and it works while it's the hub");
+  assert.ok(!textOf(tree).includes("this computer"), "no machine is called this computer");
+  row.handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(sets.some((x) => JSON.stringify(x.machines) === JSON.stringify(["local"]) && x.self === "local"), `switched on by its name in State: ${JSON.stringify(sets)}`);
+
+  // Switched on: ready, shown as localhost wherever State names it, and Mod sync here is on it.
+  await hubWith({ hub: { self: "local", machines: ["local"] } });
+  const here = { ...kept.settings, hub: "", seen: { machine: null, development: "~/Development", online: true, machines: ["local"] }, api: { "": API("local") } };
+  fake.shared["coordinator.settings"] = here;
+  tree = new SettingsDialog(null, cx).render(theme);
+  assert.ok(textOf(tree).includes("Ready."), "ready as the hub's own computer");
+  assert.equal(machineLabel("local"), "localhost");
+  assert.equal(machineLabel(null), "localhost");
+  assert.equal(machineLabel("box"), "box");
+  fake.shared["coordinator.settings"] = { ...here, sync: { machine: null, folder: "~/Development/repos/org/coordinator/app/mods" } };
+  await tellModSync();
+  assert.deepEqual(sets.at(-1), { mod_sync: { machine: "local", folder: "~/Development/repos/org/coordinator/app/mods" } }, "Mod sync here is on localhost while it's the hub");
 });
 
 test("Settings, Hub: picking a machine changes nothing until its prompt is answered; moving asks to shut the old hub down or leave it running", async (t) => {
@@ -1331,7 +1380,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   find(view.render(theme), "st-hub-").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(view.render(theme));
-  assert.ok(text.includes("Move the hub to this computer?"), "a prompt, not a switch");
+  assert.ok(text.includes("Move the hub to localhost?"), "a prompt, not a switch");
   assert.ok(text.includes("Shut down mini") && text.includes("Leave it running") && text.includes("Cancel"));
   assert.ok(!calls.some(([, a]) => a.includes("hub")), "nothing changed yet");
   find(view.render(theme), "st-hub-cancel").handlers.on_click(null, cx);

@@ -9,6 +9,7 @@ import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
 import { openStart, openTakeOn, openDeleteWorktree } from "./start-dialog.js";
 import { looseWorktrees, readWorktrees } from "./worktrees.js";
 import { iconButton } from "./ui-controls.js";
+import { machineLabel } from "./machine.js";
 import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
 const short = (repo) => repo.split("/").pop();
@@ -76,7 +77,7 @@ export class ReposView {
     return panelRow(t, `rv-loose-${key}`, {
       glyph: slotGlyph(t, "not started"),
       name: w.branch ?? w.path.split("/").pop(),
-      detail: `${w.machine ?? "this computer"} · not a slot`,
+      detail: `${machineLabel(w.machine)} · not a slot`,
       right: this.hovered === id ? rowButtons(t, [
         [`rv-take-${key}`, "mods/coordinator/take.svg", "Take it on as a slot", () => openTakeOn({ worktree: w })],
         [`rv-delete-${key}`, "mods/coordinator/trash.svg", "Delete the worktree and its branch", () => openDeleteWorktree(w)],

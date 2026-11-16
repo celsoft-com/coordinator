@@ -264,7 +264,7 @@ export class IssuesView {
       .when(live && (toStart.length > 0 || this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
           (cx) => this.act(cx, "start", async () => post({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
-        .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), on, (v, cx) => { this.on = v; cx.notify(); })))
+        .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, machineLabel(m)]), on, (v, cx) => { this.on = v; cx.notify(); })))
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(hub?.development ?? "~/Development", i, a);
           post({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });

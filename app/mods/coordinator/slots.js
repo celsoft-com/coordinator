@@ -8,6 +8,7 @@ import { modSyncMachine } from "./shared/derive.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
+import { machineLabel } from "./machine.js";
 
 // Where a space is now, as Herdr's own Spaces list says: its first terminal's live folder, else where it was made
 // (a space opened with + starts at home, folder empty, and is where its terminal went). `ps`: panes(), when read once.
@@ -40,7 +41,7 @@ export function offSync(repos, on) {
   const sync = syncMachine(repos);
   if (!sync || !on || on === sync) return null;
   const repo = repos.find((r) => modSyncMachine(hubState() ?? {}, r));
-  return `Mod sync syncs ${repo.split("/").pop()} from ${sync}: started on ${on}, its work won't reach your Herdr.`;
+  return `Mod sync syncs ${repo.split("/").pop()} from ${machineLabel(sync)}: started on ${machineLabel(on)}, its work won't reach your Herdr.`;
 }
 
 const slotKey = (slot) => `${slot.repo}@${slot.track}`;

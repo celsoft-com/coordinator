@@ -5,11 +5,14 @@
 // when the machine is checked again.
 
 import { exec, window } from "herdr";
+import { hub } from "./store.js";
+import { hubState } from "./hub-state.js";
 
-// A machine as Herdr names it (null: this computer): as a key, compared, and for people.
+// A machine as Herdr names it (null: this computer): as a key, compared, and for people. For people this computer is
+// localhost, and so is the hub's own computer by its State name while the hub is this computer.
 export const machineKey = (machine) => machine ?? "";
 export const sameMachine = (a, b) => (a ?? null) === (b ?? null);
-export const machineLabel = (machine) => machine ?? "this computer";
+export const machineLabel = (machine) => (!machine || (hub() && !hub().machine && machine === hubState()?.hub?.self) ? "localhost" : machine);
 const shells = new Map();
 
 // Prints the shell, then its PATH as the last line (whatever startup files print comes between and is dropped).

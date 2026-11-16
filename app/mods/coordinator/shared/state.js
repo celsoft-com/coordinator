@@ -3,7 +3,7 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
-import { enforce, undeclared, SCHEMA } from "./schema.js";
+import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -102,6 +102,8 @@ const EVENTS = {
   // What agents are given, as the hub last fingerprinted it (hub/fingerprint.js), and the console's notice of what
   // changed for it then (null when nothing did), which the mod types into the console.
   "fingerprint.changed": (s, { fingerprint, console }) => ({ ...s, fingerprint, consoleNotice: console ?? s.consoleNotice ?? null }),
+  // A machine named anew (the hub's own computer, by the name the user's app gives it): renamed everywhere it's named.
+  "machine.renamed": (s, { from, to }) => renameMachine(s, from, to),
   // A machine agents ran on removed: out of the hub's machines; what named it goes with it (schema.js).
   "machine.removed": (s, { machine }) => ({ ...s, hub: { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) } }),
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.

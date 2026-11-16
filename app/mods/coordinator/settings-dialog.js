@@ -12,7 +12,7 @@ import { githubStatus, startSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings } from "./hub.js";
 import { switchHub, shutDownHub } from "./bootstrap.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
-import { machinesStatus, upkeep, tellModSync } from "./upkeep.js";
+import { machinesStatus, upkeep, tellModSync, selfOf } from "./upkeep.js";
 import { whatsTied, hasWork, removeMachine, worktreeLines } from "./removal.js";
 import { setGithubOrg } from "./hub-repos.js";
 import { githubOf, codeLine } from "./shared/derive.js";
@@ -275,18 +275,20 @@ export class SettingsDialog {
           button(t, `st-pair-${id}`, "Pair a browser", (cx) => this.act(cx, "pair", "Opening…", () => pairBrowser())))));
   }
 
-  // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was
-  // when the panel last brought it under the hub.
   // The machines agents run on: every machine in the user's Herdr, the hub's own computer among them like any
-  // other (being the hub has nothing to do with running agents), each switched on or off.
+  // other (being the hub has nothing to do with running agents), each switched on or off. This computer, localhost,
+  // is always listed, but runs agents only while it's the hub: no other machine is ever given a way into it.
   machinesUnder(t, hub) {
-    const all = machines().filter((m) => m.name || sameMachine(null, hub.machine));
-    const nameOf = (m) => m.name ?? machineLabel(null);
+    const here = !hub.machine;
+    const all = machines();
     const self = (m) => sameMachine(m.name ?? null, hub.machine);
+    // Its name in the hub's State: Herdr's, or this computer's as the hub has it (none until it's the hub).
+    const nameOf = (m) => m.name ?? (here ? hubState()?.hub?.self ?? null : null);
     const on = new Set(hub.machines ?? []);
     const st = machinesStatus()?.machines ?? {};
     const ready = (m) => ["Ready.", codeLine(hubState()?.stats?.[nameOf(m)]?.code, this.mine)].filter(Boolean).join(" ");
     const line = (m) => {
+      if (!m.name && !here) return "Runs agents only while it's the hub.";
       if (!on.has(nameOf(m))) return "Not used.";
       if (self(m)) return ready(m);
       if (m.layout !== "ready") return "Out of reach now.";
@@ -297,7 +299,8 @@ export class SettingsDialog {
       const name = nameOf(m);
       if (on.has(name)) return this.switchOff(cx, hub, name, self(m));
       this.act(cx, "machines", "Getting it ready…", async () => {
-        await writeHubSettings({ machines: [...on, name], self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
+        const me = await selfOf(hub);
+        await writeHubSettings({ machines: [...on, self(m) ? me : name], self: me });
         await load();
         await upkeep(hubOf(hub.machine));
       });
@@ -306,7 +309,7 @@ export class SettingsDialog {
       .child(sectionHeading(t, "Machines"))
       .child(about(t, "Where agents run, each switched on here: Coordinator's agent server is installed there and kept current. Machines come from Herdr's Settings, Machines."))
       .children(all.map((m) => v_flex().w_full()
-        .child(settingRow(t, nameOf(m), line(m), toggle(t, `st-m-${nameOf(m)}`, on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines && !this.removal)))
+        .child(settingRow(t, machineLabel(m.name ?? null), line(m), toggle(t, `st-m-${machineLabel(m.name ?? null)}`, Boolean(nameOf(m)) && on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines && !this.removal && (Boolean(m.name) || here))))
         .when(this.removal?.machine === nameOf(m) && Boolean(this.removal?.found), (el) => el.child(this.removalPrompt(t, hub)))))
       .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
   }

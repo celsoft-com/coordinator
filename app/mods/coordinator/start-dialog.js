@@ -204,7 +204,7 @@ export class StartDialog {
         .when(machines.length !== 1, (el) => el
           .child(label(t, "Runs on"))
           .child(machines.length
-            ? segmented(t, "sd-on", machines.map((m) => [m, m]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
+            ? segmented(t, "sd-on", machines.map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
             : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))
         .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))))
       .when(mode !== "start", (el) => el.child(v_flex().flex_1()))

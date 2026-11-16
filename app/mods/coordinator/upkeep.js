@@ -5,13 +5,12 @@
 
 import { shared, setShared } from "herdr";
 import { bootCheck } from "./bootstrap.js";
-import { keepCurrent, coord } from "./install.js";
+import { keepCurrent, coord, hubUrl } from "./install.js";
 import { recheck } from "./check.js";
 import { bringUnder } from "./hub-machines.js";
 import { writeHubSettings } from "./hub.js";
 import { hubState } from "./hub-state.js";
-import { settings } from "./store.js";
-import { machineLabel } from "./machine.js";
+import { settings, hub as chosenHub } from "./store.js";
 import { timed } from "./timing.js";
 
 const MACHINES = "coordinator.machines";
@@ -20,11 +19,17 @@ const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatu
 // { error, machines: { [name]: { added, changed } | { error } } } as last brought under the hub.
 export const machinesStatus = () => shared(MACHINES) ?? null;
 
+// The hub's own computer as its State names it: the name the user's Herdr gives it, or, when it's this computer
+// (which Herdr leaves unnamed), the first part of its Tailscale name, as the hub's address has it.
+export const selfOf = async (hub) => hub.machine || new URL(await hubUrl()).hostname.split(".")[0];
+
 // Where this computer's Mod sync syncs from, told to the hub (hub.mod_sync), which starts the slots of that folder's
-// repo there; only when the hub has it otherwise.
+// repo there; only when the hub has it otherwise. This computer is named only while it's the hub, which alone reaches it.
 export async function tellModSync() {
   const { machine: from, folder } = settings().sync;
-  const mine = from && folder ? { machine: from, folder } : null;
+  const hub = chosenHub();
+  const machine = from || (hub && !hub.machine ? await selfOf(hub) : null);
+  const mine = machine && folder ? { machine, folder } : null;
   if (JSON.stringify(hubState()?.hub?.mod_sync ?? null) !== JSON.stringify(mine)) await writeHubSettings({ mod_sync: mine });
 }
 
@@ -36,7 +41,7 @@ export async function upkeep(hub) {
   try {
     await timed("upkeep: coord current on the hub", () => keepCurrent());
     // The hub's own computer, by the name the user's Herdr gives it, so it checks and reaches itself.
-    const self = machineLabel(hub.machine);
+    const self = await selfOf(hub);
     if (hubState()?.hub?.self !== self) await timed("upkeep: the hub's own name", () => writeHubSettings({ self }));
     await tellModSync();
     problems = await timed("upkeep: the hub's check of itself", () => recheck(hub.machine, hub.development));

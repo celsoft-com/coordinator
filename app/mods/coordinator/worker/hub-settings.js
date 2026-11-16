@@ -13,12 +13,19 @@ const isHub = () => existsSync(join(homedir(), ".local/state/coordinator/hub"));
 export const hubSettings = () => (isHub() ? hubLog().state().hub ?? {} : {});
 
 // Some settings changed (a null takes one out), the rest kept; says them all after. Nothing is written when none differ.
+// The hub's own computer given a new name (`self`) is the same computer, so it's renamed everywhere State names it.
 export function setHubSettings(change) {
   if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
-  const now = hubSettings();
-  const differs = Object.entries(change).some(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(now[k] ?? null));
-  if (differs) hubLog().append({ type: "hub.settings", change });
-  return hubSettings();
+  return hubLog().locked(() => {
+    const now = hubSettings();
+    const { self, ...rest } = change;
+    if (self && now.self && self !== now.self) hubLog().append({ type: "machine.renamed", from: now.self, to: self });
+    const after = hubSettings();
+    const all = self && now.self ? rest : change;
+    const differs = Object.entries(all).some(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(after[k] ?? null));
+    if (differs) hubLog().append({ type: "hub.settings", change: all });
+    return hubSettings();
+  });
 }
 
 // The hub's development folder, ~ expanded.

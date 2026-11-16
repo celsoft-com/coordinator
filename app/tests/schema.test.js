@@ -96,6 +96,27 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
 });
 
+test("a machine renamed (the hub's own computer, as this computer was once named \"this computer\") is renamed everywhere it's named, dropping nothing", () => {
+  const before = full();
+  const s = next(before, { type: "machine.renamed", from: "box", to: "local" });
+  assert.equal(s.slots["api@fix"].machine, "local");
+  assert.equal(s.hub.last_machine, "local");
+  assert.deepEqual(s.hub.machines, ["local", "far"]);
+  assert.equal(s.hub.mod_sync.machine, "local");
+  assert.equal(s.agents["api@fix"].machine, "local");
+  for (const at of ["throttle.machines", "given", "worktrees", "checks", "stats"]) {
+    const map = at.split(".").reduce((o, k) => o[k], s);
+    assert.ok("local" in map && !("box" in map), `${at} keyed by its new name`);
+  }
+  assert.deepEqual(Object.keys(s.skillsStatus["me/skills"]).sort(), ["far", "local"]);
+  assert.deepEqual(s.stats.local, before.stats.box, "what it held kept whole");
+  assert.deepEqual(dangling(s), [], "nothing names what isn't there");
+  // The hub's own computer, by its new name: self follows, and a name already on the list isn't listed twice.
+  const self = next({ ...full(), hub: { ...full().hub, machines: ["hub", "box"] } }, { type: "machine.renamed", from: "hub", to: "box" });
+  assert.equal(self.hub.self, "box");
+  assert.deepEqual(self.hub.machines, ["box"]);
+});
+
 test("each machine's worktrees and setup check as the hub read them: a repo off the list takes its own worktrees, a machine removed takes all of its, one read naming what isn't there is dropped", () => {
   let s = next(full(), { type: "repos.set", repos: ["org/api"] });
   assert.deepEqual(s.worktrees, { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }], far: [] });
