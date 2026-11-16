@@ -9,7 +9,7 @@ import { MOD } from "./helpers.js";
 
 // Changing something on the hub (its answer comes back as State's Events).
 const ACTIONS = new Set([
-  "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser",
+  "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "approveLanding", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser",
   "addLink", "removeLink", "addComment", "editComment", "removeComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
   "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills", "admit",
   "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree", "removeMachine", "removeRepo",

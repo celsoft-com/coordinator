@@ -76,7 +76,8 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   // The Port's own ask: its tool, every type on one short line, well within what Claude Code keeps of a tool.
   const tool = JSON.parse(r.tool.body.stdout);
   assert.equal(tool.name, "send");
-  assert.match(tool.description, /- land\(summary, built\?, challenges\?, title\?, more\?\): land your committed work/);
+  assert.match(tool.description, /- land\(summary, built\?, challenges\?, title\?, more\?, words\?\): land your committed work/);
+  assert.match(tool.description, /- ask_land\(summary, built\?, challenges\?, title\?, more\?\): ask the user to land your committed work \(gated\)/);
   assert.match(tool.description, /- catalog\(type\?\): /);
   assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
   // catalog on the bus: every type's full description, or one's.

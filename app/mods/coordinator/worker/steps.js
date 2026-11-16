@@ -56,8 +56,8 @@ const baseOf = (checkout) => (tryGit(checkout, "symbolic-ref", "--short", "refs/
 
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
-  // user's own settings for the repo, from the hub.
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine }) {
+  // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
+  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null }) {
     const slot = parseSlot(name);
     cwd ??= worktree(slot);
     if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
@@ -65,6 +65,7 @@ export const here = {
     const branch = git(cwd, "branch", "--show-current");
     if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
     if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
+    if (expect && git(cwd, "rev-parse", "HEAD") !== expect) throw new Refusal(`${name}'s branch has moved since it asked to land (it asked at ${expect.slice(0, 7)}, it's at ${git(cwd, "rev-parse", "--short", "HEAD")}), so nothing was landed: ask again with what's there now.`);
     git(cwd, "fetch", "-q", "origin");
     const base = baseOf(checkout);
     if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
@@ -92,6 +93,13 @@ export const here = {
     const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
     return { ...out, url };
+  },
+  // The commit the slot's branch is at, for its Landing Ask: refused while it has uncommitted changes.
+  head({ name }) {
+    const cwd = worktree(parseSlot(name));
+    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
+    if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then ask to land.");
+    return { commit: git(cwd, "rev-parse", "HEAD") };
   },
   // The main checkout brought up to the landed default branch: null when it is, else why it can't be.
   fastForward: ({ checkout, base }) => fastForward(checkout, base),

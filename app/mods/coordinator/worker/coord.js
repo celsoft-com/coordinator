@@ -349,6 +349,9 @@ else if (command === "send") {
   print(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
   const f = flags(args);
+  // land ask: the slot's Landing Ask, for the user to approve; land approve <slot>: the user's approval, which lands it.
+  const sub = ["ask", "approve"].includes(f.rest[0]) ? f.rest[0] : null;
+  if (sub === "approve" && io().as()) fail("Only the user approves a landing.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
   const here = slotOf(cwd());
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
@@ -357,6 +360,7 @@ else if (command === "send") {
   // server is asked only for quick things: the agents there are, and messages to send.
   const { Landings, logStore } = await import("../hub/land.js");
   const { changes } = await import("../hub/changes.js");
+  const { readSlot } = await import("./records.js");
   const told = [];
   const agents = (await attempt("ls")) ?? [];
   const landings = new Landings(logStore(), {
@@ -365,20 +369,47 @@ else if (command === "send") {
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
     history: changes(),
   });
-  const asked = io().as() ? { ...p, slot: io().as() } : { ...p, cwd: cwd() };
-  let r;
-  try {
-    r = landings.land(asked);
-  } catch (e) {
-    if (e instanceof Exit) throw e;
-    // A refusal carries what the slot's profiles tell it then.
-    const s = asked.slot ? parseSlot(asked.slot) : slotOf(asked.cwd);
+  if (sub === "ask") {
+    const slot = io().as() || (here && slotName(here.repo, here.track));
+    if (!slot) fail("Ask to land from a slot's worktree, or as a slot on the bus.", 2);
+    let a;
+    try {
+      a = landings.ask({ ...p, slot });
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      fail(e.message, typeof e.code === "number" ? e.code : 1);
+    }
     await Promise.all(told);
-    fail(`${e.message}${e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.track), "land_refused") : ""}`, typeof e.code === "number" ? e.code : 1);
+    if (f.json) print(JSON.stringify(a, null, 2));
+    else print(`Asked to land ${slot} at ${a.commit.slice(0, 7)}: the user lands it from Coordinator, and you're told how it went. A commit after this asks again.`);
+  } else {
+    const approving = sub === "approve" ? f.rest[1] : null;
+    if (sub === "approve" && !parseSlot(approving ?? "")) fail(USAGE, 2);
+    const ask = approving ? readSlot(approving).ask : null;
+    if (approving && !ask) fail(`${approving} hasn't asked to land.`, 3);
+    const asked = approving
+      ? { slot: approving, more: Boolean(ask.more), title: ask.title ?? null, summary: ask.summary ?? null, built: ask.built ?? null, challenges: ask.challenges ?? null, expect: ask.commit, approved: { from: "coordinator" } }
+      : { ...p, ...(io().as() ? { slot: io().as() } : { cwd: cwd() }), approved: f.words ? { words: f.words } : null };
+    // The slot hears how the landing the user approved went, from the user.
+    const fromUser = (message) => told.push(attempt("send", { from: { name: "the user" }, to: approving, message }));
+    let r;
+    try {
+      r = landings.land(asked);
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      // A refusal carries what the slot's profiles tell it then.
+      const s = asked.slot ? parseSlot(asked.slot) : slotOf(asked.cwd);
+      const then = e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.track), "land_refused") : "";
+      if (approving) fromUser(`I approved your landing, but the hub couldn't land it: ${e.message}${then}`);
+      await Promise.all(told);
+      fail(`${e.message}${approving ? "" : then}`, typeof e.code === "number" ? e.code : 1);
+    }
+    const said = r.method === "push" ? `Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}` : `Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
+    if (approving) fromUser(`I approved your landing. ${said}${r.then ? `\n\n${r.then}` : ""}`);
+    await Promise.all(told);
+    if (f.json) print(JSON.stringify(r, null, 2));
+    else print(approving ? said : `${said}${r.then ? `\n\n${r.then}` : ""}`);
   }
-  await Promise.all(told);
-  if (r.method === "push") print(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
-  else print(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "landings" && args[0] === "watch") {
   // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
   // server starts it each minute; one still running when the next is due lets it go).

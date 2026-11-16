@@ -786,6 +786,23 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Click to copy ABCD-2345, then paste it on the page that opened. It works once, for 10 minutes.", level: "info", action: { name: "coordinator.copy-pairing" } });
 });
 
+test("the Slot view shows its agent's Landing Ask with Land, which asks the hub to land it; none without one", async () => {
+  const calls = hubAnswers({ record: { ask: { summary: "Holds messages for a blocked agent", built: null, challenges: null, title: null, more: false, commit: "0df130b1234567890abcdef1234567890abcdef1", at: "2026-11-16T01:00:00Z" } } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  assert.ok(textOf(tree).includes("Its work waits for your word to land: Holds messages for a blocked agent. Land lands it as its repo's settings say, at 0df130b."));
+  find(tree, "slot-land").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("land approve coordinator@herdr-mod --json")), calls.join("\n"));
+  hubAnswers();
+  const cx2 = fakeCx();
+  const none = new SlotView(null, cx2);
+  await cx2.settle();
+  assert.ok(!textOf(none.render(theme)).includes("waits for your word to land"));
+});
+
 test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan, messages and secrets", async () => {
   hubAnswers({
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] },

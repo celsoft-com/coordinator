@@ -91,11 +91,17 @@ export const TYPES = {
     required: ["repo"],
     args: (b, _me, track) => ["issue", "follower", track, b.repo],
   },
-  land: {
-    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history.",
+  ask_land: {
+    about: "Asks the user to land your committed work (gated): the hub keeps your Landing Ask (these words, and the commit your branch is at) on your slot, where the user lands it from Coordinator with one click; you're told how it went by message. End your turn after asking. A commit after asking needs a new ask, which replaces it; uncommitted changes are refused.",
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
     required: ["summary"],
-    args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],
+    args: (b) => ["land", "ask", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), "--json"],
+  },
+  land: {
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. On a gated issue, use it when the user told you to land in your own session, giving their words; otherwise ask_land.",
+    body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" }, words: str("the user's approval to land, word for word, when they gave it in your session (optional)") },
+    required: ["summary"],
+    args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), ...(b.words ? ["--words", b.words] : [])],
   },
   push: {
     about: "Pushes your slot's branch under its own name (never the default branch), landing nothing.",
@@ -251,7 +257,7 @@ TYPES.catalog = catalogType(false);
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
-  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval",
+  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval",
   "issue follower-answer": "the user's answer", "hub pair": "the user's browser", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
@@ -312,6 +318,12 @@ export const USER_TYPES = {
     required: ["slug", "plan"],
     args: (b) => ["plan", "approve", b.plan, "--issue", b.slug, "--json"],
   },
+  approve_land: {
+    about: "The user's approval of a slot's Landing Ask (slot shows it): the hub lands exactly the commit it asked at, as its repo's settings say, and tells its agent how it went. Refused when it hasn't asked, or its branch moved since.",
+    body: { slot: str("repo@track") },
+    required: ["slot"],
+    args: (b) => ["land", "approve", b.slot, "--json"],
+  },
   follower: {
     about: "A repo brought onto an issue to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
     body: { slug: str("the issue"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
@@ -349,6 +361,7 @@ export const SHORT = {
   property: "set or clear a value shown on your slot",
   badge: "set or clear a label shown on your slot",
   follower: "as lead, ask to bring a repo onto your issue",
+  ask_land: "ask the user to land your committed work (gated)",
   land: "land your committed work",
   push: "push your branch, landing nothing",
   pr: "open a PR that's part of the work, not a landing",
@@ -403,6 +416,7 @@ export const USER_SHORT = {
   close_slot: "close a slot (agent, space, worktree), only when the user says so",
   move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
+  approve_land: "land a slot's asked work, only when the user says so",
   follower: "bring a repo onto an issue, or answer a lead's ask (yes or no)",
   docs: "an issue's documents, or one's files",
   slot: "a slot's record",

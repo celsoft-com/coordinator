@@ -126,8 +126,22 @@ export class Landings {
     }
   }
 
+  // A slot's Landing Ask: what it would land with, and the commit its branch is at on its machine, kept on its record
+  // (replacing one before) until a landing takes it.
+  ask({ slot: name, more = false, title = null, summary = null, built = null, challenges = null }) {
+    if (!parseSlot(name)) throw new Refusal(`${name} isn't a slot (repo@track).`, 2);
+    if (!summary?.trim()) throw new Refusal("Say what this landing does (summary).", 2);
+    const { commit } = this.stepsFor(machineOf(name)).head({ name });
+    const ask = { summary, built, challenges, title, more, commit, at: new Date().toISOString() };
+    writeSlot(name, { ask });
+    this.stage(name, "land_review");
+    return { slot: name, ...ask };
+  }
+
   // A slot's work landed, the git work on the slot's machine: `slot` (repo@track), or `cwd` (its worktree, here).
-  land({ slot: given = null, cwd = null, more = false, title = null, summary = null, built = null, challenges = null }) {
+  // `expect`: the commit the user approved, refused when its branch isn't there; `approved`: how the user approved
+  // it ({ from: "coordinator" }, or { words } they said in the agent's session), kept on its Change Summary.
+  land({ slot: given = null, cwd = null, more = false, title = null, summary = null, built = null, challenges = null, expect = null, approved = null }) {
     const slot = given ? parseSlot(given) : slotOf(cwd);
     if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.");
     const name = slotName(slot.repo, slot.track);
@@ -137,20 +151,22 @@ export class Landings {
     this.stage(name, "landing");
     let w;
     try {
-      w = steps_.work({ name, cwd: machine && !isSelf(machine) ? null : cwd, more, title, summary, built, challenges, mine });
+      w = steps_.work({ name, cwd: machine && !isSelf(machine) ? null : cwd, more, title, summary, built, challenges, mine, expect });
     } catch (e) {
       this.stage(name, "");
       throw e;
     }
+    if (readSlot(name).ask) writeSlot(name, { ask: null });
+    const by = approved ? { approved } : {};
     if (w.method === "push") {
       const current = this.keepCurrent(machine, w.checkout, w.base, name);
-      const change = this.remember(slot.repo, { slot: name, issue: slot.track, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null });
+      const change = this.remember(slot.repo, { slot: name, issue: slot.track, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
       this.after(machine, name, w.post_land, w.checkout);
       return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
     }
-    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges } : null });
+    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
     this.stage(name, "pr");
     this.record(name, { method: "pr", state: "pr", url: w.url, more });
     return { slot: name, method: "pr", url: w.url };

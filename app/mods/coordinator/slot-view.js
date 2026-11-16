@@ -14,7 +14,7 @@ import { openClose } from "./close-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { approvePlan, openDoc, pairingNote } from "./hub-issues.js";
+import { approvePlan, approveLanding, openDoc, pairingNote } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
@@ -198,6 +198,25 @@ export class SlotView {
     });
   }
 
+  // Its agent asked to land (its Landing Ask): what it would land, and Land, which has the hub land that commit.
+  landAsk(t, c) {
+    const a = this.record?.ask;
+    if (!a || this.issue?.state === "closed") return null;
+    const land = (cx) => {
+      if (this.landing_) return;
+      this.landing_ = true;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        await approveLanding(c.name).catch((e) => this.fail(e));
+        this.landing_ = false;
+        cx.notify();
+      });
+    };
+    return callout(t, "slot-land-ask", `Its work waits for your word to land${a.more ? " (a piece of the work)" : ""}: ${String(a.summary).replace(/\.?$/, ".")} Land lands it as its repo's settings say, at ${String(a.commit).slice(0, 7)}.`, [
+      button(t, "slot-land", this.landing_ ? "Landing…" : "Land", land, { kind: "primary" }),
+    ]);
+  }
+
   landing(t) {
     const l = this.record?.landing;
     if (!l) return null;
@@ -227,6 +246,7 @@ export class SlotView {
     const r = this.record ?? { properties: [], badges: [] };
     const landing = this.landing(t);
     const plans = this.plans(t, c);
+    const ask = this.landAsk(t, c);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
@@ -257,6 +277,7 @@ export class SlotView {
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
       .children(plans.waiting)
+      .when(Boolean(ask), (el) => el.child(ask))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
