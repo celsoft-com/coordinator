@@ -307,7 +307,8 @@ unplaced, in the shell's comment list.
 4. **Link:** for an artifact, give the user the link, and say Done, tell Claude sends the comments
    to you.
 5. **Record and ask:** on the bus, send `plan` with the document's name to record it, then
-   `message` the user that it waits for their approval, which reaches you as a message; elsewhere,
+   `message` the user that it waits for their approval and end your turn, never asking it as a
+   prompt, since its approval reaches you as a message; elsewhere,
    record the link and ask for approval as the `plan` skill says.
 6. **Another plan:** stage a fresh folder and publish under a new name (a document) or without
    `url` (an artifact), so a new plan gets its own link.

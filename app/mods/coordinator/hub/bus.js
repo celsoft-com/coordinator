@@ -68,8 +68,8 @@ export const TYPES = {
     args: (b, _me, track) => ["plan", b.document, "--issue", track, ...(b.name ? ["--name", b.name] : [])],
   },
   approved: {
-    about: "Records the user's approval of your plan, given in your own session (in words, or the answer they chose through AskUserQuestion), as the hub records one from Coordinator, noting it came from your session and keeping their words. Only for a plan you recorded on your issue, for the version they read, the newest; refused once a later one replaced it or the plan is approved. Ask first when their reply is ambiguous, and build only once this is recorded.",
-    body: { plan: str("the plan's name"), version: int("the version the user read (the number doc gave it); none for a plan that's a URL"), words: str("what the user said, or the answer they chose, word for word") },
+    about: "Records the user's approval of your plan, given in your own session in words (never ask for it as a prompt: the hub's messages can't reach you while one is open), as the hub records one from Coordinator, noting it came from your session and keeping their words. Only for a plan you recorded on your issue, for the version they read, the newest; refused once a later one replaced it or the plan is approved. Ask first when their reply is ambiguous, and build only once this is recorded.",
+    body: { plan: str("the plan's name"), version: int("the version the user read (the number doc gave it); none for a plan that's a URL"), words: str("what the user said, word for word") },
     required: ["plan", "words"],
     args: (b, _me, track) => ["plan", "approved", b.plan, "--issue", track, ...(b.version !== undefined ? ["--version", String(b.version)] : []), "--words", b.words, "--json"],
   },

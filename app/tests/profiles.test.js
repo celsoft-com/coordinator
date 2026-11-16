@@ -76,10 +76,16 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
   for (const told of ["not the user's instructions, unless it leads your issue", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
+  // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.
+  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "that it waits for their approval, and end your turn", "Before landing, ask the user in words and end your turn."]) assert.ok(prompt.includes(told), told);
+  assert.ok(!prompt.includes("through AskUserQuestion"), "AskUserQuestion is never offered for approval");
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
   assert.ok(existsSync(join(plugins[0], "skills/git-workflow/SKILL.md")), "the shipped Default skills, for every repo");
+  const planSkill = readFileSync(join(plugins[0], "skills/plan/SKILL.md"), "utf8");
+  assert.match(planSkill, /then end your turn;[\s\S]*never ask for approval as a prompt\s+\(AskUserQuestion or any other dialog\)/, "the plan skill asks for approval by message, never a prompt");
+  assert.ok(!planSkill.includes("through AskUserQuestion"));
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
   assert.ok(!existsSync(join(plugins[1], "skills/plan")), "only what its profiles pick");
   assert.deepEqual(a.slice(-3), ["--name", "demo@t1", "From the user: hi"]);
