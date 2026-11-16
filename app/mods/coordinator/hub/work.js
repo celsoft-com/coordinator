@@ -56,7 +56,7 @@ export function open(slot, machine, folder, argv, space = null) {
   } catch (e) {
     let why = null;
     try {
-      why = JSON.parse(e.stdout).error?.message;
+      why = JSON.parse(e.stderr).error?.message;
     } catch {}
     throw new Refusal(`herdr-core couldn't start a terminal in ${folder}: ${why || String(e.stderr ?? "").trim() || `exit ${e.status}`}`, 3);
   }
