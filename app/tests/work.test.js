@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { fake, realExec } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node } from "./helpers.js";
 
@@ -738,6 +739,93 @@ test("the hub keeps each slot's agent in its State as herdr-core reports it: sta
   status(null);
   assert.deepEqual(keepAgents(home), { agents: {}, appended: 1 });
   assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots[0].status, "stopped", "started, with no agent running");
+});
+
+// The hub's messages as its server runs them: its own delivery (hc send, never waiting) and agent keeper, telling
+// it after each read; runs `code` with mail, keep (reads the agents) and typed (what the agent's terminal took).
+const onHub = (home, code, more) => node(home, `
+  const { messages } = await import(mod + "/hub/messages.js");
+  const { agentKeeper, deliver, inSlots } = await import(mod + "/hub/server.js");
+  const { hubLog } = await import(mod + "/worker/hub-log.js");
+  const { HC } = await import(mod + "/worker/hc.js");
+  const { execFileSync } = await import("node:child_process");
+  const { readFileSync } = await import("node:fs");
+  const hc = (...a) => execFileSync(HC, a, { encoding: "utf8" });
+  const listed = () => readFileSync(process.env.HOME + "/.fake-hc.json", "utf8");
+  const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(listed()).terminals), hc, deliver });
+  const keep = () => agentKeeper(hubLog(), (done) => done(listed()), () => mail.release()).read();
+  const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
+  const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((d) => setTimeout(d, 50)); };
+  const sent = (to) => hubLog().state().messages.filter((m) => m.to === to).map((m) => [m.message.replace(/ on .*$/, ""), m.state]);
+  ${code}`, more);
+
+test("the user's approval reaches the agent: typed in when it can take it, held while it's blocked on a prompt and typed in once it isn't, kept for the next agent when it ended", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  for (const name of ["plan", "next", "last"]) {
+    writeFileSync(join(home, name + ".html"), "<p>" + name + "</p>");
+    hubRun(home, "doc", "publish", join(home, name + ".html"), "--name", name, "--issue", "t1");
+  }
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = onHub(home, `
+    const { writeFileSync } = await import("node:fs");
+    const status = (s) => { const k = JSON.parse(listed()); k.terminals[0].status = s; writeFileSync(process.env.HOME + "/.fake-hc.json", JSON.stringify(k)); keep(); };
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const methods = { send: async (p) => mail.send(p) };
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const s = a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    status("idle");
+    for (const [doc, name] of [["plan", "Plan"], ["next", "Next"], ["last", "Last"]]) await runHere(["plan", doc, "--issue", "t1", "--name", name], { as: "demo@t1", methods });
+    const out = {};
+    // Clicked on the plan's page while the agent waits, idle: typed in.
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const html = await (await fetch(made.url + "/docs/t1/plan/", { headers: { cookie } })).text();
+    const seen = { version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] };
+    out.click = (await fetch(made.url + "/docs/t1/plan/approve", { method: "POST", headers: { cookie, origin: made.url, "content-type": "application/json" }, body: JSON.stringify(seen) })).status;
+    await until(() => typed().length === 1);
+    out.idle = { typed: typed(), sent: sent("demo@t1") };
+    // Approved from the bus while the agent is blocked on a prompt: hc send refuses it, so it's held for that
+    // agent, and a message after it waits behind it.
+    status("blocked");
+    await runHere(["plan", "approve", "Next", "--issue", "t1", "--json"], { methods });
+    await until(() => sent("demo@t1").some(([, st]) => st === "held"));
+    mail.send({ from: { name: "the user" }, to: "demo@t1", message: "and this" });
+    keep();
+    await new Promise((d) => setTimeout(d, 300));
+    out.blocked = { typed: typed().length, sent: sent("demo@t1"), peek: mail.peek({ slot: "demo@t1" }) };
+    // The prompt closed: typed in, in order, once each.
+    status("idle");
+    await until(() => typed().length === 3);
+    keep();
+    await new Promise((d) => setTimeout(d, 300));
+    out.released = { typed: typed(), sent: sent("demo@t1") };
+    // Held while its agent ended: kept for the slot's next agent.
+    status("blocked");
+    await runHere(["plan", "approve", "Last", "--issue", "t1", "--json"], { methods });
+    await until(() => sent("demo@t1").some(([, st]) => st === "held"));
+    status(null);
+    out.ended = { sent: sent("demo@t1").at(-1), peek: mail.peek({ slot: "demo@t1" }) };
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port });
+  const said = (x) => x.replace(/ on .*$/, "");
+  assert.equal(r.click, 200);
+  assert.deepEqual(r.idle.typed.map(said), ['From the user, about t1: Your plan "Plan"']);
+  assert.deepEqual(r.idle.sent, [['Your plan "Plan"', "delivered"]]);
+  assert.equal(r.blocked.typed, 1, "nothing typed into a program blocked on a prompt");
+  assert.deepEqual(r.blocked.sent.slice(1), [['Your plan "Next"', "held"], ["and this", "held"]]);
+  assert.equal(r.blocked.peek, "", "held for the agent that runs, not kept for a next one");
+  assert.deepEqual(r.released.typed.map(said), ['From the user, about t1: Your plan "Plan"', 'From the user, about t1: Your plan "Next"', "From the user: and this"]);
+  assert.deepEqual(r.released.sent.map(([, st]) => st), ["delivered", "delivered", "delivered"]);
+  assert.deepEqual(r.ended.sent, ['Your plan "Last"', "queued"]);
+  assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" on t1 is approved/);
 });
 
 test("the console starts an issue's slot through the hub, its agent opening with the task; on a running slot the task goes to it as a message", async (t) => {

@@ -149,8 +149,9 @@ function followTurns(changed = () => {}) {
 }
 
 // The slots' agents kept in the hub's State (agents.read), read from herdr-core's listing without holding the server
-// up, and appended only when they changed; `soon()` reads again shortly after herdr-core reports a change.
-export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out))) {
+// up, and appended only when they changed; `soon()` reads again shortly after herdr-core reports a change. after()
+// is told after each listing, so messages held for an agent blocked on a prompt are typed in once it isn't.
+export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), after = () => {}) {
   let reading = false;
   let again = false;
   let timer = null;
@@ -162,6 +163,7 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
         if (out) {
           const now = slotAgents(JSON.parse(out).terminals ?? []);
           if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
+          after();
         }
       } catch (e) {
         console.error(`agents: ${e.message}`);
@@ -242,18 +244,19 @@ function stage({ from, name, text }) {
 // A request from a slot (on the bus) with its agent's terminal, found among `agents()`, so labels reach it.
 export const addressed = (from, agents) => (from?.slot && !from.address ? { ...from, address: agents().find((a) => a.slot === from.slot)?.address ?? null } : from);
 
+// The hub's delivery (messages.js deliver), never holding its server up: hc send waits while the user has an unfinished
+// draft in the agent's terminal, so it runs on its own; it refuses a program blocked on a prompt.
+export const deliver = (address, text, failed, { only, sent } = {}) =>
+  execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
+    if (!e) return sent?.();
+    if (!only) console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
+    failed();
+  });
+
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
 export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
-  // Delivery never holds this server up: hc send waits while the user has an unfinished draft in the agent's
-  // terminal, so it runs on its own.
-  const deliver = (address, text, failed, { only, sent } = {}) =>
-    execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
-      if (!e) return sent?.();
-      if (!only) console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
-      failed();
-    });
   // The hub's State, changed only by Events on its log (log.js); seeded the first time from the files kept before it.
   const hubLog = openHubLog(join(STATE, "log"));
   // Events other processes append (coord land, the PR watcher) reach the mod's waiting requests at once.
@@ -422,7 +425,7 @@ export function serve(path) {
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });
   setInterval(readMachines, READ_MS);
   readMachines();
-  const keeper = agentKeeper(hubLog);
+  const keeper = agentKeeper(hubLog, undefined, () => mail.release());
   setInterval(keeper.read, AGENTS_MS);
   keeper.read();
   followTurns(keeper.soon);

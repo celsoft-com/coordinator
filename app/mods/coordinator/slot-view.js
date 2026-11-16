@@ -194,7 +194,7 @@ export class SlotView {
     const who = out ? `To ${m.to === "user" ? "you" : m.to}` : `From ${sender(m.from) === "the user" ? "you" : sender(m.from)}`;
     return messageRow(t, who + (m.about ? ` · about ${m.about}` : ""), time(m.at), m.message, {
       strong: m.to === "user",
-      extra: m.state === "queued" ? badge(t, "Waiting", "warning", { tooltip: "Kept for its next agent" }) : null,
+      extra: m.state === "queued" ? badge(t, "Waiting", "warning", { tooltip: "Kept for its next agent" }) : m.state === "held" ? badge(t, "Held", "warning", { tooltip: "Its agent takes it once the prompt it's on closes" }) : null,
     });
   }
 

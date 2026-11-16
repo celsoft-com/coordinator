@@ -62,13 +62,16 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
       if (found.length === 1) {
         m.address = found[0].address;
-        m.state = "delivered";
-        log.append({ type: "message.sent", message: m });
-        // Not delivered after all (its agent ended meanwhile): kept for the slot's next agent instead.
-        deliver(m.address, signed(m), () => {
-          log.append({ type: "message.undelivered", to, at: m.at });
-          tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
-        });
+        // Behind a message already held for this agent, it waits its turn.
+        if (held().some((h) => h.to === to && h.address === m.address)) {
+          m.state = "held";
+          log.append({ type: "message.sent", message: m });
+          release();
+        } else {
+          m.state = "delivered";
+          log.append({ type: "message.sent", message: m });
+          deliver(m.address, signed(m), () => notTaken(m));
+        }
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
       } else {
         const slot = parseSlot(to);
@@ -82,6 +85,49 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
     }
     if (from.address) tryHc("label", from.address, `${LABEL.message}=→ ${to}: ${line(message)}`);
     return m;
+  }
+
+  // A message its agent didn't take: held for that agent while it still runs (hc send refuses a program blocked on a
+  // prompt, such as AskUserQuestion), else kept for the slot's next agent.
+  const liveAt = (m) => state().agents?.[m.to]?.address === m.address;
+  function notTaken(m) {
+    if (liveAt(m)) {
+      if (m.state !== "held") log.append({ type: "message.held", to: m.to, at: m.at });
+      return;
+    }
+    log.append({ type: "message.undelivered", to: m.to, at: m.at });
+    tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
+  }
+
+  // Held messages, oldest first.
+  const held = () => state().messages.filter((m) => m.state === "held");
+
+  // Types in each agent's oldest held message once State shows it isn't blocked (the next follows once it's in); one
+  // whose agent is gone is kept for the slot's next agent. Run as the hub reads its agents (agents.read).
+  const releasing = new Set();
+  function release() {
+    const first = new Set();
+    for (const m of held()) {
+      if (!liveAt(m)) {
+        notTaken(m);
+        continue;
+      }
+      const key = `${m.to}\n${m.address}`;
+      if (first.has(key)) continue;
+      first.add(key);
+      if (releasing.has(key) || state().agents[m.to].status === "blocked") continue;
+      releasing.add(key);
+      deliver(m.address, signed(m), () => {
+        releasing.delete(key);
+        notTaken(m);
+      }, {
+        sent: () => {
+          releasing.delete(key);
+          log.append({ type: "message.released", to: m.to, at: m.at });
+          release();
+        },
+      });
+    }
   }
 
   // A reminder from the user to a slot's agent (at `address`), typed in only while it works, so it joins the turn
@@ -132,5 +178,5 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
     return { slot, seen: at };
   }
 
-  return { peek, send, remind, log: log_, take, waiting, inbox, markSeen };
+  return { peek, send, remind, release, log: log_, take, waiting, inbox, markSeen };
 }

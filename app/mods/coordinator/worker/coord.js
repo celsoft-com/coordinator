@@ -334,6 +334,7 @@ else if (command === "send") {
   if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", to, ...(sender && sender !== to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
+  else if (m.state === "held") print(`Held for ${to} (${m.address}): its agent takes it once the prompt it's on closes.`);
   else if (m.state !== "queued") print("Sent to the user.");
   else if (w?.how) print(`${to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message; you're told if it fails to start.`);
   else print(`${to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);

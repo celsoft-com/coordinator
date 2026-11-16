@@ -121,6 +121,10 @@ const EVENTS = {
     messages: s.messages.map((m) => (m.to === to && m.at === at ? { ...m, state: "queued" } : m)),
     pending: { ...s.pending, [to]: [...(s.pending[to] ?? []), at] },
   }),
+  // A message its agent couldn't take (blocked on a prompt), held for that agent until it can.
+  "message.held": (s, { to, at }) => ({ ...s, messages: s.messages.map((m) => (m.to === to && m.at === at ? { ...m, state: "held" } : m)) }),
+  // A held message typed in once its agent could take it.
+  "message.released": (s, { to, at }) => ({ ...s, messages: s.messages.map((m) => (m.to === to && m.at === at ? { ...m, state: "delivered" } : m)) }),
   // The messages kept for a slot, given to its agent as it started.
   "message.taken": (s, { slot }) => ({ ...s, pending: without(s.pending, slot) }),
   // The user has seen a slot's messages, up to this moment.
