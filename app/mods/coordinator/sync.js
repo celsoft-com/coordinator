@@ -2,7 +2,7 @@
 // (`shared/version.json`, the one version the whole mod has, as the hub and machines read it), and mirrors a mod over
 // SSH with rsync only when they differ (what the repo no longer has deleted). Nothing else is compared or written.
 
-import { exec, hc, appHome, shared, setShared } from "herdr";
+import { exec, hc, appHome, shared, setShared, readTextFile } from "herdr";
 import { keepState } from "./hub-state.js";
 
 export const STATUS = "coordinator.sync";
@@ -87,3 +87,7 @@ export class Syncer {
 
 // One for the whole mod, so the panel's loop and Settings' Sync now never sync at once.
 export const syncer = new Syncer();
+
+// This app's own coordinator mod's version.json, read once per load (a new version reloads the mod).
+let own = null;
+export const ownVersion = () => (own ??= readTextFile(`${appHome()}/mods/coordinator/shared/version.json`).then((t) => JSON.parse(t)).catch(() => null));

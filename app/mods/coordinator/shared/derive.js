@@ -183,3 +183,12 @@ export function modSyncMachine(state, repo) {
   const m = modSyncOf(state);
   return m && (repo === m.repo || repo === m.repo.split("/").pop()) ? m.machine : null;
 }
+
+// How the code a place runs (its version.json, `{ version, hashes }`) reads against this app's mod's: the same number
+// and hashes is this app's; else its number beside this app's. Null when it isn't known.
+export function codeLine(code, mine) {
+  if (!code) return null;
+  if (!mine) return `Runs version ${code.version}.`;
+  if (code.version === mine.version && JSON.stringify(code.hashes) === JSON.stringify(mine.hashes)) return `Runs version ${code.version}, this app's.`;
+  return `Runs version ${code.version}; this app has ${mine.version}${code.version < mine.version ? ", not there yet" : ""}.`;
+}
