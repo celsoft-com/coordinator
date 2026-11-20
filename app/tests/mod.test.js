@@ -86,6 +86,11 @@ test("a ready machine has nothing to fix and reports its GitHub account", () => 
   assert.deepEqual(checks.checkOf(p, 5), { problems: [], github: "someone", at: 5 }, "kept as a plain list, the account beside it");
 });
 
+test("a machine whose herdr-core runs in a macOS login that has ended (its user looked up as a bare uid) can't run agents", () => {
+  assert.deepEqual(checkWith({ ...READY, login: "u" }).map((x) => x.id), []);
+  assert.deepEqual(checkWith({ ...READY, login: "501" }).map((x) => [x.id, x.level]), [["login", "error"]]);
+});
+
 test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then brew alone", () => {
   const p = checkWith({ ...READY, brew: "", node: "", gh: "" });
   const node = p.find((x) => x.id === "node");

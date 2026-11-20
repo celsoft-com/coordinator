@@ -1035,3 +1035,80 @@ test("a ready slot with nothing to bring back is recorded done; one that can't s
   assert.deepEqual([r.ready, r.away], [[], []], "both recorded done");
   assert.deepEqual(fakeTerminals(home), [], "nothing started");
 });
+
+// A machine whose herdr-core runs in a macOS login that has ended: the tests' stand-in id gives only the uid there
+// (as macOS's does then) while <its home>/.login-lost exists, which the stand-in hc's restart takes away.
+function loginLost(home, machine) {
+  const id = join(home, ".test-bin/id");
+  writeFileSync(id, '#!/bin/sh\n[ -e "$HOME/.login-lost" ] && exec /usr/bin/id -u\nexec /usr/bin/id "$@"\n');
+  chmodSync(id, 0o755);
+  mkdirSync(join(home, "m", machine), { recursive: true });
+  writeFileSync(join(home, "m", machine, ".login-lost"), "");
+}
+
+const hcLog = (home) => (existsSync(join(home, "hc.log")) ? readFileSync(join(home, "hc.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+
+test("a machine whose herdr-core runs in a login that has ended: the hub restarts it from its SSH login, carries each agent onto it once it isn't working, and tells the user", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  for (const [slug, title] of [["t2", "Speed up"], ["t3", "Slow down"]]) {
+    hubRun(home, "issue", "new", slug, title, "--repos", "demo");
+    await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "mini" });
+  }
+  // demo@t2's agent idle, demo@t3's working, and a plain shell, all in the old login; each Claude's session there.
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals.find((x) => x.address === "mini/t1").status = { app: "claude-code", state: "done" };
+  kept.terminals.find((x) => x.address === "mini/t2").status = { app: "claude-code", state: "working" };
+  writeFileSync(file, JSON.stringify(kept));
+  putTerminal(home, { address: "mini/t3", cwd: join(home, "m/mini") });
+  const old = spawn("sleep", ["30"]);
+  t.after(() => old.kill());
+  const mini = join(home, "m/mini");
+  mkdirSync(join(mini, ".claude/sessions"), { recursive: true });
+  writeFileSync(join(mini, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));
+  writeFileSync(join(mini, ".fake-hc.json"), JSON.stringify({ machines: [], terminals: ["t1", "t2"].map((address) => ({ address, pid: process.pid, labels: {}, state: "live" })) }));
+  loginLost(home, "mini");
+  assert.match(hubRun(home, "machine", "check", "mini"), /"id":"login"/, "the setup check shows it");
+
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
+    const out = await runHere(["machine", "relogin", "mini"], { methods: { send: (p) => (sent.push(p), {}), peek: () => null, take: () => ({}) } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(hcLog(mini).filter((a) => a[0] === "server"), [["server", "restart"]], "herdr-core restarted there, over the hub's SSH");
+  assert.ok(!existsSync(join(mini, ".login-lost")), "what it starts has a login again");
+  const calls = hcLog(home);
+  assert.ok(calls.some((a) => a[0] === "wait" && a[1] === "mini/t2"), "the working agent waited for");
+  assert.ok(!calls.some((a) => a[0] === "wait" && a[1] === "mini/t1"), "the idle one not");
+  const carried = fakeTerminals(home).filter((x) => x.argv?.includes("--replaces"));
+  assert.deepEqual(carried.map((x) => [x.labels["coord.slot"], x.argv.slice(-4).join(" ")]).sort(), [["demo@t2", "--session abc-123 --replaces t1"], ["demo@t3", "--session abc-123 --replaces t2"]]);
+  assert.equal(r.sent.length, 1, "the user told once");
+  assert.equal(r.sent[0].to, "user");
+  assert.match(r.sent[0].message, /^herdr-core on mini was running in a macOS login that had ended/);
+  assert.match(r.sent[0].message, /demo@t2: restarted, its conversation carried on; demo@t3: restarted, its conversation carried on/);
+  assert.match(r.sent[0].message, /still run in the old login: mini\/t3/);
+  assert.ok(!JSON.parse(hubRun(home, "machine", "check", "mini")).problems.some((p) => p.id === "login"), "checked healthy");
+
+  // The hub's own computer is never restarted from SSH: the user is told why.
+  const self = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
+    const out = await runHere(["machine", "relogin", "m"], { methods: { send: (p) => (sent.push(p), {}) } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(self.code, 2);
+  assert.match(self.sent[0].message, /the hub couldn't restart it: m is the hub's own computer/);
+});
+
+test("a start on a machine whose login has ended restarts its herdr-core first, then starts there", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  loginLost(home, "mini");
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo: started on mini");
+  assert.deepEqual(hcLog(join(home, "m/mini")).filter((a) => a[0] === "server"), [["server", "restart"]]);
+  assert.ok(!stateOf(home).checks.mini.problems.some((p) => p.id === "login"));
+});
+
+test("the hub's server relogins a machine once per loss of its login, again only after it's been read healthy", async () => {
+  const { reloginer } = await import(join(MOD, "hub/server.js"));
+  const started = [];
+  const relogin = reloginer((m) => started.push(m));
+  for (const [m, login] of [["mini", false], ["mini", false], ["box", true], ["mini", true], ["mini", false], ["box", undefined]]) relogin(m, login);
+  assert.deepEqual(started, ["mini", "mini"], "an older coord's reading, without login, is left alone");
+});

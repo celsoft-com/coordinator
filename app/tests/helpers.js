@@ -249,6 +249,11 @@ if (a[0] === "send") {
   save();
   process.exit(0);
 }
+// As herdr-core: a restart from a healthy login (the stand-in ssh's, from the hub) gives what it starts that login;
+// a machine whose login a test ended (<its home>/.login-lost, read by the tests' stand-in id) has it again.
+if (a[0] === "server" && a[1] === "restart") { fs.rmSync(path.join(process.env.HOME, ".login-lost"), { force: true }); process.exit(0); }
+// As herdr-core: back once the terminal stops working (here at once, its turn taken as ended).
+if (a[0] === "wait") { const t = state.terminals.find((t) => t.address === a[1]); if (t?.status?.state === "working") t.status = { ...t.status, state: "done" }; save(); process.exit(0); }
 if (a[0] === "kill") { state.terminals = state.terminals.filter((t) => t.address !== a[1]); save(); process.exit(0); }
 if (a[0] === "label") { const t = state.terminals.find((t) => t.address === a[1]); for (const kv of a.slice(2)) { const [k, ...v] = kv.split("="); if (t) t.labels[k] = v.join("="); } save(); process.exit(0); }
 if (a[0] === "machine" && a[1] === "add") {

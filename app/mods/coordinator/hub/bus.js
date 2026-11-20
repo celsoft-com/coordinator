@@ -262,7 +262,7 @@ export const OFF_BUS = {
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
   "issue follower-answer": "the user's answer", "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
-  "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
+  "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines", "machine relogin": "the hub's server",
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",

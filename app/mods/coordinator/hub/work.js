@@ -5,11 +5,14 @@
 // end. So the mod never opens or closes an agent's space. Run by Node on the hub, never loaded by the mod.
 
 import { randomBytes } from "node:crypto";
-import { hc } from "../worker/hc.js";
+import { execFile, spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { hc, HC } from "../worker/hc.js";
+import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
-import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn } from "../worker/machines.js";
+import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
 import { readSlot, writeSlot, setBadge } from "../worker/records.js";
@@ -593,6 +596,56 @@ export function trust(machine) {
 
 // The machine checked, refused with what it lacks when that stops agents working there.
 export function ready(machine) {
-  const errors = check(machine).problems.filter((p) => p.level === "error");
+  let errors = check(machine).problems.filter((p) => p.level === "error");
+  if (errors.some((p) => p.id === "login") && !isSelf(machine)) {
+    const carry = restartLogin(machine);
+    if (carry.length) spawn(process.execPath, [live("hub/hub-run.js"), "machine", "relogin", machine, "--carry", carry.join(",")], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+    errors = check(machine).problems.filter((p) => p.level === "error");
+  }
   if (errors.length) throw new Refusal(`${machine} isn't ready: ${errors.map((p) => p.say).join(" ")}`, 3);
+}
+
+// A machine whose herdr-core runs in a macOS login that has ended (a core started in a desktop login outlives its
+// logout, and nothing it starts can look up its user or reach the keychain): its core restarted from the hub's SSH
+// login and the login read again there. The terminals it had, each still in the old login: their addresses.
+export function restartLogin(machine) {
+  if (isSelf(machine)) throw new Refusal(`${machine} is the hub's own computer: Herdr gives its herdr-core your new login when you log in there.`, 2);
+  const before = listing().filter(onMachine(machine)).map((t) => t.address);
+  restartCore(machine);
+  if (!JSON.parse(coordOn(machine, ["stats"], 60)).login)
+    throw new Refusal(`herdr-core on ${machine} was restarted from the hub's SSH login, but what it starts still can't look up your user there.`, 3);
+  return before;
+}
+
+// The terminal at `address` once it isn't working: herdr-core's own wait, for as long as its turn takes. False once
+// it has ended.
+async function idle(address) {
+  for (;;) {
+    const t = listing().find((x) => x.address === address);
+    if (!t) return false;
+    if (t.status?.state !== "working") return true;
+    await new Promise((resolve) => execFile(HC, ["wait", address, "--timeout", "600"], () => resolve()));
+  }
+}
+
+// The machine's login restarted (restartLogin, unless `carry` names the terminals it already left behind), then each
+// slot's agent among those terminals carried onto the new login as Take it on carries one (adopt: its conversation on
+// in a new tab of its space, the old terminal ended), each once it isn't working. { machine, agents, shells }: what
+// became of each agent, and the other terminals left in the old login.
+export async function relogin(machine, { kept, carry = null }) {
+  const old = carry ?? restartLogin(machine);
+  const all = listing().filter((t) => old.includes(t.address));
+  const agents = all.filter((t) => t.status && slotOfTerminal(t));
+  const said = await Promise.all(agents.map(async (t) => {
+    const s = slotOfTerminal(t);
+    const slot = slotName(s.repo, s.track);
+    try {
+      if (!(await idle(t.address))) return `${slot}: ended before it could be restarted`;
+      await adopt(t.address.slice(t.address.indexOf("/") + 1), slot, machine, { kept });
+      return `${slot}: restarted, its conversation carried on`;
+    } catch (e) {
+      return `${slot}: not restarted (${e.message})`;
+    }
+  }));
+  return { machine, agents: said, shells: all.filter((t) => !agents.includes(t)).map((t) => t.address) };
 }

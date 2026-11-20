@@ -58,6 +58,19 @@ export function bringer(start) {
   };
 }
 
+// A machine whose herdr-core runs in a macOS login that has ended (its reading's `login` false) has `start` run for it
+// (the hub's relogin, in a process of its own) once per loss: not again until it's read healthy, however that went.
+// (machine, login) for each reading.
+export function reloginer(start) {
+  const lost = new Set();
+  return (machine, login) => {
+    if (login !== false) return void lost.delete(machine);
+    if (lost.has(machine)) return;
+    lost.add(machine);
+    start(machine);
+  };
+}
+
 // Each machine agents run on as the throttle last read it (`readings`, else why not, `unread`): { [machine]: { reading:
 // { memory, swap, disk, load } } | { error } }, rounded as the Machines panel shows it (free memory, swap and free
 // disk to a whole percent, load to a tenth), so a reading changes only when what's shown does.
@@ -285,6 +298,7 @@ export function serve(path) {
   });
   // Each agent the throttle readied to come back brought back by the hub, in a process of its own.
   const bringBack = bringer((slot) => spawn(process.execPath, [live("hub/hub-run.js"), "throttle", "bring", slot], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
+  const relogin = reloginer((m) => spawn(process.execPath, [live("hub/hub-run.js"), "machine", "relogin", m], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
   let reading = false;
   const readMachines = async () => {
     if (reading) return;
@@ -301,6 +315,7 @@ export function serve(path) {
           const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
           readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
           delete unread[m];
+          relogin(m, r.login);
         } catch (e) {
           delete readings[m];
           unread[m] = String(e.message ?? e).trim().split("\n").pop() || "out of reach";

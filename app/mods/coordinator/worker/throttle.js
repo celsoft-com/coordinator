@@ -280,7 +280,18 @@ export function stats(terminals) {
     load: { now: loadavg()[0], cores: availableParallelism?.() ?? cpus().length },
     // The code coord runs here (its version.json), for the user to see when a change has reached it.
     code: versionFile(ROOT),
+    login: login(),
   };
+}
+
+// Whether this process's macOS login (herdr-core's core's, since coord stats runs through hc exec) still serves it:
+// false once the login has ended (`id -un` gives only the uid), when the hub restarts the core (work.js relogin).
+export function login() {
+  try {
+    return !/^\d*$/.test(execFileSync("id", ["-un"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+  } catch {
+    return false;
+  }
 }
 
 function disk() {

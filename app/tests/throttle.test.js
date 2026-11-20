@@ -168,6 +168,16 @@ test("coord stats on a machine gives its memory, and for the Machines panel its 
   assert.deepEqual(r.code, JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8")), "the code coord runs there: its version.json");
 });
 
+test("coord stats says whether its macOS login still serves it: false once `id -un` gives only the uid", async (t) => {
+  const { hubHome, json } = await import("./helpers.js");
+  const { writeFileSync, chmodSync } = await import("node:fs");
+  const home = hubHome(t);
+  assert.equal(json(home, ["stats"]).login, true);
+  writeFileSync(join(home, ".test-bin/id"), "#!/bin/sh\nexec /usr/bin/id -u\n");
+  chmodSync(join(home, ".test-bin/id"), 0o755);
+  assert.equal(json(home, ["stats"]).login, false);
+});
+
 test("coord stats gives each of this machine's agents' memory by its terminal's process, as herdr-core lists it", async (t) => {
   const { hubHome, json, putTerminal } = await import("./helpers.js");
   const home = hubHome(t);

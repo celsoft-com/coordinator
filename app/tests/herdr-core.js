@@ -2,7 +2,8 @@
 // call Coordinator makes, run the way it runs it, and what comes back held to the fields and behavior its code
 // reads. Tests answer with stand-ins of what we believe herdr-core does; this is where that belief meets the real
 // thing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
-// ends and removes every one, whatever happens. On a full pass it records hc's version (herdr-core-checked.json),
+// ends and removes every one, whatever happens; and, as the hub does for a machine whose login has ended, it restarts
+// each connected machine's core from an SSH login, which keeps every terminal running. On a full pass it records hc's version (herdr-core-checked.json),
 // which app-check holds the installed hc to (`--stale`).
 
 import { spawn, spawnSync } from "node:child_process";
@@ -210,6 +211,17 @@ async function here() {
   });
   events.stop();
 
+  await check("hc wait --timeout: back once the program stops working", "work.js idle (relogin)", async () => {
+    hc(["send", t, "state=working"]);
+    await pause(500);
+    const began = Date.now();
+    const waiting = new Promise((resolve) => spawn(HC, ["wait", t, "--timeout", "30"], { stdio: "ignore" }).on("exit", () => resolve(Date.now() - began)));
+    await pause(1000);
+    hc(["send", t, "state=done"]);
+    const took = await Promise.race([waiting, pause(15_000).then(() => null)]);
+    return [...(took === null ? ["it didn't come back as the program stopped working"] : took < 1000 ? ["it came back while the program still worked"] : []), ...(listed(t)?.status?.state === "done" ? [] : [`status is ${JSON.stringify(listed(t)?.status)}, not done`])];
+  });
+
   await check("hc read --json", "work.js whyEnded", () => {
     const r = json(["read", t, "--json"]);
     return [...shape(r, { text: "string" }), ...(r.text.includes("state=working") ? [] : ["what was sent isn't in its text"])];
@@ -249,7 +261,7 @@ async function here() {
   });
 }
 
-async function on(machine) {
+async function on(machine, target) {
   await check(`hc exec --on ${machine}`, "machines.js: coord on a machine", () => {
     const r = hc(["exec", "--on", machine, "--timeout", "30", "--", "sh", "-c", "printf 'out\\n'; echo err >&2; exit 3"]);
     return [...(r.out === "out\n" ? [] : [`stdout is ${JSON.stringify(r.out)}, not exactly what it wrote`]), ...(r.err.includes("err") ? [] : ["stderr lost"]), ...(r.code === 3 ? [] : [`exit ${r.code}, not its 3`])];
@@ -270,6 +282,18 @@ async function on(machine) {
   await check(`hc (no command): ${machine}'s terminals`, "server.js onAgentMachine, work.js onMachine", () => {
     const mine = listed(t);
     return mine ? [...shape(mine, { ...TERMINAL, pid: "number" }), ...(mine.labels?.["coord.check"] === ID ? [] : ["its labels are missing"])] : [`${t} isn't in terminals`];
+  });
+
+  await check(`hc server restart from an SSH login on ${machine}: its terminals kept, what it starts given that login`, "machines.js restartCore, work.js restartLogin, throttle.js login", async () => {
+    const restart = `hc=$(command -v hc || echo "$HOME/.local/bin/hc"); exec "$hc" server restart`;
+    const r = spawnSync("ssh", ["-o", "BatchMode=yes", target, `sh -c '${restart}'`], { encoding: "utf8", timeout: 120_000 });
+    if (r.status !== 0) return [`ssh ${target} … hc server restart exited ${r.status}: ${(r.stderr || r.stdout || String(r.error)).trim()}`];
+    let user = null;
+    for (const until = Date.now() + 30_000; user === null && Date.now() < until; await pause(500)) {
+      const e = hc(["exec", "--on", machine, "--timeout", "30", "--", "id", "-un"]);
+      if (e.code === 0) user = e.out.trim();
+    }
+    return [...(user && !/^\d+$/.test(user) ? [] : [`id -un there gives ${JSON.stringify(user)}, not a name`]), ...(listed(t)?.state === "live" ? [] : [`${t} didn't keep running`])];
   });
 
   await check(`hc get, label, send, kill, rm on ${machine}/…`, "work.js, messages.js, land.js", async () => {
@@ -301,9 +325,9 @@ try {
     return [...shape(r, { machines: "array" }), ...machines.flatMap((m, i) => shape(m, { name: "string", state: "string", target: "string" }, `machines[${i}]`))];
   });
   await here();
-  const connected = machines.filter((m) => m.state === "connected").map((m) => m.name);
+  const connected = machines.filter((m) => m.state === "connected");
   if (!connected.length) results.push({ call: "hc exec --on, run --on", readBy: "machines.js, work.js", skip: "no other machine is connected" });
-  for (const m of connected) await on(m);
+  for (const m of connected) await on(m.name, m.target);
 } finally {
   cleanUp();
 }

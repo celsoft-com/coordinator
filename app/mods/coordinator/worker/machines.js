@@ -133,6 +133,18 @@ function* steps(name, force) {
 }
 const failed = (e) => new Error(String(e.stderr || e.message).trim());
 
+// herdr-core's core on a machine restarted from the hub's SSH login, a healthy one: herdr-core gives new terminals the
+// login of whoever restarts it, and retires the old login's holders without ending their programs. (A core started in
+// a desktop login keeps that login after logout, when nothing it starts can look up its user or reach the keychain.)
+const RESTART = `hc=$(command -v hc || echo "$HOME/.local/bin/hc"); exec "$hc" server restart`;
+export function restartCore(name) {
+  try {
+    execFileSync("ssh", [...SSH_OPTIONS, targetOf(name), remote(RESTART)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
+  } catch (e) {
+    throw failed(e);
+  }
+}
+
 // coord there made the hub's version.
 export function update(name, force = false) {
   const it = steps(name, force);

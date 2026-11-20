@@ -16,6 +16,8 @@ pm=; for m in apt-get dnf pacman zypper apk; do command -v $m >/dev/null 2>&1 &&
 printf 'pm\\t%s\\n' "$pm"
 printf 'wsl\\t%s\\n' "$(grep -qi microsoft /proc/version 2>/dev/null && echo yes)"
 printf 'home\\t%s\\n' "$HOME"
+# Only the uid once the macOS login herdr-core runs in has ended.
+printf 'login\\t%s\\n' "$(id -un 2>/dev/null)"
 printf 'node\\t%s\\n' "$(ver node --version)"
 printf 'git\\t%s\\n' "$(found git)"
 printf 'claude\\t%s\\n' "$(found claude)"
@@ -80,6 +82,8 @@ export function problemsOf(v) {
     out.push({ id: "claude", level: "error", say: "Claude Code isn't installed; every agent runs it.", fix: "Install it in a shell there, then open a new shell and run claude once to log in:", cmd: "curl -fsSL https://claude.ai/install.sh | bash" });
   if (!v.hc)
     out.push({ id: "hc", level: "error", say: "herdr-core isn't set up there; agents' terminals run in it, and Herdr installs it when it connects to a machine.", fix: "In Herdr's Settings, Machines, remove the machine and add it again.", cmd: null });
+  if (/^\d+$/.test(v.login ?? ""))
+    out.push({ id: "login", level: "error", say: "herdr-core there runs in a macOS login that has ended, so what it starts can't look up your user or reach the keychain.", fix: "The hub restarts it from its SSH login by itself and carries its agents onto the new login; on the hub's own computer, log in there and open Herdr.", cmd: null });
   if (!v.gh)
     out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Coordinator connects to GitHub through it, to clone private repos, push agents' branches and open pull requests.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}; Coordinator then gives it your GitHub accounts by itself:` : "Install it (cli.github.com); Coordinator then gives it your GitHub accounts by itself.", cmd: p.cmd }; })() });
   else if (v.gh === "nologin")

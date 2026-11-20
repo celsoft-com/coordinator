@@ -778,6 +778,25 @@ else if (command === "send") {
   const { hubKey } = await import("./machines.js");
   const key = hubKey();
   print(args.includes("--json") ? JSON.stringify({ key }) : key);
+} else if (command === "machine" && args[0] === "relogin") {
+  // A machine whose herdr-core runs in a macOS login that has ended, in a process the hub's server (or a start there)
+  // starts: its core restarted from the hub's SSH login (unless --carry names the terminals a start already left
+  // behind), then its agents carried onto the new login; the user told how it went, either way.
+  const f = flags(args.slice(1));
+  const name = f.rest[0];
+  if (!name) fail("coord machine relogin <machine> [--carry <address,...>]", 2);
+  const work = await import("../hub/work.js");
+  const tell = (message) => attempt("send", { from: { name: "coordinator" }, to: "user", message });
+  try {
+    const r = await work.relogin(name, { kept: await kept(), carry: f.carry ? String(f.carry).split(",").filter(Boolean) : null });
+    await tell([`herdr-core on ${name} was running in a macOS login that had ended, so its agents couldn't look up your user or reach the keychain. The hub restarted it from its SSH login.`,
+      ...(r.agents.length ? [`Its agents: ${r.agents.join("; ")}.`] : []),
+      ...(r.shells.length ? [`Other terminals there still run in the old login: ${r.shells.join(", ")}; close them when you can.`] : [])].join(" "));
+    print(JSON.stringify(r));
+  } catch (e) {
+    await tell(`herdr-core on ${name} is running in a macOS login that has ended, so its agents can't look up your user, and the hub couldn't restart it: ${e.message}`);
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "machine") {
   // The machines under this hub (machines.js).
   const machines = await import("./machines.js");
