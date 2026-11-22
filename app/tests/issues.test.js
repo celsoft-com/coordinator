@@ -265,6 +265,48 @@ test("an open landing PR's reviews, comments, failed checks and conflicts are ea
   const fixed = feedback({ ...l, told: first.told }, { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" });
   const failsAgain = feedback({ ...l, told: fixed.told }, pr);
   assert.equal(failsAgain.said.length, 2, "a check failing again, and a new conflict, are told again");
+  const quiet = { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" };
+  const same = feedback({ ...l, told: first.told }, { ...quiet, comments: [{ id: "c1", author: { login: "cy" }, body: "nice\n" }] });
+  assert.deepEqual(same.said, [], "an edit leaving the body as it was is told nothing");
+  const edited = feedback({ ...l, told: same.told }, { ...quiet, comments: [{ id: "c1", author: { login: "cy" }, body: "nicer" }] });
+  assert.deepEqual(edited.said, ["Comment on https://github.com/o/r/pull/3 from cy, edited: nicer"]);
+  assert.deepEqual(feedback({ ...l, told: edited.told }, { ...quiet, comments: [{ id: "c1", author: { login: "cy" }, body: "nicer" }] }).said, [], "the edit told once");
+});
+
+test("a landing PR's comment reaches its slot once across watches on the hub's log; an edit that changes it, once as an edit; landing again on the PR tells nothing old", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo", "pr");
+  const demo = startSlot(home, "demo", "t12");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const bin = fakeGh(home);
+  const comment = (body) => writeFileSync(`${home}/pr.json`, JSON.stringify({ state: "OPEN", reviews: [], statusCheckRollup: [], mergeable: "MERGEABLE", comments: [{ id: "IC_1", author: { login: "github-actions" }, body }] }));
+  // Each in a process of its own, as the hub's server starts each watch, on the hub's log and its schema.
+  const run = (step) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
+    const { Landings, logStore } = await import(${JSON.stringify(MOD + "/hub/land.js")});
+    const { messages } = await import(${JSON.stringify(MOD + "/hub/messages.js")});
+    const { hubLog } = await import(${JSON.stringify(MOD + "/worker/hub-log.js")});
+    const mail = messages({ log: hubLog(), agents: () => [], hc: () => "" });
+    const l = new Landings(logStore(), { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
+    ${step === "land" ? `l.land({ cwd: ${JSON.stringify(demo)} });` : "l.watch();"}
+    console.log(JSON.stringify(hubLog().state().messages.filter((m) => m.to === "demo@t12").map((m) => m.message)));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
+  comment("<!-- platform-preview -->\nPreview: https://pr-7.example.com\n\nCommit 6a58278");
+  run("land");
+  run("watch");
+  run("watch");
+  let told = run("watch");
+  assert.equal(told.length, 1, "told once over three watches");
+  assert.match(told[0], /^Comment on https:\/\/github.com\/org\/demo\/pull\/7 from github-actions: <!-- platform-preview -->/);
+  comment("<!-- platform-preview -->\nPreview: https://pr-7.example.com\n\nCommit 6a58278\n");
+  assert.equal(run("watch").length, 1, "an edit leaving the body as it was is told nothing");
+  comment("<!-- platform-preview -->\nPreview: https://pr-7.example.com\n\nCommit 9b1c2d3");
+  run("watch");
+  told = run("watch");
+  assert.equal(told.length, 2, "the edit told once");
+  assert.match(told[1], /^Comment on https:\/\/github.com\/org\/demo\/pull\/7 from github-actions, edited: .*\n\nCommit 9b1c2d3/s);
+  sh(home, "git commit -q --allow-empty -m more", demo);
+  run("land");
+  assert.equal(run("watch").length, 2, "landing again on the same PR tells nothing old");
 });
 
 test("a merged PR's slot hears of it even with no agent running: the message is kept for its next one", (t) => {

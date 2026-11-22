@@ -111,7 +111,7 @@ export const DATA = [
   // When a hub page last asked for a pairing code: every Coordinator shows a notification offering one.
   "pairingAsked",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
-  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told", "landings.*.summary.**", "landings.*.during.**", "landings.*.behind",
+  "landings.*.url", "landings.*.checkout", "landings.*.base", "landings.*.cwd", "landings.*.more", "landings.*.told.**", "landings.*.summary.**", "landings.*.during.**", "landings.*.behind",
   // A push repo's Landing Queue: its Turn (since when, its step, the landing's process, what it lands with) and the
   // slots Waiting, each with when and what it lands with.
   "queues.*.turn.since", "queues.*.turn.step", "queues.*.turn.pid", "queues.*.turn.land.**", "queues.*.waiting.[].at", "queues.*.waiting.[].land.**",

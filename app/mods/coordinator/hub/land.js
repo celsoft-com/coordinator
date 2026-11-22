@@ -4,6 +4,7 @@
 // or closes. The slot's stage is a label on its agent's terminal (coord.stage),
 // which every Herdr client sees live. Run by Node, never loaded by the mod.
 
+import { createHash } from "node:crypto";
 import { slotName, slotOf, parseSlot, LABEL } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import * as issues from "../worker/issues.js";
@@ -314,7 +315,10 @@ export class Landings {
       this.after(machine, name, w.post_land, w.checkout);
       return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
     }
-    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
+    // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
+    const before = this.store.get().landings[name];
+    const told = before?.url === w.url ? (before.told ?? {}) : {};
+    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
     this.stage(name, "pr");
     this.record(name, { method: "pr", state: "pr", url: w.url, more });
     return { slot: name, method: "pr", url: w.url };
@@ -365,7 +369,6 @@ export class Landings {
       this.tell(name, `${l.url} was closed without merging; ${name} hasn't landed.`);
     } else {
       const { told, said } = feedback(l, pr);
-      if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
       let next = said.length ? { ...l, told } : l;
       // Behind its base: shown on the slot for the user's Update, never told.
       const behind = pr.mergeStateStatus === "BEHIND";
@@ -375,7 +378,9 @@ export class Landings {
         const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during" });
         next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
       }
+      // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.
       if (next !== l) this.store.put("landings", name, next);
+      if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
       return;
     }
     this.store.put("landings", name, undefined);
@@ -398,7 +403,7 @@ export class Landings {
 
 // What's new on an open landing PR since last told: { told (to keep), said (messages for the slot) }.
 export function feedback(l, pr) {
-  const told = { reviews: [], comments: [], failed: [], conflict: false, ...(l.told ?? {}) };
+  const told = { reviews: [], comments: {}, failed: [], conflict: false, ...(l.told ?? {}) };
   const said = [];
   const who = (x) => x.author?.login ?? "someone";
   const body = (x) => (x.body?.trim() ? `: ${x.body.trim()}` : "");
@@ -408,11 +413,15 @@ export function feedback(l, pr) {
     told.reviews.push(id);
     said.push(`Review on ${l.url} from ${who(r)}, ${String(r.state).toLowerCase().replace(/_/g, " ")}${body(r)}`);
   }
+  // Each comment told by its id with a hash of its body: told once, and again, as an edit, only when its body changes.
+  told.comments = { ...told.comments };
   for (const c of pr.comments ?? []) {
     const id = c.id ?? `${who(c)}@${c.createdAt}`;
-    if (told.comments.includes(id)) continue;
-    told.comments.push(id);
-    said.push(`Comment on ${l.url} from ${who(c)}${body(c)}`);
+    const hash = createHash("sha256").update(c.body?.trim() ?? "").digest("hex").slice(0, 12);
+    const was = told.comments[id];
+    if (was === hash) continue;
+    told.comments[id] = hash;
+    said.push(`Comment on ${l.url} from ${who(c)}${was ? ", edited" : ""}${body(c)}`);
   }
   const failed = (pr.statusCheckRollup ?? []).filter((c) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(c.conclusion ?? c.state)).map((c) => c.name ?? c.context ?? "a check");
   const newly = failed.filter((n) => !told.failed.includes(n));
