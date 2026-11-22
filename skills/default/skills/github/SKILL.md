@@ -1,10 +1,60 @@
 ---
 name: github
-verified: 2026-09-03
-description: "MUST READ before running any `gh` command that touches a repo, PR, or issue: several GitHub accounts are logged in at once, and this routes each command to the account that has access to the target org. Also covers stacked pull requests, verifying GitHub features against the live API rather than memory, installing `gh` via Homebrew when it is missing, and adding an account when auth fails."
+verified: 2026-11-22
+description: "MUST READ before running any `gh` command, before reading code in another repo, and before any GitHub work (PRs, issues, runs, clones). An agent Coordinator started reads other repos from the machine's checkouts or a read-only clone and does GitHub work through its bus tool, never gh's writes or `gh api`. Otherwise: several GitHub accounts are logged in at once, and this routes each `gh` command to the account that has access to the target org; also stacked pull requests, verifying GitHub features against the live API, installing `gh`, and adding an account."
 ---
 
 # GitHub CLI (`gh`), org-aware
+
+## Agents Coordinator started
+
+If you have Coordinator's bus tool (`send`), this section is how you work with GitHub, ahead of everything else in this skill and of any other skill that sends you to `gh`.
+
+### Reading code in another repo
+
+Never `gh` (`gh api` and `gh repo clone` are refused you, and gh's reads don't give you a checkout). Read it from git, in this order:
+
+1. **The machine's checkout:** each repo on the hub's list is cloned at `<development>/repos/<org>/<repo>` (`send` type `hub` gives `development`, such as `~/Development`; the first line of `git worktree list` in your own worktree is your repo's checkout there). Other slots' worktrees are at `~/.herdr/worktrees/<repo>/<track>`. Never change another checkout: no checkout, pull, reset or commit there. Fetch, then read the default branch as origin has it:
+   ```bash
+   git -C ~/Development/repos/<org>/<repo> fetch -q origin
+   git -C ~/Development/repos/<org>/<repo> show origin/main:path/to/file
+   git -C ~/Development/repos/<org>/<repo> grep -n <pattern> origin/main
+   ```
+2. **Not on this machine:** a shallow, read-only clone of your own, in your scratchpad directory (else `mktemp -d`), never under `<development>/repos` (that layout is the hub's):
+   ```bash
+   git clone -q --depth 1 https://github.com/<org>/<repo>.git <scratchpad>/clones/<repo>
+   ```
+   git signs in through Coordinator (its credential helper picks the org's account), so a private repo clones too. Read it, commit nothing there, and delete it when done.
+3. **The clone is refused:** no account the hub has reaches that org. `message` the user, naming the repo; don't try gh.
+
+To change another repo rather than read it, that's its own slot: as lead, ask with `follower`, or `open` an issue for it.
+
+### GitHub work goes through the bus
+
+| You want | Through Coordinator |
+|---|---|
+| Push your branch | `push` |
+| Land your work (push or its PR, as the repo says) | `land` (gated: `ask_land`) |
+| A PR that's a step of the work, such as a preview | `pr` |
+| What landed in a repo before | `changes` |
+| Which account acts for each org | `github` |
+| An issue for work that isn't yours now | `open` (the hub's issues, not GitHub's) |
+| A secret your work needs | `secret` |
+
+git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`, `gh auth`, `gh extension`, `gh secret` and `gh release` are refused you. gh's reads are yours: `gh pr view`, `gh pr checks`, `gh run list`, `gh run view --log-failed`, `gh issue view`. Accounts, sign-ins, scopes, SSH keys and git identity are the hub's (the user's Settings, GitHub): when one fails, `message` the user; never run `gh auth login` or this skill's `gh-org` setup.
+
+### Other skills that send you to gh
+
+Some installed skills assume `gh`; under Coordinator, this section wins over them:
+
+- **gh-stack** (`github/gh-stack`): `gh stack push` and `submit` push and open PRs outside the bus. Don't build stacks; land with `land`, or `message` the user if the work needs one.
+- **setup-matt-pocock-skills, triage, to-tickets** (`mattpocock/skills`): their GitHub issue tracker is `gh issue create/edit/comment/close`. Use the hub's issues (`open`, `comment`, `edit`, `close`) instead.
+- **wizard** (`mattpocock/skills`): its `set_secret` runs `gh secret set`. Add the name with `secret`; the user fills it.
+- **seanodell-start-work**: reads a GitHub issue with `gh issue view`, which is allowed; its clone step yields to *Reading code in another repo* above.
+
+## Everywhere else
+
+Without Coordinator's bus, the rest of this skill applies.
 
 The machine has **more than one GitHub account logged into `gh`** (a personal one, one per company org). Only one is "active", and it is whichever was switched to last: so a bare `gh pr create` regularly runs as the wrong identity and fails with a confusing *"Could not resolve to a Repository"*.
 

@@ -30,6 +30,20 @@ test("every machine has the shipped Default and Extra skills, unpacked from coor
   assert.ok(existsSync(join(home, ".local/state/coordinator/skills-shipped/default/git-workflow/SKILL.md")));
 });
 
+test("the shipped github skill tells an agent to read other repos from git and do GitHub work on the bus, never gh", (t) => {
+  const home = hubHome(t);
+  view(home);
+  const skill = readFileSync(join(home, ".local/state/coordinator/skills-shipped/default/github/SKILL.md"), "utf8");
+  const ours = skill.slice(skill.indexOf("## Agents Coordinator started"), skill.indexOf("## Everywhere else"));
+  assert.ok(ours.length > 0 && skill.indexOf("## Agents Coordinator started") < skill.indexOf("## The rule"), "its Coordinator section comes before the gh rules");
+  assert.match(ours, /<development>\/repos\/<org>\/<repo>/, "the machine's checkouts");
+  assert.match(ours, /git clone -q --depth 1 https:\/\/github\.com\/<org>\/<repo>\.git <scratchpad>/, "a read-only clone of its own");
+  assert.match(ours, /commit nothing there/);
+  for (const type of ["push", "land", "ask_land", "pr", "changes", "github", "open", "secret"]) assert.match(ours, new RegExp(`\`${type}\``), type);
+  for (const other of ["gh-stack", "setup-matt-pocock-skills", "triage", "to-tickets", "wizard", "seanodell-start-work"]) assert.ok(ours.includes(other), other);
+  assert.doesNotMatch(ours, /gh repo clone <|gh api repos/, "never tells it to read through gh");
+});
+
 test("an install is made on the hub and on every machine under it, each machine's state kept; its skills become a group", async (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
