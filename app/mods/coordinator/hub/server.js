@@ -98,6 +98,12 @@ export function recordStats(log, machines, readings, unread) {
 // The Version this process runs (install-code.js): a server whose isn't current any more restarts on the current one.
 export const codeVersion = () => versionOf();
 
+// An older version kept which accounts the user's computer sent in the hub's settings (github_received); nothing reads
+// or writes it now, so the server takes it out as it starts.
+export function dropReceived(log) {
+  if (log.state().hub?.github_received) log.append({ type: "hub.settings", change: { github_received: null } });
+}
+
 // The code this server runs (its version.json) in State for the user to see, only when State has it otherwise.
 export function recordCode(log, code = versionFile(ROOT)) {
   if (code && JSON.stringify(log.state().server?.code) !== JSON.stringify(code)) log.append({ type: "server.code", code });
@@ -399,7 +405,7 @@ export function serve(path) {
     // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
     // The hub's API, listening once the hub has a token (coord hub token asks after making one).
     listenApi: async () => ({ listening: Boolean(await listenApi()) }),
-    githubSignIn: () => startSignIn(),
+    githubSignIn: ({ login }) => startSignIn(login ?? null),
     stop: () => {
       setImmediate(() => process.exit(0));
       return { stopping: true };
@@ -451,6 +457,7 @@ export function serve(path) {
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
   recordCode(hubLog);
+  dropReceived(hubLog);
   // A GitHub sign-in a server before this one was running ended with it.
   const signIn = hubLog.state().signIn;
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });

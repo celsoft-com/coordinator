@@ -2,7 +2,7 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
-import { onFor, PRIORITY } from "./shared.js";
+import { onFor, PRIORITY, GITHUB_SCOPES } from "./shared.js";
 
 export const USER = "user";
 
@@ -170,6 +170,13 @@ export function actionsOf(state, repos) {
 // GitHub on the hub as it last read it: { accounts: [login], signedIn: [{ login, fp, active }], orgs: { org: { login,
 // name, email, ssh, from } } }; null before it has.
 export const githubOf = (state) => (state.github ? { accounts: state.github.accounts.map((a) => a.login), signedIn: state.github.accounts, orgs: state.github.orgs ?? {} } : null);
+
+// The hub's GitHub accounts that lack a scope Coordinator needs (GITHUB_SCOPES), as gh last reported them: [{ login,
+// missing: [scope] }]. An account whose scopes gh couldn't say is left out.
+export const githubMissing = (state) => (state?.github?.accounts ?? [])
+  .filter((a) => Array.isArray(a.scopes))
+  .map((a) => ({ login: a.login, missing: GITHUB_SCOPES.filter((x) => !a.scopes.includes(x)) }))
+  .filter((a) => a.missing.length);
 
 // Where the user's Mod sync syncs from (hub.mod_sync, as their app tells the hub) and the repo that folder is in, worked
 // out from where the hub keeps its repos on that machine: a main checkout (<development>/repos/<org>/<repo>), a slot's

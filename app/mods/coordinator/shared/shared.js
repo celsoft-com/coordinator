@@ -118,6 +118,10 @@ export function parseJson(text) {
 
 // The throttle's limits, as shares of a machine's memory: soft holds new starts and closes idle agents, hard asks
 // working ones to stop. Memory available at or below, or swap in use at or above, crosses one.
+// The scopes every GitHub account the hub keeps needs: repo to clone, push and open pull requests, workflow to push
+// changes to a repo's .github/workflows.
+export const GITHUB_SCOPES = ["repo", "workflow"];
+
 export const THROTTLE_LIMITS = { on: true, soft: { available: 0.15, swap: 0.5 }, hard: { available: 0.05, swap: 0.75 } };
 
 // "1st", "2nd", "3rd", "4th"...

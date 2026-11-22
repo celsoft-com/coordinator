@@ -1582,6 +1582,50 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   fake.exec = null;
 });
 
+test("an account lacking a scope Coordinator needs: Settings, GitHub says what it stops with Grant, the Hub's line and the panel's header say so, and Grant signs that account in again", async () => {
+  fake.props = { dialog: "settings", section: "github" };
+  fake.shared["coordinator.settings"] = { seen: HUB, github: { home: "mini" }, api: { mini: API("mini") } };
+  await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true, scopes: ["gist", "read:org", "repo"] }, { login: "someone-work", fp: "b", active: false, scopes: ["gist", "read:org", "repo", "workflow"] }], orgs: {} } });
+  const calls = [];
+  fake.exec = async (cmd, args) => {
+    calls.push([cmd, ...(args ?? [])].join(" "));
+    return { code: 0, stdout: JSON.stringify({ code: "AB12-CD34", url: "https://github.com/login/device" }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new SettingsDialog(null, cx);
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  assert.ok(text.includes("gist, read:org, repo"), "an account's scopes");
+  assert.ok(text.includes("Lacks workflow: pushes that change .github/workflows are refused."));
+  assert.ok(find(tree, "st-gh-grant-someone"), "Grant on the account lacking one");
+  assert.ok(!find(tree, "st-gh-grant-someone-work"), "none on the account with both");
+  find(tree, "st-gh-grant-someone").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("github sign-in --login someone")), "that account signed in again");
+  hubEvent({ type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1, for: "someone" } });
+  await stepHub();
+  view.onState(cx);
+  assert.ok(textOf(view.render(theme)).includes("signed in there as someone"));
+  hubEvent({ type: "github.signIn", signIn: { state: "done", code: "AB12-CD34", login: "someone", error: null, at: 1, for: "someone" } });
+  await stepHub();
+  view.onState(cx);
+  assert.ok(textOf(view.render(theme)).includes("someone has every scope it needs now; every machine gets its new token."));
+  fake.props = { dialog: "settings" };
+  assert.ok(textOf(new SettingsDialog(null, cx).render(theme)).includes("someone lacks workflow: grant it in GitHub settings."), "the Hub's GitHub line");
+  // The panel's header: a GitHub note opening Settings, GitHub, gone once every account has both.
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hub: "mini" };
+  fake.props = {};
+  const panel = new Coordinator();
+  panel.init({}, cx);
+  find(panel.render(cx), "hub-github").handlers.on_click();
+  assert.deepEqual([fake.overlays.at(-1).props.dialog, fake.overlays.at(-1).props.section], ["settings", "github"]);
+  hubEvent({ type: "github.read", github: { accounts: [{ login: "someone", fp: "c", active: true, scopes: ["repo", "workflow"] }], orgs: {} } });
+  await stepHub();
+  assert.ok(!find(panel.render(cx), "hub-github"), "no note once nothing lacks");
+  await cx.settle();
+  fake.exec = null;
+});
+
 test("the setup dialog lists what a hub lacks with its command and Copy", async () => {
   fake.props = { dialog: "check", hub: "mini" };
   fake.shared["coordinator.bootCheck"] = { mini: { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it with Homebrew, in a shell there:", cmd: "brew install node" }], at: 0 } };

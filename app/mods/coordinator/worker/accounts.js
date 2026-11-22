@@ -14,6 +14,7 @@ import { Refusal } from "./refusal.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
 import { hubLog, hubState } from "./hub-log.js";
 import { launcherOf, ROOT, live } from "./install-code.js";
+import { GITHUB_SCOPES } from "../shared/shared.js";
 
 // On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
 // folder, never in it, so a machine never looks like a hub.
@@ -150,7 +151,9 @@ function status() {
   const list = [];
   for (const block of out.split(/\n(?=\s*[✓X!] )/)) {
     const login = block.match(/account (\S+)/)?.[1];
-    if (login) list.push({ login, active: /Active account: true/.test(block) });
+    // Its token's scopes as gh reports them (null when gh couldn't say, such as for a token GitHub refused).
+    const scopes = block.match(/Token scopes: (.*)/)?.[1];
+    if (login) list.push({ login, active: /Active account: true/.test(block), scopes: scopes === undefined ? null : [...scopes.matchAll(/'([^']+)'/g)].map((m) => m[1]) });
   }
   return list;
 }
@@ -172,6 +175,12 @@ const setReceived = (list) => setGiven({ received: [...new Set(list)].sort() });
 // gh's accounts here with their fingerprints, and which of them the user's computer sent.
 export function signedIn() {
   return { accounts: status().map((a) => ({ ...a, fp: tokenOf(a.login) ? fingerprint(tokenOf(a.login)) : null })), received: received() };
+}
+
+// What an account's token lacks of the scopes Coordinator needs, by gh's report here.
+const lacking = (login) => {
+  const scopes = status().find((a) => a.login === login)?.scopes;
+  return scopes ? GITHUB_SCOPES.filter((x) => !scopes.includes(x)) : [];
 }
 
 // An account's token, from this command's input, given to gh here; the account that was active stays so. Git is
@@ -241,24 +250,27 @@ export function credential(request, development, cwd) {
 }
 
 // GitHub's sign-in on this hub, as gh does it: gh's browser sign-in started here (by the server, which keeps it
-// while it waits for the user), its one-time code handed back at once for the user to paste on GitHub's page; gh
-// then stores the account itself, and every machine is given it. The account that was active stays so. One at a
-// time: a new one ends the last. Where it stands is in State (`signIn`) as it moves, for Settings, GitHub.
+// while it waits for the user), asking for the scopes Coordinator needs, its one-time code handed back at once for
+// the user to paste on GitHub's page; gh then stores the account itself, and every machine is given it. The account
+// that was active stays so. One at a time: a new one ends the last. Where it stands is in State (`signIn`) as it
+// moves, for Settings, GitHub. `login`: an account already here signed in again to grant what it lacks (its token
+// replaced, and given to every machine), failed when GitHub approved it as another account or it still lacks one.
 export const DEVICE = "https://github.com/login/device";
 const CODE_MS = 20_000;
 let signing = null;
 // The sign-in's state now put in State, when it moved.
 const told = (s) => {
   if (signing !== s) return;
-  const signIn = { state: s.state, code: s.code, login: s.login, error: s.error, at: s.at };
+  const signIn = { state: s.state, code: s.code, login: s.login, error: s.error, at: s.at, ...(s.for ? { for: s.for } : {}) };
   if (JSON.stringify(hubLog().state().signIn ?? null) !== JSON.stringify(signIn)) hubLog().append({ type: "github.signIn", signIn });
 };
 
-export function startSignIn() {
+export function startSignIn(login = null) {
+  if (login !== null && !/^[A-Za-z0-9-]+$/.test(login)) throw new Refusal(`${login} isn't a GitHub login.`, 2);
   if (signing?.state === "waiting" || signing?.state === "starting") signing.child.kill();
   const was = status().find((a) => a.active)?.login ?? null;
-  const child = spawn("gh", ["auth", "login", ...HOST, "--web"], { env: { ...process.env, GH_BROWSER: "true", BROWSER: "true" }, stdio: ["ignore", "pipe", "pipe"] });
-  const s = (signing = { child, state: "starting", code: null, login: null, error: null, at: Date.now() });
+  const child = spawn("gh", ["auth", "login", ...HOST, "--web", "--scopes", GITHUB_SCOPES.join(",")], { env: { ...process.env, GH_BROWSER: "true", BROWSER: "true" }, stdio: ["ignore", "pipe", "pipe"] });
+  const s = (signing = { child, state: "starting", code: null, login: null, error: null, at: Date.now(), for: login });
   told(s);
   let said = "";
   return new Promise((resolve, reject) => {
@@ -291,7 +303,14 @@ export function startSignIn() {
         }
         // Signed in here, it's this hub's own now, never one to forget for want of the source.
         if (s.login) setReceived(received().filter((l) => l !== s.login));
-        s.state = "done";
+        const missing = s.login ? lacking(s.login) : [];
+        if (login && s.login !== login) {
+          s.state = "failed";
+          s.error = `GitHub approved it as ${s.login ?? "no account"}, not ${login}: sign in to GitHub in your browser as ${login}, then grant again.`;
+        } else if (missing.length) {
+          s.state = "failed";
+          s.error = `${s.login} still lacks ${missing.join(" and ")}: approve every scope GitHub's page asks for.`;
+        } else s.state = "done";
         // Every machine given the new account now, not at the next round.
         spawn(process.execPath, [live("hub/hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
       } else {
@@ -308,7 +327,7 @@ export function startSignIn() {
       told(s);
       child.kill();
       reject(new Refusal(s.error, 1));
-    }, CODE_MS);
+    }, CODE_MS).unref?.();
   });
 }
 
@@ -378,7 +397,7 @@ export const givenOut = () => hubState().given ?? {};
 // On the hub: gh's accounts here (fingerprints only, never a token) and which acts for each org, kept in State when
 // they change, so the mod has them without asking.
 export function recordGithub(development) {
-  const github = { accounts: signedIn().accounts.map(({ login, fp, active }) => ({ login, fp, active: Boolean(active) })), orgs: orgs(development) };
+  const github = { accounts: signedIn().accounts.map(({ login, fp, active, scopes }) => ({ login, fp, active: Boolean(active), scopes })), orgs: orgs(development) };
   if (JSON.stringify(hubLog().state().github) !== JSON.stringify(github)) hubLog().append({ type: "github.read", github });
   return github;
 }

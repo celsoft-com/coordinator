@@ -655,7 +655,7 @@ else if (command === "send") {
       const r = accounts.signedIn();
       print(f.json ? JSON.stringify(r) : r.accounts.map((a) => `${a.login}${a.active ? " (active)" : ""}${r.received.includes(a.login) ? ", from the app" : ""}`).join("\n") || "No accounts.");
     } else if (sub === "sign-in") {
-      const r = await call("githubSignIn", {});
+      const r = await call("githubSignIn", { login: f.login ?? null });
       print(f.json ? JSON.stringify(r) : `Paste ${r.code} at ${r.url}, then approve.`);
     } else if (sub === "receive") {
       const r = accounts.receive(org, io().input(), dev);

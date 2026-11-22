@@ -13,7 +13,7 @@ import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, inboxOf, waitingOf, throttleOf } from "./shared/derive.js";
+import { issuesOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
@@ -134,19 +134,22 @@ export class PanelView {
     });
   }
 
-  // The hub's notes for the panel's header: out of reach, its setup notes, and the worst memory level on the machines
-  // agents run on (which machine in its tooltip).
+  // The hub's notes for the panel's header: out of reach, its setup notes, a GitHub account lacking a scope
+  // Coordinator needs (opening Settings, GitHub), and the worst memory level on the machines agents run on (which
+  // machine in its tooltip).
   hubNotes(t, h) {
     if (!h) return [];
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
     const setup = !h.online ? null : errors ? "Needs setup" : problems.length ? `${problems.length} note${problems.length > 1 ? "s" : ""}` : null;
+    const lacking = h.online ? githubMissing(hubState()) : [];
     const th = this.throttle;
     const memory = h.online && THROTTLE_NOTE[th?.level];
     return [
       memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
       setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
+      lacking.length > 0 && link(t, "hub-github", "GitHub access", () => openSettings("github")),
     ];
   }
 

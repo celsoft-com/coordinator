@@ -163,11 +163,15 @@ test("State from before the schema with references to what's gone is put right b
   assert.deepEqual(dangling(s), []);
 });
 
-test("what the hub's own processes write is declared: a throttle as it saves itself, and the accounts it received", async () => {
+test("what the hub's own processes write is declared: a throttle as it saves itself, an account's scopes and the sign-in granting them; the old github_received only goes", async () => {
   const { Throttles } = await import(join(MOD, "worker/throttle.js"));
   const all = new Throttles({ level: "soft", asked: {}, away: [], ready: [], streak: { mark: "soft", count: 2 }, below: 3, last: 4, lastReturn: 5 }, { self: "hub", hc: () => "", tell: () => {}, user: () => {}, on: () => {}, agents: () => [], readings: () => ({}), save: () => {} });
-  const s = next({ ...full(), hub: { ...full().hub, github_received: ["me"] } }, { type: "throttle.saved", throttle: all.saved() });
+  const s = next({ ...full(), github: { accounts: [{ login: "me", fp: "a", active: true, scopes: ["repo", "workflow"] }], orgs: {} }, signIn: { state: "done", code: null, login: "me", error: null, at: 1, for: "me" } }, { type: "throttle.saved", throttle: all.saved() });
   assert.deepEqual(undeclared(s), []);
+  // A hub that kept it from an older version: taken out, never written again.
+  const old = { ...full(), hub: { ...full().hub, github_received: ["me"] } };
+  assert.ok(!("github_received" in next(old, { type: "hub.settings", change: { github_received: null } }).hub));
+  assert.throws(() => next(full(), { type: "hub.settings", change: { github_received: ["me"] } }), /github_received/);
   assert.deepEqual(s.throttle.machines.hub.streak, { mark: "soft", count: 2 }, "the hub's own computer's, kept");
 });
 

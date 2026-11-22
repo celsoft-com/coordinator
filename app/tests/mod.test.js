@@ -306,7 +306,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
     return { code: 0, stdout: "{}", stderr: "" };
   };
   const st = githubStatus();
-  assert.deepEqual(st.accounts, [{ login: "alice", fp: "a" }], "an account without a token isn't listed");
+  assert.deepEqual(st.accounts, [{ login: "alice", fp: "a", scopes: null, missing: [] }], "an account without a token isn't listed");
   assert.deepEqual(st.machines.box.accounts, { alice: { state: "ok" } });
   assert.equal(st.signIn.code, "AB12-CD34", "the code from State");
   assert.equal((await startSignIn()).code, "AB12-CD34");

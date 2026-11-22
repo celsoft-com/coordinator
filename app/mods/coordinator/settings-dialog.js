@@ -8,7 +8,7 @@ import { settings, hubOf, load, writeLocal, publish, applyPanels, hub as chosenH
 import { syncer, syncStatus, ownVersion } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { githubStatus, startSignIn, signOut, DEVICE } from "./github.js";
+import { githubStatus, startSignIn, signOut, missingSays, DEVICE } from "./github.js";
 import { writeHubSettings } from "./hub.js";
 import { switchHub, shutDownHub } from "./bootstrap.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
@@ -22,7 +22,7 @@ import { pairBrowser } from "./hub-issues.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings } from "./skills-view.js";
 import { words, button, link, field, toggle, segmented, surface } from "./ui-controls.js";
-import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navItem, note, decision } from "./ui.js";
+import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navItem, note, decision, warning } from "./ui.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -73,7 +73,7 @@ export class SettingsDialog {
   // State changed: a GitHub sign-in this dialog saw waiting said done or failed, and Skills' groups read again.
   onState(cx) {
     const signIn = githubStatus().signIn;
-    if (this.signIn?.state === "waiting" && signIn?.state === "done") this.notes.github = { ok: true, message: `Signed in${signIn.login ? ` as ${signIn.login}` : ""}.` };
+    if (this.signIn?.state === "waiting" && signIn?.state === "done") this.notes.github = { ok: true, message: signIn.for ? `${signIn.for} has every scope it needs now; every machine gets its new token.` : `Signed in${signIn.login ? ` as ${signIn.login}` : ""}.` };
     if (this.signIn?.state === "waiting" && signIn?.state === "failed") this.notes.github = { ok: false, message: signIn.error ?? "GitHub's sign-in didn't finish." };
     this.signIn = signIn;
     if (this.section === "skills") this.skillsView.onState(cx);
@@ -462,7 +462,9 @@ export class SettingsDialog {
   // The hub's GitHub accounts, in a line.
   ghLine() {
     const g = githubStatus();
-    return g?.accounts?.length ? `Signed in: ${g.accounts.map((a) => a.login).join(", ")}.` : "Not signed in yet: sign in in Settings, GitHub.";
+    if (!g?.accounts?.length) return "Not signed in yet: sign in in Settings, GitHub.";
+    const lacking = g.accounts.filter((a) => a.missing.length);
+    return `Signed in: ${g.accounts.map((a) => a.login).join(", ")}.${lacking.length ? ` ${lacking.map((a) => `${a.login} lacks ${a.missing.join(" and ")}`).join("; ")}: grant it in GitHub settings.` : ""}`;
   }
 
   github(t) {
@@ -470,8 +472,8 @@ export class SettingsDialog {
     const hub = chosenHub();
     const wait = g?.signIn?.state === "waiting" ? g.signIn.code : null;
     const accounts = g?.accounts ?? [];
-    const start = (cx) => this.act(cx, "github", "Starting GitHub's sign-in…", async (cx) => {
-      const r = await startSignIn();
+    const start = (cx, login = null) => this.act(cx, "github", login ? `Starting GitHub's sign-in for ${login}…` : "Starting GitHub's sign-in…", async (cx) => {
+      const r = await startSignIn(login);
       cx.write_to_clipboard(r.code);
       await openLink(r.url ?? DEVICE);
     });
@@ -480,17 +482,24 @@ export class SettingsDialog {
       .child(about(t, `Your GitHub accounts, kept by gh on the hub${hub ? `, ${machineLabel(hub.machine)}` : ""}, so agents can clone, push and open pull requests, each org's repos as the account GitHub by org picks. Coordinator never sees or keeps them.`))
       .when(Boolean(g?.error), (el) => el.child(div().pb(8).child(words(t, g.error, { tone: "blocked" }))))
       .when(Boolean(wait), (el) => el.child(surface(v_flex().w_full().mb(12).p(12).gap(8), t, "info")
-        .child(words(t, "Paste this code on GitHub's page, then approve:", { size: "body" }))
+        .child(words(t, g.signIn.for ? `Paste this code on GitHub's page, signed in there as ${g.signIn.for}, then approve:` : "Paste this code on GitHub's page, then approve:", { size: "body" }))
         .child(h_flex().gap(12).items_center()
           .child(words(t, wait ?? "", { mono: true, size: "display", weight: "bold" }))
           .child(button(t, "st-gh-copy", "Copy", (cx) => cx.write_to_clipboard(wait)))
           .child(button(t, "st-gh-open", "Open GitHub", () => openLink(DEVICE))))
         .child(words(t, "It's on your clipboard, and GitHub's page is open in your browser. This finishes by itself once you approve.", { size: "small", tone: "muted" }))))
-      .children(accounts.map((a) => listRow(t, `st-gh-acct-${a.login}`, {
-        icon: "mods/coordinator/github.svg",
-        name: a.login,
-        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(a.login), `Signed out ${a.login}.`)),
-      })))
+      // Each account with its token's scopes; one lacking a scope Coordinator needs says what that stops, and Grant
+      // signs it in again asking for them.
+      .children(accounts.map((a) => v_flex().w_full()
+        .child(listRow(t, `st-gh-acct-${a.login}`, {
+          icon: "mods/coordinator/github.svg",
+          name: a.login,
+          detail: a.scopes ? a.scopes.join(", ") : "",
+          right: h_flex().gap(12)
+            .when(a.missing.length > 0, (el) => el.child(link(t, `st-gh-grant-${a.login}`, "Grant", (_e, cx) => start(cx, a.login))))
+            .child(link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(a.login), `Signed out ${a.login}.`))),
+        }))
+        .when(a.missing.length > 0, (el) => el.child(div().px(10).pb(6).child(warning(t, missingSays(a.missing)))))))
       // Each machine agents run on, given these accounts by the hub.
       .when(accounts.length > 0, (el) => el.children(Object.entries(g?.machines ?? {}).map(([m, x]) => {
         const failed = Object.entries(x.accounts ?? {}).filter(([, a]) => a.state === "failed");

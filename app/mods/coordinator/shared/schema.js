@@ -103,7 +103,7 @@ export const DATA = [
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
   "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash", "issues.*.follower_requests.[].at",
   "docs.*.**", "changes.*.**",
-  "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.github_received.[]", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
+  "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.
   "hub.mod_sync.machine", "hub.mod_sync.folder",
   // The address of the hub's API as its server last recorded it (hub/moved.js).
@@ -126,7 +126,7 @@ export const DATA = [
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status",
   "fingerprint.**", "consoleNotice.**",
-  "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at",
+  "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
 ];
 

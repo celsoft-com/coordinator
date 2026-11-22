@@ -40,17 +40,18 @@ test("GitHub by org: learned from its repos, the user's choice over it, written 
   assert.equal(json(home, ["github"]).orgs.org.from, "repos");
 });
 
-// A gh that keeps accounts: a token "tok-<login>" signs in as <login>; one account is active.
-function statefulGh(home, accounts = {}, active = null) {
+// A gh that keeps accounts: a token "tok-<login>" signs in as <login>; one account is active. `browser`: who GitHub's
+// page approves a web sign-in as (default web-user), each account's token scopes, and the scopes the user unticks.
+function statefulGh(home, accounts = {}, active = null, { as = "web-user", scopes = {}, untick = [] } = {}) {
   env(home);
-  writeFileSync(join(home, ".gh.json"), JSON.stringify({ accounts, active }));
+  writeFileSync(join(home, ".gh.json"), JSON.stringify({ accounts, active, as, scopes, untick, n: 0 }));
   writeFileSync(join(home, ".test-bin/gh"), `#!/usr/bin/env node
 const fs = require("fs"); const f = process.env.HOME + "/.gh.json"; const s = JSON.parse(fs.readFileSync(f, "utf8"));
 const a = process.argv.slice(2); const user = a.includes("--user") ? a[a.indexOf("--user") + 1] : null; const save = () => fs.writeFileSync(f, JSON.stringify(s));
 const cmd = a[0] + " " + a[1];
-if (cmd === "auth status") { for (const [l] of Object.entries(s.accounts)) console.log("  ✓ Logged in to github.com account " + l + " (x)\\n  - Active account: " + (s.active === l)); }
+if (cmd === "auth status") { for (const [l] of Object.entries(s.accounts)) console.log("  ✓ Logged in to github.com account " + l + " (keyring)\\n  - Active account: " + (s.active === l) + "\\n  - Git operations protocol: https\\n  - Token: gho_************************************" + (s.scopes[l] ? "\\n  - Token scopes: " + (s.scopes[l].length ? s.scopes[l].map((x) => "'" + x + "'").join(", ") : "none") : "")); }
 else if (cmd === "auth token") { const t = s.accounts[user ?? s.active]; if (!t) process.exit(1); console.log(t); }
-else if (cmd === "auth login" && a.includes("--web")) { process.stderr.write("! First copy your one-time code: AB12-CD34\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n"); setTimeout(() => { s.accounts["web-user"] = "tok-web-user"; s.active = "web-user"; save(); process.exit(0); }, 300); }
+else if (cmd === "auth login" && a.includes("--web")) { const asked = a.includes("--scopes") ? a[a.indexOf("--scopes") + 1].split(",") : []; process.stderr.write("! First copy your one-time code: AB12-CD34\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n"); setTimeout(() => { s.n += 1; s.accounts[s.as] = "tok-" + s.as + "-v" + s.n; s.scopes[s.as] = [...new Set(["gist", "read:org", "repo", ...asked])].filter((x) => !s.untick.includes(x)).sort(); s.active = s.as; save(); process.exit(0); }, 300); }
 else if (cmd === "auth login") { const t = fs.readFileSync(0, "utf8").trim(); const m = t.match(/^tok-(.+?)(-v\\d+)?$/); if (!m) { console.error("bad token"); process.exit(1); } s.accounts[m[1]] = t; s.active = m[1]; save(); }
 else if (cmd === "auth switch") { s.active = user; save(); }
 else if (cmd === "auth logout") { delete s.accounts[user]; if (s.active === user) s.active = Object.keys(s.accounts)[0] ?? null; save(); }
@@ -107,7 +108,84 @@ test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at 
   assert.equal(r.after.state, "done");
   assert.equal(r.after.login, "web-user");
   assert.equal(r.accounts.accounts.find((a) => a.active).login, "alice", "the active account stays");
-  assert.ok(r.accounts.accounts.some((a) => a.login === "web-user"));
+  assert.deepEqual(r.accounts.accounts.find((a) => a.login === "web-user").scopes, ["gist", "read:org", "repo", "workflow"], "gh asked for repo and workflow");
+});
+
+// Granting: an account the hub has signed in again by gh's browser sign-in, its new token given to a machine.
+const grant = (hub, login) => node(hub, `const a = await import(mod + "/worker/accounts.js");
+  const { hubLog } = await import(mod + "/worker/hub-log.js");
+  await a.startSignIn(${JSON.stringify(login)});
+  while (hubLog().state().signIn.state === "waiting") await new Promise((r) => setTimeout(r, 50));
+  console.log(JSON.stringify({ signIn: hubLog().state().signIn, accounts: a.signedIn().accounts }));`);
+
+test("an account lacking workflow is granted it: signed in again for that login, the active account kept, State shows its scopes, and every machine is given its new token", (t) => {
+  const hub = scratch(t);
+  const machine = scratch(t);
+  makeHub(hub);
+  statefulGh(hub, { alice: "tok-alice", "alice-work": "tok-alice-work" }, "alice-work", { as: "alice", scopes: { alice: ["gist", "read:org", "repo"], "alice-work": ["repo", "workflow"] } });
+  statefulGh(machine, {}, null);
+  const give = () => node(hub, `
+    const { execFileSync } = await import("node:child_process");
+    const { give, recordGithub } = await import(mod + "/worker/accounts.js");
+    const { githubMissing } = await import(mod + "/shared/derive.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const sent = [];
+    const ask = (args, input) => { sent.push(args.slice(1, 3).join(" ")); return execFileSync("node", [mod + "/worker/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
+    give(ask, "~/Development");
+    recordGithub("~/Development");
+    console.log(JSON.stringify({ sent: sent.filter((x) => x.startsWith("receive")), missing: githubMissing(hubLog().state()), scopes: hubLog().state().github.accounts.map((a) => [a.login, a.scopes]) }));`);
+  const before = give();
+  assert.deepEqual(before.missing, [{ login: "alice", missing: ["workflow"] }], "State says alice lacks workflow");
+  assert.deepEqual(before.scopes, [["alice", ["gist", "read:org", "repo"]], ["alice-work", ["repo", "workflow"]]]);
+  const r = grant(hub, "alice");
+  assert.equal(r.signIn.state, "done", r.signIn.error);
+  assert.equal(r.signIn.for, "alice");
+  assert.equal(r.accounts.find((a) => a.active).login, "alice-work", "the active account stays");
+  assert.ok(r.accounts.find((a) => a.login === "alice").scopes.includes("workflow"));
+  const after = give();
+  assert.deepEqual(after.sent, ["receive alice"], "only the granted token, whose fingerprint changed, is sent");
+  assert.deepEqual(after.missing, []);
+  assert.match(coord(machine, ["git-credential", "get"], machine, "protocol=https\nhost=github.com\npath=else/x.git\n\n").out, /password=tok-alice-v1\n/, "the machine signs in with the new token");
+});
+
+test("granting fails, saying why, when GitHub's page approves another account or a scope is left unticked", (t) => {
+  const hub = scratch(t);
+  makeHub(hub);
+  statefulGh(hub, { alice: "tok-alice" }, "alice", { as: "bob", scopes: { alice: ["repo"] } });
+  const wrong = grant(hub, "alice").signIn;
+  assert.equal(wrong.state, "failed");
+  assert.match(wrong.error, /approved it as bob, not alice/);
+  statefulGh(hub, { alice: "tok-alice" }, "alice", { as: "alice", scopes: { alice: ["repo"] }, untick: ["workflow"] });
+  const unticked = grant(hub, "alice").signIn;
+  assert.equal(unticked.state, "failed");
+  assert.match(unticked.error, /alice still lacks workflow/);
+  assert.notEqual(node(hub, `const a = await import(mod + "/worker/accounts.js"); try { a.startSignIn("not a login"); console.log("{}"); } catch (e) { console.log(JSON.stringify({ refused: e.message })); }`).refused, undefined, "a login that isn't one is refused");
+});
+
+test("the hub's server takes out the github_received an older version kept in its settings, once", (t) => {
+  const hub = scratch(t);
+  makeHub(hub);
+  const r = node(hub, `const { appendFileSync } = await import("node:fs");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { dropReceived } = await import(mod + "/hub/server.js");
+    const log = hubLog();
+    const seq = log.state().seq + 1;
+    appendFileSync(process.env.HOME + "/.local/state/coordinator/log/events.jsonl", JSON.stringify({ seq, at: "t", type: "hub.settings", change: { github_received: ["alice"] } }) + "\\n");
+    const fresh = (await import(mod + "/worker/log.js")).openLog(process.env.HOME + "/.local/state/coordinator/log");
+    const had = fresh.state().hub.github_received;
+    dropReceived(fresh);
+    const once = fresh.state().seq;
+    dropReceived(fresh);
+    console.log(JSON.stringify({ had, after: fresh.state().hub.github_received ?? null, again: fresh.state().seq === once }));`);
+  assert.deepEqual(r, { had: ["alice"], after: null, again: true });
+});
+
+test("an account whose scopes gh can't say is left out of what's missing", (t) => {
+  const hub = scratch(t);
+  makeHub(hub);
+  const r = node(hub, `const { githubMissing } = await import(mod + "/shared/derive.js");
+    console.log(JSON.stringify(githubMissing({ github: { accounts: [{ login: "a", scopes: null }, { login: "b", scopes: ["repo", "workflow"] }, { login: "c", scopes: [] }] } })));`);
+  assert.deepEqual(r, [{ login: "c", missing: ["repo", "workflow"] }]);
 });
 
 test("the hub gives its accounts to a machine: tokens on stdin, only what differs, with which account acts for each org; one signed out on the hub is signed out there; the machine never looks like a hub", (t) => {
