@@ -19,6 +19,7 @@ import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { post } from "./notices.js";
+import { showIssues } from "./layout.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -274,10 +275,15 @@ export class SlotView {
     const behind = this.prBehind(t, c);
     const plans = this.plans(t, c);
     const ask = this.landAsk(t, c);
+    const issue = this.issue;
+    const toIssue = () => showIssues({ slug: c.slot.track });
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
+      // Its track and its issue's title, each opening the issue in Issues; the track plain when State has no issue.
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
-        .child(words(t, `${c.slot.track} · ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
+        .child(issue ? link(t, "slot-issue", c.slot.track, toIssue, { tone: "dim", tooltip: "Open its issue" }) : words(t, c.slot.track, { fixed: true, size: "meta", tone: "dim" }))
+        .child(words(t, `· ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
+      .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and
       // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Close (the Close Prompt).
       .child(h_flex().pt(8).gap(6).items_center()

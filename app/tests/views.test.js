@@ -115,6 +115,13 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   fake.runs = [];
   find(tree, ROW_ID).handlers.on_click();
   assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
+  // Its track, a link: its issue opened in Issues, its agent left unfocused.
+  fake.runs = [];
+  const shown = new IssuesView(null, fakeCx());
+  find(view.render(cx), `issue-${ROW_ID}`).handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "its agent not focused");
+  assert.equal(shown.render(theme) && shown.shownIssue()?.title, "The rebuild");
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };
   await followHub(() => {});
   fake.runs = [];
@@ -139,6 +146,27 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
   await followHub(() => {});
   nested([ROW_ID, "ns-herdr-mod-api"]);
+  await cx.settle();
+});
+
+test("the Slot view links its track and its issue's title to its issue, opened in Issues; with no issue in State, its track plain", async () => {
+  await hubSlot();
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  for (const id of ["slot-issue", "slot-issue-title"]) {
+    fake.runs = [];
+    const issues = new IssuesView(null, fakeCx());
+    const el = find(view.render(theme), id);
+    assert.ok(el, id);
+    assert.equal(textOf(el).trim(), id === "slot-issue" ? "herdr-mod" : "The rebuild");
+    el.handlers.on_click(null, cx);
+    assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+    assert.equal(issues.render(theme) && issues.shownIssue()?.title, "The rebuild", `${id} opens its issue`);
+  }
+  await hubSlot({ issues: {} });
+  const tree = view.render(theme);
+  assert.ok(!find(tree, "slot-issue") && !find(tree, "slot-issue-title"), "no issue, no link");
+  assert.ok(textOf(tree).includes("herdr-mod"), "its track still shown");
   await cx.settle();
 });
 

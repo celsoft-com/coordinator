@@ -236,7 +236,8 @@ export class PanelView {
   // its agent's status (the hub reads it from herdr-core on its machine), its landing stage, its unread messages; a
   // click focuses its agent or space when this app shows them, and opens its Slot view; Resume on hover when no agent
   // runs. Flat, as its track's only row: at the track's indent, its track on the first line and its repo, then its
-  // machine, on the second, the track's Plan waits, and its issue opened on a click when no agent runs.
+  // machine, on the second, the track's Plan waits, and its issue opened from its track, or on any click when no agent
+  // runs.
   hubSlotRow(t, { h, x, local, flat = null }) {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
@@ -262,7 +263,10 @@ export class PanelView {
       })
       .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
       .child(v_flex().flex_1().min_w(0)
-        .child(words(t, flat ? x.track : x.repo, { size: "body", truncate: true, tone }))
+        // Flat, its track opens its issue, as its heading would; the rest of the row still focuses its slot.
+        .child(flat?.issue
+          ? h_flex().min_w(0).child(link(t, `issue-${id}`, x.track, () => showIssues({ slug: x.track }), { size: "body", tone, truncate: true, tooltip: "Open its issue" }))
+          : words(t, flat ? x.track : x.repo, { size: "body", truncate: true, tone }))
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(flat), (el) => el.child(words(t, x.repo, { truncate: true, size: "tiny", tone: "muted" })))
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { truncate: true, size: "tiny", tone: "dim" })))))

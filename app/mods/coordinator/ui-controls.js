@@ -46,8 +46,11 @@ export function button(t, id, label, onClick, { size = "panel", kind = "secondar
 }
 
 // A quiet link in text: a header's action, a choice beside a list.
-export const link = (t, id, label, onClick) =>
-  div().id(id).flex_none().text_size(TYPE.meta).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+export const link = (t, id, label, onClick, { size = "meta", tone = "muted", truncate = false, tooltip = null } = {}) =>
+  div().id(id).text_size(TYPE[size]).text_color(t[tone] ?? t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+    .when(truncate, (el) => el.min_w(0).truncate())
+    .when(!truncate, (el) => el.flex_none())
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .on_click((e, cx) => {
       cx?.stop_propagation?.();
       onClick(e, cx);
