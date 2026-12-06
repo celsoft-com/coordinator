@@ -4,7 +4,7 @@
 // The labels coord sets on herdr-core terminals, which every Herdr client sees live: on an agent's terminal its
 // slot's stage, what it's doing, and its latest message; on a hub's server terminal (named coordinator) when its
 // issues or slots, the user's messages, or the messages kept for slots with no agent last changed.
-export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", slot: "coord.slot" };
+export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", slot: "coord.slot", agent: "coord.agent" };
 
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";
@@ -15,6 +15,10 @@ export const COORD_HOME = ".local/share/coordinator";
 export function agentArgv(resume = false, session = null, replaces = null) {
   return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH:${LOGIN_PATH}"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : []), ...(replaces ? ["--replaces", replaces] : [])];
 }
+
+// Whether a terminal's argv is coord's own start for an agent (agentArgv): herdr-core gives a kept terminal whose
+// program it lost (its machine restarted, or it was killed by a signal) the machine's shell in its place.
+export const isAgentStart = (argv) => (argv ?? []).some((x) => String(x).includes("exec coord agent"));
 
 // What a Version's folder holds beside its folders: its package, so Node runs every module as ES.
 export const PACKAGE = '{ "type": "module" }\n';

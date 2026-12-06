@@ -259,7 +259,7 @@ if (a[0] === "run") {
   if (process.env.HC_RUN_REFUSE) { console.error(JSON.stringify({ error: { kind: "spawn_failed", message: process.env.HC_RUN_REFUSE } })); process.exit(1); }
   if (cwd && !fs.existsSync(cwd)) { console.error(JSON.stringify({ error: { hint: "check the program name and cwd", kind: "spawn_failed", message: "cannot start " + JSON.stringify(argv[0] ?? "shell") + ": No such file or directory (os error 2)" } })); process.exit(1); }
   state.next = (state.next ?? 0) + 1;
-  const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live" };
+  const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live", keep: opts.includes("--keep"), pid: 1000 + state.next };
   state.terminals.push(t);
   save();
   console.log(JSON.stringify({ address: t.address }));
@@ -370,6 +370,15 @@ export function putTerminal(home, t) {
   writeFileSync(file, JSON.stringify(state));
 }
 
+// What herdr-core does when it loses a kept terminal's program (its machine restarted, or a signal killed it): the
+// terminal stays live, the machine's shell running in its place, alone in it, its labels kept.
+export function loseProgram(home, address) {
+  const file = join(home, ".fake-hc.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  const t = state.terminals.find((x) => x.address === address);
+  Object.assign(t, { argv: ["/bin/zsh", "-l"], status: null, state: "live", pid: 9000, foreground: { argv: ["/bin/zsh", "-l"], pid: 9000 } });
+  writeFileSync(file, JSON.stringify(state));
+}
 
 // A slot's record as the hub's State keeps it (read through its log, as the hub does).
 export const slotRecord = (home, slot) => node(home, `const { readSlot } = await import(mod + "/worker/records.js"); console.log(JSON.stringify(readSlot(${JSON.stringify(slot)})));`);

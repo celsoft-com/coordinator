@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node, loseProgram } from "./helpers.js";
 
 const slots = await import(join(MOD, "slots.js"));
 const close = await import(join(MOD, "close.js"));
@@ -1156,4 +1156,127 @@ test("the hub's server relogins a machine once per loss of its login, again only
   const relogin = reloginer((m) => started.push(m));
   for (const [m, login] of [["mini", false], ["mini", false], ["box", true], ["mini", true], ["mini", false], ["box", undefined]]) relogin(m, login);
   assert.deepEqual(started, ["mini", "mini"], "an older coord's reading, without login, is left alone");
+});
+
+// The hub's server reading its slots' agents once, as agentKeeper does each time: { lost, agents }, the Lost Agents it
+// told of and State's agents after; the terminals it labels labelled as the server labels them.
+const keeperRead = (home) =>
+  node(home, `const { agentKeeper, labelAgent } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const lost = []; await new Promise((done) => agentKeeper(hubLog(), undefined, done, { label: labelAgent, lost: (g) => lost.push(...g) }).read());
+    await new Promise((r) => setTimeout(r, 500));
+    console.log(JSON.stringify({ lost, agents: hubLog().state().agents ?? {} }));`);
+
+// coord slot recover run as the hub's server runs it, its server's methods answered here: { out, calls }. A message
+// sent to a slot is kept for it and peeked by its start, as the server keeps it.
+const recoverRun = (home, pairs, { held = false } = {}) =>
+  node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const calls = [];
+    const kept = (slot) => calls.filter(([k, p]) => k === "send" && p.to === slot).map(([, p]) => p.message).join("\\n\\n");
+    const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? kept(p.slot) : k === "admit" ? { held: ${held} } : {});
+    const out = await runHere(["slot", "recover", ...${JSON.stringify(pairs)}], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
+    if (out.code !== 0) throw new Error(out.stderr);
+    console.log(JSON.stringify({ ...JSON.parse(out.stdout.trim().split("\\n").pop()), calls }));`, { COORD_START_WAIT_MS: "300" });
+
+// A slot's agent started and running (its Claude reporting a status), seen by the hub's server: its terminal.
+async function runningAgent(t, home, track) {
+  hubRun(home, "issue", "new", track, "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: track, repos: ["demo"] }, { on: "m" });
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  const term = kept.terminals.find((x) => x.labels["coord.slot"] === `demo@${track}`);
+  Object.assign(term, { status: "working", foreground: { argv: term.argv, pid: term.pid } });
+  writeFileSync(file, JSON.stringify(kept));
+  const read = keeperRead(home);
+  assert.deepEqual(Object.keys(read.agents), [`demo@${track}`]);
+  assert.equal(fakeTerminals(home).find((x) => x.address === term.address).labels["coord.agent"], "1", "labelled coord's own agent start");
+  assert.equal(term.keep, true, "started kept, so herdr-core leaves a shell in its place when it loses it");
+  return term;
+}
+
+test("a Lost Agent (herdr-core lost its program and left a shell in its terminal) is resumed in its space, told why first, the shell ended by its start, the user told", async (t) => {
+  const home = workHub(t);
+  const term = await runningAgent(t, home, "t20");
+  loseProgram(home, term.address);
+  const read = keeperRead(home);
+  assert.deepEqual(read.lost, [{ slot: "demo@t20", address: term.address }]);
+  assert.deepEqual(read.agents, {}, "State drops it as before");
+  const { recovered, calls } = recoverRun(home, [`demo@t20=${term.address}`]);
+  assert.equal(recovered[0].slot, "demo@t20");
+  const { LOST_TOLD } = await import(join(MOD, "hub/work.js"));
+  assert.deepEqual(calls.find(([k]) => k === "send")[1], { from: { name: "coordinator" }, to: "demo@t20", message: LOST_TOLD }, "told first, from the coordinator");
+  assert.ok(calls.some(([k, p]) => k === "admit" && p.slot === "demo@t20" && p.on === "m"), "through the throttle like any start");
+  const fresh = fakeTerminals(home).at(-1);
+  assert.notEqual(fresh.address, term.address);
+  assert.equal(fresh.labels["herdr.space"], term.labels["herdr.space"], "a tab of its own space");
+  assert.deepEqual(fresh.argv.slice(-3), ["--resume", "--replaces", term.address], "its conversation carried on, the shell ended once it can run");
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t20/launch.json"), "utf8"));
+  assert.ok(launch.first.includes(LOST_TOLD), "the message is its first prompt");
+  const told = calls.filter(([k, p]) => k === "send" && p.to === "user");
+  assert.equal(told.length, 1);
+  assert.match(told[0][1].message, /^Resumed after their agents were lost .*demo@t20/);
+  // Its tab's own start ends the shell herdr-core left.
+  const tab = await runTab(t, home, fresh);
+  assert.equal(tab.code, 0);
+  assert.ok(!fakeTerminals(home).some((x) => x.address === term.address), "the shell ended");
+});
+
+test("only a Lost Agent is recovered: an agent that exited, one the user ended, and a Claude the user quit in a shell of their own aren't", async (t) => {
+  const home = workHub(t);
+  const term = await runningAgent(t, home, "t21");
+  const file = join(home, ".fake-hc.json");
+  const set = (change) => {
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    kept.terminals = change(kept.terminals);
+    writeFileSync(file, JSON.stringify(kept));
+  };
+  // Its Claude exited: herdr-core finishes the terminal.
+  set((ts) => ts.map((x) => (x.address === term.address ? { ...x, status: null, state: "finished", exit_code: 0 } : x)));
+  assert.deepEqual(keeperRead(home).lost, []);
+  // Ended with hc kill (a close, the throttle): gone.
+  set((ts) => ts.map((x) => (x.address === term.address ? { ...x, status: "working", state: "live" } : x)));
+  keeperRead(home);
+  set((ts) => ts.filter((x) => x.address !== term.address));
+  assert.deepEqual(keeperRead(home).lost, []);
+  // A Claude the user started in a shell of theirs in the slot's worktree, then quit: the shell stays, unlabelled.
+  putTerminal(home, { address: "t40", cwd: join(home, ".herdr/worktrees/demo/t21"), argv: ["/bin/zsh", "-l"], keep: true, status: "working", pid: 40, labels: { "coord.slot": "demo@t21" } });
+  assert.deepEqual(Object.keys(keeperRead(home).agents), ["demo@t21"]);
+  assert.equal(fakeTerminals(home).find((x) => x.address === "t40").labels["coord.agent"], undefined, "not coord's start: never labelled");
+  set((ts) => ts.map((x) => (x.address === "t40" ? { ...x, status: null } : x)));
+  assert.deepEqual(keeperRead(home).lost, []);
+});
+
+test("a Lost Agent that can't come back is flagged lost, saying why, and its next start clears it; a closed issue's is left as it is", async (t) => {
+  const home = workHub(t);
+  const term = await runningAgent(t, home, "t22");
+  loseProgram(home, term.address);
+  keeperRead(home);
+  // Its machine no longer runs agents.
+  setHub(home, { machines: [] });
+  const { recovered, calls } = recoverRun(home, [`demo@t22=${term.address}`]);
+  assert.match(recovered[0].lost, /m doesn't run agents now/);
+  assert.deepEqual(slotRecord(home, "demo@t22").badges.find((b) => b.name === "lost").label, recovered[0].lost);
+  assert.ok(!calls.some(([k, p]) => k === "send" && p.to === "demo@t22"), "nothing kept for a start that won't come");
+  assert.match(calls.find(([k, p]) => k === "send" && p.to === "user")[1].message, /^Couldn't resume, flagged lost: demo@t22/);
+  // Back on, Resume starts it, which clears the flag.
+  setHub(home, { machines: ["m"] });
+  hubRun(home, "slot", "resume", "demo@t22");
+  assert.ok(!(slotRecord(home, "demo@t22").badges ?? []).some((b) => b.name === "lost"));
+  // A closed issue's lost slot: nothing done, nothing said.
+  const other = await runningAgent(t, home, "t23");
+  loseProgram(home, other.address);
+  keeperRead(home);
+  hubRun(home, "issue", "close", "t23");
+  const after = recoverRun(home, [`demo@t23=${other.address}`]);
+  assert.deepEqual(after.recovered, []);
+  assert.deepEqual(after.calls.filter(([k]) => k === "send"), []);
+});
+
+test("a Lost Agent on a machine short of memory is held by the throttle, not started, and the shell left", async (t) => {
+  const home = workHub(t);
+  const term = await runningAgent(t, home, "t24");
+  loseProgram(home, term.address);
+  keeperRead(home);
+  const before = fakeTerminals(home).length;
+  const { recovered } = recoverRun(home, [`demo@t24=${term.address}`], { held: true });
+  assert.equal(recovered[0].said, "held until memory clears on m");
+  assert.equal(fakeTerminals(home).length, before, "nothing opened");
 });

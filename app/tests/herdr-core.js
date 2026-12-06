@@ -254,6 +254,32 @@ async function here() {
     return hc(["get", t, "--json"]).code === 0 ? ["still there after rm"] : [];
   });
 
+  await check("hc run --keep: a program lost to a signal leaves a live shell in its place, its labels kept", "server.js lostAgents, work.js recover", async () => {
+    const r = startScratch(null, ["sleep", "600"], ["--label", "coord.agent=1"]);
+    const k = r.address;
+    await pause(300);
+    const pid = listed(k)?.pid;
+    if (!pid) return [`${k} has no pid`];
+    process.kill(pid, "SIGKILL");
+    let g = null;
+    for (let i = 0; i < 50 && !(g?.foreground && !g.argv?.includes("sleep")); i++) {
+      await pause(200);
+      g = listed(k);
+    }
+    const out = [
+      ...shape(g, { ...TERMINAL, keep: "boolean", argv: "array", foreground: { pid: "number" } }),
+      ...(g?.state === "live" ? [] : [`state is ${g?.state}, not live`]),
+      ...(g?.keep === true ? [] : ["keep isn't true"]),
+      ...(g?.argv?.includes("sleep") ? ["argv is still the lost program's"] : []),
+      ...(g?.labels?.["coord.agent"] === "1" ? [] : ["its labels went with its program"]),
+      ...(g?.foreground?.pid === g?.pid ? [] : ["the shell isn't alone in it"]),
+    ];
+    hc(["kill", k]);
+    await pause(300);
+    const ended = json(["get", k, "--json"]).state;
+    return [...out, ...(ended === "finished" ? [] : [`hc kill left it ${ended}, not finished`])];
+  });
+
   await check("hc run --name, get and rm by name", "coord.js serve", async () => {
     const name = `coord-${ID}`;
     const r = hc(["run", "--bg", "--no-parent", "--no-notify", "--name", name, "--label", LABEL, "--", "sleep", "600"]);

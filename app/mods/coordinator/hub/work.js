@@ -195,8 +195,9 @@ async function settle(slot, on, address, kept, waiting) {
 
 // An agent in the slot of `repo` in `group`, on machine `on`: its space opened, or a tab added to it when it has
 // no agent; nothing when it already has one. A slot started before carries its last conversation on, unless `anew`
-// (the Error Watcher's agent, given each error with nothing before it). Says which.
-export async function startSlot(repo, group, on, { task = "", kept, anew = false }) {
+// (the Error Watcher's agent, given each error with nothing before it). Says which. `replaces`: a terminal there (its
+// own address) the new agent's start ends once it can run. A start clears the slot's `lost` badge.
+export async function startSlot(repo, group, on, { task = "", kept, anew = false, replaces = null }) {
   const slot = slotName(repo, group);
   const full = fullOf(repo);
   const before = Boolean(readSlot(slot)?.machine);
@@ -205,7 +206,8 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
   const { waiting } = await prepare(slot, full, on, task, kept);
-  const address = openAgent(slot, on, folder, agentArgv(!anew && (before || Boolean(space))), space);
+  const address = openAgent(slot, on, folder, agentArgv(!anew && (before || Boolean(space)), null, replaces), space);
+  if ((readSlot(slot)?.badges ?? []).some((b) => b.name === LOST)) setBadge(slot, { name: LOST, label: "" });
   readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
   if (space) return "resumed";
@@ -384,6 +386,38 @@ export async function resume(slot, { kept }) {
   if (!on) throw new Refusal(`${slot} hasn't started yet: start it from Issues.`, 2);
   const said = await startSlot(s.repo, s.group, on, { kept });
   return said === "running" ? said : `resumed on ${on}${offSync(slot, s.repo, on)}`;
+}
+
+// A Lost Agent's slot (server.js lostAgents: herdr-core lost its program and left the machine's shell in its terminal,
+// `shell`) brought back on its own machine as Resume brings it, for the open issue it's for (issueFor), told first why (`say`, a message from the coordinator
+// kept for its start), held by the throttle like any start when memory is short there (`admit`), the shell ended once
+// the new agent can run unless something else runs in it. A slot with no open issue it hasn't landed for is left as it
+// is (null). One that can't come back is flagged instead: the `lost` badge saying why, which its next start clears.
+// Says what happened: { slot, said } or { slot, lost: why }.
+export const LOST = "lost";
+export const LOST_TOLD = "Your agent was lost mid-session (its machine restarted, or its Claude was killed), and the hub resumed this conversation: check where your work stood, then carry on.";
+export async function recover(slot, shell, { kept, admit, say }) {
+  const s = parseSlot(slot);
+  const issue = s ? issueFor(slot) : null;
+  if (!issue) return null;
+  const on = readSlot(slot)?.machine;
+  const flag = (why) => {
+    setBadge(slot, { name: LOST, label: why, tone: "warning" });
+    return { slot, lost: why };
+  };
+  if (!on || !agentMachines().includes(on)) return flag(`${on ?? "its machine"} doesn't run agents now: start it from Issues`);
+  const all = listing();
+  if (agentRunning(slot, on, all)) return { slot, said: "running" };
+  if ((await admit({ slot, issue: issue.slug, repos: [s.repo], on })).held) return { slot, said: `held until memory clears on ${on}` };
+  const t = all.find((x) => x.address === shell);
+  const idle = t && t.state === "live" && !t.status && t.foreground?.pid === t.pid;
+  await say(slot, LOST_TOLD);
+  try {
+    return { slot, said: await startSlot(s.repo, s.group, on, { kept, replaces: idle ? String(shell).split("/").pop() : null }) };
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    return flag(`couldn't resume: ${e.message}`);
+  }
 }
 
 // A Claude started in a slot's space outside Coordinator (terminal `local` on machine `on`), taken on: the hub

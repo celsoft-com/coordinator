@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOfTerminal, sender, LABEL } from "../shared/shared.js";
+import { parseSlot, slotName, slotOfTerminal, sender, LABEL, isAgentStart } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "../worker/repo-settings.js";
@@ -180,10 +180,33 @@ function followTurns(changed = () => {}) {
   child.on("exit", () => setTimeout(() => followTurns(changed), 5000).unref?.());
 }
 
+// Lost Agents: each slot whose agent State has (`before`, State's agents) and herdr-core's listing no longer runs,
+// because herdr-core lost its program (its machine restarted, or a signal killed it) and put the machine's shell in its
+// terminal in place. Only a terminal labelled coord.agent counts (labelAgents: coord's own start, seen running), so a
+// Claude the user quit in a shell of theirs never does. [{ slot, address }], the address as the hub's herdr-core names it.
+export function lostAgents(before, terminals, now) {
+  const at = new Map(terminals.map((t) => [t.address, t]));
+  return Object.entries(before ?? {}).flatMap(([slot, a]) => {
+    const t = at.get(a.address);
+    if (now[slot] || !t || t.state !== "live" || t.status || !t.keep || !t.labels?.[LABEL.agent] || isAgentStart(t.argv)) return [];
+    return [{ slot, address: a.address }];
+  });
+}
+
+// Each agent terminal coord's own start runs, labelled coord.agent once (the label outlives a loss, lostAgents).
+export const unlabelled = (terminals) => terminals.filter((t) => t.status && isAgentStart(t.argv) && !t.labels?.[LABEL.agent] && slotOfTerminal(t)).map((t) => t.address);
+
+// An agent terminal labelled coord.agent, without holding the server up.
+export const labelAgent = (address) => execFile(HC, ["label", address, `${LABEL.agent}=1`], () => {});
+// Lost Agents' slots brought back in a process of the hub's own (coord slot recover), one at a time.
+export const recoverLost = (gone) =>
+  spawn(process.execPath, [live("hub/hub-run.js"), "slot", "recover", ...gone.map((g) => `${g.slot}=${g.address}`)], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+
 // The slots' agents kept in the hub's State (agents.read), read from herdr-core's listing without holding the server
 // up, and appended only when they changed; `soon()` reads again shortly after herdr-core reports a change. after()
-// is told after each listing, so messages held for an agent blocked on a prompt are typed in once it isn't.
-export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), after = () => {}) {
+// is told after each listing, so messages held for an agent blocked on a prompt are typed in once it isn't; lost()
+// is told the Lost Agents a listing finds, before State drops them, and label() each agent terminal to label.
+export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), after = () => {}, { lost = () => {}, label = () => {} } = {}) {
   let reading = false;
   let again = false;
   let timer = null;
@@ -193,8 +216,12 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
     list((out) => {
       try {
         if (out) {
-          const now = slotAgents(JSON.parse(out).terminals ?? []);
+          const terminals = (JSON.parse(out).terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
+          const now = slotAgents(terminals, () => true);
+          for (const address of unlabelled(terminals)) label(address);
+          const gone = lostAgents(log.state().agents, terminals, now);
           if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
+          if (gone.length) lost(gone);
           after();
         }
       } catch (e) {
@@ -475,7 +502,7 @@ export function serve(path) {
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });
   setInterval(readMachines, READ_MS);
   readMachines();
-  const keeper = agentKeeper(hubLog, undefined, () => mail.release());
+  const keeper = agentKeeper(hubLog, undefined, () => mail.release(), { label: labelAgent, lost: recoverLost });
   setInterval(keeper.read, AGENTS_MS);
   keeper.read();
   followTurns(keeper.soon);

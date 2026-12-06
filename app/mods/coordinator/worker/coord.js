@@ -1202,6 +1202,33 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     failed(e);
   }
+} else if (command === "slot" && args[0] === "recover") {
+  // On the hub, from its server: each Lost Agent's slot (<repo@track>=<its terminal>) brought back, one at a time, each
+  // start waiting for its Claude; then the user told, once, what came back and what's flagged lost.
+  if (io().as()) fail("Only the hub's server recovers a slot.", 2);
+  const work = await import("../hub/work.js");
+  const say = (to, message) => attempt("send", { from: { name: "coordinator" }, to, message });
+  const admit = async (s) => (await attempt("admit", s)) ?? { held: false };
+  const done = [];
+  for (const pair of args.slice(1)) {
+    const i = pair.indexOf("=");
+    const slot = pair.slice(0, i);
+    if (!parseSlot(slot)) continue;
+    try {
+      const r = await work.recover(slot, pair.slice(i + 1), { kept: await kept(), admit, say });
+      if (r) done.push(r);
+    } catch (e) {
+      done.push({ slot, lost: e.message });
+    }
+  }
+  const back = done.filter((r) => r.said && r.said !== "running");
+  const lost = done.filter((r) => r.lost);
+  const lines = [
+    back.length && `Resumed after their agents were lost (a machine restarted, or Claude was killed): ${back.map((r) => `${r.slot} (${r.said})`).join(", ")}.`,
+    lost.length && `Couldn't resume, flagged lost: ${lost.map((r) => `${r.slot} (${r.lost})`).join("; ")}.`,
+  ].filter(Boolean);
+  if (lines.length) await say("user", lines.join(" "));
+  print(JSON.stringify({ recovered: done }));
 } else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed (its space's
   // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON);
