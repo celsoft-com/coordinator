@@ -26,7 +26,7 @@ import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices, post } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn, openStart } from "./start-dialog.js";
-import { openConsole, shutDownConsole, consoleSpace, tellConsole as tellTheConsole } from "./console.js";
+import { openConsole, shutDownConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
@@ -54,12 +54,12 @@ export class PanelView {
     this.checking = new Set();
     followSettings(cx, (cx) => this.onHubs(cx));
     follow(cx, () => this.onState());
-    this.tellConsole();
+    this.keepConsole();
   }
 
-  // The console told what changed for it (console.js), as the mod loads and as State changes.
-  tellConsole() {
-    tellTheConsole(hubState()).catch((e) => post({ title: "Couldn't tell the console", body: String(e?.message ?? e), level: "error" }));
+  // The console kept on the hub's address (console.js), as the mod loads and as State changes.
+  keepConsole() {
+    keepConsole().catch((e) => post({ title: "Couldn't restart the console", body: String(e?.message ?? e), level: "error" }));
   }
 
   // The hub as Settings has it: newly chosen or newly reached, kept working.
@@ -105,7 +105,7 @@ export class PanelView {
           post({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
       this.mailSeen = lastSeenTimes(inbox);
     }
-    this.tellConsole();
+    this.keepConsole();
   }
 
   // Each slot's agent as the hub has it, with its stage from the slot's record, and its pane here when this app shows it.

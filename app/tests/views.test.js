@@ -276,25 +276,27 @@ test("the console is always first in the panel: stopped, a placeholder that star
   await cx.settle();
 });
 
-test("the console told nothing as State brings a notice or its instructions change", async (t) => {
+test("the console is told nothing when its instructions or bus types change: its next start reads them fresh", async (t) => {
   const { folder } = await import(join(MOD, "console.js"));
   const { mkdirSync, writeFileSync } = await import("node:fs");
   mkdirSync(folder(), { recursive: true });
+  // Started before its instructions changed in this mod.
   writeFileSync(join(folder(), "console.md"), "You were the console, as it read before.\n");
-  writeFileSync(join(folder(), ".told"), "");
   const sends = [];
   fake.hc = async (args) => (args[0] === "send" && sends.push(args), { code: 0, stdout: "", stderr: "" });
   t.after(() => (fake.hc = null));
   fake.spaces = [...fake.spaces, { id: "sp-c", machine: null, folder: folder(), name: "console", status: "idle" }];
   fake.agents = [...fake.agents, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }];
-  await hubSlot({ consoleNotice: { at: "2026-11-15T10:00:00.000Z", text: "Coordinator's bus changed." } });
+  await hubSlot({});
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
+  await hubSlot({ repos: [] });
   view.shown.onState();
   await new Promise((r) => setTimeout(r, 100));
   await cx.settle();
   assert.deepEqual(sends, [], "nothing typed into the console");
+  assert.equal(readFileSync(join(folder(), "console.md"), "utf8"), "You were the console, as it read before.\n", "left for its next start");
 });
 
 test("the panel brings nothing back the throttle readied: the hub does", async (t) => {

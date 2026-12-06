@@ -293,7 +293,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.equal(tool.name, "send");
   const listed = [...tool.description.matchAll(/^- ([a-z]+)\(/gm)].map((m) => m[1]);
   assert.ok(["approve", "follower", "read", "issues", "catalog"].every((x) => listed.includes(x)) && !listed.includes("land"), "the user's types, not a slot's own work");
-  assert.equal(tool.inputSchema.properties.type.enum, undefined, "any type: one added while it runs can be sent once it's told of it");
+  assert.equal(tool.inputSchema.properties.type.enum, undefined, "any type: one the hub gained since it started can be sent");
   // Its description lists every type on one line, within what Claude Code keeps of a tool loaded up front (4,096
   // characters), so none is cut off.
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);

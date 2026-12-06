@@ -383,9 +383,6 @@ async function group(args) {
   }
 }
 
-// What agents are given fingerprinted again, and each running agent told what changed for it (hub/fingerprint.js).
-const fingerprintCheck = async () => (await import("../hub/fingerprint.js")).check({ send: (m) => attempt("send", m) });
-
 // Coordinator's error logs (worker/errors.js), the hub's: `errors add` keeps an error the user's mod met (its JSON on
 // stdin) in the hub's log; `errors` reads the hub's log with each machine's that runs agents, oldest first, each line
 // naming its machine, the last --limit (default 50), after --since, from --machine alone when given.
@@ -429,7 +426,7 @@ async function errors(args) {
 
 // What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
 // (for the user's mod through its API, for an agent through the bus) or a process the server starts (hub-run.js).
-const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings", "url"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here", "unpack-here"] };
+const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings", "url"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here"] };
 export const system = ([command, sub]) => Object.hasOwn(SYSTEM, command) && (SYSTEM[command] === null || SYSTEM[command].includes(sub));
 const NOT_HERE = (command) => `coord ${command ?? ""} isn't a coord command: coord does only a machine's system work. Agents: use your bus tool, send(type, body) (its types were listed at your start; send type "catalog" lists them again). The user: Coordinator in Herdr.\n\n${USAGE}`;
 
@@ -1093,17 +1090,11 @@ else if (command === "send") {
     if (!sub) print(JSON.stringify(skills.view(), null, 2));
     else if (sub === "add") print(JSON.stringify(skills.add(arg), null, 2));
     else if (sub === "rm") print(JSON.stringify(skills.remove(arg), null, 2));
-    else if (sub === "sync") {
-      await skills.sync();
-      await fingerprintCheck();
-    }
+    else if (sub === "sync") await skills.sync();
     else if (sub === "sync-soon") skills.syncSoon();
     else if (sub === "install-here") skills.installHere(JSON.parse(arg));
     else if (sub === "uninstall-here") skills.uninstallHere(JSON.parse(arg));
-    else if (sub === "uninstall-everywhere") {
-      skills.uninstallEverywhere(JSON.parse(arg));
-      await fingerprintCheck();
-    } else if (sub === "unpack-here") skills.unpack();
+    else if (sub === "uninstall-everywhere") skills.uninstallEverywhere(JSON.parse(arg));
     else if (sub === "groups") print(JSON.stringify(skills.groups().map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((k) => k.name) })), null, 2));
     else fail(USAGE, 2);
   } catch (e) {
@@ -1119,8 +1110,6 @@ else if (command === "send") {
   const chosen = f.rest[0] ? all.filter((t) => t.type === f.rest[0]) : all;
   if (!chosen.length) fail(`There's no type ${f.rest[0]}; there are ${all.map((t) => t.type).join(", ")}.`, 2);
   print(f.json ? JSON.stringify(chosen, null, 2) : chosen.map(typeLine).join("\n"));
-} else if (command === "fingerprint" && args[0] === "check") {
-  print(JSON.stringify(await fingerprintCheck()));
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });

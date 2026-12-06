@@ -149,9 +149,8 @@ const EVENTS = {
   "worktrees.read": (s, { machine, worktrees }) => ({ ...s, worktrees: { ...(s.worktrees ?? {}), [machine]: worktrees } }),
   // The slots' agents running now, as the hub last read them from herdr-core, whole: { slot: { machine, address, status } }.
   "agents.read": (s, { agents }) => ({ ...s, agents }),
-  // What agents are given, as the hub last fingerprinted it (hub/fingerprint.js), and the console's notice of what
-  // changed for it then (null when nothing did), which the mod types into the console.
-  "fingerprint.changed": (s, { fingerprint, console }) => ({ ...s, fingerprint, consoleNotice: console ?? s.consoleNotice ?? null }),
+  // Retired: what agents were given, fingerprinted to tell them of changes. Replayed, it keeps nothing.
+  "fingerprint.changed": (s) => without(without(s, "fingerprint"), "consoleNotice"),
   // A machine named anew (the hub's own computer, by the name the user's app gives it): renamed everywhere it's named.
   "machine.renamed": (s, { from, to }) => renameMachine(s, from, to),
   // A machine agents ran on removed: out of the hub's machines; what named it goes with it (schema.js).

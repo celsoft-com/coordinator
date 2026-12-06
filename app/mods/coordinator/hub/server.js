@@ -446,9 +446,6 @@ export function serve(path) {
   const readWorktrees = () => spawn(process.execPath, [live("hub/hub-run.js"), "worktrees", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(readWorktrees, REPOS_MS);
   setTimeout(readWorktrees, 10_000).unref?.();
-  // What agents are given fingerprinted as this server starts (a new version is the only way bus types, the brief and
-  // shipped skills change), once its agents are read, and each running agent told what changed for it.
-  setTimeout(() => spawn(process.execPath, [live("hub/hub-run.js"), "fingerprint", "check"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref(), 10_000).unref?.();
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {

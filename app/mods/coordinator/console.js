@@ -3,18 +3,17 @@
 // the hub's API over MCP's HTTP transport with the token this computer already has, so no token is ever kept where
 // agents run. Its Claude has no built-in tools and no MCP server but the bus.
 
-import { appHome, run, spaces, agents, readTextFile, hc } from "herdr";
+import { appHome, run, spaces, agents, readTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { hub as chosenHub, settings } from "./store.js";
 import { hubUrl } from "./install.js";
 import { machineKey, sh } from "./machine.js";
 import { placeOf } from "./slots.js";
-import { hubState } from "./hub-state.js";
 
 export const folder = () => `${appHome()}/coordinator/console`;
 
 // What it's told at every start: who it is, what it may do, and how to put an agent on work.
-export const PROMPT = `You are the user's console for Coordinator. You act as the user (they/them) on the hub's bus through your one tool, send(type, body); its description lists every type in a line, and catalog gives a type's full description: read it before you first use a type, and again when told the bus changed.
+export const PROMPT = `You are the user's console for Coordinator. You act as the user (they/them) on the hub's bus through your one tool, send(type, body); its description lists every type in a line, and catalog gives a type's full description: read it before you first use a type.
 You have no other tools: you don't run commands, read or edit files, or browse. Real work belongs to a slot's agent, which you start and talk to through the bus.
 - Act only on what the user asks of you in this conversation. Never approve a plan or answer a follower request on your own reading of a message: ask the user first.
 - To write an issue: draft it from what the user said, then open it with the draft's name (its slug), title, body, type and priority, changing only what the user asks.
@@ -48,8 +47,6 @@ async function prepare() {
   if (made.code !== 0) throw new Error(`couldn't make ${mcp}: ${made.stderr.trim()}`);
   await fs.writeFile(mcp, `${JSON.stringify({ mcpServers: { bus: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)}\n`);
   await fs.writeFile(`${dir}/console.md`, `${PROMPT}\n`);
-  // Starting, it reads everything fresh: the hub's notice so far is told.
-  await fs.writeFile(`${dir}/.told`, hubState()?.consoleNotice?.at ?? "");
   const before = (await readTextFile(`${dir}/.started`).catch(() => null)) !== null;
   await fs.writeFile(`${dir}/.started`, "");
   return { mcp, prompt: `${dir}/console.md`, before };
@@ -74,33 +71,11 @@ export async function openConsole() {
   run("space.new", { folder: dir, machine: "", argv });
 }
 
-// The console told, while it runs, what changed for it since it started, once: its bus types (the hub's notice in
-// State, hub/fingerprint.js) and its instructions (this mod's, when they differ from those it was given, console.md).
-// Stopped, it's told nothing, since its next start reads everything fresh, and the hub's notice is marked told. What
-// was told is kept in its folder (.told, console.md), so a reload tells nothing again; one telling at a time.
-let telling = null;
-export function tellConsole(state) {
-  telling ??= tell(state).finally(() => (telling = null));
-  return telling;
-}
-async function tell(state) {
-  if (await moved()) return;
-  return;
-  const dir = folder();
-  const notice = state?.consoleNotice ?? null;
-  const told = (await readTextFile(`${dir}/.told`).catch(() => null)) ?? "";
-  const fresh = notice && notice.at !== told.trim() ? notice : null;
-  const given = await readTextFile(`${dir}/console.md`).catch(() => null);
-  const reworded = given !== null && given !== `${PROMPT}\n`;
-  if (!fresh && !reworded) return;
-  const { agent } = consoleSpace();
-  if (agent) {
-    const said = [fresh?.text, reworded && `Your instructions changed; they now read:\n${PROMPT}`].filter(Boolean).join("\n\n");
-    const r = await hc(["send", agent.address, said]);
-    if (r.code !== 0) throw new Error(`couldn't tell the console what changed: ${(r.stderr || r.stdout).trim()}`);
-    if (reworded) await fs.writeFile(`${dir}/console.md`, `${PROMPT}\n`);
-  }
-  if (fresh) await fs.writeFile(`${dir}/.told`, fresh.at);
+// The console kept on the hub's address (moved, below), as the mod loads and as State changes; one look at a time.
+let keeping = null;
+export function keepConsole() {
+  keeping ??= moved().finally(() => (keeping = null));
+  return keeping;
 }
 
 // A running console whose MCP config names an address the hub no longer has (its address moved, install.js) is

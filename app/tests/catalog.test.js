@@ -1,0 +1,69 @@
+// Agents and the console are told nothing when what they're given changes: a new bus type, brief or skill reaches
+// an agent at its next start. The bus's catalog gives every type as it is now.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { hubHome, makeRepo, node, setHub, keepProfile } from "./helpers.js";
+
+// A hub with demo@t1's agent running on its own computer, and api@t1 a slot with none.
+function hub(t) {
+  const home = hubHome(t);
+  makeRepo(home, "demo");
+  makeRepo(home, "api");
+  setHub(home, { self: "hub", machines: ["hub"] });
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    hubLog().append({ type: "group.saved", name: "t1", group: { repos: ["demo", "api"], lead: null, created: "t", follower_requests: [] } });
+    hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "hub", address: "t5", status: "working" } } });
+    console.log("{}");`);
+  return home;
+}
+
+test("a skill install added and synced: the running agent is sent nothing", (t) => {
+  const home = hub(t);
+  keepProfile(home, "tools", { on_for: ["*"], skills: { "org-thing": "all" } });
+  const r = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    hubLog().append({ type: "skills.set", installs: [{ kind: "npx", source: "org/thing" }] });
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const r = await runHere(["skills", "sync"], { methods: { send: (m) => (sent.push(m), { state: "delivered" }) } });
+    console.log(JSON.stringify({ r, sent }));`);
+  assert.equal(r.r.code, 0, r.r.stderr);
+  assert.deepEqual(r.sent, []);
+});
+
+test("an old hub's fingerprint Event replays to nothing kept, and its check is no command any more", (t) => {
+  const home = hub(t);
+  const r = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { apply } = await import(mod + "/shared/state.js");
+    const s = hubLog().state();
+    const was = { ...s, fingerprint: { brief: "x" }, consoleNotice: { at: "t", text: "Coordinator's bus changed." } };
+    const after = apply(was, { seq: s.seq + 1, type: "fingerprint.changed", fingerprint: { brief: "y" }, console: { at: "u", text: "again" } });
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const check = await runHere(["fingerprint", "check"], { methods: {} });
+    console.log(JSON.stringify({ fingerprint: after.fingerprint ?? null, notice: after.consoleNotice ?? null, check }));`);
+  assert.equal(r.fingerprint, null);
+  assert.equal(r.notice, null);
+  assert.notEqual(r.check.code, 0);
+});
+
+test("catalog on the bus, as a slot and as the user: every type's full description as it is now, or one's", (t) => {
+  const home = hub(t);
+  const r = node(home, `const bus = await import(mod + "/hub/bus.js");
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const run = (args) => runHere(args, { methods: {} });
+    console.log(JSON.stringify({
+      agent: await bus.handle("demo@t1", "catalog", {}, (args) => run(args)),
+      one: await bus.handle("demo@t1", "catalog", { type: "land" }, (args) => run(args)),
+      none: await bus.handle("demo@t1", "catalog", { type: "nope" }, (args) => run(args)),
+      user: await bus.handleUser("catalog", { type: "start" }, (args) => run(args)),
+      tool: bus.USER_TOOL().description,
+    }));`);
+  assert.match(r.agent.stdout, /^- land: Lands your committed work/m);
+  assert.match(r.agent.stdout, /^- catalog: Every bus type as it is now/m);
+  assert.equal(r.one.stdout.trim().split("\n").length, 1);
+  assert.match(r.one.stdout, /^- land: /);
+  assert.equal(r.none.code, 2);
+  assert.match(r.none.stderr, /There's no type nope; there are message, /);
+  assert.match(r.user.stdout, /^- start: Starts an issue's slots/);
+  assert.match(r.tool, /- catalog\(type\?\): every type in full/);
+  assert.ok(r.tool.length < 4096);
+});

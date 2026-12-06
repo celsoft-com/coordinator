@@ -138,7 +138,6 @@ export const DATA = [
   "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status",
-  "fingerprint.**", "consoleNotice.**",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
 ];
