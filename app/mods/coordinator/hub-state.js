@@ -11,6 +11,7 @@ import { hubGet } from "./install.js";
 import { machineKey } from "./machine.js";
 import { timed } from "./timing.js";
 import { reportError } from "./errors.js";
+import { reportView } from "./mod-view.js";
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
@@ -130,5 +131,5 @@ export function followHub(changed, { get = hubGet } = {}) {
       }
     }
   };
-  return step();
+  return step().finally(() => reportView(held, hubStatus()));
 }

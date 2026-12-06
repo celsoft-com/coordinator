@@ -9,7 +9,7 @@ import { format } from "node:util";
 import { realpathSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
@@ -422,6 +422,29 @@ async function errors(args) {
   if (!shown.length) print(`No errors${since ? ` since ${since}` : ""}.`);
   for (const l of shown) print(`${l.at} ${l.place} on ${l.machine ?? "the user's computer"} (${l.version ?? "?"}), ${l.source} [${l.key}]: ${l.message}${l.stack ? `\n  ${l.stack.split("\n").slice(1, 4).map((x) => x.trim()).join("\n  ")}` : ""}`);
   for (const u of unread) print(`Couldn't read ${u.machine}'s log: ${u.why}`);
+}
+
+// What the user's mods see (mod-view.js), the hub's: `view add` keeps one a mod reports (its JSON on stdin), the last
+// VIEWS_KEPT of them; `views` reads them, newest first.
+const VIEWS_KEPT = 5;
+async function views(command, args) {
+  const f = flags(args);
+  if (!existsSync(issues.HUB)) fail("What the mods see is kept on the hub.", 3);
+  const file = join(issues.HUB, "mod-views.json");
+  const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+  if (command === "view" && f.rest[0] === "add") {
+    if (io().as()) fail("Only the user's mod reports what it sees.", 2);
+    let v;
+    try {
+      v = JSON.parse(io().input());
+    } catch {
+      fail("Send the view as JSON.", 2);
+    }
+    const all = [{ at: new Date().toISOString(), ...v }, ...kept].slice(0, VIEWS_KEPT);
+    writeFileSync(file, `${JSON.stringify(all, null, 1)}\n`);
+    return print(f.json ? JSON.stringify({ kept: all.length }) : "Kept.");
+  }
+  print(JSON.stringify(kept.slice(0, Number(f.limit) || VIEWS_KEPT), null, 2));
 }
 
 // What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
@@ -1189,6 +1212,7 @@ else if (command === "send") {
 } else if (command === "status") {
   print(JSON.stringify(await call("status"), null, 2));
 } else if (command === "errors") await errors(args);
+else if (command === "view" || command === "views") await views(command, args);
 else fail(USAGE, command ? 2 : 0);
 }
 

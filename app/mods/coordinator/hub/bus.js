@@ -257,6 +257,11 @@ export const TYPES = {
     required: ["repo"],
     args: (b) => ["changes", b.repo, "--json", ...(b.before ? ["--before", String(b.before)] : [])],
   },
+  views: {
+    about: "What the user's Coordinator mods last saw, newest first: their copy of the hub's State in brief (how current, its slots, groups and agents), and Herdr's own spaces, agents and machines on their computer. For finding why the user's app shows what it shows.",
+    body: { limit: int("how many (default 5)") },
+    args: (b) => ["views", ...(b.limit ? ["--limit", String(b.limit)] : [])],
+  },
   errors: {
     about: "Coordinator's error logs, oldest first: the hub's (its server, and what the user's mod reported) with each machine's that runs agents. Each error has its place (mod, hub or coord), machine, version, source, message, stack, and a key that's the same for every repeat of it. Read them after building and before you land or ask to, for errors your change made.",
     body: { since: str("only those after this time, ISO (optional)"), machine: str("only this machine's (optional)"), limit: int("the last how many (default 50)") },
@@ -287,7 +292,7 @@ export const OFF_BUS = {
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move",
   "landings watch": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
-  "errors add": "the mod's own errors",
+  "errors add": "the mod's own errors", "view add": "the mod's own view",
 };
 
 // What the user's console does as the user (console.js): the agents' types that aren't a slot's own work, each
@@ -407,6 +412,7 @@ export const USER_TYPES = {
   github: TYPES.github,
   changes: TYPES.changes,
   errors: TYPES.errors,
+  views: TYPES.views,
   catalog: catalogType(true),
 };
 
@@ -456,6 +462,7 @@ export const SHORT = {
   hub: "the hub's settings; set some (JSON)",
   changes: "what landed in a repo, newest first",
   errors: "Coordinator's error logs, oldest first",
+  views: "what the user's mods last saw",
   catalog: "every type in full as it is now, or one's",
 };
 
@@ -508,6 +515,7 @@ export const USER_SHORT = {
   github: "which GitHub account acts for each org",
   changes: "what landed in a repo, newest first",
   errors: "Coordinator's error logs, oldest first",
+  views: "what the user's mods last saw",
   catalog: "every type in full as it is now, or one's",
 };
 

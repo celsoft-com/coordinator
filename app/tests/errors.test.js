@@ -113,6 +113,8 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
   fake.bin = standIns(home);
   fake.props = {};
+  fake.spaces = [{ id: "sp1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod", machine: "m", name: "herdr-mod", status: "working" }];
+  fake.agents = [{ address: "m/t2", space: "sp1", pane: "p1", status: "working", program: null }];
   t.after(() => { fake.bin = null; });
   const { default: Coordinator } = await import(join(MOD, "main.js"));
   const { guarded } = await import(join(MOD, "errors.js"));
@@ -152,4 +154,15 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   await followHub(() => {});
   for (let i = 0; i < 100 && !lines(join(home, LOG)).some((l) => l.source === "hub State"); i++) await new Promise((r) => setTimeout(r, 50));
   assert.match(lines(join(home, LOG)).find((l) => l.source === "hub State")?.message ?? "", /the hub's API answered 503/);
+  // What it sees goes to the hub as State's replication steps: no State, and Herdr's own spaces and agents here.
+  const views = join(home, ".local/state/coordinator/hub/mod-views.json");
+  for (let i = 0; i < 100 && !existsSync(views); i++) await new Promise((r) => setTimeout(r, 50));
+  const [seen] = JSON.parse(readFileSync(views, "utf8"));
+  assert.equal(seen.state, null);
+  assert.deepEqual(seen.hub, { machine: "m", online: true });
+  assert.deepEqual(seen.spaces.map((x) => x.slot), [{ repo: "coordinator", group: "herdr-mod" }]);
+  assert.deepEqual(seen.agents, [{ space: "sp1", status: "working", program: null }]);
+  assert.match(seen.version, /^\d+-/);
+  const read = coord(home, ["views"]);
+  assert.equal(JSON.parse(read.out)[0].hub.machine, "m", "read back on the hub, as the bus's views reads it");
 });
