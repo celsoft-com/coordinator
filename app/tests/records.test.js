@@ -7,7 +7,9 @@ test("properties and badges are set by name, replaced in place, and cleared with
   const home = scratch(t);
   const r = node(home, `
     const r = await import(mod + "/worker/records.js");
-    (await import(mod + "/worker/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
+    const log = (await import(mod + "/worker/hub-log.js")).hubLog();
+    log.append({ type: "repos.set", repos: ["org/demo"] });
+    log.append({ type: "group.saved", name: "t1", group: { repos: ["demo"], lead: null, created: "t", follower_requests: [] } });
     r.setProperty("demo@t1", { name: "Preview", value: "x.example.com", link: "https://x.example.com" });
     r.setProperty("demo@t1", { name: "Version", value: "0.1" });
     r.setProperty("demo@t1", { name: "Preview", value: "y.example.com" });

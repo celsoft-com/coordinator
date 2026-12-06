@@ -13,6 +13,7 @@ function hubWithIssue(t) {
   makeHub(home);
   coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
+  coord(home, ["issue", "take-on", "fix-login", "fix-login"]);
   return home;
 }
 const page = (home, name, html) => {
@@ -71,7 +72,7 @@ test("an issue's leash is gated or free, gated by default", (t) => {
   assert.match(coord(home, ["issue", "leash", "fix-login", "loose"]).err, /gated or free/);
 });
 
-test("an approved plan is told to the slot that made it, never the whole track; one the user recorded to the lead", async () => {
+test("an approved plan is told to the slot that made it, never the whole group; one the user recorded to the lead", async () => {
   const { approvalFor } = await import(join(MOD, "hub/docs.js"));
   const issue = { slots: [{ repo: "api", slot: "api@t1" }, { repo: "web", slot: "web@t1", lead: true }] };
   assert.equal(approvalFor(issue, { by: "api@t1" }), "api@t1");
@@ -83,8 +84,8 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
-  const demo = startSlot(home, "demo", "t9");
   coord(home, ["issue", "new", "t9", "Do it", "--repos", "demo"]);
+  const demo = startSlot(home, "demo", "t9");
   mkdirSync(join(demo, "stage/screens"), { recursive: true });
   writeFileSync(join(demo, "stage/index.html"), "<h1>Plan</h1>");
   writeFileSync(join(demo, "stage/plan.json"), "{}");

@@ -11,6 +11,7 @@ function hub(t) {
   makeRepo(home, "api");
   setHub(home, { self: "hub", machines: ["hub"] });
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    hubLog().append({ type: "group.saved", name: "t1", group: { repos: ["demo", "api"], lead: null, created: "t", follower_requests: [] } });
     hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "hub", address: "t5", status: "working" } } });
     console.log("{}");`);
   return home;
@@ -56,7 +57,7 @@ test("a changed bus type, skill and brief: the running agent told each once, nam
   assert.match(said, /Bus types gone: gone\./);
   assert.match(said, /Skills changed: default:plan\. Reread each with your Skill tool/);
   assert.ok(!said.includes("extra:serve"), "its profiles don't give it extra");
-  assert.match(said, /Your brief changed; it now reads:\nYou are the agent for demo on track t1, /);
+  assert.match(said, /Your brief changed; it now reads:\nYou are the agent for demo in the group t1, /);
   assert.match(r.notice.text, /^Coordinator's bus changed; carry on with it, no restart needed\.\n.*\n- open: Opens a new issue on the hub/);
   assert.ok(!r.notice.text.includes("gone"), "the console's own types only");
   // Nothing changed since: no one told again.

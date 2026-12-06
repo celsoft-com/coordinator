@@ -11,7 +11,7 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 1. **The mod** is the user's view, in the Herdr app on any computer. It holds nothing but its own settings: it reaches the hub through the hub's API, asks it for every piece of work, and draws what the hub's State says; the hub opens every slot's space in Herdr.
 2. **The hub** is one machine the user chooses in Settings, Hub. It holds everything (issues, messages, slot records, documents, profiles, repos, skills, the user's GitHub accounts) and its server (`coord serve`) runs everything: the API, landings and the PRs they open, the throttle, and giving the user's accounts to machines.
 3. **Machines** are where agents run: those the user switches on in Settings, Hub, Machines, the hub's own computer listed like any other. The hub reaches each through its own herdr-core (with the hub's SSH key) and keeps `coord` there current. A machine has no server: the hub runs `coord` there for each piece of local work (`coord step <name>`: a landing's git work, pushing a branch, a work PR, a worktree's secrets; `coord stats` for the throttle; `coord slot receive` for a launch file).
-4. **Agents** each work in one slot (`repo@track`), on the machine the user picked. Each has one MCP server, the Port, with one tool, `send(type, body)`, beside the user's own MCP servers; every type is a request the hub answers as that slot alone, known by the agent's own token. The hub delivers messages to agents through herdr-core (`hc send`).
+4. **Agents** each work in one slot (`repo@group`: a repo's place in a group the user made), on the machine the user picked. Each has one MCP server, the Port, with one tool, `send(type, body)`, beside the user's own MCP servers; every type is a request the hub answers as that slot alone, known by the agent's own token. The hub delivers messages to agents through herdr-core (`hc send`).
 
 ## Where things live
 
@@ -23,8 +23,8 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 | Issues, with their plans and documents | The hub: `hub/issues/<slug>/`, never in a team's repo | As the hub's settings |
 | Messages, slot records, Change Summaries, landings being watched, throttles | The hub: `~/.local/state/coordinator/` (`messages.jsonl`, `slots/`, `changes/`, `state.json`, `throttle.json`) | Never |
 | Tokens | The hub keeps only hashes: the user's (`hub/api.json`, the mod keeps the token on its computer), each agent's (`hub/agents.json`, the token itself only in the slot's launch file on its machine, mode 600), and each paired browser's (`hub/browsers.json`, the secret only in that browser's cookie) | Never |
-| Worktrees (one per slot) | `~/.herdr/worktrees/<repo>/<track>` on the slot's machine, where Herdr's own worktree mod puts them | Git |
-| A slot's launch file | Its machine: `~/.local/state/coordinator/launch/<repo>/<track>/launch.json`, written by the hub at each start and resume | Never |
+| Worktrees (one per slot) | `~/.herdr/worktrees/<repo>/<group>` on the slot's machine, where Herdr's own worktree mod puts them | Git |
+| A slot's launch file | Its machine: `~/.local/state/coordinator/launch/<repo>/<group>/launch.json`, written by the hub at each start and resume | Never |
 | Secrets | A repo's `.env.secrets` in the hub's clone, copied into each slot's worktree on its machine; values only ever written, never read back out | Never |
 | GitHub accounts | gh on the hub, signed in from Settings, GitHub; given by the hub to each machine's gh (what a machine got is in its `~/.local/state/coordinator/github.json`) | Never |
 | This computer's own (sidebar lists, Mod sync, the chosen hub and its API token) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |

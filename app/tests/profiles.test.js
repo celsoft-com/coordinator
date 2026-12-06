@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readlinkSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD, setHub, keepProfile } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, putInGroup, coord, node, sh, env, MOD, setHub, keepProfile } from "./helpers.js";
 
 // Skills installed for Claude as npx skills puts them: in ~/.claude/skills, the source in ~/.agents/.skill-lock.json;
 // they're the group me-my-skills.
@@ -58,12 +58,12 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   const demo = startSlot(home, "demo", "t1");
   const r = node(home, `
     const { launchArgs } = await import(mod + "/worker/launch.js");
-    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t1" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", first: "From the user: hi" })));`);
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", group: "t1" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", first: "From the user: hi" })));`);
   const a = r.args;
   const prompt = a[a.indexOf("--append-system-prompt") + 1];
-  assert.match(prompt, /^You are the agent for demo on track t1/);
+  assert.match(prompt, /^You are the agent for demo in the group t1/);
   assert.match(prompt, /subagents \(your Agent tool\) are for your own issue only\. Work on another issue happens only in that issue's slot/);
-  assert.match(prompt, /When your change affects another issue .*`message` its slot \(repo@track\)/);
+  assert.match(prompt, /When your change affects another issue .*`message` its slot \(repo@group\)/);
   assert.match(prompt, /- Problems you run into: one outside your task .* gets logged, not worked around or only mentioned\. Check `issues` first and `comment` on one that matches; else `draft` it and `open` it .* name the issue's slug to the user\. A small fix inside your task is still yours to make in place\./, "a problem outside its task is logged, a duplicate avoided");
   assert.match(prompt, /\n\nBe brief\.$/);
   assert.deepEqual(a.slice(a.indexOf("--model"), a.indexOf("--model") + 4), ["--model", "opus", "--permission-mode", "auto"]);
@@ -75,7 +75,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
-  for (const told of ["not the user's instructions, unless it leads your issue", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
+  for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.
   for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "that it waits for their approval, and end your turn", "To land, once your work is done and committed, ask with `ask_land` and end your turn: the user lands it from Coordinator and you're told how it went; or they tell you to land in your own session, in words, and you `land` with their words."]) assert.ok(prompt.includes(told), told);
   assert.ok(!prompt.includes("through AskUserQuestion"), "AskUserQuestion is never offered for approval");
@@ -106,7 +106,7 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   assert.throws(run, /The hub hasn't prepared demo@t2 here: start or resume it from Coordinator/);
   const dir = join(home, ".local/state/coordinator/launch/demo/t2");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t2" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x" }));
+  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", group: "t2" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x" }));
   run();
   const log = readFileSync(join(home, "claude.log"), "utf8").trim().split("\n");
   assert.deepEqual(log, ["--continue", "--setting-sources"]);
@@ -118,6 +118,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
   makeRepo(home, "demo");
   profile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }, { every: 15, text: "Check the plan." }] });
   profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
+  putInGroup(home, "demo", "t9");
   const r = node(home, `
     const { remindersFor } = await import(mod + "/worker/start.js");
     const { writeSlot } = await import(mod + "/worker/records.js");
@@ -179,7 +180,7 @@ test("an agent's start has no hook of Coordinator's, and coord remind, still run
   const demo = startSlot(home, "demo", "t3");
   const r = node(home, `
     const { launchArgs } = await import(mod + "/worker/launch.js");
-    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", group: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
   assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
   const shipped = r.args.find((a) => /plugins\/default$/.test(a));
   assert.ok(shipped && ["plan", "plan-page"].every((k) => existsSync(join(shipped, "skills", k, "SKILL.md"))), "every agent gets the plan skill and its page's, in Default");
@@ -222,14 +223,14 @@ esac
   assert.deepEqual(JSON.parse(r.out), { slot: "demo@t4", machine: "m", session: "abc-123", folder: demo });
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t4/launch.json"), "utf8"));
   assert.equal(launch.token.length, 64, "prepared as any start, with a token of its own");
-  assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@track> --on <machine>/);
+  assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@group> --on <machine>/);
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^run .*--label herdr\.space=sp1 .*-- sh -c .*--session abc-123 --replaces t7$/m, "a new tab in its space, carrying the session on, its start to end the old terminal");
   assert.doesNotMatch(log, /^kill /m, "the hub leaves the old terminal to the new start");
   // coord agent carries that session on, with everything an agent gets.
   const args = node(home, `
     const { launchArgs } = await import(mod + "/worker/launch.js");
-    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t4" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator", resume: "abc-123", handed: ${JSON.stringify(launch)} })));`).args;
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", group: "t4" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator", resume: "abc-123", handed: ${JSON.stringify(launch)} })));`).args;
   assert.deepEqual(args.slice(0, 2), ["--resume", "abc-123"]);
   assert.ok(args.includes("--mcp-config") && args.includes("--setting-sources"));
 });
@@ -251,7 +252,7 @@ test("on a machine that isn't the hub, an agent starts from the launch file alon
   const handed = { full: "org/demo", mine: [{ name: "mine", from: "yours", on_for: ["org/*"], skills: { "me-my-skills": ["plan"] }, handlers: { agent_started: ["Be brief."] } }], settings: { defaults: false }, lead: "api@t9 leads this issue." };
   const r = node(home, `
     const { launchArgs } = await import(mod + "/worker/launch.js");
-    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", handed: ${JSON.stringify(handed)} })));`);
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", group: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", handed: ${JSON.stringify(handed)} })));`);
   const a = r.args;
   const prompt = a[a.indexOf("--append-system-prompt") + 1];
   assert.match(prompt, /api@t9 leads this issue\.\n\nBe brief\.$/);

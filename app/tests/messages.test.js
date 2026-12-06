@@ -11,6 +11,7 @@ const run = (home, code) =>
     const calls = [];
     const hubLog = openLog(process.env.HOME + "/state/log");
     hubLog.append({ type: "repos.set", repos: ["org/demo", "org/api"] });
+    hubLog.append({ type: "group.saved", name: "t1", group: { repos: ["demo", "api"], lead: null, created: "t", follower_requests: [] } });
     const m = messages({ log: hubLog, agents: () => [{ slot: "demo@t1", address: "t5" }], hc: (...a) => calls.push(a.join(" ")) });
     ${code}`);
 
@@ -75,7 +76,7 @@ test("refusals: nothing to say, not a slot, one's own slot, a slot not on this m
   assert.match(r[0], /Say something/);
   assert.match(r[1], /isn't a slot/);
   assert.match(r[2], /your own slot/);
-  assert.match(r[3], /no slot api@t9 \(no worktree/);
+  assert.match(r[3], /There's no slot api@t9: there's no group t9\./);
 });
 
 test("delivery never waits on the agent's terminal; one that fails is kept for the slot's next agent", async (t) => {
@@ -85,6 +86,7 @@ test("delivery never waits on the agent's terminal; one that fails is kept for t
     const later = [];
     const log = (await import(mod + "/worker/log.js")).openLog(process.env.HOME + "/state/log");
     log.append({ type: "repos.set", repos: ["org/api"] });
+    log.append({ type: "group.saved", name: "fix", group: { repos: ["api"], lead: null, created: "t", follower_requests: [] } });
     const mail = messages({ log, agents: () => [{ slot: "api@fix", address: "box/t4" }], hc: () => "", deliver: (address, text, failed) => later.push({ address, text, failed }) });
     const m = mail.send({ from: { name: "the user" }, to: "api@fix", message: "hi" });
     const before = mail.peek({ slot: "api@fix" });

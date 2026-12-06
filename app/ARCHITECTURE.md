@@ -16,8 +16,8 @@ This is a working record agents keep up to date, not a list of the user's decisi
 
 1. **Repo:** a GitHub repository work is done in.
 2. **Issue:** a piece of work, kept on the hub with its plans, documents, comments and history.
-3. **Track:** an issue's branch, the same in every repo working on it.
-4. **Slot:** one repo's part of a track: its branch, its worktree on a machine, its current agent, shown as a space in the user's Herdr. Addressed `repo@track`, never by its machine (the machine is a property of the slot), so moving it renames nothing. On one machine until it's moved; the user picks the machine at start (preset to their last pick).
+3. **Group:** agents organized as the user names them: repos the user puts in it, one slot its lead and the rest following. It takes on issues, one or more.
+4. **Slot:** one repo's place in a group: its own branch, its worktree on a machine, the issue it works on now, its current agent, shown as a space in the user's Herdr. Addressed `repo@group`, never by its machine (the machine is a property of the slot), so moving it renames nothing. On one machine until it's moved; the user picks the machine at start (preset to their last pick).
 5. **Plan:** made by one slot's agent, kept on the hub with its issue; belongs to that slot. Its approval is told to that slot alone.
 6. **Profile:** global on the hub, switched on for chosen repos: skills, agent setup, what agents are told at each event, actions, reminders.
 7. **Secrets:** a repo's `.env.secrets`, kept by the hub, given to a slot's machine before its agent starts. No other ignored file is moved.

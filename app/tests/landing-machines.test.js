@@ -122,7 +122,7 @@ test("off the hub, coord does its local work and never starts a server; an agent
   assert.match(coord(home, ["send", "user", "hi"]).err, /isn't the hub/);
   const dir = join(home, ".local/state/coordinator/launch/demo/t10");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t10" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x", stage: { name: "building", text: "the thing" } }));
+  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", group: "t10" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x", stage: { name: "building", text: "the thing" } }));
   const r = execFileSync("node", [join(MOD, "worker/coord.js"), "agent"], { cwd: demo, env: { ...env(home), HC_TERMINAL_ID: "t5" }, encoding: "utf8" });
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.slot=demo@t10$/m);
@@ -167,6 +167,9 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
   assert.deepEqual(watched(), {}, "settled and let go");
   // Two processes changing the shared store at once lose nothing.
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    for (const who of ["a", "b"]) for (let i = 0; i < 25; i++) hubLog().append({ type: "group.saved", name: who + i, group: { repos: ["demo"], lead: null, created: "t", follower_requests: [] } });
+    console.log("{}");`);
   const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/hub/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "demo@${who}" + i, { url: "u" + i });`;
   await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], { env: env(home) }, (e) => (e ? fail(e) : done())))));
   assert.equal(Object.keys(watched()).length, 50);

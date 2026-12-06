@@ -790,12 +790,12 @@ test("the console: opened on this computer in a space of its own, its Claude wit
   assert.deepEqual(JSON.parse(readFileSync(mcp, "utf8")).mcpServers.bus, { type: "http", url: "http://mini.example:7787/mcp", headers: { Authorization: "Bearer tok-secret" } });
   assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Never approve a plan or answer a follower request on your own reading of a message/);
   assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Before start, or a message to a slot that hasn't started, ask the user which machine \(machines lists them\), unless only one runs agents or it's the repo the user's Mod sync syncs from, which the hub starts on Mod sync's machine by itself\. When an answer warns that a slot is off Mod sync's machine, tell the user\./, "it asks which machine, never leaving it to the hub");
-  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /To write an issue: draft it from what the user said, then open it with the draft's track \(its slug\), title, body, type and priority/, "the console writes issues through draft, as Create issue does");
+  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /To write an issue: draft it from what the user said, then open it with the draft's name \(its slug\), title, body, type and priority/, "the console writes issues through draft, as Create issue does");
   // What it's told matches what the hub does: start starts an issue's slots, and a message to a slot with no agent has
   // the hub start it; it reads an issue fresh before acting on it, and hands what it can't see to an agent.
   const brief = readFileSync(join(folder(), "console.md"), "utf8");
   assert.match(brief, /then start it with its task \(start\)/);
-  assert.match(brief, /A message to a slot \(repo@track\) with no agent also has the hub start it/);
+  assert.match(brief, /A message to a slot \(repo@group\) with no agent also has the hub start it/);
   assert.match(brief, /Read an issue with issue just before acting on it/);
   assert.match(brief, /Hand such questions to a slot's agent/);
   assert.match(brief, /A problem you run into yourself .*: check issues and comment on one that matches; else draft it and open it, saying what you saw and how to reproduce it\. Then carry on, and tell the user its slug\./, "a problem it meets is logged, a duplicate avoided");

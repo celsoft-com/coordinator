@@ -130,6 +130,8 @@ test("a machine removed takes everything tied to it out of the hub's State: its 
     const log = hubLog();
     log.append({ type: "repos.set", repos: ["org/demo"] });
     log.append({ type: "skills.set", installs: [{ kind: "npx", source: "me/skills" }] });
+    log.append({ type: "group.saved", name: "spike", group: { repos: ["demo"], lead: null, created: "t", follower_requests: [] } });
+    log.append({ type: "group.saved", name: "other", group: { repos: ["demo"], lead: null, created: "t", follower_requests: [] } });
     log.append({ type: "slot.set", slot: "demo@spike", fields: { machine: "box", stage: "building" }, at: "t" });
     log.append({ type: "slot.set", slot: "demo@other", fields: { machine: "far" }, at: "t" });
     log.append({ type: "throttle.saved", throttle: { machines: { box: { level: "ok" }, far: { level: "ok" } } } });

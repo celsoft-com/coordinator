@@ -15,14 +15,14 @@ test("a request runs as the asking slot alone, typed: wrong types and bodies ref
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "ok", stderr: "" }; };
     const out = [
       await bus.handle("api@fix", "message", { to: "user", text: "Done with the API part." }, run),
-      await bus.handle("api@fix", "issue", {}, run),
+      await bus.handle("api@fix", "issue", {}, run, "fix"),
       await bus.handle("api@fix", "nope", {}, run),
       await bus.handle("api@fix", "message", { to: "user" }, run),
       await bus.handle("api@fix", "stage", { name: "building", extra: 1 }, run),
     ];
     console.log(JSON.stringify({ out, ran, types: bus.catalog().map((c) => c.type) }));`);
   assert.deepEqual(r.ran[0], { args: ["send", "user", "Done with the API part."], env: { COORD_AS_SLOT: "api@fix" } });
-  assert.deepEqual(r.ran[1].args, ["issue", "fix", "--json"], "its own track's issue by default");
+  assert.deepEqual(r.ran[1].args, ["issue", "fix", "--json"], "the issue it works on by default");
   assert.equal(r.ran.length, 2);
   assert.match(r.out[2].stderr, /There's no type nope/);
   assert.match(r.out[3].stderr, /message needs text/);
@@ -168,8 +168,8 @@ test("the hub knows a terminal's slot by the label its agent's start gave it, el
     { address: "t4t", cwd: "/Users/u/.herdr/worktrees/api/fix", labels: {}, status: null },
   ];
   assert.deepEqual(inSlots(terminals), [
-    { repo: "coordinator", track: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5, turn: 19 },
-    { repo: "dotfiles", track: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null, turn: 6 },
+    { repo: "coordinator", group: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5, turn: 19 },
+    { repo: "dotfiles", group: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null, turn: 6 },
   ], "a Claude at home with no label is no slot's; a terminal with no agent is none");
 });
 
@@ -208,7 +208,8 @@ function hubCommands() {
       out.add(top[2] ? `${top[1]} ${top[2]}` : top[1]);
       continue;
     }
-    if (/^async function issue\(/.test(line)) current = "issue";
+    const fn = /^async function (issue|group)\(/.exec(line);
+    if (fn) current = fn[1];
     for (const m of line.matchAll(/(?:sub|args\[0\]|f\.rest\[0\]) === "([\w-]+)"/g)) if (current) out.add(`${current} ${m[1]}`);
   }
   return out;
@@ -241,6 +242,9 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@fix-login": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
+  // Its slot in the group that took the issue on, working on it.
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "take-on", "fix-login", "fix-login"], { env: env(home) });
+  node(home, `const i = await import(mod + "/worker/issues.js"); i.workOn("coordinator@fix-login", "fix-login"); console.log("{}");`);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); a.newToken(); const s = await a.listen();
     const url = "https://localhost:" + process.env.COORD_API_PORT;
@@ -391,8 +395,8 @@ test("comment on the bus edits or removes a comment by when it was made, as the 
     const bus = await import(mod + "/hub/bus.js");
     const ran = [];
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "ok", stderr: "" }; };
-    await bus.handle("api@fix", "comment", { text: "new" }, run);
-    await bus.handle("api@fix", "comment", { at: "2026-11-15T00:00:00.000Z", text: "better" }, run);
+    await bus.handle("api@fix", "comment", { text: "new" }, run, "fix");
+    await bus.handle("api@fix", "comment", { at: "2026-11-15T00:00:00.000Z", text: "better" }, run, "fix");
     await bus.handle("api@fix", "comment", { slug: "other", at: "2026-11-15T00:00:00.000Z", remove: true }, run);
     console.log(JSON.stringify(ran));`);
   assert.deepEqual(r.map((x) => x.args), [
