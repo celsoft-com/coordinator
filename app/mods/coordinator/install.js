@@ -62,9 +62,20 @@ const currentOn = (machine, copying) => {
   return current.get(key);
 };
 
+// How often State's reads, finding the hub's API not answering where it is, start its server (coord's status there):
+// the hub rebooted or its server's terminal ended while this app stayed open.
+export const START_MS = 30_000;
+const startedAt = new Map();
+async function startNow(machine) {
+  const key = machineKey(machine);
+  if (Date.now() - (startedAt.get(key) ?? -Infinity) < START_MS) return false;
+  startedAt.set(key, Date.now());
+  return (await startServer(machine).catch(() => null))?.code === 0;
+}
+
 // A GET from the hub's API as the user ({ url, token }; connecting first, and once more when the token's refused):
-// its JSON, or an error when the hub can't answer. `copying()`: called if the hub's coord is first brought onto this
-// mod's version.
+// its JSON, or an error when the hub can't answer. Not answered where the hub is, its server is started (at most once
+// every START_MS) and asked again. `copying()`: called if the hub's coord is first brought onto this mod's version.
 export async function hubGet(path, { again = true, copying } = {}) {
   const machine = hubMachine();
   await currentOn(machine, copying);
@@ -74,9 +85,10 @@ export async function hubGet(path, { again = true, copying } = {}) {
   try {
     res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
   } catch (e) {
-    // Not answering at the address kept: tried once more where the hub says it is now, when that moved. Still out of
-    // reach (Herdr unable to ask it either), it's marked so: the hub away, not a fault in Coordinator.
+    // Not answering at the address kept: tried once more where the hub says it is now, when that moved, else after
+    // starting its server through Herdr. Still out of reach, it's marked so: the hub away, not a fault in Coordinator.
     if (again && (await readdress(machine).catch(() => false))) return hubGet(path, { again: false });
+    if (again && (await startNow(machine))) return hubGet(path, { again: false });
     throw Object.assign(new Error(String(e?.message ?? e)), { unreachable: true, cause: e });
   }
   if (res.status === 401 && again) {

@@ -356,6 +356,53 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
+test("the hub's server gone (the hub rebooted, its terminal ended) while this app stays open: State's reads start it through Herdr, at most once every 30 seconds, until it answers", async () => {
+  const { hubGet, START_MS } = await import(join(MOD, "install.js"));
+  const real = { fetch: globalThis.fetch, now: Date.now };
+  const runs = [];
+  fake.shared = { "coordinator.settings": { seen: { machine: "rebooted", development: "~/Development", online: true }, api: { rebooted: { url: "https://rebooted.tail.ts.net:7787", token: "tok" } } } };
+  fake.coordCurrent = ["rebooted"];
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.exec = async (cmd, args) => {
+    const a = (args ?? []).join(" ");
+    runs.push(a);
+    if (a.endsWith(" hub url")) return { code: 0, stdout: JSON.stringify({ url: "https://rebooted.tail.ts.net:7787" }), stderr: "" };
+    if (a.endsWith(" status")) return { code: 0, stdout: "", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  let serving = false;
+  globalThis.fetch = async (url) => {
+    if (!serving) throw new TypeError("fetch failed");
+    return { ok: true, status: 200, json: async () => ({ seq: 1, state: {} }) };
+  };
+  const started = () => runs.filter((r) => r.endsWith(" status")).length;
+  let now = real.now();
+  Date.now = () => now;
+  try {
+    await assert.rejects(hubGet("/state"), /fetch failed/);
+    assert.equal(started(), 1, "its server started through Herdr (coord's status there)");
+    await assert.rejects(hubGet("/state"), /fetch failed/);
+    assert.equal(started(), 1, "not again within 30 seconds");
+    now += START_MS;
+    // This start brings it up: asked again at once, and answered.
+    fake.exec = async (cmd, args) => {
+      const a = (args ?? []).join(" ");
+      runs.push(a);
+      if (a.endsWith(" status")) serving = true;
+      return a.endsWith(" hub url") ? { code: 0, stdout: JSON.stringify({ url: "https://rebooted.tail.ts.net:7787" }), stderr: "" } : { code: 0, stdout: "", stderr: "" };
+    };
+    assert.deepEqual(await hubGet("/state"), { seq: 1, state: {} }, "started once more after 30 seconds, then answered");
+    assert.equal(started(), 2);
+    await hubGet("/state");
+    assert.equal(started(), 2, "answering, it's never started");
+  } finally {
+    globalThis.fetch = real.fetch;
+    Date.now = real.now;
+    fake.exec = null;
+  }
+});
+
 test("the hub's address moved: the mod, not reached at the address it kept, asks the hub through Herdr, keeps the new one and is answered there; one that didn't move is started", async () => {
   const { coord, hubGet } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
