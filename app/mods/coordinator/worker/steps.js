@@ -19,6 +19,7 @@ import { ghEnv } from "./accounts.js";
 import * as secrets from "./secrets.js";
 import { WORKTREES } from "../shared/checks.js";
 import { STATE } from "./issues.js";
+import { readErrors } from "./errors.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
@@ -332,6 +333,8 @@ export const here = {
   // The repo's settings that apply there, for watching a PR (null when they can't be read).
   // Every launch file here given the hub's new address, so the Ports of agents running here reach it at their next
   // call: { rewritten } (how many).
+  // This machine's error log, the lines after `since`, for the hub's `errors`.
+  errors: ({ since = null } = {}) => readErrors({ since }),
   launchUrl({ url }) {
     const root = join(STATE, "launch");
     let rewritten = 0;

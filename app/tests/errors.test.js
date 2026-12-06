@@ -1,0 +1,139 @@
+// Coordinator's error logs: each machine's errors.log, written by coord there (and on the hub by its server and for
+// the user's mod), read by the hub's `errors` with every machine's, and on the bus for agents.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { fake } from "herdr";
+import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD } from "./helpers.js";
+
+const LOG = ".local/state/coordinator/errors.log";
+const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+test("an error's key is the same for every repeat of it, its numbers and paths aside; only our own code's errors are bugs", async () => {
+  const { errorKey, errorLine, isBug } = await import(join(MOD, "shared/errors.js"));
+  const a = errorKey({ place: "hub", source: "coord issue", message: "Cannot read properties of undefined (reading 'x') at /a/b/c.js:12" });
+  const b = errorKey({ place: "hub", source: "coord issue", message: "Cannot read properties of undefined (reading 'x') at /d/e.js:99" });
+  assert.equal(a, b);
+  assert.notEqual(a, errorKey({ place: "mod", source: "coord issue", message: "Cannot read properties of undefined (reading 'x') at /a/b/c.js:12" }));
+  const line = errorLine({ place: "mod", source: "panel: draw", error: new TypeError("boom") });
+  assert.deepEqual(Object.keys(line), ["at", "place", "machine", "version", "source", "message", "stack", "key"]);
+  assert.match(line.stack, /^TypeError: boom/);
+  assert.ok(isBug(new TypeError("x")) && isBug(new ReferenceError("x")));
+  assert.ok(!isBug(new Error("No issue x.")), "a refusal isn't a bug");
+  assert.ok(!isBug(new TypeError("fetch failed")), "nor is the network");
+});
+
+test("a bug in a hub command is logged with the command it broke; a refusal isn't; the log rolls over at its limit, keeping one old file", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const { Refusal } = await import(mod + "/worker/refusal.js");
+    const bug = await runHere(["ls"], { methods: { ls: () => null.x } });
+    const refused = await runHere(["ls"], { methods: { ls: () => { throw new Refusal("No agents here.", 3); } } });
+    console.log(JSON.stringify({ bug, refused }));`);
+  assert.equal(r.bug.code, 1);
+  assert.equal(r.refused.code, 3);
+  const [line, ...more] = lines(join(home, LOG));
+  assert.deepEqual(more, [], "the refusal isn't logged");
+  assert.equal(line.place, "hub");
+  assert.equal(line.source, "coord ls");
+  assert.match(line.message, /Cannot read properties of null/);
+  assert.match(line.stack, /TypeError/);
+  assert.match(line.version, /^\d+-/);
+  // Past its limit, the log is errors.log.1 and a new one starts; both are read.
+  writeFileSync(join(home, LOG), `${JSON.stringify({ ...line, at: "2000-01-01T00:00:00.000Z" })}\n`.padEnd(1024 * 1024 + 10, " "));
+  node(home, `const { logError } = await import(mod + "/worker/errors.js"); logError(new RangeError("too far"), "test"); console.log("{}");`);
+  assert.ok(statSync(join(home, `${LOG}.1`)).size > 1024 * 1024);
+  assert.deepEqual(lines(join(home, LOG)).map((l) => l.message), ["too far"]);
+  const read = node(home, `const { readErrors } = await import(mod + "/worker/errors.js"); console.log(JSON.stringify(readErrors({ since: "2001-01-01" })));`);
+  assert.deepEqual(read.map((l) => l.message), ["too far"], "since: only those after");
+});
+
+test("errors on the hub: the mod's reported errors and the hub's own, with each machine's that runs agents, oldest first, each naming its machine", (t) => {
+  const home = hubHome(t);
+  setHub(home, { self: "hub", machines: ["hub", "box", "far"] });
+  putMachine(home, "box");
+  putMachine(home, "far");
+  writeFileSync(join(home, ".unreachable-far"), "");
+  // box's own log, as coord there writes it.
+  const boxLog = join(home, "m/box", LOG);
+  mkdirSync(join(boxLog, ".."), { recursive: true });
+  writeFileSync(boxLog, `${JSON.stringify({ at: "2026-01-01T00:00:02.000Z", place: "coord", machine: null, version: "1-a", source: "coord step work", message: "box broke", stack: null, key: "k2" })}\n`);
+  writeFileSync(join(home, LOG), `${JSON.stringify({ at: "2026-01-01T00:00:01.000Z", place: "hub", machine: null, version: "1-a", source: "agents", message: "hub broke", stack: null, key: "k1" })}\n`);
+  const added = coord(home, ["errors", "add", "--json"], home, JSON.stringify({ source: "panel: draw", message: "Cannot read properties of undefined (reading 'repos')", stack: "TypeError: x\n    at render (panel-view.js:1)", version: "67-abc", place: "hub", key: "forged" }));
+  assert.equal(added.code, 0, added.err);
+  const kept = JSON.parse(added.out);
+  assert.equal(kept.place, "mod", "a reported error is always the mod's");
+  assert.notEqual(kept.key, "forged", "its key the hub's own");
+  const r = json(home, ["errors"]);
+  assert.deepEqual(r.errors.map((l) => [l.place, l.machine, l.message]), [["hub", "hub", "hub broke"], ["coord", "box", "box broke"], ["mod", null, "Cannot read properties of undefined (reading 'repos')"]]);
+  assert.deepEqual(r.unread.map((u) => u.machine), ["far"], "a machine out of reach is said, not hidden");
+  assert.deepEqual(json(home, ["errors", "--machine", "box"]).errors.map((l) => l.message), ["box broke"]);
+  assert.deepEqual(json(home, ["errors", "--since", "2026-01-01T00:00:01.500Z", "--limit", "1"]).errors.map((l) => l.place), ["mod"]);
+  const text = coord(home, ["errors"]).out;
+  assert.match(text, /mod on the user's computer \(67-abc\), panel: draw \[\w+\]: Cannot read properties/);
+  assert.match(text, /Couldn't read far's log/);
+});
+
+test("agents read the error logs on the bus, and their brief has them check before landing; only the mod reports to them", (t) => {
+  const home = hubHome(t);
+  setHub(home, { self: "hub", machines: ["hub"] });
+  writeFileSync(join(home, LOG), `${JSON.stringify({ at: "2026-01-01T00:00:01.000Z", place: "hub", machine: null, version: "1-a", source: "agents", message: "hub broke", stack: null, key: "k1" })}\n`);
+  const r = node(home, `const bus = await import(mod + "/hub/bus.js");
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const { brief } = await import(mod + "/shared/shared.js");
+    const run = (args, env, input) => runHere(args, { input, as: env?.COORD_AS_SLOT ?? null, methods: {} });
+    console.log(JSON.stringify({
+      agent: await bus.handle("demo@t1", "errors", { since: "2025-01-01" }, run),
+      user: await bus.handleUser("errors", {}, (args, env, input) => runHere(args, { input, methods: {} })),
+      forged: await runHere(["errors", "add"], { input: JSON.stringify({ source: "x", message: "y" }), as: "demo@t1", methods: {} }),
+      tool: bus.AGENT_TOOL().description,
+      brief: brief("demo", "t1"),
+    }));`);
+  assert.equal(JSON.parse(r.agent.stdout).errors[0].message, "hub broke");
+  assert.equal(JSON.parse(r.user.stdout).errors[0].message, "hub broke");
+  assert.match(r.forged.stderr, /Only the user's mod reports its errors here/);
+  assert.match(r.tool, /- errors\(since\?, machine\?, limit\?\): Coordinator's error logs/);
+  assert.match(r.brief, /- Errors: after building and before you land or ask to, read `errors` since you started building/);
+});
+
+test("the mod reports what throws in a view's draw or a click, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.exec = null;
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  fake.props = {};
+  t.after(() => { fake.bin = null; });
+  const { default: Coordinator } = await import(join(MOD, "main.js"));
+  const { guarded } = await import(join(MOD, "errors.js"));
+  const { post } = await import(join(MOD, "notices.js"));
+  const view = new Coordinator();
+  view.init({}, { timer: { every() {} }, spawn() {} });
+  view.shown = { render: () => null.repos };
+  for (let i = 0; i < 3; i++) assert.throws(() => view.render({}), TypeError, "Herdr still sees it throw");
+  const click = guarded("click gd-create", async () => { throw new ReferenceError("making is not defined"); });
+  await assert.rejects(click(), ReferenceError);
+  post({ title: "Couldn't make the group", body: "There's no repo api.", level: "error" });
+  post({ title: "Started", level: "info" });
+  // Reports go to the hub without being waited on.
+  let got = [];
+  for (let i = 0; i < 100 && got.length < 3; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    got = lines(join(home, LOG));
+  }
+  await new Promise((r) => setTimeout(r, 200));
+  got = lines(join(home, LOG));
+  assert.deepEqual(got.map((l) => [l.place, l.source]).sort(), [["mod", "click gd-create"], ["mod", "notice"], ["mod", "panel: draw"]], "the draw that failed three times reported once; the info notice not at all");
+  assert.match(got.find((l) => l.source === "panel: draw").message, /Cannot read properties of null \(reading 'repos'\)/);
+  assert.match(got.find((l) => l.source === "panel: draw").version, /^\d+-/);
+  assert.equal(got.find((l) => l.source === "notice").message, "Couldn't make the group: There's no repo api.");
+});

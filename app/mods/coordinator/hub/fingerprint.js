@@ -15,6 +15,7 @@ import { givenFor } from "../worker/start.js";
 import { byName } from "../worker/repo-list.js";
 import { hubLog } from "../worker/hub-log.js";
 import { coordOn, isSelf } from "../worker/machines.js";
+import { report } from "../worker/errors.js";
 
 const hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
@@ -136,7 +137,7 @@ export async function check({ send, unpack = (machine) => coordOn(machine, ["ski
       try {
         unpack(agent.machine);
       } catch (e) {
-        console.error(`unpacking skills on ${agent.machine}: ${e.message}`);
+        report(`unpacking skills on ${agent.machine}`, e);
       }
     }
     await send({ from: { name: "coordinator" }, to: slot, message: text });

@@ -31,6 +31,7 @@ import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
 import { note, stageBadge, agentStatus, programIcon, groupHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
+import { guarded } from "./errors.js";
 
 // Landing's own stages, shown as a badge.
 const LANDING_STAGES = ["landing", "waiting", "rebase", "pr", "landed"];
@@ -161,10 +162,10 @@ export class PanelView {
     const hovered = this.hovered === s.id;
     const second = l[LABEL.message];
     return surface(h_flex().id(`s-${s.id}`).pl(8).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: s.active, hover: true })
-      .on_click(() => {
+      .on_click(guarded("click a panel row", () => {
         if (a) run("pane.focus", { pane: a.pane });
         else run("space.select", { id: s.id });
-      })
+      }))
       .on_hover((on, cx) => {
         if (on) this.hovered = s.id;
         else if (this.hovered === s.id) this.hovered = null;
@@ -195,7 +196,7 @@ export class PanelView {
     const hovered = this.hovered === "console";
     const start = () => act("Couldn't start the console", () => openConsole());
     return surface(h_flex().id("console").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(space?.active), hover: true })
-      .on_click(() => (agent ? run("pane.focus", { pane: agent.pane }) : start()))
+      .on_click(guarded("click a slot row", () => (agent ? run("pane.focus", { pane: agent.pane }) : start())))
       .on_hover((on, cx) => {
         if (on) this.hovered = "console";
         else if (this.hovered === "console") this.hovered = null;
@@ -253,13 +254,13 @@ export class PanelView {
     const resumable = !agent && (x.status === "stopped" || x.status === "failed");
     const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
     return surface(h_flex().id(id).pl(flat ? 8 : 31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
-      .on_click(() => {
+      .on_click(guarded("click a panel row", () => {
         // Flat, with no agent running: its group, as its heading would open.
         if (flat && !agent) return openGroup(x.group);
         if (local?.agent) run("pane.focus", { pane: local.agent.pane });
         else if (local?.space) run("space.select", { id: local.space.id });
         if (local) showSlot();
-      })
+      }))
       .on_hover((on, cx) => {
         if (on) this.hovered = id;
         else if (this.hovered === id) this.hovered = null;

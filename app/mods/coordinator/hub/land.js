@@ -15,6 +15,7 @@ import { own } from "../worker/repo-settings.js";
 import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
+import { report } from "../worker/errors.js";
 
 const STAGE = LABEL.stage;
 
@@ -334,7 +335,7 @@ export class Landings {
     try {
       this.keepQueues();
     } catch (e) {
-      console.error(`keeping the Landing Queues: ${e.message}`);
+      report("keeping the Landing Queues", e);
     }
     const { stuck, landings } = this.store.get();
     for (const [key, s] of Object.entries(stuck)) {
@@ -346,7 +347,7 @@ export class Landings {
       try {
         this.settle(name, l);
       } catch (e) {
-        console.error(`watching ${name}'s landing: ${e.message}`);
+        report(`watching ${name}'s landing`, e);
       }
     }
   }

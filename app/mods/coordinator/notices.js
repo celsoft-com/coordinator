@@ -3,6 +3,7 @@
 // clears it.
 
 import { shared, setShared, run } from "herdr";
+import { reportError } from "./errors.js";
 
 export const NOTICES = "coordinator.notices";
 const MAX = 100;
@@ -15,6 +16,7 @@ export function post({ title, body, level = "info", action }) {
   const list = notices();
   const at = Math.max(Date.now(), (list[0]?.at ?? 0) + 1);
   setShared(NOTICES, [{ at, title, ...(body ? { body } : {}), level, ...(action ? { action } : {}) }, ...list].slice(0, MAX));
+  if (level === "error") reportError("notice", { message: body ? `${title}: ${body}` : title, stack: null });
 }
 
 export function markRead(at) {

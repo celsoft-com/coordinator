@@ -33,6 +33,7 @@ import { turnTracker } from "./turns.js";
 import { createInterface } from "node:readline";
 
 import { STATE, SOCKET } from "../worker/issues.js";
+import { report } from "../worker/errors.js";
 export { STATE, SOCKET };
 const WATCH_MS = 60_000;
 const REPOS_MS = 2 * 60_000;
@@ -185,7 +186,7 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
           after();
         }
       } catch (e) {
-        console.error(`agents: ${e.message}`);
+        report("agents", e);
       } finally {
         reading = false;
         if (again) {
@@ -268,7 +269,7 @@ export const addressed = (from, agents) => (from?.slot && !from.address ? { ...f
 export const deliver = (address, text, failed, { only, sent } = {}) =>
   execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
     if (!e) return sent?.();
-    if (!only) console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
+    if (!only) report(`delivering to ${address}`, String(err || e.message));
     failed();
   });
 
@@ -331,7 +332,7 @@ export function serve(path) {
       bringBack(throttle.status().ready);
       recordStats(hubLog, agentMachines(), readings, unread);
     } catch (e) {
-      console.error(`throttle: ${e.message}`);
+      report("throttle", e);
     } finally {
       reading = false;
     }
@@ -350,20 +351,20 @@ export function serve(path) {
   // in a process of its own) and renews its certificate each day.
   let api_ = null;
   const listenApi = () => {
-    api_ ??= api.listen((m) => console.error(m), fresh, () => methods).then(
+    api_ ??= api.listen((m) => report("hub API", m), fresh, () => methods).then(
       (servers) => {
-        if (servers) api.runCoord(["hub", "address"]).then((r) => r.code !== 0 && console.error(`hub address: ${r.stderr.trim()}`));
+        if (servers) api.runCoord(["hub", "address"]).then((r) => r.code !== 0 && report("hub address", r.stderr));
         return servers;
       },
       (e) => {
-        console.error(`hub API: ${e.message}`);
+        report("hub API", e);
         api_ = null;
         throw e;
       });
     return api_;
   };
   listenApi().catch(() => {});
-  setInterval(() => api.renew().catch((e) => console.error(`hub API certificate: ${e.message}`)), 24 * 3600_000).unref();
+  setInterval(() => api.renew().catch((e) => report("hub API certificate", e)), 24 * 3600_000).unref();
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),

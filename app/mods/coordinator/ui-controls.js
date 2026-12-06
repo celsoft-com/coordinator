@@ -5,6 +5,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
 import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT } from "./ui-scale.js";
+import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
 
@@ -36,10 +37,10 @@ export function button(t, id, label, onClick, { size = "panel", kind = "secondar
     .when(disabled, (el) => el.opacity(0.4))
     .when(!disabled, (el) => el.cursor_pointer()
       .hover((s) => (kind === "primary" ? s.opacity(FADE) : s.bg(t.hover)))
-      .on_click((_e, cx) => {
+      .on_click(guarded(`click ${id}`, (_e, cx) => {
         if (stop) cx.stop_propagation();
         onClick(cx);
-      }))
+      })))
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .when(Boolean(path), (el) => el.child(svg(path).size(m.icon).flex_none()))
     .when(label !== "", (el) => el.child(label));
@@ -51,26 +52,26 @@ export const link = (t, id, label, onClick, { size = "meta", tone = "muted", tru
     .when(truncate, (el) => el.min_w(0).truncate())
     .when(!truncate, (el) => el.flex_none())
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
-    .on_click((e, cx) => {
+    .on_click(guarded(`click ${id}`, (e, cx) => {
       cx?.stop_propagation?.();
       onClick(e, cx);
-    })
+    }))
     .child(label);
 
 // A small icon alone, as Herdr's + on a machine's heading.
 export const iconButton = (t, id, path, tooltip, onClick) =>
   div().id(id).flex_none().p(4).rounded(RADIUS.badge).cursor_pointer().text_color(t.muted).tooltip(tooltip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, cx) => {
+    .on_click(guarded(`click ${id}`, (_e, cx) => {
       cx.stop_propagation();
       onClick(cx);
-    })
+    }))
     .child(svg(path).size(ICON.tiny));
 
 // Esc, which closes a dialog.
 export const escKey = (t, onClose) =>
   div().id("dlg-esc").px(6).py(2).rounded(RADIUS.key).text_size(TYPE.tiny).text_color(t.dim).cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => onClose()).child("Esc");
+    .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(guarded("click Esc", () => onClose())).child("Esc");
 
 // Copy beside a command; Copied once it has.
 export const copyButton = (t, id, value, copied, onCopied) =>
@@ -100,7 +101,7 @@ export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.ra
 // An on/off switch.
 export const toggle = (t, id, on, onClick, enabled = true) =>
   div().id(id).w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
-    .when(enabled, (el) => el.cursor_pointer().on_click(onClick))
+    .when(enabled, (el) => el.cursor_pointer().on_click(guarded(`click ${id}`, onClick)))
     .when(!enabled, (el) => el.opacity(0.5))
     .when(on, (el) => el.justify_end())
     .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
@@ -118,7 +119,7 @@ export function segmented(t, id, choices, current, onPick) {
       div().id(`${id}-${value}`).px(12).py(4).rounded(RADIUS.row - 1).text_size(TYPE.body).cursor_pointer()
         .when(current === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
         .when(current !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-        .on_click((_e, cx) => onPick(value, cx))
+        .on_click(guarded(`click ${id}-${value}`, (_e, cx) => onPick(value, cx)))
         .child(label))));
 }
 
@@ -127,7 +128,7 @@ export const chip = (t, id, label, on, onClick) =>
   div().id(id).flex_none().px(9).h(24).flex().items_center().rounded(RADIUS.chip).text_size(TYPE.small).cursor_pointer()
     .when(on, (el) => el.bg(t.accent + "26").border_1().border_color(t.accent).text_color(t.foreground))
     .when(!on, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-    .on_click((_e, cx) => onClick(cx))
+    .on_click(guarded(`click ${id}`, (_e, cx) => onClick(cx)))
     .child(label);
 
 // Tabs across the top of a section: [[id, label, count?]], the chosen one underlined in the accent.
@@ -136,7 +137,7 @@ export const tabs = (t, id, items, current, onPick) =>
     .children(items.map(([value, label, count]) => {
       const on = value === current;
       return h_flex().id(`${id}-${value}`).gap(6).pb(8).items_center().cursor_pointer().border_b(2).border_color(on ? t.accent : "#00000000")
-        .on_click((_e, cx) => onPick(value, cx))
+        .on_click(guarded(`click ${id}-${value}`, (_e, cx) => onPick(value, cx)))
         .child(div().text_size(TYPE.body).text_color(on ? t.foreground : t.muted).child(label))
         .when(count !== undefined, (el) => el.child(div().text_size(TYPE.meta).text_color(t.dim).child(String(count))));
     }));
@@ -207,7 +208,7 @@ export function surface(el, t, kind, { selected = false, onClick, hover = Boolea
       return el.rounded(RADIUS.row)
         .when(selected, (e) => e.bg(t.selected))
         .when(hover, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
-        .when(Boolean(onClick), (e) => e.on_click((ev, cx) => onClick(cx, ev)));
+        .when(Boolean(onClick), (e) => e.on_click(guarded(`click a ${kind} row`, (ev, cx) => onClick(cx, ev))));
     default:
       throw new Error(`No surface ${kind}.`);
   }

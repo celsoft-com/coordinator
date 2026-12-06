@@ -21,6 +21,7 @@ import { RepoDialog, AddRepoDialog } from "./repo-dialog.js";
 import { StartDialog } from "./start-dialog.js";
 import { GroupDialog } from "./group-dialog.js";
 import { NoticesDialog } from "./notices-dialog.js";
+import { reportError } from "./errors.js";
 
 const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog };
@@ -30,7 +31,13 @@ export default class Coordinator extends View {
   init(_props, cx) {
     const p = props() ?? {};
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
-    this.shown = new Shown(this, cx);
+    this.what = p.dialog ? `${p.dialog} dialog` : p.view ? `${p.view} view` : "panel";
+    try {
+      this.shown = new Shown(this, cx);
+    } catch (e) {
+      reportError(`${this.what}: open`, e);
+      throw e;
+    }
     // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
     // sidebar panel is lost.
     if (Shown === PanelButtons) {
@@ -43,6 +50,11 @@ export default class Coordinator extends View {
   }
 
   render(cx) {
-    return this.shown.render(theme(), cx);
+    try {
+      return this.shown.render(theme(), cx);
+    } catch (e) {
+      reportError(`${this.what}: draw`, e);
+      throw e;
+    }
   }
 }

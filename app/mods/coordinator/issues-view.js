@@ -22,6 +22,7 @@ import { words, icon, iconButton, button, link, field, inputField, segmented, ba
 import { PRIORITIES } from "./shared/shared.js";
 import { panelFrame, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { post } from "./notices.js";
+import { guarded } from "./errors.js";
 
 
 
@@ -105,7 +106,7 @@ export class IssuesView {
         else if (this.hoveredRow === id) this.hoveredRow = null;
         cx.notify();
       })
-      .on_click((_e, cx) => { this.open = i.slug; this.error = null; cx.notify(); })
+      .on_click(guarded(`click issue ${i.slug}`, (_e, cx) => { this.open = i.slug; this.error = null; cx.notify(); }))
       .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
       // Its whole title, wrapped; under it, one line that never wraps, so what shows on hover never moves the title.
       .child(v_flex().flex_1().min_w(0).gap(3)

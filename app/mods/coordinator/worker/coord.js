@@ -23,6 +23,8 @@ import { hubLog } from "./hub-log.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { Refusal } from "./refusal.js";
+import { logError, logBug, readErrors, logLine } from "./errors.js";
+import { errorLine } from "../shared/errors.js";
 
 const USAGE = `coord: a machine's system work, for the hub and the Herdr app. Everything else is the hub's: the user's
 Coordinator in Herdr, and an agent's bus tool, send(type, body), whose types are listed at its start.
@@ -66,6 +68,15 @@ const cwd = () => (io() === PROCESS ? process.cwd() : "/");
 function fail(message, code = 1) {
   io().err(`${message}\n`);
   throw new Exit(code);
+}
+
+// The command a run is: what its errors are logged from.
+const source = () => `coord ${(io().argv ?? []).slice(0, 2).join(" ")}`.trim();
+// A caught error answered as this run's failure, logged first when it's a bug in our own code (worker/errors.js).
+function failed(e) {
+  if (e instanceof Exit) throw e;
+  logBug(e, source());
+  fail(e.message, typeof e.code === "number" ? e.code : 1);
 }
 
 function request(method, params) {
@@ -156,7 +167,7 @@ async function call(method, params) {
     try {
       return await here[method](params);
     } catch (e) {
-      return fail(e.message, typeof e.code === "number" ? e.code : 1);
+      return failed(e);
     }
   }
   await ready().catch((e) => fail(e.message));
@@ -295,7 +306,7 @@ async function issue(args) {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 }
 
@@ -368,12 +379,53 @@ async function group(args) {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 }
 
 // What agents are given fingerprinted again, and each running agent told what changed for it (hub/fingerprint.js).
 const fingerprintCheck = async () => (await import("../hub/fingerprint.js")).check({ send: (m) => attempt("send", m) });
+
+// Coordinator's error logs (worker/errors.js), the hub's: `errors add` keeps an error the user's mod met (its JSON on
+// stdin) in the hub's log; `errors` reads the hub's log with each machine's that runs agents, oldest first, each line
+// naming its machine, the last --limit (default 50), after --since, from --machine alone when given.
+async function errors(args) {
+  const f = flags(args);
+  if (!existsSync(issues.HUB)) fail("Coordinator's error logs are read on the hub.", 3);
+  if (f.rest[0] === "add") {
+    if (io().as()) fail("Only the user's mod reports its errors here.", 2);
+    let r;
+    try {
+      r = JSON.parse(io().input());
+    } catch {
+      fail("Send the error as JSON.", 2);
+    }
+    if (typeof r?.source !== "string" || typeof r?.message !== "string") fail("An error needs its source and message.", 2);
+    const text = (v) => (typeof v === "string" ? v : null);
+    const line = errorLine({ place: "mod", machine: text(r.machine), version: text(r.version), source: r.source, error: { message: r.message, stack: text(r.stack) } });
+    logLine(line);
+    return print(f.json ? JSON.stringify(line) : `Logged ${line.key}.`);
+  }
+  const since = f.since ?? null;
+  const self = hubLog().state().hub?.self ?? null;
+  const found = readErrors({ since }).map((l) => ({ ...l, machine: l.machine ?? (l.place === "mod" ? null : self) }));
+  const unread = [];
+  const { agentMachines, isSelf } = await import("./machines.js");
+  const { on } = await import("./steps.js");
+  for (const m of agentMachines().filter((m) => !isSelf(m) && (!f.machine || f.machine === m))) {
+    try {
+      found.push(...on(m).errors({ since }).map((l) => ({ ...l, machine: m })));
+    } catch (e) {
+      unread.push({ machine: m, why: String(e.message).trim().split("\n").pop() });
+    }
+  }
+  const limit = Number(f.limit) || 50;
+  const shown = found.filter((l) => !f.machine || l.machine === f.machine).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-limit);
+  if (f.json) return print(JSON.stringify({ errors: shown, unread }, null, 2));
+  if (!shown.length) print(`No errors${since ? ` since ${since}` : ""}.`);
+  for (const l of shown) print(`${l.at} ${l.place} on ${l.machine ?? "the user's computer"} (${l.version ?? "?"}), ${l.source} [${l.key}]: ${l.message}${l.stack ? `\n  ${l.stack.split("\n").slice(1, 4).map((x) => x.trim()).join("\n  ")}` : ""}`);
+  for (const u of unread) print(`Couldn't read ${u.machine}'s log: ${u.why}`);
+}
 
 // What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
 // (for the user's mod through its API, for an agent through the bus) or a process the server starts (hub-run.js).
@@ -448,7 +500,7 @@ else if (command === "send") {
       r = landings.update(f.rest[1]);
     } catch (e) {
       if (e instanceof Exit) throw e;
-      fail(e.message, typeof e.code === "number" ? e.code : 1);
+      failed(e);
     }
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
@@ -476,7 +528,7 @@ else if (command === "send") {
       a = landings.ask({ ...p, slot });
     } catch (e) {
       if (e instanceof Exit) throw e;
-      fail(e.message, typeof e.code === "number" ? e.code : 1);
+      failed(e);
     }
     await Promise.all(told);
     if (f.json) print(JSON.stringify(a, null, 2));
@@ -540,7 +592,7 @@ else if (command === "send") {
     print(JSON.stringify(step(JSON.parse(io().input())) ?? null));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "doc") {
   const docs = await import("../hub/docs.js");
@@ -581,7 +633,7 @@ else if (command === "send") {
     else fail(USAGE, 2);
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "plan") {
   const docs = await import("../hub/docs.js");
@@ -606,7 +658,7 @@ else if (command === "send") {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "repo") {
   const setting = args[0] === "set";
@@ -625,7 +677,7 @@ else if (command === "send") {
     else for (const k of Object.keys(repoSettings.SETTINGS)) print(`${k}\t${e[k] ?? "(none)"}\t${e.from[k]}`);
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "paused") {
   await call("paused", { from: me() });
@@ -672,7 +724,7 @@ else if (command === "send") {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "changes") {
   const f = flags(args);
@@ -751,7 +803,7 @@ else if (command === "send") {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "token") {
   // A new token for the user's mod to reach this hub's API with, printed once; the one before stops working.
@@ -762,7 +814,7 @@ else if (command === "send") {
     print(JSON.stringify(r));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "url") {
   // The address of the hub's API, for the mod, through Herdr, when it can't reach the address it kept.
@@ -773,7 +825,7 @@ else if (command === "send") {
     print(JSON.stringify(r));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "address") {
   // Run by the hub's server once its API listens: its address recorded, and when it moved, everything holding the
@@ -782,7 +834,7 @@ else if (command === "send") {
     print(JSON.stringify(await (await import("../hub/moved.js")).checkAddress()));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "settings") {
   // The hub's own settings, from its State; --set <json> changes some (a null takes one out), keeping the rest.
@@ -792,7 +844,7 @@ else if (command === "send") {
     print(JSON.stringify(f.set ? setHubSettings(JSON.parse(f.set)) : hubSettings()));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "pair") {
   // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes, and the hub's
@@ -804,7 +856,7 @@ else if (command === "send") {
     print(JSON.stringify({ ...pages.newCode(), url: `${r.url}/docs/` }));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "repos") {
   const repos = await import("./repo-list.js");
@@ -834,7 +886,7 @@ else if (command === "send") {
     print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "hub" && args[0] === "key") {
   const { hubKey } = await import("./machines.js");
@@ -857,7 +909,7 @@ else if (command === "send") {
     print(JSON.stringify(r));
   } catch (e) {
     await tell(`herdr-core on ${name} is running in a macOS login that has ended, so its agents can't look up your user, and the hub couldn't restart it: ${e.message}`);
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "machine") {
   // The machines under this hub (machines.js).
@@ -893,7 +945,7 @@ else if (command === "send") {
     print(JSON.stringify(r, null, f.json ? 2 : 0));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "worktrees") {
   // On the hub: the worktrees of its repos on each machine agents run on (or the one named), read into State.
@@ -917,7 +969,7 @@ else if (command === "send") {
     print(JSON.stringify(r));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "git-credential") {
   // git's credential helper for GitHub (set by coord github receive): the org's account's token, on output only.
@@ -969,7 +1021,7 @@ else if (command === "send") {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "adopt") {
   // On the hub: a Claude started in a slot's space outside Coordinator (terminal <address> on machine --on), taken
@@ -983,7 +1035,7 @@ else if (command === "send") {
     print(JSON.stringify(await work.adopt(address, f.slot, f.on, { kept: await kept() })));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "session") {
   // On a machine: the Claude session running in terminal <address> here, by Claude's own record of each process
@@ -1032,7 +1084,7 @@ else if (command === "send") {
     print(JSON.stringify(f.combined ? profiles.combine(list) : list, null, 2));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "skills") {
   const skills = await import("./skills.js");
@@ -1056,7 +1108,7 @@ else if (command === "send") {
     else fail(USAGE, 2);
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "catalog") {
   // Every bus type as it is now (an agent's, or with --user the console's), or one's.
@@ -1082,7 +1134,7 @@ else if (command === "send") {
     print(JSON.stringify(start.receive(STATE, slot, io().input())));
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed (its space's
@@ -1116,7 +1168,7 @@ else if (command === "send") {
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
-    fail(e.message, typeof e.code === "number" ? e.code : 1);
+    failed(e);
   }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
@@ -1147,7 +1199,8 @@ else if (command === "send") {
   print(JSON.stringify(stats(JSON.parse(execFileSync(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })).terminals)));
 } else if (command === "status") {
   print(JSON.stringify(await call("status"), null, 2));
-} else fail(USAGE, command ? 2 : 0);
+} else if (command === "errors") await errors(args);
+else fail(USAGE, command ? 2 : 0);
 }
 
 // A command the hub's server answers itself: { code, stdout, stderr }. `as`: the slot an agent's request runs as;
@@ -1155,23 +1208,32 @@ else if (command === "send") {
 export async function runHere(argv, { input, as = null, methods }) {
   let stdout = "";
   let stderr = "";
-  const run = { out: (t) => (stdout += t), err: (t) => (stderr += t), input: () => input ?? "", as: () => as, methods };
+  const run = { out: (t) => (stdout += t), err: (t) => (stderr += t), input: () => input ?? "", as: () => as, methods, argv };
   try {
     await context.run(run, () => main(argv, { hub: true }));
     return { code: 0, stdout, stderr };
   } catch (e) {
     if (e instanceof Exit) return { code: e.exitCode, stdout, stderr };
+    logError(e, `coord ${argv.slice(0, 2).join(" ")}`);
     return { code: 1, stdout, stderr: `${stderr}${e?.message ?? e}\n` };
   }
 }
 
 // Runs as a process: coord itself (system work only), or the hub's own (hub-run.js, any command).
 export async function runProcess(argv, options) {
+  PROCESS.argv = argv;
+  const crash = (e) => {
+    logError(e, source());
+    process.stderr.write(`${e?.stack ?? e}\n`);
+    process.exit(1);
+  };
+  process.on("uncaughtException", crash);
+  process.on("unhandledRejection", crash);
   try {
     await main(argv, options);
   } catch (e) {
     if (e instanceof Exit) process.exit(e.exitCode);
-    throw e;
+    crash(e);
   }
 }
 
