@@ -9,16 +9,17 @@ import { join } from "node:path";
 const LIMIT_MS = 30 * 60_000;
 
 // { ok, output (its last 40 lines) } of a script at `path` (in `root`, the repo), run in `cwd`.
-export function runScript({ path, root, cwd, slot, phase }) {
+// `issue`: the issue the slot lands for (its record's, from the hub), or none.
+export function runScript({ path, root, cwd, slot, phase, issue = null }) {
   const full = join(root, path);
   if (!existsSync(full)) return { ok: false, output: `There's no ${path} in the repo.` };
-  const [repo, track] = slot.split("@");
+  const [repo] = slot.split("@");
   const node = /\.(mjs|js)$/.test(path);
   const r = spawnSync(node ? process.execPath : full, node ? [full] : [], {
     cwd,
     encoding: "utf8",
     timeout: LIMIT_MS,
-    env: { ...process.env, COORD_SLOT: slot, COORD_ISSUE: track, COORD_REPO: repo, COORD_PHASE: phase },
+    env: { ...process.env, COORD_SLOT: slot, COORD_ISSUE: issue ?? "", COORD_REPO: repo, COORD_PHASE: phase },
   });
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim().split("\n").slice(-40).join("\n");
   if (r.error) return { ok: false, output: `${r.error.code === "ETIMEDOUT" ? "It ran past 30 minutes" : r.error.message}\n${output}`.trim() };

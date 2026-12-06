@@ -38,7 +38,7 @@ function folderHash(dir) {
 const typeHashes = (types) => Object.fromEntries(catalog(types).map((t) => [t.type, hash(JSON.stringify(t))]));
 
 // The brief as every agent's reads, its slot left as placeholders.
-const BRIEF = () => brief("{repo}", "{track}");
+const BRIEF = () => brief("{repo}", "{group}");
 
 // What agents are given now: { fingerprint: { types, user, skills, brief }, skills: { group:name: { path, shipped } } }.
 export function take() {
@@ -93,7 +93,7 @@ export function agentNotice(d, { slot, skills, where }) {
   if (changed.length) lines.push(`Skills changed: ${changed.join(", ")}. Reread each with your Skill tool before you next follow it.`);
   if (added.length) lines.push(`Skills new to you, which your Skill tool lists only after a restart: ${added.map((k) => `${k} (read ${home(where[k].path)})`).join(", ")}.`);
   if (removed.length) lines.push(`Skills gone: ${removed.join(", ")}; don't follow them.`);
-  if (d.brief) lines.push(`Your brief changed; it now reads:\n${brief(s.repo, s.track)}`);
+  if (d.brief) lines.push(`Your brief changed; it now reads:\n${brief(s.repo, s.group)}`);
   return lines.length ? ["What Coordinator gives you changed; carry on with it, no restart needed.", ...lines].join("\n") : null;
 }
 

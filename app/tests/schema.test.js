@@ -8,7 +8,7 @@ import { MOD, scratch } from "./helpers.js";
 
 const { apply, empty } = await import(join(MOD, "shared/state.js"));
 const { openLog } = await import(join(MOD, "worker/log.js"));
-const { dangling, undeclared, REFERENCES } = await import(join(MOD, "shared/schema.js"));
+const { dangling, undeclared, REFERENCES, SCHEMA } = await import(join(MOD, "shared/schema.js"));
 
 // State with something of every kind, each naming the others.
 const full = () => ({
@@ -20,16 +20,20 @@ const full = () => ({
   profiles: { mine: { on_for: ["*"] } },
   skills: [{ kind: "npx", source: "me/skills" }],
   skillsStatus: { "me/skills": { box: { state: "ok" }, far: { state: "ok" } } },
+  groups: {
+    fix: { repos: ["api", "web"], lead: "api@fix", created: "t", follower_requests: [] },
+    other: { repos: ["api"], lead: "api@other", created: "t", follower_requests: [{ repo: "web", by: "api@other", at: "t", issue: "fix" }] },
+  },
   issues: {
-    fix: { title: "Fix", repos: ["api", "web"], lead: "api", follower_requests: [{ repo: "web", by: "api@fix", at: "t" }], blocked_by: ["base"] },
+    fix: { title: "Fix", repos: ["api", "web"], group: "fix", blocked_by: ["base"] },
     base: { title: "Base", repos: ["web"] },
   },
   docs: { fix: { plan: { title: "Plan" } } },
   changes: { api: [{ n: 1, title: "x" }], web: [{ n: 1, title: "y" }] },
   repoSettings: { api: { land: "pr" }, web: { land: "push" } },
   slots: {
-    "api@fix": { slot: "api@fix", machine: "box", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
-    "web@fix": { slot: "web@fix", machine: "far" },
+    "api@fix": { slot: "api@fix", machine: "box", branch: "fix", issue: "fix", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
+    "web@fix": { slot: "web@fix", machine: "far", branch: "web-fix", issue: "fix" },
   },
   pending: { "api@fix": ["t"], "web@fix": ["t"] },
   seen: { "api@fix": "t", "": "t" },
@@ -49,7 +53,7 @@ const full = () => ({
 });
 let seq = 1;
 // An Event as the hub appends it under the schema (marked), applied as the hub does (strict) or as a copy replays it.
-const next = (s, event, strict = true) => apply(s, { ...event, seq: s.seq + 1, at: `t${seq++}`, schema: 1 }, { strict });
+const next = (s, event, strict = true) => apply(s, { ...event, seq: s.seq + 1, at: `t${seq++}`, schema: SCHEMA }, { strict });
 
 test("the State of every kind used here names only what's there, and declares every field it holds", () => {
   assert.deepEqual(dangling(full()), []);
@@ -57,12 +61,13 @@ test("the State of every kind used here names only what's there, and declares ev
   for (const r of REFERENCES) assert.ok(r.at && r.to, `${r.at} names what it refers to`);
 });
 
-test("a repo off the hub's list takes everything naming it: from issues (and their lead and requests), its slots and their messages and landings, its settings and history", () => {
+test("a repo off the hub's list takes everything naming it: from issues and groups (their lead and requests), its slots and their messages and landings, its settings and history", () => {
   const s = next(full(), { type: "repos.set", repos: ["org/api"] });
   assert.deepEqual(s.issues.fix.repos, ["api"]);
   assert.deepEqual(s.issues.base.repos, []);
-  assert.equal(s.issues.fix.lead, "api", "its lead was another repo");
-  assert.deepEqual(s.issues.fix.follower_requests, []);
+  assert.deepEqual(s.groups.fix.repos, ["api"]);
+  assert.equal(s.groups.fix.lead, "api@fix", "its lead was another repo's slot");
+  assert.deepEqual(s.groups.other.follower_requests, []);
   assert.deepEqual(Object.keys(s.slots), ["api@fix"]);
   assert.deepEqual(Object.keys(s.pending), ["api@fix"]);
   assert.deepEqual(Object.keys(s.landings), []);
@@ -71,7 +76,8 @@ test("a repo off the hub's list takes everything naming it: from issues (and the
   assert.deepEqual(Object.keys(s.repoSettings), ["api"]);
   assert.deepEqual(dangling(s), []);
   const lead = next(full(), { type: "repos.set", repos: ["org/web"] });
-  assert.equal(lead.issues.fix.lead, undefined, "an issue's lead goes with its repo");
+  assert.ok(!lead.groups.fix.lead, "a group's lead goes with its repo");
+  assert.deepEqual(lead.groups.other.follower_requests, [], "and the asks of a lead that went");
   assert.deepEqual(lead.throttle.machines.box.away, [], "an agent waiting to come back, gone with its slot");
 });
 
@@ -139,11 +145,14 @@ test("as the hub appends: a new reference to what isn't there is refused (what's
   refused({ type: "slot.set", slot: "api@fix", fields: { machine: "gone" }, at: "t" }, /gone isn't a machine agents run on \(slots\.api@fix\.machine\)/);
   refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["nope"] } }, /nope isn't a repo on the hub's list \(issues\.new\.repos\.0\)/);
   refused({ type: "watch.put", kind: "queues", key: "nope", value: { turn: null, waiting: [] } }, /nope isn't a repo on the hub's list \(queues\.nope\)/);
-  refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: { slot: "nope@fix", since: "t", step: "landing", pid: 1, land: {} }, waiting: [] } }, /nope@fix isn't a slot of a repo on the hub's list \(queues\.api\.turn\.slot\)/);
+  refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: { slot: "nope@fix", since: "t", step: "landing", pid: 1, land: {} }, waiting: [] } }, /nope@fix isn't a slot of a group \(one of its repos\) \(queues\.api\.turn\.slot\)/);
   refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: null, waiting: [], extra: 1 } }, /queues\.api\.extra/);
-  refused({ type: "message.sent", message: { at: "t", from: { slot: null }, to: "nope@fix", message: "hi", state: "queued" } }, /nope@fix isn't a slot of a repo on the hub's list/);
+  refused({ type: "message.sent", message: { at: "t", from: { slot: null }, to: "nope@fix", message: "hi", state: "queued" } }, /nope@fix isn't a slot of a group/);
+  refused({ type: "slot.set", slot: "web@other", fields: { machine: "box" }, at: "t" }, /web@other isn't a slot of a group \(one of its repos\) \(slots\.web@other\)/);
+  refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["api"], group: "nope" } }, /nope isn't a group \(issues\.new\.group\)/);
+  refused({ type: "slot.set", slot: "api@fix", fields: { issue: "nope" }, at: "t" }, /nope isn't an issue \(slots\.api@fix\.issue\)/);
   refused({ type: "hub.settings", change: { orgs: { org: { login: "stranger" } } } }, /stranger isn't a GitHub account signed in on the hub/);
-  refused({ type: "issue.saved", slug: "fix", issue: { ...full().issues.fix, lead: "db" } }, /db isn't one of the issue's repos \(issues\.fix\.lead\)/);
+  refused({ type: "group.saved", name: "fix", group: { ...full().groups.fix, lead: "api@other" } }, /api@other isn't one of the group's own slots \(groups\.fix\.lead\)/);
   refused({ type: "slot.set", slot: "api@fix", fields: { colour: "red" }, at: "t" }, /State would hold slots\.api@fix\.colour, which its schema \(schema\.js\) doesn't declare/);
   const read = next(full(), { type: "throttle.saved", throttle: { machines: { gone: { level: "ok" }, box: { level: "ok" } } } });
   assert.deepEqual(Object.keys(read.throttle.machines), ["box"], "read from the machines: dropped, not refused");
@@ -191,9 +200,12 @@ test("Events from before the schema replay exactly as the hub applied them: an i
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "events.jsonl"), old.map((e) => JSON.stringify(e)).join("\n") + "\n");
   const log = openLog(dir);
+  // The groups made from what was there (as hubLog does once), so the slot is still one.
+  log.append({ type: "groups.made" });
   log.append({ type: "message.seen", slot: "api@fix", at: "t5" });
   assert.deepEqual(log.state().issues.fix.repos, ["api"]);
-  assert.equal(log.after(4)[0].schema, 1, "marked as appended under the schema");
+  assert.equal(log.state().slots["api@fix"].machine, "box");
+  assert.ok(log.after(4)[0].schema, "marked as appended under the schema");
   assert.deepEqual(openLog(dir).state(), log.state(), "replayed the same");
 });
 
@@ -223,4 +235,29 @@ test("where Mod sync syncs from, as the user's app tells the hub: kept as given,
   // A machine that isn't under the hub is kept as told: it's where Mod sync syncs from all the same.
   const s = next(full(), { type: "hub.settings", change: { mod_sync: { machine: "laptop", folder: "~/Development/repos/org/web/app/mods" } } });
   assert.deepEqual(s.hub.mod_sync, { machine: "laptop", folder: "~/Development/repos/org/web/app/mods" });
+});
+
+test("groups made once from the slots and issues of before them: every slot and issue kept, an issue's lead and its asks moved onto its group", () => {
+  const old = {
+    ...empty(), seq: 1, repos: ["org/api", "org/web", "org/db"], hub: { machines: ["box"] },
+    issues: {
+      fix: { title: "Fix", repos: ["api", "web"], lead: "api", follower_requests: [{ repo: "db", by: "api@fix", at: "t" }], created: "c" },
+      done: { title: "Done", repos: ["db"], state: "closed" },
+      spike: { title: "Spike", repos: ["web"] },
+    },
+    slots: { "api@fix": { slot: "api@fix", machine: "box" }, "web@fix": { slot: "web@fix" }, "db@done": { slot: "db@done" } },
+    pending: { "web@fix": ["t"] },
+  };
+  const s = next(old, { type: "groups.made" });
+  assert.deepEqual(s.groups.fix, { repos: ["api", "web"], lead: "api@fix", created: "c", follower_requests: [{ repo: "db", by: "api@fix", at: "t", issue: "fix" }] });
+  assert.deepEqual(s.groups.done.repos, ["db"], "a closed issue's slot keeps its group");
+  assert.deepEqual(s.groups.spike.repos, ["web"], "an open issue not started gets its group");
+  assert.deepEqual(Object.keys(s.slots).sort(), ["api@fix", "db@done", "web@fix"]);
+  assert.deepEqual(s.slots["api@fix"], { slot: "api@fix", machine: "box", branch: "fix", issue: "fix" }, "on the branch it had, working on its issue");
+  assert.equal(s.issues.fix.group, "fix");
+  assert.ok(!("lead" in s.issues.fix) && !("follower_requests" in s.issues.fix), "lead and asks are the group's now");
+  assert.deepEqual(s.pending, old.pending);
+  assert.deepEqual(dangling(s), []);
+  assert.deepEqual(undeclared(s), []);
+  assert.deepEqual(next(s, { type: "groups.made" }).groups, s.groups, "made once");
 });

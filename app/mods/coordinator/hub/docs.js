@@ -126,7 +126,7 @@ function approvePlan_({ slug, plan, seen, session }) {
   return { issue: saved, plan: plans[at], tell: session ? null : approvalFor(saved, plans[at]) };
 }
 
-// Who hears a plan is approved: the slot that made it, never the whole track; one the user recorded goes to the
+// Who hears a plan is approved: the slot that made it, never its whole group; one the user recorded goes to the
 // issue's lead, else to no one. Others read it on the issue, or are told by the lead.
 export function approvalFor(issue, plan) {
   if (/@/.test(plan.by ?? "")) return plan.by;

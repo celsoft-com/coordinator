@@ -236,7 +236,7 @@ what they approve instead of reading about it.
 1. **Real code:** build the mockup from the repo's own UI, edited in the worktree to show the
    change, or written with the design system's kit where the UI does not exist yet. Write it as
    real, reusable code: iterating during the plan is cheap, and that code becomes the build.
-   Keep the edits in a commit on a side branch (`<track>-mockup`) so the build starts from them;
+   Keep the edits in a commit on a side branch (`<branch>-mockup`) so the build starts from them;
    the plan's branch stays untouched until the user approves.
 2. **Mock at the network:** answer the page's requests (its `fetch` calls, a socket) from mock
    data, never by changing a component to take it. Actions need no answers by default, since the

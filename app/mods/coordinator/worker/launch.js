@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { HC } from "./hc.js";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "../shared/shared.js";
-import { leadBrief } from "./issues.js";
+import { leadBrief } from "./groups.js";
 import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags } from "./profiles.js";
@@ -29,9 +29,9 @@ function repoOf(cwd) {
   return { checkout, base };
 }
 
-// What an agent in the slot is told at its start: the brief, its issue's lead (as the hub handed it over, else read
+// What an agent in the slot is told at its start: the brief, its group's lead (as the hub handed it over, else read
 // here on the hub), its profiles' agent_started handlers.
-const startPrompt = (slot, given, lead = leadBrief(slot.track, slot.repo)) => [brief(slot.repo, slot.track), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+const startPrompt = (slot, given, lead = leadBrief(slot.group, slot.repo)) => [brief(slot.repo, slot.group), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
 // Claude's own record of its running sessions: { pid, sessionId } per process.
 const SESSIONS = () => join(homedir(), ".claude", "sessions");
@@ -144,7 +144,7 @@ const SETTINGS = {
 
 // `handed`: the slot's launch file from the hub (start.js), with what only the hub knows; without it, read here.
 export function launchArgs({ slot, cwd, state, resume = false, first = "", handed = null }) {
-  const name = slotName(slot.repo, slot.track);
+  const name = slotName(slot.repo, slot.group);
   const { checkout, base } = repoOf(cwd);
   let defaults = true;
   try {
@@ -152,14 +152,14 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   } catch {}
   const given = combine(forRepo(slot.repo, checkout, base, handed ? { mine: handed.mine ?? [], full: handed.full } : {}), { defaults });
   const prompt = handed ? startPrompt(slot, given, handed.lead ?? "") : startPrompt(slot, given);
-  const dir = join(state, "launch", slot.repo, slot.track);
+  const dir = join(state, "launch", slot.repo, slot.group);
   const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"));
   const settings = join(dir, "settings.json");
   writeFileSync(settings, `${JSON.stringify(SETTINGS, null, 2)}\n`);
   // Coordinator's one MCP server, the Port (port.js), reading the hub's address and its token from its launch file,
   // beside the user's own MCP servers; with no launch file (an agent started on the hub before the bus), none.
   const mcp = join(dir, "mcp.json");
-  writeFileSync(mcp, `${JSON.stringify({ mcpServers: handed ? { bus: { command: process.execPath, args: [fileURLToPath(new URL("./port.js", import.meta.url)), launchFile(state, slot.repo, slot.track)] } } : {} }, null, 2)}\n`);
+  writeFileSync(mcp, `${JSON.stringify({ mcpServers: handed ? { bus: { command: process.execPath, args: [fileURLToPath(new URL("./port.js", import.meta.url)), launchFile(state, slot.repo, slot.group)] } } : {} }, null, 2)}\n`);
   const args = [
     ...(typeof resume === "string" ? ["--resume", resume] : resume ? ["--continue"] : []),
     "--setting-sources", "project,local",

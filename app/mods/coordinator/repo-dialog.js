@@ -170,7 +170,7 @@ export class RepoDialog {
         : h_flex().pt(16).child(link(t, "rd-remove", "Remove from the hub's list", (_e, cx) => this.remove(cx))));
   }
 
-  // Its actions (from the profiles on for it): each opens Start an agent on it, given the action's task and a track
+  // Its actions (from the profiles on for it): each opens Start an agent on it, given the action's task and a group
   // named for it, to start as is or change first.
   actionsRow(t) {
     const actions = hubState() ? actionsOf(hubState(), [this.name]) : [];

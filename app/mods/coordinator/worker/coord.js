@@ -17,6 +17,7 @@ import { homeOf, live, liveVersion, ROOT } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
+import * as groups from "./groups.js";
 import { SOCKET, STATE } from "./issues.js";
 import { hubLog } from "./hub-log.js";
 import * as repoSettings from "./repo-settings.js";
@@ -32,7 +33,7 @@ coord stats                    this machine's memory and each of its agents', fo
 coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
 coord slot receive <slot>      a slot's start handed to this machine by the hub (its launch file on stdin)
 coord agent [--resume] [--session <id> [--replaces <terminal>]]   start this slot's agent here (what Herdr runs in its tab), from its launch file
-coord session <address> --slot <repo@track>   the Claude session running in that terminal here, and the slot's worktree
+coord session <address> --slot <repo@group>   the Claude session running in that terminal here, and the slot's worktree
 coord skills install-here|uninstall-here '<install>'   one of the hub's skill installs, applied on this machine
 coord github accounts | receive <login> | forget <login> | orgs-receive | clone <org/repo>
                                gh's accounts here (fingerprints only), one the hub pipes in or signed out, which account
@@ -184,8 +185,14 @@ const attempt = async (method, params) => {
 function me() {
   if (io().as()) return { slot: io().as(), address: null };
   const s = slotOf(cwd());
-  return { slot: s ? slotName(s.repo, s.track) : null, address: io() === PROCESS ? process.env.HC_TERMINAL_ID ?? null : null };
+  return { slot: s ? slotName(s.repo, s.group) : null, address: io() === PROCESS ? process.env.HC_TERMINAL_ID ?? null : null };
 }
+
+// The issue the slot running this works on now (its record's), or null.
+const issueOfMe = () => {
+  const slot = me().slot;
+  return slot ? hubLog().state().slots?.[slot]?.issue ?? null : null;
+};
 
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
@@ -217,8 +224,8 @@ function printIssue(i, json) {
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  for (const s of i.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
-  for (const r of i.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} on, following it`);
+  print(i.group ? `  taken on by the group ${i.group}` : "  no group has taken it on yet");
+  for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.on ? ` (working on ${s.on})` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) print("  no repos yet");
   print(`\n${i.body.trim() || "(no description)"}`);
 }
@@ -248,52 +255,32 @@ async function issue(args) {
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
-    else if (sub === "follower" || sub === "follower-answer") {
-      // A repo to follow the issue's lead: asked by the lead's agent (kept for the user), or added by the user at
-      // once (follower), or the user's answer to the lead's request (follower-answer <slug> <repo> yes|no).
-      const repo = f.rest[1];
-      const asker = me().slot;
-      let i;
-      if (sub === "follower" && asker) {
-        i = issues.requestFollower(slug, repo, asker);
-        await attempt("send", { from: me(), to: "user", about: slug, message: `${asker} asks to bring ${repo} onto ${slug} as its follower: answer in Coordinator's Issues.` });
-      } else {
-        const yes = sub === "follower" || f.rest[2] === "yes";
-        i = issues.addFollower(slug, repo, { yes });
-        const lead = `${i.lead}@${slug}`;
-        if (i.lead) await attempt("send", { from: { name: "the user" }, to: lead, about: slug, message: yes ? `${repo}@${slug} follows you now: it starts on your machine; give it its task with message.${handlersFor(lead, "follower_added")}` : `The user declined bringing ${repo} onto ${slug}.` });
-      }
-      printIssue(i, f.json);
-    } else if (sub === "lead") {
-      // The lead, or none; each started slot is told what changed.
-      const i = issues.setLead(slug, title === "none" || !title ? null : title);
-      for (const s of i.slots.filter((s) => ["working", "stopped", "failed"].includes(s.status)))
-        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `${issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.`}${handlersFor(s.slot, i.lead ? "lead_given" : "lead_cleared")}` });
-      printIssue(i, f.json);
-    } else if (sub === "leash") {
+    else if (sub === "take-on") printIssue(issues.takeOn(slug, title, { branch: f.branch ?? null }), f.json);
+    else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
       const d = (await import("../hub/draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
-      print(`${d.track}\t${d.type}\t${d.priority}\t${d.title}\n\n${d.body}`);
+      print(`${d.slug}\t${d.type}\t${d.priority}\t${d.title}\n\n${d.body}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task", priority: priorityOf(f.priority) ?? PRIORITY }), f.json);
     else if (sub === "edit") {
-      const before = issues.show(slug).repos;
-      const i = issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) });
-      // A follower taken off the issue: its lead is told.
-      if (i.lead)
-        for (const gone of before.filter((r) => !i.repos.includes(r) && r !== i.lead))
-          await attempt("send", { from: { name: "the user" }, to: `${i.lead}@${slug}`, about: slug, message: `${gone}@${slug} is off ${slug} now: it no longer follows you.${handlersFor(`${i.lead}@${slug}`, "follower_removed")}` });
-      printIssue(i, f.json);
+      printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) }), f.json);
     }
     else if (sub === "start") {
-      // An agent in each of its repos' slots (--repos, else all) on the machine picked (--on, else the preset), each
-      // space opened in the user's Herdr by the hub; --task: the user's first task, on stdin.
+      // An agent in each of its repos' slots in its group (--group takes it on first; --repos, else all) on the
+      // machine picked (--on, else the preset), each space opened in the user's Herdr by the hub; --task: the user's
+      // first task, on stdin.
       const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
-      // A slot whose agent already runs is given the task as a message instead.
-      const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, slug)]) : [];
-      for (const r of running) await call("send", { from: { name: "the user" }, to: slotName(r, slug), about: slug, message: task });
+      if (f.group) issues.takeOn(slug, f.group, { branch: f.branch ?? null });
+      const group = issues.show(slug).group;
+      if (!group) fail(`No group has taken ${slug} on: start it in a group (--group <name>).`, 2);
+      // A slot whose agent already runs is given the task as a message instead, and works on this issue now.
+      const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, group)]) : [];
+      for (const r of running) {
+        issues.workOn(slotName(r, group), slug);
+        await call("send", { from: { name: "the user" }, to: slotName(r, group), about: slug, message: task });
+      }
       const rest = (split(f.repos) ?? issues.show(slug).repos).filter((r) => !running.includes(r));
       const said = [...running.map((r) => `${r}: running, given the task as a message`), ...(rest.length || !running.length ? [await work.startIssue(slug, { on: f.on || null, task, repos: rest, admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } })] : [])].join(", ");
       print(f.json ? JSON.stringify({ said }) : said);
@@ -302,9 +289,82 @@ async function issue(args) {
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {
       const g = flags(args);
-      const named = g.rest[0] ?? slotOf(cwd())?.track;
+      const named = g.rest[0] ?? issueOfMe();
       if (!named) fail(USAGE, 2);
       printIssue(issues.show(named), g.json);
+    }
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+}
+
+function printGroup(g, json) {
+  if (json) return print(JSON.stringify(g, null, 2));
+  print(`${g.name}: ${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead"}`);
+  for (const s of g.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.issue ? `, on ${s.issue}` : ""}${s.lead ? ", leads" : ""}`);
+  for (const r of g.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} in, following it${r.issue ? ` on ${r.issue}` : ""}`);
+  for (const i of g.issues) print(`  issue ${i.slug} (${i.state}): ${i.title}`);
+}
+
+// The started slots of a group: those on a machine.
+const startedOf = (g) => g.slots.filter((s) => s.status !== "not started");
+
+async function group(args) {
+  const [sub, ...rest] = args;
+  const f = flags(rest);
+  const [name, repo] = f.rest;
+  const user = { name: "the user" };
+  try {
+    if (sub === "ls") {
+      const g = flags(args);
+      const found = groups.list({ live: !g.all });
+      if (g.json) return print(JSON.stringify(found, null, 2));
+      for (const x of found) print(`${x.name}\t${x.lead ?? "no lead"}\t${x.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+    } else if (sub === "new") {
+      const branches = Object.fromEntries((split(f.branches) ?? []).map((b) => b.split("=")).filter((p) => p.length === 2));
+      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches }), f.json);
+    } else if (sub === "add") printGroup(groups.addRepo(name, repo, { branch: f.branch ?? null }), f.json);
+    else if (sub === "drop") {
+      const g = groups.removeRepo(name, repo);
+      if (g.lead) await attempt("send", { from: user, to: g.lead, message: `${slotName(repo, name)} is out of ${name} now: it no longer follows you.${handlersFor(g.lead, "follower_removed")}` });
+      printGroup(g, f.json);
+    } else if (sub === "rm") {
+      const gone = groups.remove(name);
+      print(f.json ? JSON.stringify(gone) : `Removed ${name}.`);
+    } else if (sub === "lead") {
+      // The lead, or none; each started slot is told what changed.
+      const g = groups.setLead(name, !repo || repo === "none" ? null : repo);
+      for (const s of startedOf(g))
+        await attempt("send", { from: user, to: s.slot, message: `${groups.leadBrief(name, s.repo) || `No one leads ${name} now: work with its other slots as peers.`}${handlersFor(s.slot, g.lead ? "lead_given" : "lead_cleared")}` });
+      printGroup(g, f.json);
+    } else if (sub === "follower" || sub === "follower-answer") {
+      // A repo to follow the group's lead: asked by the lead's agent (kept for the user), or added by the user at once
+      // (follower), or the user's answer to the lead's ask (follower-answer <name> <repo> yes|no). Added, it comes onto
+      // the issue the lead asked for it on, so the lead's message starts it there.
+      const asker = me().slot;
+      let g;
+      if (sub === "follower" && asker) {
+        g = groups.requestFollower(name, repo, asker);
+        await attempt("send", { from: me(), to: "user", message: `${asker} asks to bring ${repo} into the group ${name} as its follower: answer in Coordinator.` });
+      } else {
+        const yes = sub === "follower" || f.rest[2] === "yes";
+        const r = groups.answerFollower(name, repo, { yes });
+        g = r.group;
+        const on = r.issue ?? (g.lead ? hubLog().state().slots?.[g.lead]?.issue : null);
+        if (yes && on) {
+          const i = issues.show(on);
+          if (i.group === name && !i.repos.includes(repo)) issues.update(on, { repos: [...i.repos, repo] });
+        }
+        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${slotName(repo, name)} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${name}.` });
+        g = groups.show(name);
+      }
+      printGroup(g, f.json);
+    } else {
+      const g = flags(args);
+      const named = g.rest[0] ?? (me().slot ? parseSlot(me().slot).group : null);
+      if (!named) fail(USAGE, 2);
+      printGroup(groups.show(named), g.json);
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
@@ -327,6 +387,7 @@ export async function main(argv, { hub = false } = {}) {
 const [command, ...args] = argv;
 if (!hub && !system(argv)) fail(command ? NOT_HERE(argv.slice(0, 2).join(" ")) : USAGE, command ? 2 : 0);
 if (command === "issue") await issue(args);
+else if (command === "group") await group(args);
 else if (command === "serve") (await import("../hub/server.js")).serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) print(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
@@ -408,7 +469,7 @@ else if (command === "send") {
     await Promise.all(told);
     print(said);
   } else if (sub === "ask") {
-    const slot = io().as() || (here && slotName(here.repo, here.track));
+    const slot = io().as() || (here && slotName(here.repo, here.group));
     if (!slot) fail("Ask to land from a slot's worktree, or as a slot on the bus.", 2);
     let a;
     try {
@@ -437,7 +498,7 @@ else if (command === "send") {
       if (e instanceof Exit) throw e;
       // A refusal carries what the slot's profiles tell it then.
       const s = asked.slot ? parseSlot(asked.slot) : slotOf(asked.cwd);
-      const then = e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.track), "land_refused") : "";
+      const then = e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.group), "land_refused") : "";
       if (approving) fromUser(`I approved your landing, but ${e.code === BEHIND ? "it needs a rebase first" : "the hub couldn't land it"}: ${e.message}${then}`);
       await Promise.all(told);
       fail(`${e.message}${approving ? "" : then}`, typeof e.code === "number" ? e.code : 1);
@@ -485,8 +546,8 @@ else if (command === "send") {
   const docs = await import("../hub/docs.js");
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const slug = f.issue ?? slotOf(cwd())?.track;
-  if (!slug) fail("Name the issue (--issue <slug>): this isn't a slot's worktree.", 2);
+  const slug = f.issue ?? issueOfMe();
+  if (!slug) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   try {
     if (sub === "publish") {
       let path = resolve(f.rest[0] ?? "");
@@ -526,7 +587,8 @@ else if (command === "send") {
   const docs = await import("../hub/docs.js");
   const approving = args[0] === "approve" || args[0] === "approved";
   const f = flags(approving ? args.slice(1) : args);
-  const slug = f.issue ?? slotOf(cwd())?.track;
+  const slug = f.issue ?? issueOfMe();
+  if (!slug && f.rest[0]) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {
     if (approving) {
@@ -598,8 +660,8 @@ else if (command === "send") {
   const { pushSlot, workPr } = await import("../hub/land.js");
   const f = flags(args);
   const here = slotOf(cwd());
-  const slot = io().as() || f.slot || (here && slotName(here.repo, here.track));
-  if (!slot) fail(`Name the slot (--slot repo@track), or run coord ${command} in its worktree.`, 2);
+  const slot = io().as() || f.slot || (here && slotName(here.repo, here.group));
+  if (!slot) fail(`Name the slot (--slot repo@group), or run coord ${command} in its worktree.`, 2);
   try {
     if (command === "push") {
       const r = pushSlot(slot);
@@ -621,21 +683,21 @@ else if (command === "send") {
 } else if (command === "agent") {
   // The agent's own start in its slot (what Herdr runs in its tab): everything it's given worked out here.
   const slot = slotOf(cwd());
-  if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
+  if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<group>.", 2);
   // The launch file the hub left for it (start.js): its messages are given once, then cleared from the file.
   const start = await import("./start.js");
-  const handed = start.readLaunch(STATE, slot.repo, slot.track);
+  const handed = start.readLaunch(STATE, slot.repo, slot.group);
   // Its terminal marked as Coordinator's, with the stage the hub keeps for it: herdr-core here, no server.
   if (process.env.HC_TERMINAL_ID) {
     const stage = handed?.stage ?? { name: "", text: "" };
     try {
-      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.slot}=${slotName(slot.repo, slot.track)}`], { stdio: "ignore" });
+      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.slot}=${slotName(slot.repo, slot.group)}`], { stdio: "ignore" });
     } catch {}
   }
   // Every start and resume is prepared by the hub first, which leaves it.
-  if (!handed) fail(`The hub hasn't prepared ${slotName(slot.repo, slot.track)} here: start or resume it from Coordinator.`, 3);
+  if (!handed) fail(`The hub hasn't prepared ${slotName(slot.repo, slot.group)} here: start or resume it from Coordinator.`, 3);
   const first = handed.first ?? "";
-  if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
+  if (first) start.receive(STATE, slotName(slot.repo, slot.group), JSON.stringify({ ...handed, first: "" }));
   const { launch } = await import("./launch.js");
   const f = flags(args);
   process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: f.session || Boolean(f.resume), replaces: f.replaces || null, first, handed }));
@@ -839,7 +901,7 @@ else if (command === "send") {
   if (f.rest[0] === "read") print(JSON.stringify((await import("../hub/work.js")).readWorktrees(f.rest[1] ?? null)));
   else fail(USAGE, 2);
 } else if (command === "worktree") {
-  // On the hub: one worktree on machine --on taken on as a slot, deleted (over what --shown said it would lose, its
+  // On the hub: one worktree on machine --on taken on as a slot of group --group (else one named for its branch), deleted (over what --shown said it would lose, its
   // branch too unless --keep-branch), its state, or what a folder there is.
   const work = await import("../hub/work.js");
   const f = flags(args);
@@ -847,7 +909,7 @@ else if (command === "send") {
   if (f.on === undefined || !path) fail(`coord worktree ${sub ?? "take|delete|state|what"} <path> --on <machine>`, 2);
   try {
     let r;
-    if (sub === "take") r = work.take(f.on, path);
+    if (sub === "take") r = work.take(f.on, path, f.group ?? null);
     else if (sub === "delete") r = work.deleteWorktree(f.on, path, f.shown ? JSON.parse(f.shown) : {}, { keepBranch: Boolean(f["keep-branch"]) });
     else if (sub === "state") r = work.worktreeState(f.on, path);
     else if (sub === "what") r = work.whatIs(f.on, path);
@@ -873,7 +935,7 @@ else if (command === "send") {
   const f = flags(args);
   const [sub, ...rest] = f.rest;
   const here = slotOf(cwd());
-  const mine = io().as() || f.slot || (here && slotName(here.repo, here.track)) || null;
+  const mine = io().as() || f.slot || (here && slotName(here.repo, here.group)) || null;
   const repoDir = (repo) => repoSettings.checkoutOf(repo).checkout;
   try {
     if (sub === "set") {
@@ -883,7 +945,7 @@ else if (command === "send") {
       print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
     } else if (sub === "add") {
       const name = rest[0];
-      if (!mine) fail("Name the slot (--slot repo@track).", 2);
+      if (!mine) fail("Name the slot (--slot repo@group).", 2);
       const s = parseSlot(mine);
       // The repo's file here (the hub's, which every later start hands on), then the slot's worktree.
       let added = false;
@@ -897,7 +959,7 @@ else if (command === "send") {
       print(added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already.`);
     } else {
       const target = sub ?? mine;
-      if (!target) fail("Name a repo or a slot (repo@track), or run it in a slot's worktree.", 2);
+      if (!target) fail("Name a repo or a slot (repo@group), or run it in a slot's worktree.", 2);
       const v = parseSlot(target) ? stepsOn(machineOf(target)).secrets({ name: target }) : secrets.view(repoDir(target));
       if (f.json) print(JSON.stringify(v, null, 2));
       else {
@@ -915,7 +977,7 @@ else if (command === "send") {
   // that space, and ends the old terminal.
   const f = flags(args);
   const address = f.rest[0];
-  if (!address || !f.slot || !f.on) fail("coord adopt <address> --slot <repo@track> --on <machine>", 2);
+  if (!address || !f.slot || !f.on) fail("coord adopt <address> --slot <repo@group> --on <machine>", 2);
   try {
     const work = await import("../hub/work.js");
     print(JSON.stringify(await work.adopt(address, f.slot, f.on, { kept: await kept() })));
@@ -930,8 +992,8 @@ else if (command === "send") {
   const f = flags(args);
   const address = f.rest[0];
   const slot = parseSlot(f.slot ?? "");
-  if (!address || !slot) fail("coord session <address> --slot <repo@track>", 2);
-  const folder = join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
+  if (!address || !slot) fail("coord session <address> --slot <repo@group>", 2);
+  const folder = join(homedir(), ".herdr", "worktrees", slot.repo, slot.group);
   if (!existsSync(folder)) fail(`${f.slot} has no worktree here (${folder}).`, 3);
   // hc get, not ls: only it gives the terminal's process.
   let term = null;
@@ -1029,7 +1091,7 @@ else if (command === "send") {
   const work = await import("../hub/work.js");
   const f = flags(args.slice(1));
   const slot = f.rest[0];
-  if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@track>`, 2);
+  if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@group>`, 2);
   if (["close", "move"].includes(args[0]) && io().as()) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
@@ -1048,7 +1110,7 @@ else if (command === "send") {
     else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
     else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
     else if (args[0] === "move") {
-      if (!f.to) fail(`coord slot move <repo@track> --to <machine>`, 2);
+      if (!f.to) fail(`coord slot move <repo@group> --to <machine>`, 2);
       const said = await work.move(slot, f.to, { shown: f.shown ? JSON.parse(f.shown) : {}, task: f.task ? io().input().trim() : "", kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
       print(JSON.stringify({ said }));
     }
@@ -1061,7 +1123,7 @@ else if (command === "send") {
   const onOwn = ["property", "badge", "take"].includes(sub);
   const f = flags(onOwn ? rest : args);
   const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
-  if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
+  if (!target) fail("Name the slot (repo@group): this isn't a slot's worktree.", 2);
   if (sub === "take") {
     io().out((await call("take", { slot: target })) ?? "");
   } else if (sub === "property") {

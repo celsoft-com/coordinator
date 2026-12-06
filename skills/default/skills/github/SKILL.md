@@ -14,7 +14,7 @@ If you have Coordinator's bus tool (`send`), this section is how you work with G
 
 Never `gh` (`gh api` and `gh repo clone` are refused you, and gh's reads don't give you a checkout). Read it from git, in this order:
 
-1. **The machine's checkout:** each repo on the hub's list is cloned at `<development>/repos/<org>/<repo>` (`send` type `hub` gives `development`, such as `~/Development`; the first line of `git worktree list` in your own worktree is your repo's checkout there). Other slots' worktrees are at `~/.herdr/worktrees/<repo>/<track>`. Never change another checkout: no checkout, pull, reset or commit there. Fetch, then read the default branch as origin has it:
+1. **The machine's checkout:** each repo on the hub's list is cloned at `<development>/repos/<org>/<repo>` (`send` type `hub` gives `development`, such as `~/Development`; the first line of `git worktree list` in your own worktree is your repo's checkout there). Other slots' worktrees are at `~/.herdr/worktrees/<repo>/<group>`. Never change another checkout: no checkout, pull, reset or commit there. Fetch, then read the default branch as origin has it:
    ```bash
    git -C ~/Development/repos/<org>/<repo> fetch -q origin
    git -C ~/Development/repos/<org>/<repo> show origin/main:path/to/file

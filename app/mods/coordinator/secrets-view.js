@@ -21,7 +21,7 @@ export class SecretsEditor {
     this.done = null;
   }
 
-  // Reads a target's names afresh (a repo, or repo@track), with an empty field for each.
+  // Reads a target's names afresh (a repo, or repo@group), with an empty field for each.
   load(cx, target) {
     this.target = target;
     this.view = null;

@@ -12,7 +12,7 @@ import { closeIssue } from "./hub-issues.js";
 export function openSlotsOf(issue, ss = spaces(), ps = panes()) {
   const spaceOf = (name) => ss.find((space) => {
     const slot = slotOfSpace(space, ps);
-    return slot && `${slot.repo}@${slot.track}` === name;
+    return slot && `${slot.repo}@${slot.group}` === name;
   }) ?? null;
   return issue.slots.filter((x) => x.machine && x.status !== "not started").map((x) => ({ name: x.slot, space: spaceOf(x.slot), machine: x.machine ?? null }));
 }
@@ -29,9 +29,11 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
   const space = ss.find((s) => s.id === from.space);
   const slot = space ? slotOfSpace(space, ps) : null;
   if (!slot) return { slots: [], issue: null, clicked: null, keeps: null };
-  const mine = { name: `${slot.repo}@${slot.track}`, space, machine: space.machine ?? null };
-  const issue = issueOf(state, slot.track);
-  if (!issue || issue.state === "closed" || !issue.repos.includes(slot.repo)) return { slots: [mine], issue: null, clicked: mine.name, keeps: null };
+  const mine = { name: `${slot.repo}@${slot.group}`, space, machine: space.machine ?? null };
+  // The issue it works on now (its record's).
+  const slug = state.slots?.[mine.name]?.issue;
+  const issue = slug ? issueOf(state, slug) : null;
+  if (!issue || issue.state === "closed" || !issue.slots.some((x) => x.slot === mine.name)) return { slots: [mine], issue: null, clicked: mine.name, keeps: null };
   const others = openSlotsOf(issue, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
   return others.length
     ? { slots: [mine], issue: null, clicked: mine.name, keeps: { slug: issue.slug, open: others } }

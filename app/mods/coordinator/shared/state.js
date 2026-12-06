@@ -8,7 +8,7 @@ import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {}, landings: {}, stuck: {}, queues: {}, throttle: {}, given: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, groups: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {}, landings: {}, stuck: {}, queues: {}, throttle: {}, given: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -30,10 +30,60 @@ const without = (o, k) => {
   return out;
 };
 
+// The groups made from what State held before groups (each slot was repo@<its issue's slug>, its worktree on a
+// branch of that name, and the issue held its lead and its lead's asks): a group per name any slot or open issue used,
+// holding that issue's repos and its slots' repos, led by the issue's lead; each slot's branch that name and its issue
+// that issue; each such issue taken on by its group. Nothing is lost: every slot keeps its address.
+function madeGroups(s, at) {
+  const issues = s.issues ?? {};
+  const named = new Map();
+  const add = (group, repo) => {
+    if (!named.has(group)) named.set(group, new Set());
+    if (repo) named.get(group).add(repo);
+  };
+  const slot = (v) => {
+    const m = typeof v === "string" && v.match(/^([^@]+)@([^@]+)$/);
+    if (m) add(m[2], m[1]);
+  };
+  for (const k of [...Object.keys(s.slots ?? {}), ...Object.keys(s.pending ?? {}), ...Object.keys(s.seen ?? {}), ...Object.keys(s.landings ?? {}), ...Object.keys(s.agents ?? {})]) slot(k);
+  for (const q of Object.values(s.queues ?? {})) [q.turn?.slot, ...(q.waiting ?? []).map((w) => w.slot)].forEach(slot);
+  for (const [slug, i] of Object.entries(issues)) if (named.has(slug) || i.state !== "closed") for (const r of i.repos ?? []) add(slug, r);
+  const groups = { ...(s.groups ?? {}) };
+  for (const [name, repos] of named) {
+    if (groups[name]) continue;
+    const i = issues[name];
+    groups[name] = {
+      repos: [...repos],
+      lead: i?.lead && repos.has(i.lead) ? `${i.lead}@${name}` : null,
+      created: i?.created ?? at,
+      follower_requests: (i?.follower_requests ?? []).map((r) => ({ repo: r.repo, by: r.by, at: r.at, issue: name })),
+    };
+  }
+  const nextIssues = Object.fromEntries(Object.entries(issues).map(([slug, i]) => {
+    const { lead, follower_requests, ...rest } = i;
+    return [slug, named.has(slug) && !("group" in i) ? { ...rest, group: slug } : rest];
+  }));
+  const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => {
+    const [repo, group] = k.split("@");
+    return [k, { ...r, branch: r.branch ?? group, ...(!("issue" in r) && (issues[group]?.repos ?? []).includes(repo) ? { issue: group } : {}) }];
+  }));
+  return { ...s, groups, issues: nextIssues, slots };
+}
+
 // What each kind of Event does to State.
 const EVENTS = {
   // An area's files from before the log, brought in once: a second import of the same area changes nothing.
   "area.imported": (s, { area, data }) => (importedOf(s).includes(area) ? s : { ...s, ...data, imported: [...importedOf(s), area] }),
+  // The groups made once from what State held before groups (madeGroups).
+  "groups.made": (s, { at }) => (importedOf(s).includes("groups") ? s : { ...madeGroups(s, at), imported: [...importedOf(s), "groups"] }),
+  // A group as kept (its repos, its lead slot, its lead's asks for followers), saved whole; null takes it out, and its
+  // slots with it.
+  "group.saved": (s, { name, group }) => {
+    const groups = { ...(s.groups ?? {}) };
+    if (group === null) delete groups[name];
+    else groups[name] = group;
+    return { ...s, groups };
+  },
   // An issue as kept (its record and body; its state worked out from its slots isn't kept), saved whole.
   "issue.saved": (s, { slug, issue }) => ({ ...s, issues: { ...(s.issues ?? {}), [slug]: issue } }),
   // A document's record on an issue (its title, publisher and versions; its pages are files, not State).

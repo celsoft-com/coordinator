@@ -1,12 +1,12 @@
-// Issues on a hub: a track across repos, each repo a slot with its status, held once one starts,
-// closed when every slot lands (through the real landing code), or by hand.
+// Issues on a hub: work across repos taken on by a group, each repo's slot in it with its status, held once one
+// starts, closed when every slot lands for it (through the real landing code), or by hand.
 import { test } from "node:test";
 import { createServer } from "node:net";
 import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, keepProfile } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, takeOn, coord, json, node, sh, env, MOD } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -26,7 +26,10 @@ test("an issue's slots go from not started to working to landed, and it closes w
   assert.equal(coord(home, ["issue", "new", "t1", "Two repos", "--repos", "demo,other"]).code, 0);
   let i = json(home, ["issue", "t1"]);
   assert.equal(i.state, "open");
-  assert.deepEqual(i.slots.map((s) => [s.slot, s.status]), [["demo@t1", "not started"], ["other@t1", "not started"]]);
+  assert.deepEqual(i.slots.map((s) => [s.slot, s.status]), [[null, "not started"], [null, "not started"]], "no group has taken it on: no slots yet");
+  i = takeOn(home, "t1", "t1");
+  assert.equal(i.group, "t1");
+  assert.deepEqual(i.slots.map((s) => [s.slot, s.status, s.branch]), [["demo@t1", "not started", "t1"], ["other@t1", "not started", "t1"]]);
 
   const demo = startSlot(home, "demo", "t1");
   assert.equal(json(home, ["issue", "t1"]).state, "held");
@@ -46,7 +49,7 @@ test("an issue's slots go from not started to working to landed, and it closes w
 
   const other = startSlot(home, "other", "t1");
   sh(home, "git commit -q --allow-empty -m work", other);
-  assert.match(land(home, other).issue, /t1 is closed: every slot has landed/);
+  assert.match(land(home, other).issue, /t1 is closed: each of its slots has landed for it/);
   i = json(home, ["issue", "t1"]);
   assert.equal(i.state, "closed");
   assert.equal(i.closed.how, "landed");
@@ -84,7 +87,7 @@ test("refusals name what's wrong", (t) => {
   assert.match(coord(home, ["issue", "nope"]).err, /No issue nope/);
 });
 
-test("inside a slot's worktree, coord issue shows that track's issue", (t) => {
+test("inside a slot's worktree, coord issue shows the issue it works on", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -93,10 +96,12 @@ test("inside a slot's worktree, coord issue shows that track's issue", (t) => {
   assert.match(coord(home, ["issue"], demo).out, /^t6: Mine, held/);
 });
 
-test("a new issue's track and title follow one rule, worded the same for the dialog and coord", async () => {
-  const { trackError, titleError } = await import(MOD + "/shared/shared.js");
-  for (const ok of ["fix-login", "t1", "a", "issue-42-hub-headers"]) assert.equal(trackError(ok), null, ok);
-  for (const bad of ["", "Fix-login", "fix--login", "-fix", "fix-", "fix_login", "fix.login", "x".repeat(61)]) assert.ok(trackError(bad), bad);
+test("a new issue's name, a group's name and a title follow one rule, worded the same for the dialog and coord", async () => {
+  const { slugError, groupError, titleError } = await import(MOD + "/shared/shared.js");
+  for (const check of [slugError, groupError]) {
+    for (const ok of ["fix-login", "t1", "a", "issue-42-hub-headers"]) assert.equal(check(ok), null, ok);
+    for (const bad of ["", "Fix-login", "fix--login", "-fix", "fix-", "fix_login", "fix.login", "x".repeat(61)]) assert.ok(check(bad), bad);
+  }
   assert.equal(titleError("Make hub headers stand out"), null);
   assert.ok(titleError(" "));
   assert.ok(titleError("two\nlines"));
@@ -128,11 +133,11 @@ const draft = (home, bin, text) => {
   }
 };
 
-test("Claude drafts a new issue's track, title, body, type and priority, told how an issue is written", (t) => {
+test("Claude drafts a new issue's name, title, body, type and priority, told how an issue is written", (t) => {
   const home = scratch(t);
   makeHub(home);
-  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 }]);
-  assert.deepEqual(draft(home, bin, "saying hello is buggy").out, { track: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 });
+  const bin = fakeClaude(home, [{ slug: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 }]);
+  assert.deepEqual(draft(home, bin, "saying hello is buggy").out, { slug: "debug-hello", title: "Debug saying hello", body: "Saying hello is buggy.\nTests: hello says hello.", type: "bug", priority: 2 });
   const prompt = readFileSync(`${home}/prompt-1`, "utf8");
   for (const want of ["bug: something that worked, or should, behaves wrongly.", "chore: upkeep the user doesn't see", "1 Urgent: something is broken or blocking work now.", "2 High: hurts daily use, or blocks other issues.", "3 Medium: wanted, no hurry.", "4 Low: nice to have.", 'then a last line "Tests: "', "The work:\nsaying hello is buggy"])
     assert.ok(prompt.includes(want), want);
@@ -141,22 +146,22 @@ test("Claude drafts a new issue's track, title, body, type and priority, told ho
 test("every draft carries a priority and a body: Medium and the description as given when Claude gives none", (t) => {
   const home = scratch(t);
   makeHub(home);
-  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", type: "bug", priority: 9 }]);
+  const bin = fakeClaude(home, [{ slug: "debug-hello", title: "Debug saying hello", type: "bug", priority: 9 }]);
   const d = draft(home, bin, "saying hello is buggy").out;
   assert.deepEqual([d.priority, d.body], [3, "saying hello is buggy"]);
 });
 
-test("a taken or badly formed track is asked for again, then numbered", (t) => {
+test("a taken or badly formed name is asked for again, then numbered", (t) => {
   const home = scratch(t);
   makeHub(home);
   coord(home, ["issue", "new", "debug-hello", "Taken"]);
-  sh(home, `mkdir -p "${home}/.herdr/worktrees/demo/hello-fix"`);
+  coord(home, ["issue", "new", "hello-fix", "Taken too"]);
   const bin = fakeClaude(home, [
-    { track: "debug-hello", title: "x", type: "bug" },
-    { track: "Hello_Fix", title: "x", type: "bug" },
-    { track: "hello-fix", title: "Fix hello", type: "bug" },
+    { slug: "debug-hello", title: "x", type: "bug" },
+    { slug: "Hello_Fix", title: "x", type: "bug" },
+    { slug: "hello-fix", title: "Fix hello", type: "bug" },
   ]);
-  assert.equal(draft(home, bin, "hello").out.track, "hello-fix-2");
+  assert.equal(draft(home, bin, "hello").out.slug, "hello-fix-2");
 });
 
 test("drafting needs something to go on", (t) => {
@@ -488,37 +493,6 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
   assert.deepEqual(out, ["user: then is ready: everything it waited on has landed, first last."]);
 });
 
-test("a lead: set on one of the issue's repos, told in each slot's brief; a message to a repo not started yet is kept for its slot", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  makeRepo(home, "demo");
-  makeRepo(home, "api");
-  coord(home, ["issue", "new", "t9", "Lead and follow", "--repos", "demo,api"]);
-  assert.match(coord(home, ["issue", "lead", "t9", "nope"]).err, /nope isn't on t9/);
-  assert.equal(coord(home, ["issue", "lead", "t9", "demo"]).code, 0);
-  const i = json(home, ["issue", "t9"]);
-  assert.deepEqual(i.slots.map((s) => [s.repo, Boolean(s.lead)]), [["demo", true], ["api", false]]);
-  const demo = startSlot(home, "demo", "t9");
-  const r = node(home, `
-    const { launchArgs } = await import(mod + "/worker/launch.js");
-    const { leadBrief } = await import(mod + "/worker/issues.js");
-    const { messages } = await import(mod + "/hub/messages.js");
-    const a = launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state" }).args;
-    const m = messages({ log: (await import(mod + "/worker/hub-log.js")).hubLog(), agents: () => [], hc: () => "" });
-    const sent = m.send({ from: { slot: "demo@t9" }, to: "api@t9", message: "Add the endpoint." });
-    let refused = null;
-    try { m.send({ from: { slot: "demo@t9" }, to: "web@t9", message: "x" }); } catch (e) { refused = e.message; }
-    console.log(JSON.stringify({ prompt: a[a.indexOf("--append-system-prompt") + 1], follower: leadBrief("t9", "api"), sent: sent.state, waiting: m.waiting(), refused }));`);
-  assert.match(r.prompt, /You lead issue t9: its other slots follow you \(api@t9\)/);
-  assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
-  assert.match(r.follower, /^demo@t9 leads issue t9/);
-  assert.equal(r.sent, "queued");
-  assert.deepEqual(r.waiting, { "api@t9": 1 });
-  assert.match(r.refused, /web isn't on an open issue t9/);
-  coord(home, ["issue", "lead", "t9", "none"]);
-  assert.ok(!json(home, ["issue", "t9"]).slots.some((s) => s.lead));
-});
-
 test("the hub's API: coord hub token makes a token (kept only as a hash), and a call with it runs a coord command; without it, or with the old one, refused", async (t) => {
   const home = scratch(t);
   makeHub(home);
@@ -561,56 +535,4 @@ test("the hub's API on code that's no longer coord's files answers 503 to comman
     const events = await fetch(made.url + "/events?after=0", { headers: auth });
     s.forEach((x) => x.close()); console.log(JSON.stringify({ status: [r.status, state.status, events.status] }));`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   assert.deepEqual(answer.status, [503, 503, 503], "a command, State and Events alike: the mod is never served from older code");
-});
-
-test("followers: only the lead's agent asks for one, kept for the user; the user's yes brings the repo on, a no drops the ask; a landing tells the lead or its followers", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  for (const r of ["demo", "api", "web"]) coord(home, ["repos", "add", `org/${r}`]);
-  coord(home, ["issue", "new", "t8", "Followers", "--repos", "demo,api"]);
-  const asks = (slot, repo) => node(home, `
-    const issues = await import(mod + "/worker/issues.js");
-    try { console.log(JSON.stringify(issues.requestFollower("t8", ${JSON.stringify(repo)}, ${JSON.stringify(slot)}).follower_requests)); } catch (e) { console.log(JSON.stringify(e.message)); }`);
-  assert.match(asks("demo@t8", "web"), /it has none/, "no lead, no asking");
-  coord(home, ["issue", "lead", "t8", "demo"]);
-  assert.match(asks("api@t8", "web"), /Only t8's lead asks for followers: demo@t8/);
-  assert.match(asks("demo@t8", "api"), /api is on t8 already/);
-  assert.deepEqual(asks("demo@t8", "web").map((r) => [r.repo, r.by]), [["web", "demo@t8"]]);
-  assert.match(coord(home, ["issue", "t8"]).out, /demo@t8 asks to bring web on, following it/);
-  const no = json(home, ["issue", "follower-answer", "t8", "web", "no"]);
-  assert.deepEqual([no.repos, no.follower_requests], [["demo", "api"], []]);
-  asks("demo@t8", "web");
-  const yes = json(home, ["issue", "follower-answer", "t8", "web", "yes"]);
-  assert.deepEqual([yes.repos, yes.follower_requests], [["demo", "api", "web"], []]);
-  const news = node(home, `
-    const issues = await import(mod + "/worker/issues.js");
-    const i = issues.show("t8");
-    console.log(JSON.stringify({ lead: issues.landingNews(i, "demo@t8"), follower: issues.landingNews(i, "api@t8") }));`);
-  assert.deepEqual(news.lead.map((n) => n.to), ["api@t8", "web@t8"], "the lead landing tells each follower");
-  assert.match(news.lead[0].message, /your lead\) has landed; t8 closes once you and the other followers have/);
-  assert.deepEqual(news.follower.map((n) => n.to), ["demo@t8"], "a follower landing tells the lead");
-});
-
-test("a profile's words for the lead events reach its slots: a lead set and cleared, a follower added and taken off", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  for (const r of ["demo", "api", "web"]) makeRepo(home, r);
-  keepProfile(home, "team", { on_for: ["*"], handlers: { lead_given: ["Agree a plan with your lead."], lead_cleared: ["Carry on as peers."], follower_added: ["Brief the new follower."], follower_removed: ["Drop its part from the plan."] } });
-  coord(home, ["issue", "new", "t7", "Together", "--repos", "demo,api"]);
-  startSlot(home, "demo", "t7");
-  startSlot(home, "api", "t7");
-  const run = (args) => node(home, `
-    const { runHere } = await import(mod + "/worker/coord.js");
-    const sent = [];
-    const r = await runHere(${JSON.stringify(args)}, { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
-    console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);
-  const given = run(["issue", "lead", "t7", "demo"]);
-  assert.equal(given.code, 0, given.err);
-  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true], ["api@t7", true]]);
-  const added = run(["issue", "follower", "t7", "web"]);
-  assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
-  const removed = run(["issue", "edit", "t7", "--repos", "demo,api"]);
-  assert.match(removed.sent.find((m) => m.to === "demo@t7").message, /web@t7 is off t7 now: it no longer follows you\.\n\nDrop its part from the plan\.$/);
-  const cleared = run(["issue", "lead", "t7", "none"]);
-  assert.ok(cleared.sent.every((m) => /No one leads t7 now.*Carry on as peers\.$/s.test(m.message)) && cleared.sent.length === 2);
 });

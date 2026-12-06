@@ -6,7 +6,7 @@
 import { spaces } from "herdr";
 import { sameMachine } from "./machine.js";
 import { placeOf, agentMachines } from "./slots.js";
-import { trackError } from "./shared/shared.js";
+import { groupError } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
 
@@ -23,19 +23,19 @@ export function looseWorktrees(hub, repos, state = hubState()) {
     .filter((w) => listed.has(w.repo) && !open.some(([m, f]) => sameMachine(m, w.machine) && f === w.path));
 }
 
-// What can't be taken on, said why; null when it can.
-export function takeOnRefusal(w) {
+// What can't be taken on into `group` (default: one named for its branch), said why; null when it can.
+export function takeOnRefusal(w, group = w.branch) {
   if (!w.branch) return `${w.path} has no branch checked out (a detached HEAD): check one out there first.`;
-  const wrong = trackError(w.branch);
-  return wrong ? `Its branch ${w.branch} can't be a track: ${wrong}` : null;
+  const wrong = groupError(group);
+  return wrong ? (group === w.branch ? `Name its group: its branch ${w.branch} can't name one (${wrong})` : wrong) : null;
 }
 
-// A worktree taken on by the hub as its repo's slot on its branch's track (moved into the slot layout, its issue made
-// or the repo brought onto it, its space opened with no agent until Resume). Its slot.
-export async function takeOn(w) {
-  const refused = takeOnRefusal(w);
+// A worktree taken on by the hub as its repo's slot in `group` (made when there's none), on the branch it's on (moved
+// into the slot layout, its space opened with no agent until Resume). Its slot.
+export async function takeOn(w, group = w.branch) {
+  const refused = takeOnRefusal(w, group);
   if (refused) throw new Error(refused);
-  return (await coordJson(["worktree", "take", w.path, "--on", w.machine ?? ""], { timeout: 120000 })).slot;
+  return (await coordJson(["worktree", "take", w.path, "--on", w.machine ?? "", "--group", group], { timeout: 120000 })).slot;
 }
 
 // What deleting a worktree would lose, read by the hub: { gone } or { dirty, unpushed, main, path }.

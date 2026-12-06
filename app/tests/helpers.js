@@ -151,17 +151,36 @@ export function makeRepo(home, name, land = "push") {
   return checkout;
 }
 
-// The slot's worktree where Herdr puts it, on branch <track>.
-export function startSlot(home, repo, track) {
-  const path = join(home, ".herdr/worktrees", repo, track);
-  sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${track} "${path}"`);
-  // On a hub, started as the hub starts a slot: prepared on a machine (here, its own), recorded on its slot.
-  if (existsSync(join(home, ".local/state/coordinator/hub")))
+// The repo put in the group (made first when there's none), as the user does in its Group dialog.
+export const putInGroup = (home, repo, group, branch = null) => node(home, `const g = await import(mod + "/worker/groups.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+  if (hubLog().state().groups?.[${JSON.stringify(group)}]) g.addRepo(${JSON.stringify(group)}, ${JSON.stringify(repo)}, { branch: ${JSON.stringify(branch)} });
+  else g.create({ name: ${JSON.stringify(group)}, repos: [${JSON.stringify(repo)}], branches: ${JSON.stringify(branch ? { [repo]: branch } : {})} });
+  console.log("{}");`);
+
+// The slot repo@group's worktree where Herdr puts it, on branch `branch` (else the group's name).
+export function startSlot(home, repo, group, branch = group) {
+  const path = join(home, ".herdr/worktrees", repo, group);
+  sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${branch} "${path}"`);
+  // On a hub, started as the hub starts a slot: put in its group (an issue named as the group, with the repo on it,
+  // taken on by it first, as `issue start --group` does, and worked on by the slot), prepared on a machine (here,
+  // its own), recorded on its slot.
+  if (existsSync(join(home, ".local/state/coordinator/hub"))) {
+    putInGroup(home, repo, group, branch);
     node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const h = await import(mod + "/worker/hub-settings.js");
+      const issues = await import(mod + "/worker/issues.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+      const slot = ${JSON.stringify(`${repo}@${group}`)}, name = ${JSON.stringify(group)}, issue = hubLog().state().issues?.[name];
+      if (issue?.repos?.includes(${JSON.stringify(repo)}) && (issue.group ?? name) === name) {
+        if (!issue.group) issues.takeOn(name, name);
+        issues.workOn(slot, name);
+      }
       if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
-      writeSlot(${JSON.stringify(`${repo}@${track}`)}, { machine: h.hubSettings().self }); console.log("{}");`);
+      writeSlot(slot, { machine: h.hubSettings().self }); console.log("{}");`);
+  }
   return path;
 }
+
+// The issue taken on by the group (its repos put in it), as the user does from Issues.
+export const takeOn = (home, slug, group) => json(home, ["issue", "take-on", slug, group]);
 
 // coord as an agent or the mod runs it: { code, out, err }.
 export function coord(home, args, cwd, input) {

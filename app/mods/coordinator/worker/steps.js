@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const TREE_MAX = 20 * 1024 * 1024;
-import { parseSlot } from "../shared/shared.js";
+import { WORKTREE, parseSlot } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
@@ -52,13 +52,14 @@ function fastForward(checkout, base) {
 
 const expand = (p) => p.replace(/^~(?=$|\/)/, homedir());
 
-export const worktree = (slot) => join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
+export const worktree = (slot) => join(homedir(), WORKTREE(slot.repo, slot.group));
 const baseOf = (checkout) => (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
 
 // The code of work's refusal of a push whose branch isn't on top of origin's default branch.
 export const BEHIND = 6;
 
-// What landing a slot starts from, refused as it can't land: its worktree, on its track's branch, nothing uncommitted,
+// What landing a slot starts from, refused as it can't land: its worktree, on a branch of its own (never detached, never
+// the default branch: the branch it's on is the one landed), nothing uncommitted,
 // at the commit asked (`expect`), with commits ahead of origin's default branch (fetched); and its repo's settings.
 function ready({ name, cwd, mine, expect }) {
   const slot = parseSlot(name);
@@ -66,11 +67,12 @@ function ready({ name, cwd, mine, expect }) {
   if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
   const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
   const branch = git(cwd, "branch", "--show-current");
-  if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
+  if (!branch) throw new Refusal("This worktree is on no branch (a detached HEAD): switch to a branch of your own, then land.");
+  const base = baseOf(checkout);
+  if (branch === base) throw new Refusal(`This worktree is on ${base}, the default branch: switch to a branch of your own, then land.`);
   if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
   if (expect && git(cwd, "rev-parse", "HEAD") !== expect) throw new Refusal(`${name}'s branch has moved since it asked to land (it asked at ${expect.slice(0, 7)}, it's at ${git(cwd, "rev-parse", "--short", "HEAD")}), so nothing was landed: ask again with what's there now.`);
   git(cwd, "fetch", "-q", "origin");
-  const base = baseOf(checkout);
   if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
   const settings = mine === undefined ? effective(slot.repo, checkout, base) : effective(slot.repo, checkout, base, mine);
   return { cwd, checkout, branch, base, settings };
@@ -79,20 +81,20 @@ function ready({ name, cwd, mine, expect }) {
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null }) {
+  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null }) {
     const { cwd: at, checkout, branch, base, settings } = ready({ name, cwd, mine, expect });
     cwd = at;
     // A push must be on top of the default branch; a PR needn't be, since GitHub says whether it can merge.
     if (settings.land === "push" && tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
       throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`, BEHIND);
     if (settings.pre_land) {
-      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before" });
+      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before", issue });
       if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
     }
     const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
     if (settings.land === "push") {
       git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
-      return { ...out, commit: git(cwd, "rev-parse", "--short", "HEAD") };
+      return { ...out, branch, commit: git(cwd, "rev-parse", "--short", "HEAD") };
     }
     git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
     let url = (() => {
@@ -105,7 +107,7 @@ export const here = {
     // Its description from the summary when there is one, else from its commits.
     const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
-    return { ...out, url };
+    return { ...out, branch, url };
   },
   // The quick part of work, before a push landing waits its turn: { method, base, behind (origin's default branch
   // isn't in HEAD) }, refused as work refuses (its worktree, branch, uncommitted changes, the commit asked, nothing
@@ -207,29 +209,29 @@ export const here = {
   },
   // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
   addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),
-  // The slot's worktree for `repo` (org/repo) on `track`, where Herdr's worktree mod puts it, made when it isn't
-  // there, origin fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
+  // The slot's worktree for `repo` (org/repo) in `group` (WORKTREE), on `branch`, made when it isn't there, origin
+  // fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
   // origin's branch, else a new one from origin's default branch, else HEAD. `follow`: origin's branch is the
   // slot's (a move), so a branch here that has diverged from it is refused. { folder }, or { missing } when the repo
   // isn't cloned in the development folder here.
-  worktree({ repo, track, development, follow = false }) {
+  worktree({ repo, group, branch, development, follow = false }) {
     const checkout = join(expand(development), "repos", repo);
-    const folder = worktree({ repo: repo.split("/").pop(), track });
+    const folder = worktree({ repo: repo.split("/").pop(), group });
     if (existsSync(folder)) return { folder };
     if (!existsSync(join(checkout, ".git"))) return { missing: true };
     tryGit(checkout, "fetch", "-q", "origin");
-    const theirs = tryGit(checkout, "rev-parse", "-q", "--verify", `refs/remotes/origin/${track}`);
+    const theirs = tryGit(checkout, "rev-parse", "-q", "--verify", `refs/remotes/origin/${branch}`);
     const ancestor = (a, b) => tryGit(checkout, "merge-base", "--is-ancestor", a, b) !== null;
-    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${track}`) !== null) {
-      if (theirs && !ancestor(theirs, track)) {
-        if (ancestor(track, theirs)) git(checkout, "branch", "-f", track, theirs);
-        else if (follow) throw new Refusal(`${track} here has diverged from origin's ${track}: reconcile them here first.`, 3);
+    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`) !== null) {
+      if (theirs && !ancestor(theirs, branch)) {
+        if (ancestor(branch, theirs)) git(checkout, "branch", "-f", branch, theirs);
+        else if (follow) throw new Refusal(`${branch} here has diverged from origin's ${branch}: reconcile them here first.`, 3);
       }
-      git(checkout, "worktree", "add", "-q", folder, track);
-    } else if (theirs) git(checkout, "worktree", "add", "-q", "--no-track", "-b", track, folder, theirs);
+      git(checkout, "worktree", "add", "-q", folder, branch);
+    } else if (theirs) git(checkout, "worktree", "add", "-q", "--no-track", "-b", branch, folder, theirs);
     else {
       const base = tryGit(checkout, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") ?? "HEAD";
-      git(checkout, "worktree", "add", "-q", "--no-track", "-b", track, folder, base);
+      git(checkout, "worktree", "add", "-q", "--no-track", "-b", branch, folder, base);
     }
     return { folder };
   },
@@ -287,9 +289,9 @@ export const here = {
       main: dirname(git(at, "rev-parse", "--path-format=absolute", "--git-common-dir")),
     };
   },
-  // A worktree moved into the slot layout (~/.herdr/worktrees/<repo>/<track>) unless it's there: { folder }.
-  moveWorktree({ path, repo, track }) {
-    const folder = worktree({ repo, track });
+  // A worktree moved into the slot layout (WORKTREE: ~/.herdr/worktrees/<repo>/<group>) unless it's there: { folder }.
+  moveWorktree({ path, repo, group }) {
+    const folder = worktree({ repo, group });
     const from = expand(path);
     if (resolve(from) === folder) return { folder };
     if (existsSync(folder)) throw new Refusal(`${folder} is there already.`, 3);

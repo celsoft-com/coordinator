@@ -1,6 +1,6 @@
-// An issue, new or open: its slug (its track, set once), title, type, repos and description; Save writes it on the
-// hub, Start puts an agent on its track in each of its repos on the machine picked, Close opens the Close Prompt
-// and Reopen reopens it.
+// An issue, new or open: its slug (its name, set once), title, type, repos, the group that takes it on and description;
+// Save writes it on the hub, Start has the group take it on (made when it's new) and puts an agent in each of its
+// repos' slots there on the machine picked, Close opens the Close Prompt and Reopen reopens it.
 
 import { hubState, follow } from "./hub-state.js";
 import { issueOf } from "./shared/derive.js";
@@ -9,7 +9,8 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
-import { trackError, titleError, PRIORITIES, PRIORITY } from "./shared/shared.js";
+import { slugError, groupError, titleError, PRIORITIES, PRIORITY } from "./shared/shared.js";
+import { createGroup } from "./hub-groups.js";
 import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine, offSync } from "./slots.js";
 import { repoName } from "./repos.js";
@@ -35,7 +36,10 @@ export class IssueDialog {
     this.chosen = new Set(p.repos ?? []);
     this.error = null;
     this.busy = null;
-    this.slugInput = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
+    this.slugInput = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
+    // The group that takes it on: its own once taken, else typed (a new one or one there is).
+    this.groupInput = InputState.new({ value: p.group ?? "", placeholder: "group-name" });
+    this.groupInput.on("change", (_e, cx) => cx.notify());
     this.title = InputState.new({ placeholder: "What it's about, in a line" });
     this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to add" });
     this.filter.on("change", (_e, cx) => cx.notify());
@@ -43,14 +47,14 @@ export class IssueDialog {
     this.type = "task";
     this.priority = PRIORITY;
     this.leash = "gated";
-    // What's wrong with the track or title as typed, shown under each (only once something is typed).
+    // What's wrong with the name or title as typed, shown under each (only once something is typed).
     this.slugInput.on("change", (_e, cx) => cx.notify());
     this.title.on("change", (_e, cx) => cx.notify());
     this.drafted = null;
     this.handle = cx.focus_handle();
     // Which field has focus, for its accent border.
     this.focused = null;
-    for (const [id, input] of [["track", this.slugInput], ["title", this.title], ["repos", this.filter]]) {
+    for (const [id, input] of [["slug", this.slugInput], ["group", this.groupInput], ["title", this.title], ["repos", this.filter]]) {
       input.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
       input.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
     }
@@ -82,6 +86,7 @@ export class IssueDialog {
       this.priority = issue.priority ?? PRIORITY;
       this.leash = issue.leash ?? "gated";
       this.chosen = new Set(issue.repos);
+      if (issue.group) this.groupInput.set_value(issue.group);
       this.body = this.editor(issue.body);
       cx.notify();
     };
@@ -106,14 +111,14 @@ export class IssueDialog {
     });
   }
 
-  // Claude, on the hub, drafts the track name (one not taken there), title, body, type and priority from what it's
+  // Claude, on the hub, drafts the issue's name (one not taken there), title, body, type and priority from what it's
   // about; each stays editable.
   draft(cx) {
     this.act(cx, "draft", async () => {
       if (!this.hub) throw new Error("No hub yet: choose one in Coordinator's Settings.");
       if (!this.body.value().trim()) throw new Error("Say what it's about first.");
       const d = await draftIssue(this.body.value());
-      this.slugInput.set_value(d.track);
+      this.slugInput.set_value(d.slug);
       this.title.set_value(d.title);
       this.type = d.type;
       this.priority = d.priority;
@@ -125,7 +130,7 @@ export class IssueDialog {
   // What stops it being saved, in the words shown, or null: checked before anything is written.
   problem() {
     if (!this.hub) return "No hub yet: choose one in Coordinator's Settings.";
-    return (this.slug ? null : trackError(this.slugInput.value().trim())) ?? titleError(this.title.value());
+    return (this.slug ? null : slugError(this.slugInput.value().trim())) ?? titleError(this.title.value());
   }
 
   async write() {
@@ -148,16 +153,19 @@ export class IssueDialog {
     closeOverlay(props().overlay);
   }
 
-  // Everything checked first (nothing saved when something's missing), then saved, then an agent in each of
-  // its repos' slots on its track that hasn't started yet; closed once they're starting.
+  // Everything checked first (nothing saved when something's missing), then saved, the group made when it's new and
+  // the issue taken on by it, then an agent in each of its repos' slots there that hasn't started on it yet; closed
+  // once they're starting.
   async start() {
-    const wrong = this.problem() ?? (this.chosen.size === 0 ? "Pick the repos it touches." : null);
+    const group = this.groupInput.value().trim();
+    const wrong = this.problem() ?? (this.chosen.size === 0 ? "Pick the repos it touches." : null) ?? groupError(group);
     if (wrong) throw new Error(wrong);
     const started = new Set((this.issue?.slots ?? []).filter((x) => x.status !== "not started").map((x) => x.repo));
     if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
     await this.write();
+    if (!hubState()?.groups?.[group]) await createGroup(group);
     const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
-    const said = await startIssue(this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn() });
+    const said = await startIssue(this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn(), group });
     post({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
@@ -210,7 +218,11 @@ export class IssueDialog {
 
   render(t) {
     const closed = this.issue?.state === "closed";
-    const trackWrong = !this.slug && this.slugInput.value() ? trackError(this.slugInput.value()) : null;
+    const slugWrong = !this.slug && this.slugInput.value() ? slugError(this.slugInput.value()) : null;
+    const typedGroup = this.groupInput.value().trim();
+    const groupWrong = typedGroup ? groupError(typedGroup) : null;
+    const taken = this.issue?.group && this.issue.slots.some((x) => x.status !== "not started");
+    const g = !groupWrong && typedGroup ? hubState()?.groups?.[typedGroup] : null;
     const titleWrong = this.title.value() ? titleError(this.title.value()) : null;
     return dialogFrame(v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
@@ -222,8 +234,8 @@ export class IssueDialog {
         closed ? badge(t, "Closed", "neutral") : null))
       .child(intro(t,
         !this.hub ? "No hub yet: choose one in Coordinator's Settings."
-        : this.slug ? `Track ${this.slug}. Start puts an agent on it in each repo not started yet, on the machine picked below.`
-        : "Its track is its name; Start puts an agent on it in each repo, on the machine picked below."))
+        : this.slug ? `${this.slug}${this.issue?.group ? `, taken on by the group ${this.issue.group}` : ""}. Start puts an agent on it in each repo not started yet, in its group, on the machine picked below.`
+        : "Start has the group named below take it on, and puts an agent on it in each repo there, on the machine picked below."))
       .child(v_flex().id("is-body").flex_1().min_h(0).overflow_y_scrollbar()
         // A new issue starts from what it's about; Claude drafts the rest from that.
         .when(!this.slug, (el) => el
@@ -231,10 +243,10 @@ export class IssueDialog {
           .child(box(t, Editor.new(this.body).size_full()).h(110).flex_none())
           .child(h_flex().pt(8).gap(10).items_center()
             .child(button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", (cx) => this.draft(cx), { size: "dialog" }))
-            .child(words(t, this.drafted ? "Claude's draft: change anything below." : "Claude writes its track, title and body, and picks its type and priority.", { grow: true, size: "small", tone: "dim" })))
-          .child(label(t, "Track"))
-          .child(field(t, Input.new(this.slugInput), this.focused === "track"))
-          .when(Boolean(trackWrong), (el) => el.child(warning(t, trackWrong))))
+            .child(words(t, this.drafted ? "Claude's draft: change anything below." : "Claude writes its name, title and body, and picks its type and priority.", { grow: true, size: "small", tone: "dim" })))
+          .child(label(t, "Name"))
+          .child(field(t, Input.new(this.slugInput), this.focused === "slug"))
+          .when(Boolean(slugWrong), (el) => el.child(warning(t, slugWrong))))
         .child(label(t, "Title"))
         .child(field(t, Input.new(this.title), this.focused === "title"))
         .when(Boolean(titleWrong), (el) => el.child(warning(t, titleWrong)))
@@ -249,6 +261,12 @@ export class IssueDialog {
         .child(label(t, "Repos"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
+        .child(label(t, "Group"))
+        .when(Boolean(taken), (el) => el.child(words(t, `${this.issue?.group}: it has started there, so it stays.`, { size: "small", tone: "dim" })))
+        .when(!taken, (el) => el
+          .child(field(t, Input.new(this.groupInput), this.focused === "group"))
+          .when(Boolean(groupWrong), (el) => el.child(warning(t, groupWrong)))
+          .when(!groupWrong && Boolean(typedGroup), (el) => el.child(words(t, g ? `Group ${typedGroup}: ${(g.repos ?? []).join(", ") || "no repos yet"}${g.lead ? `, led by ${g.lead}` : ""}.` : `A new group, ${typedGroup}, made as it starts.`, { size: "small", tone: "dim" }))))
         .child(label(t, "Runs on"))
         .child(agentMachines(this.hub).length
           ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })

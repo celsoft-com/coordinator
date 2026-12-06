@@ -27,16 +27,17 @@ test("the log: each Event on disk before it counts; a restart replays it to the 
   const dir = join(scratch(t), "log");
   const log = openLog(dir);
   log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
+  log.append({ type: "group.saved", name: "fix", group: { repos: ["api", "web"], lead: null, created: "t", follower_requests: [] } });
   log.append({ type: "message.sent", message: { at: "a", from: { slot: "api@fix" }, to: "web@fix", message: "one", state: "queued" } });
   log.append({ type: "message.seen", slot: "api@fix", at: "b" });
   const lines = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(lines.map((e) => [e.seq, e.type]), [[1, "repos.set"], [2, "message.sent"], [3, "message.seen"]], "on disk, numbered");
+  assert.deepEqual(lines.map((e) => [e.seq, e.type]), [[1, "repos.set"], [2, "group.saved"], [3, "message.sent"], [4, "message.seen"]], "on disk, numbered");
   assert.deepEqual(openLog(dir).state(), log.state(), "replayed from disk: the same State");
-  assert.deepEqual(log.after(0).map((e) => e.seq), [1, 2, 3]);
-  assert.deepEqual(log.after(3), []);
-  const waited = log.wait(3, 2000);
+  assert.deepEqual(log.after(0).map((e) => e.seq), [1, 2, 3, 4]);
+  assert.deepEqual(log.after(4), []);
+  const waited = log.wait(4, 2000);
   log.append({ type: "message.taken", slot: "web@fix" });
-  assert.deepEqual((await waited).map((e) => e.seq), [4], "a waiting asker gets the next Event as it's appended");
+  assert.deepEqual((await waited).map((e) => e.seq), [5], "a waiting asker gets the next Event as it's appended");
   log.save();
   assert.equal(readFileSync(join(dir, "events.jsonl"), "utf8"), "", "saved: older Events dropped");
   assert.equal(log.after(1), null, "Events gone: the asker loads State again");
@@ -63,6 +64,7 @@ test("each area's files from before the log come in once: what waited still wait
   writeFileSync(join(dir, "hub/repos/api.json"), JSON.stringify({ land: "push" }));
   mkdirSync(join(dir, "hub/profiles"), { recursive: true });
   writeFileSync(join(dir, "hub/profiles/all.json"), JSON.stringify({ on_for: ["*"] }));
+  writeFileSync(join(dir, "hub/issues/fix/issue.json"), JSON.stringify({ title: "Fix", repos: ["api"], lead: "api" }));
   writeFileSync(join(dir, "hub/issues/fix/docs/plan/doc.json"), JSON.stringify({ title: "Plan", versions: [{ n: 1, at: "4" }] }));
   const r = node(home, `
     const { hubLog } = await import(mod + "/worker/hub-log.js");
@@ -70,7 +72,7 @@ test("each area's files from before the log come in once: what waited still wait
     const dir = process.env.HOME + "/state/log";
     const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
-    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles };
+    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles, group: log.state().groups.fix, issue: log.state().issues.fix };
     m.take({ slot: "api@fix" });
     const { openLog } = await import(mod + "/worker/log.js");
     const again = openLog(dir);
@@ -82,9 +84,10 @@ test("each area's files from before the log come in once: what waited still wait
   assert.equal(r.before.doc.title, "Plan", "a document's record came in");
   assert.deepEqual(r.before.hub, { development: "~/Dev", machines: ["box"] }, "the hub's settings came in");
   assert.deepEqual([r.before.repos, r.before.repoSettings, r.before.profiles], [["org/api"], { api: { land: "push" } }, { all: { on_for: ["*"] } }], "the repos, the user's settings for them, and the user's profiles came in");
+  assert.deepEqual([r.before.group.repos, r.before.group.lead, r.before.issue.group], [["api"], "api@fix", "fix"], "then its group made from its slots and issue, the issue's lead its");
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
-  assert.deepEqual(r.imported, Object.keys(IMPORTS));
+  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups"]);
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 
@@ -103,20 +106,21 @@ test("the hub's API serves State and the Events after a number to the user's tok
     const { openLog } = await import(mod + "/worker/log.js");
     const log = openLog(process.env.HOME + "/hublog");
     log.append({ type: "repos.set", repos: ["org/api", "org/web"] });
+    log.append({ type: "group.saved", name: "fix", group: { repos: ["api", "web"], lead: null, created: "t", follower_requests: [] } });
     log.append({ type: "message.seen", slot: "api@fix", at: "a" });
     const s = await a.listen(() => {}, () => true, () => ({ hubState: () => ({ seq: log.state().seq, state: log.state() }), events: ({ after }) => log.wait(after, 3000) }));
     const get = (path, token = made.token) => fetch(made.url + path, { headers: { authorization: "Bearer " + token } }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const state = await get("/state");
-    const waiting = get("/events?after=2");
+    const waiting = get("/events?after=3");
     setTimeout(() => log.append({ type: "message.seen", slot: "web@fix", at: "b" }), 100);
     const next = await waiting;
     const old = await get("/events?after=0");
     const nobody = await get("/state", "nope");
     s.forEach((x) => x.close());
     console.log(JSON.stringify({ state, next, old, nobody: nobody.status }));`, { COORD_API_PORT: port });
-  assert.deepEqual([r.state.status, r.state.body.seq, r.state.body.state.seen], [200, 2, { "api@fix": "a" }]);
-  assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[3, "web@fix"]], "the request waited for the next Event");
-  assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2, 3]);
+  assert.deepEqual([r.state.status, r.state.body.seq, r.state.body.state.seen], [200, 3, { "api@fix": "a" }]);
+  assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[4, "web@fix"]], "the request waited for the next Event");
+  assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2, 3, 4]);
   assert.equal(r.nobody, 401);
 });
 
@@ -124,7 +128,8 @@ test("several processes append at once: one log, every Event numbered once in on
   const dir = join(scratch(t), "log");
   const reader = openLog(dir);
   reader.append({ type: "repos.set", repos: ["org/w0", "org/w1", "org/w2", "org/w3"] });
-  const waited = reader.wait(1, 20000);
+  reader.append({ type: "group.saved", name: "fix", group: { repos: ["w0", "w1", "w2", "w3"], lead: null, created: "t", follower_requests: [] } });
+  const waited = reader.wait(2, 20000);
   const writer = (n) =>
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "worker/log.js"))});
@@ -135,8 +140,8 @@ test("several processes append at once: one log, every Event numbered once in on
     });
   await Promise.all([0, 1, 2, 3].map(writer));
   const seqs = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).seq);
-  assert.deepEqual(seqs, Array.from({ length: 101 }, (_, i) => i + 1), "1 to 101 (the repos, then theirs), each once, in order");
-  assert.equal(reader.state().seq, 101, "a process opened before them sees every Event");
+  assert.deepEqual(seqs, Array.from({ length: 102 }, (_, i) => i + 1), "1 to 102 (the repos and their group, then theirs), each once, in order");
+  assert.equal(reader.state().seq, 102, "a process opened before them sees every Event");
   assert.ok((await waited).length > 0, "and its waiters hear of them");
   assert.deepEqual(Object.keys(openLog(dir).state().seen).sort(), ["w0@fix", "w1@fix", "w2@fix", "w3@fix"]);
 });
@@ -189,6 +194,7 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     const log = hubLog();
     repoList.add("org/api");
     setHubSettings({ machines: ["box"] });
+    (await import(mod + "/worker/groups.js")).create({ name: "fix", repos: ["api"] });
     const m = messages({ log, agents: () => [], hc: () => "" });
     m.send({ from: { slot: "api@fix" }, to: "user", message: "hi" });
     m.markSeen({ slot: "api@fix" });

@@ -1,5 +1,5 @@
 // A slot's start, prepared by the hub for the machine the user picked: everything the hub alone knows (the user's
-// profiles and settings for the repo, who leads its issue, the messages kept for it, the repo's secrets, an agent
+// profiles and settings for the repo, who leads its group, the issue it works on, the messages kept for it, the repo's secrets, an agent
 // token of its own) handed to that machine as one launch file, which `coord agent` there runs in the terminal the
 // hub then opens in the slot's space (work.js).
 // Run by Node on the hub and on each machine, never loaded by the mod.
@@ -8,10 +8,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HUB, leadBrief, workBrief } from "./issues.js";
+import { HUB, workBrief } from "./issues.js";
+import { leadBrief } from "./groups.js";
 import { Refusal } from "./refusal.js";
 import { development } from "./hub-settings.js";
-import { parseSlot } from "../shared/shared.js";
+import { parseSlot, WORKTREE } from "../shared/shared.js";
 import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";
@@ -31,7 +32,7 @@ const readJson = (file, or) => {
 };
 
 // Where a slot's launch file is on its machine.
-export const launchFile = (state, repo, track) => join(state, "launch", repo, track, "launch.json");
+export const launchFile = (state, repo, group) => join(state, "launch", repo, group, "launch.json");
 
 // The hub's own clone of a repo, under its development folder.
 const cloneOf = (full) => join(development(), "repos", full);
@@ -67,7 +68,7 @@ export function givenFor(repo, full) {
 // first; `task`: that task alone. `hub`: how its agent reaches the hub ({ url }).
 export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   const s = parseSlot(slot);
-  if (!s) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+  if (!s) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
   if (!machines.agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
   const token = randomBytes(32).toString("hex");
   const tokens = readJson(TOKENS(), {});
@@ -80,9 +81,9 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
     full,
     mine: profiles.own(),
     settings: repoSettings.own(s.repo),
-    lead: leadBrief(s.track, s.repo),
-    // Its issue, given to an agent starting afresh (not one carrying its conversation on).
-    work: workBrief(s.track, s.repo, task),
+    lead: leadBrief(s.group, s.repo),
+    // The issue it works on, given to an agent starting afresh (not one carrying its conversation on).
+    work: readSlot(slot)?.issue ? workBrief(readSlot(slot).issue, s.repo, task) : "",
     first,
     secrets: secretsOf(full),
     hub,
@@ -104,14 +105,14 @@ export function slotOfToken(token) {
 // On the machine: the launch file kept where `coord agent` finds it, private to the user.
 export function receive(state, slot, text) {
   const s = parseSlot(slot);
-  if (!s) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+  if (!s) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
   const launch = JSON.parse(text);
-  const f = launchFile(state, s.repo, s.track);
-  mkdirSync(join(state, "launch", s.repo, s.track), { recursive: true, mode: 0o700 });
+  const f = launchFile(state, s.repo, s.group);
+  mkdirSync(join(state, "launch", s.repo, s.group), { recursive: true, mode: 0o700 });
   writeFileSync(f, JSON.stringify(launch), { mode: 0o600 });
   chmodSync(f, 0o600);
-  return { slot, kept: true, folder: join(homedir(), ".herdr", "worktrees", s.repo, s.track) };
+  return { slot, kept: true, folder: join(homedir(), WORKTREE(s.repo, s.group)) };
 }
 
 // On the machine: the slot's launch file, or null when the hub hasn't prepared it.
-export const readLaunch = (state, repo, track) => readJson(launchFile(state, repo, track), null);
+export const readLaunch = (state, repo, group) => readJson(launchFile(state, repo, group), null);

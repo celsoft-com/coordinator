@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
-import { parseSlot, slotOfTerminal, slotName, agentArgv, trackError } from "../shared/shared.js";
+import { parseSlot, slotOfTerminal, slotName, agentArgv, groupError, WORKTREE } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
@@ -19,6 +19,7 @@ import { readSlot, writeSlot, setBadge } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
+import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { issueOf, modSyncMachine } from "../shared/derive.js";
 
@@ -40,7 +41,7 @@ const onMachine = (machine) => (t) => {
 export const slotTerminals = (slot, machine, all = listing()) =>
   all.filter(onMachine(machine)).filter((t) => {
     const s = slotOfTerminal(t);
-    return s && slotName(s.repo, s.track) === slot;
+    return s && slotName(s.repo, s.group) === slot;
   });
 
 // The id of the slot's space there, as the Herdr app labelled its terminals (local to that machine), or null.
@@ -85,13 +86,16 @@ const fullOf = (repo) => {
   return full;
 };
 
-// The slot's worktree on `on`, made when it isn't there; its repo cloned there first when it isn't yet. Its folder.
-function worktree(full, track, on, follow = false) {
+// The slot's worktree on `on`, made when it isn't there on its branch (its record's, else its group's name); its repo
+// cloned there first when it isn't yet. Its folder.
+function worktree(full, slot, on, follow = false) {
+  const { group } = parseSlot(slot);
+  const branch = readSlot(slot)?.branch || group;
   const steps = stepsOn(on);
-  let w = steps.worktree({ repo: full, track, development: devFolder(), follow });
+  let w = steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
   if (w.missing) {
     coordOn(on, ["github", "clone", full, "--dev", devFolder(), "--json"], 300);
-    w = steps.worktree({ repo: full, track, development: devFolder(), follow });
+    w = steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
   }
   return w.folder;
 }
@@ -188,13 +192,13 @@ async function settle(slot, on, address, kept, waiting) {
   if (waiting) await kept.take(slot);
 }
 
-// An agent in the slot of `repo` on `track`, on machine `on`: its space opened, or a tab added to it when it has
+// An agent in the slot of `repo` in `group`, on machine `on`: its space opened, or a tab added to it when it has
 // no agent; nothing when it already has one. A slot started before carries its last conversation on. Says which.
-export async function startSlot(repo, track, on, { task = "", kept }) {
-  const slot = slotName(repo, track);
+export async function startSlot(repo, group, on, { task = "", kept }) {
+  const slot = slotName(repo, group);
   const full = fullOf(repo);
   const before = Boolean(readSlot(slot)?.machine);
-  const folder = worktree(full, track, on);
+  const folder = worktree(full, slot, on);
   const all = listing();
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
@@ -206,7 +210,8 @@ export async function startSlot(repo, track, on, { task = "", kept }) {
   return before ? `resumed on ${on}` : `started on ${on}`;
 }
 
-// An agent in each of an issue's repos' slots (`repos`, else all of them) on its track: a slot already on a machine
+// An agent in each of an issue's repos' slots (`repos`, else all of them) in the group that took it on, each working
+// on it from now: a slot already on a machine
 // on that one, the rest on machine `on`, else (none given) the repo Mod sync syncs from on Mod sync's machine and the
 // others on the one machine that runs agents (machineFor); each machine's held while memory is short there unless
 // `admitted` ({ admit }: the throttle's). Says what happened, warning of a slot of Mod sync's repo started elsewhere.
@@ -215,29 +220,32 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   if (issue.blocked?.length) throw new Refusal(`${slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   const names = repos?.length ? repos : issue.repos;
   if (!names.length) throw new Refusal("Pick the repos it touches first (Edit).", 2);
+  const group = issue.group;
+  if (!group) throw new Refusal(`No group has taken ${slug} on: start it in a group.`, 2);
   const state = hubLog().state();
   let on = null;
   const pick = () => (on ??= machineFor(picked));
   if (picked) pick();
-  const groups = new Map();
+  const byMachine = new Map();
   for (const name of names) {
     const sync = picked ? null : modSyncMachine(state, name);
-    const at = readSlot(slotName(name, slug))?.machine ?? (sync && agentMachines().includes(sync) ? sync : pick());
-    groups.set(at, [...(groups.get(at) ?? []), name]);
+    const at = readSlot(slotName(name, group))?.machine ?? (sync && agentMachines().includes(sync) ? sync : pick());
+    byMachine.set(at, [...(byMachine.get(at) ?? []), name]);
   }
-  for (const at of groups.keys()) ready(at);
+  for (const at of byMachine.keys()) ready(at);
   const said = [];
   let failed = false;
-  for (const [at, group] of groups) {
-    if (!admitted && (await admit({ slot: slotName(group[0], slug), issue: slug, repos: group, on: at })).held) {
+  for (const [at, some] of byMachine) {
+    if (!admitted && (await admit({ slot: slotName(some[0], group), issue: slug, repos: some, on: at })).held) {
       const held = `held: memory is short on ${at}, so it starts there once it's clear.`;
-      said.push(groups.size > 1 ? `${group.join(", ")}: ${held}` : held);
+      said.push(byMachine.size > 1 ? `${some.join(", ")}: ${held}` : held);
       continue;
     }
-    for (const name of group) {
+    for (const name of some) {
       try {
-        const how = await startSlot(name, slug, at, { task, kept });
-        said.push(`${name}: ${how}${how === "running" ? "" : offSync(slotName(name, slug), name, at)}`);
+        issues.workOn(slotName(name, group), slug);
+        const how = await startSlot(name, group, at, { task, kept });
+        said.push(`${name}: ${how}${how === "running" ? "" : offSync(slotName(name, group), name, at)}`);
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
         failed = true;
@@ -249,6 +257,20 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
   return said.join(", ");
 }
 
+// The open issue a slot is for: the one it works on now (its record's), else the first open issue its group took on
+// that has its repo and that it hasn't landed for; null for none.
+export function issueFor(slot, state = hubLog().state()) {
+  const s = parseSlot(slot);
+  if (!s) return null;
+  const own = state.slots?.[slot]?.issue;
+  const open = (slug) => {
+    const i = slug ? issueOf(state, slug) : null;
+    return i && i.state !== "closed" && i.group === s.group && i.repos.includes(s.repo) && i.slots.find((x) => x.repo === s.repo)?.status !== "landed" ? i : null;
+  };
+  if (own) return open(own);
+  return Object.keys(state.issues ?? {}).sort().map(open).find(Boolean) ?? null;
+}
+
 // What the hub does for a message kept for `slot` of an open issue, with no agent running and not landed: { how:
 // "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (the
 // repo Mod sync syncs from on Mod sync's machine, else on its lead's machine, else the only machine that runs agents),
@@ -257,22 +279,22 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
 export function wakeFor(slot, state = hubLog().state()) {
   const s = parseSlot(slot);
   if (!s || state.agents?.[slot]) return null;
-  const issue = issueOf(state, s.track);
-  if (!issue || issue.state === "closed" || !issue.repos.includes(s.repo)) return null;
+  const issue = issueFor(slot, state);
+  if (!issue) return null;
   const mine = issue.slots.find((x) => x.repo === s.repo);
-  if (mine.status === "landed") return null;
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.away ?? []).some((a) => a.slot === slot)))
     return { why: "memory is short on its machine, so it comes back once that clears" };
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.ready ?? []).some((a) => a.slot === slot)))
     return { why: "memory is clear on its machine, and the hub is bringing it back" };
-  if (mine.machine) return agentMachines().includes(mine.machine) ? { how: "resume", on: mine.machine } : { why: `${mine.machine} doesn't run agents now: start it from Issues on another machine` };
-  if (issue.blocked.length) return { why: `${s.track} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
+  const machine = state.slots?.[slot]?.machine;
+  if (machine) return agentMachines().includes(machine) ? { how: "resume", on: machine, issue: issue.slug } : { why: `${machine} doesn't run agents now: start it from Issues on another machine` };
+  if (issue.blocked.length) return { why: `${issue.slug} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
   const sync = modSyncMachine(state, s.repo);
-  if (sync && agentMachines().includes(sync)) return { how: "start", on: sync };
-  const lead = issue.lead && issue.lead !== s.repo ? state.slots?.[slotName(issue.lead, s.track)]?.machine : null;
-  if (lead && agentMachines().includes(lead)) return { how: "start", on: lead };
+  if (sync && agentMachines().includes(sync)) return { how: "start", on: sync, issue: issue.slug };
+  const lead = issue.lead && issue.lead !== slot ? state.slots?.[issue.lead]?.machine : null;
+  if (lead && agentMachines().includes(lead)) return { how: "start", on: lead, issue: issue.slug };
   if (agentMachines().length > 1) return { why: `it hasn't started and more than one machine runs agents (${orList(agentMachines())}): start it with start, naming one, or from Issues` };
-  return { how: "start", on: machineFor(null) };
+  return { how: "start", on: machineFor(null), issue: issue.slug };
 }
 
 // The slot woken for a message kept for it (wakeFor): started or resumed, its agent given the kept messages first.
@@ -281,7 +303,11 @@ export async function wake(slot, { kept, admit }) {
   const w = wakeFor(slot);
   if (!w?.how) return null;
   const s = parseSlot(slot);
-  return w.how === "resume" ? resume(slot, { kept }) : startIssue(s.track, { on: w.on, repos: [s.repo], kept, admit });
+  if (w.how === "resume") {
+    issues.workOn(slot, w.issue);
+    return resume(slot, { kept });
+  }
+  return startIssue(w.issue, { on: w.on, repos: [s.repo], kept, admit });
 }
 
 // What the hub does for the throttle's ready entry for `slot` (closed or paused for memory, or a start held): { how:
@@ -295,9 +321,8 @@ export function bringFor(slot, state = hubLog().state()) {
     return issue && issue.state !== "closed" ? { how: "start", start: r.start } : null;
   }
   const s = parseSlot(slot);
-  const issue = s ? issueOf(state, s.track) : null;
-  const mine = issue && issue.state !== "closed" ? issue.slots.find((x) => x.repo === s.repo) : null;
-  return mine && mine.status !== "landed" && mine.machine ? { how: "resume" } : null;
+  const issue = s ? issueFor(slot, state) : null;
+  return issue && state.slots?.[slot]?.machine ? { how: "resume" } : null;
 }
 
 // The throttle's ready entry for `slot` brought back (bringFor): resumed or started. Says what happened, or null when
@@ -313,10 +338,10 @@ export async function bring(slot, { kept, admit }) {
 // gone, a new tab in its space (or a new space), its conversation carried on.
 export async function resume(slot, { kept }) {
   const s = parseSlot(slot);
-  if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
+  if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
   const on = readSlot(slot)?.machine;
   if (!on) throw new Refusal(`${slot} hasn't started yet: start it from Issues.`, 2);
-  const said = await startSlot(s.repo, s.track, on, { kept });
+  const said = await startSlot(s.repo, s.group, on, { kept });
   return said === "running" ? said : `resumed on ${on}${offSync(slot, s.repo, on)}`;
 }
 
@@ -325,7 +350,7 @@ export async function resume(slot, { kept }) {
 // of that space, whose start ends the old terminal once it can run (a start that can't leaves it running).
 export async function adopt(local, slot, on, { kept }) {
   const s = parseSlot(slot);
-  if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
+  if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
   const address = addressOn(on, local);
   const old = listing().find((t) => t.address === address);
   if (!old) throw new Refusal(`There's no terminal ${local} on ${on}.`, 2);
@@ -368,7 +393,7 @@ export function close(slot, shown, on = null) {
 // its machine with its worktree, its agent ended, for Resume. Says what happened.
 export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
   const s = parseSlot(slot);
-  if (!s) throw new Refusal(`${slot} isn't a slot (repo@track).`, 2);
+  if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
   const from = readSlot(slot)?.machine;
   if (!from) throw new Refusal(`${slot} isn't on any machine: start it on ${to} with start instead.`, 2);
   if (from === to) throw new Refusal(`${slot} is on ${to} already.`, 2);
@@ -385,14 +410,16 @@ export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
   const state = lose(slot);
   uncommitted(state);
   if (!state.gone) {
-    stepsOn(from).push({ name: slot });
-    worktree(full, s.track, to, true);
+    // Its worktree on `to` on the branch it's on now (its agent may have switched).
+    const { branch } = stepsOn(from).push({ name: slot });
+    if (branch && branch !== readSlot(slot)?.branch) writeSlot(slot, { branch });
+    worktree(full, slot, to, true);
     stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
     readWorktrees(from);
   }
   // On no machine, so its start on `to` is a fresh agent's, not its old conversation carried on.
   writeSlot(slot, { machine: null });
-  const said = await startIssue(s.track, { on: to, repos: [s.repo], task: [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n"), kept, admit });
+  const said = await startSlot(s.repo, s.group, to, { task: [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n"), kept });
   return `moved from ${from} to ${to}: ${said}`;
 }
 
@@ -440,37 +467,36 @@ function terminalsIn(machine, path, all = listing()) {
   return here.filter((t) => inside(t) || spaces.has(t.labels?.[SPACE]));
 }
 
-// Why a worktree can't be taken on, or null when it can.
-function takeOnRefusal(w) {
+// Why a worktree can't be taken on into `group`, or null when it can.
+function takeOnRefusal(w, group) {
   if (!w.branch) return `${w.path} has no branch checked out (a detached HEAD): check one out there first.`;
-  const wrong = trackError(w.branch);
-  return wrong ? `Its branch ${w.branch} can't be a track: ${wrong}` : null;
+  const wrong = groupError(group);
+  return wrong ? (group === w.branch ? `Name its group: its branch ${w.branch} can't name one (${wrong})` : wrong) : null;
 }
 
-// A worktree on `machine` taken on as its repo's slot on its branch's track: any shell in its space ended, moved into
-// the slot layout, its issue made for the track (or the repo brought onto it), the slot recorded on that machine, and
-// its space opened there with a shell, no agent until Resume. Refused while a program runs in it; a space herdr-core
-// refuses is a failed start, the slot kept for Resume. Its slot.
-export function take(machine, path) {
+// A worktree on `machine` taken on as its repo's slot in `group` (made when there's none; else the group named for
+// its branch), on the branch it's on: any shell in its space ended, moved into the slot layout, the repo put in the
+// group, the slot recorded on that machine, and its space opened there with a shell, no agent until Resume. Refused
+// while a program runs in it, or when the repo's slot in that group has started; a space herdr-core refuses is a
+// failed start, the slot kept for Resume. Its slot.
+export function take(machine, path, group = null) {
   const w = whatIs(machine, path);
   if (!w) throw new Refusal(`${path} isn't in a git repo on ${machine}: only a worktree of one of the hub's repos can be a slot.`, 2);
   if (w.main) throw new Refusal(`${w.path} is ${short(w.repo)}'s main checkout: a slot has a worktree of its own. Start an agent on ${short(w.repo)} from Repos instead.`, 2);
   if (!repoList.list().includes(w.repo)) throw new Refusal(`${w.repo} isn't on the hub's list of repos: add it in Repos first.`, 2);
-  const refused = takeOnRefusal(w);
+  group ||= w.branch;
+  const refused = takeOnRefusal(w, group);
   if (refused) throw new Refusal(refused, 2);
+  const name = short(w.repo);
+  const slot = slotName(name, group);
+  if (readSlot(slot)?.machine) throw new Refusal(`${slot} has started already: take it into another group.`, 4);
   const inIt = terminalsIn(machine, w.path);
   if (inIt.some((t) => t.status))
     throw new Refusal("A program is running in it: end it first. Its worktree moves into the slot's place, and a Claude there couldn't carry its conversation over.", 3);
   for (const t of inIt) hc("kill", t.address);
-  const name = short(w.repo);
-  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, track: w.branch });
-  let issue = null;
-  try {
-    issue = issues.show(w.branch);
-  } catch {}
-  if (!issue) issues.create({ slug: w.branch, title: w.branch, repos: [name] });
-  else if (!issue.repos.includes(name)) issues.update(w.branch, { repos: [...issue.repos, name] });
-  const slot = slotName(name, w.branch);
+  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, group });
+  if (!hubLog().state().groups?.[group]) groups.create({ name: group, repos: [name], branches: { [name]: w.branch } });
+  else groups.addRepo(group, name, { branch: w.branch });
   writeSlot(slot, { machine, ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   readWorktrees(machine);
   try {
@@ -522,8 +548,8 @@ export function tied(scope) {
   }));
   const unreachable = machines.filter((m) => !read[m]);
   const slots = startedIn(scope).filter(([, r]) => !unreachable.includes(r.machine)).map(([slot, r]) => {
-    const [repo, track] = slot.split("@");
-    const path = `~/.herdr/worktrees/${repo}/${track}`;
+    const [repo, group] = slot.split("@");
+    const path = `~/${WORKTREE(repo, group)}`;
     return { slot, machine: r.machine, path, state: worktreeState(r.machine, path) };
   }).filter((s) => !s.state.gone);
   const taken = new Set(slots.map((s) => `${s.machine}|${s.state.path}`));
@@ -638,7 +664,7 @@ export async function relogin(machine, { kept, carry = null }) {
   const agents = all.filter((t) => t.status && slotOfTerminal(t));
   const said = await Promise.all(agents.map(async (t) => {
     const s = slotOfTerminal(t);
-    const slot = slotName(s.repo, s.track);
+    const slot = slotName(s.repo, s.group);
     try {
       if (!(await idle(t.address))) return `${slot}: ended before it could be restarted`;
       await adopt(t.address.slice(t.address.indexOf("/") + 1), slot, machine, { kept });

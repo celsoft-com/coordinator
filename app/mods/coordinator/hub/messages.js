@@ -3,17 +3,11 @@
 // Every change is an Event on the hub's log (log.js), and what's read is the hub's State (state.js). Messages to
 // the user are unread on their sender's slot until the user has seen that slot. Run by Node, never loaded by the mod.
 
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { parseSlot, sender, LABEL } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
-import { readSlot } from "../worker/records.js";
-import { show as showIssue } from "../worker/issues.js";
 import { messagesOf, waitingOf, inboxOf } from "../shared/derive.js";
 
 export const USER = "user";
-const WORKTREES = join(homedir(), ".herdr/worktrees");
 const line = (text) => text.split("\n")[0].slice(0, 200);
 
 // log: the hub's log (log.js); agents(): the live agents by slot; hc(...args): herdr-core's command.
@@ -36,21 +30,13 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       hc(...args);
     } catch {}
   };
-  const onIssue = (slot) => {
-    try {
-      const i = showIssue(slot.track);
-      return i.state !== "closed" && i.repos.includes(slot.repo);
-    } catch {
-      return false;
-    }
-  };
   const signed = (m) => `From ${sender(m.from)}${m.from.address ? ` (${m.from.address})` : ""}${m.about ? `, about ${m.about}` : ""}: ${m.message}`;
   const state = () => log.state();
 
   // Sends a message to a slot or the user; says how it went (delivered, queued for the slot's next agent, or kept for the user).
   function send({ from, to, message, about = null }) {
     if (!message?.trim()) throw new Refusal("Say something.", 2);
-    if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@track) or ${USER}.`, 2);
+    if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@group) or ${USER}.`, 2);
     if (to === from.slot) throw new Refusal("That's your own slot.", 4);
     const m = { at: new Date().toISOString(), from, to, about, message };
     if (to === USER) {
@@ -74,10 +60,11 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
         }
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
       } else {
+        // Kept for the slot's next agent: a slot of a group (one of its repos), started or not.
         const slot = parseSlot(to);
-        // A slot not started yet is kept for when it is, if it's on an issue (Coordinator starts it to read this).
-        // Or a slot the hub prepared on a machine agents run on (its record names the machine).
-        if (!existsSync(join(WORKTREES, slot.repo, slot.track)) && !onIssue(slot) && !readSlot(to).machine) throw new Refusal(`There's no slot ${to} (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}, no machine it was started on, and ${slot.repo} isn't on an open issue ${slot.track}).`, 3);
+        const group = state().groups?.[slot.group];
+        if (!group) throw new Refusal(`There's no slot ${to}: there's no group ${slot.group}.`, 3);
+        if (!(group.repos ?? []).includes(slot.repo)) throw new Refusal(`There's no slot ${to}: ${slot.repo} isn't in the group ${slot.group}.`, 3);
         m.state = "queued";
         log.append({ type: "message.sent", message: m });
         tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);

@@ -132,7 +132,7 @@ const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String
 export const inSlots = (terminals) =>
   terminals.filter((t) => t.status && slotOfTerminal(t)).map((t) => {
     const s = slotOfTerminal(t);
-    return { ...s, slot: slotName(s.repo, s.track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
+    return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
   });
 
 // Each slot's agent running now, from herdr-core's terminals (those of this machine and the machines agents run on):
@@ -248,7 +248,7 @@ const STAGE_NAME = /^[a-z][a-z0-9_]{0,23}$/;
 
 // An agent names its slot's stage, shown live on its terminal (every Herdr client sees it) and kept on its issue.
 function stage({ from, name, text }) {
-  if (!from.slot) throw new Refusal("A stage is a slot's: name it (--slot repo@track), or send stage on the bus.", 2);
+  if (!from.slot) throw new Refusal("A stage is a slot's: name it (--slot repo@group), or send stage on the bus.", 2);
   if (!STAGE_NAME.test(name ?? "")) throw new Refusal("A stage is one lowercase word or snake_case, at most 24 characters, such as planning or building.", 2);
   if (LANDING_STAGES.includes(name)) throw new Refusal(`${name} is landing's own stage: land sets it.`, 4);
   const line = (text ?? "").split("\n")[0].slice(0, 200);
@@ -391,13 +391,13 @@ export function serve(path) {
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
     throttleDone: ({ slot }) => throttle.done(slot),
     property: ({ from, slot, name, value, link }) => {
-      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
       if (!name?.trim()) throw new Refusal("A property needs a name.", 2);
       if (link && !/^https:\/\//.test(link)) throw new Refusal("A property's link is an https URL.", 2);
       return setProperty(slot, { name: name.trim(), value: value?.trim(), link, by: sender(from) });
     },
     badge: ({ from, slot, name, label, tone }) => {
-      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
       if (!name?.trim()) throw new Refusal("A badge needs a name, which keys it.", 2);
       if (tone && !TONES.includes(tone)) throw new Refusal(`A badge's tone is ${TONES.join(", ")}.`, 2);
       return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: sender(from) });

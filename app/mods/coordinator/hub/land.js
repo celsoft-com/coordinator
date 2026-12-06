@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { slotName, slotOf, parseSlot, LABEL } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import * as issues from "../worker/issues.js";
+import * as groups from "../worker/groups.js";
 import { readSlot, writeSlot, addWorkPr } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import { own } from "../worker/repo-settings.js";
@@ -216,7 +217,7 @@ export class Landings {
   // the slot and the user; the work stays landed.
   after(machine, name, postLand, checkout) {
     if (!postLand) return;
-    const r = this.stepsFor(machine).script({ path: postLand, root: checkout, cwd: checkout, slot: name, phase: "after" });
+    const r = this.stepsFor(machine).script({ path: postLand, root: checkout, cwd: checkout, slot: name, phase: "after", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null });
     if (r.ok) return;
     const said = `After landing (${postLand}) failed for ${name}; the work stays landed:\n${r.output}`;
     this.tell(name, said);
@@ -225,15 +226,16 @@ export class Landings {
 
   // The slot's landing kept on its record; once landed for good, its issue closes if every slot has. Says how it stands.
   record(name, landing) {
-    writeSlot(name, { landing: { ...landing, at: new Date().toISOString() } });
+    const issue = readSlot(name).issue ?? null;
+    writeSlot(name, { landing: { ...landing, ...(issue ? { issue } : {}), at: new Date().toISOString() } });
     if (landing.state !== "landed" || landing.more) return null;
     try {
-      const i = issues.settleLanding(name);
+      const i = issues.settleLanding(name, issue);
       if (!i) return null;
       // With a lead: its followers are told when it lands, and it's told as each of them does.
-      for (const n of issues.landingNews(i, name)) this.tell(n.to, n.message);
+      for (const n of groups.landingNews(i, name)) this.tell(n.to, n.message);
       if (i.state === "closed") for (const ready of issues.readied(i.slug)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.slug} last.`);
-      return i.state === "closed" ? `${i.slug} is closed: every slot has landed.` : `${i.slug} waits on ${i.slots.filter((s) => s.status !== "landed").map((s) => s.slot).join(", ")}.`;
+      return i.state === "closed" ? `${i.slug} is closed: each of its slots has landed for it.` : `${i.slug} waits on ${i.slots.filter((s) => s.status !== "landed").map((s) => s.slot).join(", ")}.`;
     } catch (e) {
       return `(the issue wasn't updated: ${e.message})`;
     }
@@ -243,7 +245,7 @@ export class Landings {
   // (replacing one before) until a landing takes it. Asked while holding a rebase Turn, the Turn goes to the next
   // slot, so no one waits on the user.
   ask({ slot: name, more = false, title = null, summary = null, built = null, challenges = null }) {
-    if (!parseSlot(name)) throw new Refusal(`${name} isn't a slot (repo@track).`, 2);
+    if (!parseSlot(name)) throw new Refusal(`${name} isn't a slot (repo@group).`, 2);
     if (!summary?.trim()) throw new Refusal("Say what this landing does (summary).", 2);
     const { commit } = this.stepsFor(machineOf(name)).head({ name });
     const ask = { summary, built, challenges, title, more, commit, at: new Date().toISOString() };
@@ -259,13 +261,13 @@ export class Landings {
     return { slot: name, ...ask, ...(gaveUp ? { gaveUp: repo } : {}) };
   }
 
-  // A slot's work landed, the git work on the slot's machine: `slot` (repo@track), or `cwd` (its worktree, here).
+  // A slot's work landed, the git work on the slot's machine: `slot` (repo@group), or `cwd` (its worktree, here).
   // `expect`: the commit the user approved, refused when its branch isn't there; `approved`: how the user approved
   // it ({ from: "coordinator" }, or { words } they said in the agent's session), kept on its Change Summary.
   land({ slot: given = null, cwd = null, more = false, title = null, summary = null, built = null, challenges = null, expect = null, approved = null }) {
     const slot = given ? parseSlot(given) : slotOf(cwd);
-    if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.");
-    const name = slotName(slot.repo, slot.track);
+    if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<group>.");
+    const name = slotName(slot.repo, slot.group);
     const machine = machineOf(name);
     const steps_ = this.stepsFor(machine);
     const mine = own(slot.repo);
@@ -296,7 +298,7 @@ export class Landings {
     this.stage(name, "landing");
     let w;
     try {
-      w = steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect });
+      w = steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null });
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
@@ -305,10 +307,12 @@ export class Landings {
       throw e;
     }
     if (readSlot(name).ask) writeSlot(name, { ask: null });
+    // The branch it landed, as its worktree is on it now.
+    if (w.branch && readSlot(name).branch !== w.branch) writeSlot(name, { branch: w.branch });
     const by = approved ? { approved } : {};
     if (w.method === "push") {
       const current = this.keepCurrent(machine, w.checkout, w.base, name);
-      const change = this.remember(slot.repo, { slot: name, issue: slot.track, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
+      const change = this.remember(slot.repo, { slot: name, issue: readSlot(name).issue ?? null, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
       this.release(slot.repo, name);
@@ -358,7 +362,7 @@ export class Landings {
     const settings = at.settings({ repo, checkout: l.checkout, base: l.base, mine: own(repo) }) ?? { post_land: null, during_land: null, during_every: 2 };
     if (pr.state === "MERGED") {
       const current = this.keepCurrent(machine, l.checkout, l.base, name);
-      if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: name.split("@")[1], method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
+      if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
       this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
@@ -375,7 +379,7 @@ export class Landings {
       if (Boolean(l.behind) !== behind) next = { ...next, behind };
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
-        const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during" });
+        const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null });
         next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
       }
       // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.

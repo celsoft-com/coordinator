@@ -1,5 +1,5 @@
 // Slot: the focused space's slot, in the side panel beside Files and Changes, following focus as they do: its
-// track, repo, machine, agent and stage; its messages (the user's marked seen while it shows) with a box to
+// group, the issue it works on, its branch, repo, machine, agent and stage; its messages (the user's marked seen while it shows) with a box to
 // message its agent; its landing; and the properties and badges anyone set on it.
 
 import { div } from "gpui-kit";
@@ -11,6 +11,7 @@ import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
+import { openGroup } from "./group-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
@@ -55,7 +56,8 @@ export class SlotView {
   }
   get issue() {
     const c = this.current();
-    return c && hubState() ? issueOf(hubState(), c.slot.track) : null;
+    const slug = c && hubState() ? hubState().slots?.[c.name]?.issue : null;
+    return slug ? issueOf(hubState(), slug) : null;
   }
 
   // The focused space's slot: { space, slot, name } or null.
@@ -63,7 +65,7 @@ export class SlotView {
     const f = focused();
     const space = f ? spaces().find((s) => s.id === f.space) : null;
     const slot = space ? slotOfSpace(space) : null;
-    return slot ? { space, slot, name: `${slot.repo}@${slot.track}` } : null;
+    return slot ? { space, slot, name: `${slot.repo}@${slot.group}` } : null;
   }
 
   // When focus moves to another slot: its error cleared, its secrets read; and its messages to the user marked
@@ -91,7 +93,7 @@ export class SlotView {
 
   // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
   plans(t, c) {
-    const slug = c.slot.track;
+    const slug = this.issue?.slug;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
     const open = (p) => (p.doc ? () => openDoc(slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
     const approve = (p) => (cx) => {
@@ -276,13 +278,13 @@ export class SlotView {
     const plans = this.plans(t, c);
     const ask = this.landAsk(t, c);
     const issue = this.issue;
-    const toIssue = () => showIssues({ slug: c.slot.track });
+    const toIssue = () => showIssues({ slug: issue?.slug });
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
-      // Its track and its issue's title, each opening the issue in Issues; the track plain when State has no issue.
+      // Its group (opening it), its branch and machine; then the title of the issue it works on, opening it in Issues.
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
-        .child(issue ? link(t, "slot-issue", c.slot.track, toIssue, { tone: "dim", tooltip: "Open its issue" }) : words(t, c.slot.track, { fixed: true, size: "meta", tone: "dim" }))
-        .child(words(t, `· ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
+        .child(link(t, "slot-group", c.slot.group, () => openGroup(c.slot.group), { tone: "dim", tooltip: "Open its group" }))
+        .child(words(t, [r.branch, machineLabel(c.space.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and
       // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Close (the Close Prompt).

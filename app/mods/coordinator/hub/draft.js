@@ -1,4 +1,4 @@
-// A new issue drafted by Claude from what it's about: its track, title, body, type and priority, written the one way
+// A new issue drafted by Claude from what it's about: its name (slug), title, body, type and priority, written the one way
 // both the console and Create issue write issues. Run by Node on the hub, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
@@ -6,12 +6,12 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refusal } from "../worker/refusal.js";
-import { HUB, TYPES, takenTracks } from "../worker/issues.js";
-import { trackError, titleError, PRIORITIES, PRIORITY } from "../shared/shared.js";
+import { HUB, TYPES, takenNames } from "../worker/issues.js";
+import { slugError, titleError, PRIORITIES, PRIORITY } from "../shared/shared.js";
 
 // How an issue is written: the one definition every draft is given.
 export const WRITING = `Write this piece of work as an issue for an issue tracker.
-track: its branch name, 2 to 5 lowercase words joined by single dashes, at most 40 characters, distinctive, saying what the work is.
+slug: its name, 2 to 5 lowercase words joined by single dashes, at most 40 characters, distinctive, saying what the work is.
 title: one line in sentence case, at most 80 characters.
 body: what is wrong or wanted, in the user's own terms, keeping everything they said; then a last line "Tests: " saying how the work is known done.
 type, one of:
@@ -27,14 +27,14 @@ priority, one of (3 when nothing says otherwise):
 The user can always change the type or priority.`;
 
 const LEVELS = Object.keys(PRIORITIES).map(Number);
-const SCHEMA = { type: "object", properties: { track: { type: "string" }, title: { type: "string" }, body: { type: "string" }, type: { type: "string", enum: TYPES }, priority: { type: "integer", enum: LEVELS } }, required: ["track", "title", "body", "type", "priority"] };
+const SCHEMA = { type: "object", properties: { slug: { type: "string" }, title: { type: "string" }, body: { type: "string" }, type: { type: "string", enum: TYPES }, priority: { type: "integer", enum: LEVELS } }, required: ["slug", "title", "body", "type", "priority"] };
 
 // One bare Claude call (Haiku, no tools, MCP servers, skills or saved session, from an empty folder):
-// { track, title, body, type, priority }.
+// { slug, title, body, type, priority }.
 function ask(text, taken) {
   const prompt = [
     WRITING,
-    taken.size ? `Taken tracks, never use one: ${[...taken].join(", ")}.` : "",
+    taken.size ? `Taken names, never use one: ${[...taken].join(", ")}.` : "",
     `The work:\n${text}`,
   ].filter(Boolean).join("\n");
   const dir = mkdtempSync(join(tmpdir(), "coord-draft-"));
@@ -48,28 +48,28 @@ function ask(text, taken) {
   }
 }
 
-// Claude drafts a new issue's track (one no issue or slot here uses), title, body, type and priority from what it's
+// Claude drafts a new issue's name (one no issue here uses), title, body, type and priority from what it's
 // about:
-// asked again with every taken name when its track is taken or breaks the rule, up to three times, then numbered.
+// asked again with every taken name when its name is taken or breaks the rule, up to three times, then numbered.
 export function draft(text) {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
   if (!text?.trim()) throw new Refusal("Say what it's about first.", 2);
-  const taken = takenTracks();
+  const taken = takenNames();
   let d = {};
   for (let i = 0; i < 3; i++) {
     d = ask(text.trim(), taken);
-    if (d.track && !trackError(d.track) && !taken.has(d.track)) break;
-    if (d.track) taken.add(d.track);
+    if (d.slug && !slugError(d.slug) && !taken.has(d.slug)) break;
+    if (d.slug) taken.add(d.slug);
   }
-  let track = trackError(d.track ?? "") ? "work" : d.track;
-  if (taken.has(track)) {
-    const base = track.slice(0, 56);
+  let slug = slugError(d.slug ?? "") ? "work" : d.slug;
+  if (taken.has(slug)) {
+    const base = slug.slice(0, 56);
     let n = 2;
     while (taken.has(`${base}-${n}`)) n++;
-    track = `${base}-${n}`;
+    slug = `${base}-${n}`;
   }
   const title = titleError(d.title ?? "") ? text.trim().split("\n")[0].slice(0, 120) : d.title.trim();
   const body = d.body?.trim() ? d.body.trim() : text.trim();
-  return { track, title, body, type: TYPES.includes(d.type) ? d.type : "task", priority: LEVELS.includes(d.priority) ? d.priority : PRIORITY };
+  return { slug, title, body, type: TYPES.includes(d.type) ? d.type : "task", priority: LEVELS.includes(d.priority) ? d.priority : PRIORITY };
 }
 

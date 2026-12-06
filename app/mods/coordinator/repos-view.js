@@ -61,7 +61,7 @@ export class ReposView {
     };
   }
 
-  // A repo: Start (an agent on a track of its own) and Configure, on hover.
+  // A repo: Start (an agent in a group) and Configure, on hover.
   row(t, r) {
     return panelRow(t, `rv-repo-${r}`, {
       name: short(r),

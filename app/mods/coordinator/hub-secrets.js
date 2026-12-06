@@ -2,7 +2,7 @@
 
 import { coordJson } from "./install.js";
 
-// { ignored, keys: [{ name, declared, state: "filled" | "empty" | "missing" }] }; target: a repo, or repo@track.
+// { ignored, keys: [{ name, declared, state: "filled" | "empty" | "missing" }] }; target: a repo, or repo@group.
 export const secretsOf = (target) => coordJson(["secrets", target]);
 
 // Sets values ({ NAME: value }), sent as input, so they never show in any process list.

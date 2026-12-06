@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
+import { hubState } from "../worker/hub-log.js";
 import { compactTool } from "../worker/port.js";
 
 const str = (description) => ({ type: "string", description });
@@ -15,12 +16,13 @@ const bool = (description) => ({ type: "boolean", description });
 // Comma-separated values, taken as text or as a list of text; a list is joined with commas before its command runs.
 const list = (description) => ({ type: ["string", "array"], items: { type: "string" }, description });
 
-// Each type: when to use it, its body (JSON schema), and the coord command it runs for the slot (`me`: repo@track,
-// `track`: its track). A file the command needs is written here first (`file`).
+// Each type: when to use it, its body (JSON schema), and the coord command it runs for the slot (`me`: repo@group,
+// `issue`: the issue it works on now, or ""). A file the command needs is written here first (`file`).
+const groupOf = (me) => parseSlot(me ?? "")?.group;
 export const TYPES = {
   message: {
-    about: "A message to another slot (repo@track) or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator.",
-    body: { to: str("repo@track, or user"), text: str("what to say"), about: str("the issue it's about (optional)") },
+    about: "A message to another slot (repo@group) or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator.",
+    body: { to: str("repo@group, or user"), text: str("what to say"), about: str("the issue it's about (optional)") },
     required: ["to", "text"],
     args: (b) => ["send", b.to, b.text, ...(b.about ? ["--about", b.about] : [])],
   },
@@ -36,9 +38,9 @@ export const TYPES = {
     args: (b) => ["stage", b.name, ...(b.text ? [b.text] : [])],
   },
   issue: {
-    about: "An issue: title, what it's about, its leash and lead, each slot's status, plans and documents. Default: your track's.",
+    about: "An issue: title, what it's about, its leash, its group and lead, each slot's status, plans and documents. Default: the one your slot works on.",
     body: { slug: str("the issue (optional)") },
-    args: (b, _me, track) => ["issue", b.slug ?? track, "--json"],
+    args: (b, _me, issue) => ["issue", b.slug ?? issue, "--json"],
   },
   issues: {
     about: "The open and held issues, with each slot's status.",
@@ -46,34 +48,34 @@ export const TYPES = {
     args: () => ["issue", "ls", "--json"],
   },
   open: {
-    about: "Opens a new issue on the hub, for work you found that isn't yours to do now; the user starts it from Coordinator's Issues. Its slug names its track (a branch name, such as fix-login); its repos default to yours.",
-    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: list("its repos, comma-separated or a list (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional; default: 3)") },
+    about: "Opens a new issue on the hub, for work you found that isn't yours to do now; the user starts it from Coordinator's Issues. Its slug is its name (such as fix-login); its repos default to yours.",
+    body: { slug: str("its name, such as fix-login"), title: str("one line"), body: str("what it's about (optional)"), repos: list("its repos, comma-separated or a list (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional; default: 3)") },
     required: ["slug", "title"],
     args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--priority", String(b.priority ?? 3), "--json"],
   },
   comment: {
-    about: "A comment on an issue (default: your track's). With at (when a comment was made, as issue shows it), edits that comment to text, marked edited, or with remove takes it off the issue; only its author or the user can.",
+    about: "A comment on an issue (default: the one your slot works on). With at (when a comment was made, as issue shows it), edits that comment to text, marked edited, or with remove takes it off the issue; only its author or the user can.",
     body: { slug: str("the issue (optional)"), text: str("the comment, or its new text (not with remove)"), at: str("the comment to edit or remove: when it was made (optional)"), remove: bool("take the comment at `at` off (optional)") },
-    args: (b, _me, track) => ["issue", "comment", b.slug ?? track, ...(b.at !== undefined ? ["--at", b.at] : []), ...(b.remove ? ["--remove"] : [b.text ?? ""])],
+    args: (b, _me, issue) => ["issue", "comment", b.slug ?? issue, ...(b.at !== undefined ? ["--at", b.at] : []), ...(b.remove ? ["--remove"] : [b.text ?? ""])],
   },
   doc: {
     about: "An HTML page published into your issue, versioned on the hub; a plan links to one. Give its HTML, or the path of a file or folder (a folder holds index.html and what it loads: plan.json, screens/, mockups/) on your machine, in your worktree or absolute.",
     body: { html: str("the page's HTML (or give path)"), path: str("a file or folder on your machine (or give html)"), name: str("its name within the issue (optional)"), title: str("its title (optional)") },
     one: ["html", "path"],
     file: (b) => (b.html !== undefined ? ["page.html", b.html] : null),
-    args: (b, me, track, file) => ["doc", "publish", file ?? b.path, "--issue", track, ...(file ? [] : ["--from-slot", me]), ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
+    args: (b, me, issue, file) => ["doc", "publish", file ?? b.path, "--issue", issue, ...(file ? [] : ["--from-slot", me]), ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
   },
   plan: {
     about: "Records a plan on your issue: a document you published (its name) or a URL. Gated work waits for the user's approval.",
     body: { document: str("the document's name, or a URL"), name: str("the plan's name (optional)") },
     required: ["document"],
-    args: (b, _me, track) => ["plan", b.document, "--issue", track, ...(b.name ? ["--name", b.name] : [])],
+    args: (b, _me, issue) => ["plan", b.document, "--issue", issue, ...(b.name ? ["--name", b.name] : [])],
   },
   approved: {
     about: "Records the user's approval of your plan, given in your own session in words (never ask for it as a prompt: the hub's messages can't reach you while one is open), as the hub records one from Coordinator, noting it came from your session and keeping their words. Only for a plan you recorded on your issue, for the version they read, the newest; refused once a later one replaced it or the plan is approved. Ask first when their reply is ambiguous, and build only once this is recorded.",
     body: { plan: str("the plan's name"), version: int("the version the user read (the number doc gave it); none for a plan that's a URL"), words: str("what the user said, word for word") },
     required: ["plan", "words"],
-    args: (b, _me, track) => ["plan", "approved", b.plan, "--issue", track, ...(b.version !== undefined ? ["--version", String(b.version)] : []), "--words", b.words, "--json"],
+    args: (b, _me, issue) => ["plan", "approved", b.plan, "--issue", issue, ...(b.version !== undefined ? ["--version", String(b.version)] : []), "--words", b.words, "--json"],
   },
   property: {
     about: "A name and value shown on your slot (with an optional link); no value clears it.",
@@ -88,10 +90,10 @@ export const TYPES = {
     args: (b, me) => ["slot", "badge", b.name, ...(b.label ? [b.label] : []), "--slot", me, ...(b.tone ? ["--tone", b.tone] : [])],
   },
   follower: {
-    about: "As your issue's lead: asks the user to bring another repo onto it, its slot following you on your machine.",
+    about: "As your group's lead: asks the user to bring another repo into it, its slot following you on your machine, on the issue you work on.",
     body: { repo: str("the repo's name") },
     required: ["repo"],
-    args: (b, _me, track) => ["issue", "follower", track, b.repo],
+    args: (b, me) => ["group", "follower", groupOf(me), b.repo],
   },
   ask_land: {
     about: "Asks the user to land your committed work (gated): the hub keeps your Landing Ask (these words, and the commit your branch is at) on your slot, where the user lands it from Coordinator with one click; you're told how it went by message. End your turn after asking. A commit after asking needs a new ask, which replaces it; uncommitted changes are refused.",
@@ -133,26 +135,26 @@ export const TYPES = {
     args: () => ["paused"],
   },
   edit: {
-    about: "Changes an issue (default: your track's): its title, what it's about, its repos, its type or its priority; what you leave out stays.",
+    about: "Changes an issue (default: the one your slot works on): its title, what it's about, its repos, its type or its priority; what you leave out stays.",
     body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: list("its repos, comma-separated or a list (optional)"), type: str("bug, feature, task or chore (optional)"), priority: int("1 Urgent, 2 High, 3 Medium or 4 Low (optional)") },
-    args: (b, _me, track) => ["issue", "edit", b.slug ?? track, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), ...(b.priority !== undefined ? ["--priority", String(b.priority)] : []), "--json"],
+    args: (b, _me, issue) => ["issue", "edit", b.slug ?? issue, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), ...(b.priority !== undefined ? ["--priority", String(b.priority)] : []), "--json"],
   },
   close: {
     about: "Closes an issue by hand (it closes by itself once every slot has landed), or reopens one.",
-    body: { slug: str("the issue (optional; default: your track's)"), note: str("why (optional)"), reopen: bool("reopen it instead (optional)") },
-    args: (b, _me, track) => (b.reopen ? ["issue", "reopen", b.slug ?? track, "--json"] : ["issue", "close", b.slug ?? track, ...(b.note ? ["--note", b.note] : []), "--json"]),
+    body: { slug: str("the issue (optional; default: the one your slot works on)"), note: str("why (optional)"), reopen: bool("reopen it instead (optional)") },
+    args: (b, _me, issue) => (b.reopen ? ["issue", "reopen", b.slug ?? issue, "--json"] : ["issue", "close", b.slug ?? issue, ...(b.note ? ["--note", b.note] : []), "--json"]),
   },
   link: {
-    about: "A link on an issue (default: your track's) to its work elsewhere: its ticket, a page; or one removed.",
+    about: "A link on an issue (default: the one your slot works on) to its work elsewhere: its ticket, a page; or one removed.",
     body: { slug: str("the issue (optional)"), label: str("what it is"), url: str("where it is"), remove: bool("remove it instead (optional)") },
     required: ["label"],
-    args: (b, _me, track) => ["issue", "link", b.slug ?? track, b.label, ...(b.url ? [b.url] : []), ...(b.remove ? ["--remove"] : []), "--json"],
+    args: (b, _me, issue) => ["issue", "link", b.slug ?? issue, b.label, ...(b.url ? [b.url] : []), ...(b.remove ? ["--remove"] : []), "--json"],
   },
   block: {
-    about: "An issue (default: your track's) waits until another has landed; or stops waiting.",
+    about: "An issue (default: the one your slot works on) waits until another has landed; or stops waiting.",
     body: { slug: str("the issue (optional)"), other: str("the issue it waits on"), unblock: bool("stop waiting instead (optional)") },
     required: ["other"],
-    args: (b, _me, track) => ["issue", b.unblock ? "unblock" : "block", b.slug ?? track, b.other, "--json"],
+    args: (b, _me, issue) => ["issue", b.unblock ? "unblock" : "block", b.slug ?? issue, b.other, "--json"],
   },
   move: {
     about: "An open issue's place among the open issues of its priority.",
@@ -161,27 +163,37 @@ export const TYPES = {
     args: (b) => ["issue", "move", b.slug, b.where, "--json"],
   },
   lead: {
-    about: "The repo whose slot leads an issue's others (default: your track's), or none; each started slot is told.",
-    body: { slug: str("the issue (optional)"), repo: str("the repo, or none") },
+    about: "The repo whose slot leads a group's others (default: your group), or none; each started slot is told.",
+    body: { group: str("the group (optional)"), repo: str("the repo, or none") },
     required: ["repo"],
-    args: (b, _me, track) => ["issue", "lead", b.slug ?? track, b.repo, "--json"],
+    args: (b, me) => ["group", "lead", b.group ?? groupOf(me), b.repo, "--json"],
+  },
+  group: {
+    about: "A group (default: yours): its repos, each slot's branch, machine, status and the issue it works on, its lead and its lead's asks, and the issues it took on.",
+    body: { group: str("the group (optional)") },
+    args: (b, me) => ["group", b.group ?? groupOf(me), "--json"],
+  },
+  groups: {
+    about: "The groups with a slot started or an open issue (all: every group), each with its lead and its slots' status.",
+    body: { all: bool("every group (optional)") },
+    args: (b) => ["group", "ls", ...(b.all ? ["--all"] : []), "--json"],
   },
   leash: {
-    about: "An issue's leash (default: your track's): gated (its agents ask before building and landing) or free.",
+    about: "An issue's leash (default: the one your slot works on): gated (its agents ask before building and landing) or free.",
     body: { slug: str("the issue (optional)"), leash: str("gated or free") },
     required: ["leash"],
-    args: (b, _me, track) => ["issue", "leash", b.slug ?? track, b.leash, "--json"],
+    args: (b, _me, issue) => ["issue", "leash", b.slug ?? issue, b.leash, "--json"],
   },
   draft: {
-    about: "A new issue's track (one not taken), title, body, type and priority, drafted by Claude from what it's about, written the one way every issue is; open it with open.",
+    about: "A new issue's name (one not taken), title, body, type and priority, drafted by Claude from what it's about, written the one way every issue is; open it with open.",
     body: { about: str("what the issue is about") },
     required: ["about"],
     args: (b) => ["issue", "draft", b.about, "--json"],
   },
   docs: {
-    about: "An issue's documents (default: your track's), each with its versions; or one document's files (its newest version, or the one given).",
+    about: "An issue's documents (default: the one your slot works on), each with its versions; or one document's files (its newest version, or the one given).",
     body: { slug: str("the issue (optional)"), name: str("a document, for its files (optional)"), version: int("its version (optional)") },
-    args: (b, _me, track) => (b.name ? ["doc", "files", b.name, "--issue", b.slug ?? track, ...(b.version ? ["--version", String(b.version)] : [])] : ["doc", "ls", "--issue", b.slug ?? track, "--json"]),
+    args: (b, _me, issue) => (b.name ? ["doc", "files", b.name, "--issue", b.slug ?? issue, ...(b.version ? ["--version", String(b.version)] : [])] : ["doc", "ls", "--issue", b.slug ?? issue, "--json"]),
   },
   github: {
     about: "Which GitHub account acts for each org on this hub, with its commit name, email and SSH.",
@@ -190,7 +202,7 @@ export const TYPES = {
   },
   slot: {
     about: "A slot's record (default: yours): its machine, stage, landing, properties and badges.",
-    body: { slot: str("repo@track (optional)") },
+    body: { slot: str("repo@group (optional)") },
     args: (b, me) => ["slot", b.slot ?? me, "--json"],
   },
   agents: {
@@ -260,7 +272,8 @@ TYPES.catalog = catalogType(false);
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
-  "issue follower-answer": "the user's answer", "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
+  "group follower-answer": "the user's answer", "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
+  "issue take-on": "the user's start", "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines", "machine relogin": "the hub's server",
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
@@ -279,7 +292,7 @@ export const USER_TYPES = {
   message: TYPES.message,
   read: {
     about: "The latest messages: a slot's (to or from it), or all of them.",
-    body: { slot: str("repo@track (optional)"), limit: int("how many (default 20)") },
+    body: { slot: str("repo@group (optional)"), limit: int("how many (default 20)") },
     args: (b) => ["log", String(b.limit ?? 20), ...(b.slot ? ["--slot", b.slot] : [])],
   },
   issue: asUser("issue", ["slug"]),
@@ -291,25 +304,57 @@ export const USER_TYPES = {
   link: asUser("link", ["slug"]),
   block: asUser("block", ["slug"]),
   move: TYPES.move,
-  lead: asUser("lead", ["slug"]),
+  lead: asUser("lead", ["group"]),
+  group: asUser("group", ["group"]),
+  groups: TYPES.groups,
+  group_new: {
+    about: "A group made and named by the user (lowercase letters, digits and single dashes), with its repos, each repo's slot on a branch of its own (branches: repo=branch, else the group's name).",
+    body: { group: str("its name"), repos: list("its repos, comma-separated or a list (optional)"), branches: list("repo=branch for any repo whose branch isn't the group's name, comma-separated or a list (optional)") },
+    required: ["group"],
+    args: (b) => ["group", "new", b.group, ...(b.repos ? ["--repos", b.repos] : []), ...(b.branches ? ["--branches", b.branches] : []), "--json"],
+  },
+  group_add: {
+    about: "A repo put in a group, its slot on the branch given (else the group's name); for a repo already in it, its branch changed while its slot hasn't started.",
+    body: { group: str("the group"), repo: str("the repo"), branch: str("its slot's branch (optional)") },
+    required: ["group", "repo"],
+    args: (b) => ["group", "add", b.group, b.repo, ...(b.branch ? ["--branch", b.branch] : []), "--json"],
+  },
+  group_drop: {
+    about: "A repo taken out of a group, its slot with it; refused while its slot is on a machine (close_slot first, only when the user says so).",
+    body: { group: str("the group"), repo: str("the repo") },
+    required: ["group", "repo"],
+    args: (b) => ["group", "drop", b.group, b.repo, "--json"],
+  },
+  group_rm: {
+    about: "A group removed, only when the user says so: its slots go with it, and its issues are no longer taken on; refused while any of its slots is on a machine.",
+    body: { group: str("the group") },
+    required: ["group"],
+    args: (b) => ["group", "rm", b.group, "--json"],
+  },
+  take_on: {
+    about: "An issue taken on by a group (made, named so, when there's none): its repos put in the group (a new slot's branch the issue's name, or branch); refused once it has started in another group. start starts it.",
+    body: { slug: str("the issue"), group: str("the group"), branch: str("a new slot's branch (optional)") },
+    required: ["slug", "group"],
+    args: (b) => ["issue", "take-on", b.slug, b.group, ...(b.branch ? ["--branch", b.branch] : []), "--json"],
+  },
   leash: asUser("leash", ["slug"]),
   draft: TYPES.draft,
   start: {
-    about: "Starts an issue's slots: an agent in each of its repos (or those given) with none running, on the machine given (needed when more than one machine runs agents: ask the user which; the repo Mod sync syncs from defaults to Mod sync's machine, and the answer warns when it's started elsewhere), each opening with the task; a slot whose agent already runs gets the task as a message.",
-    body: { slug: str("the issue"), repos: list("its repos to start, comma-separated or a list (optional; default: all)"), machine: str("the machine (needed when more than one runs agents, but for Mod sync's repo: ask the user which)"), task: str("the first task (optional)") },
+    about: "Starts an issue's slots in its group (group: taken on by that one first, as take_on): an agent in each of its repos (or those given) with none running, on the machine given (needed when more than one machine runs agents: ask the user which; the repo Mod sync syncs from defaults to Mod sync's machine, and the answer warns when it's started elsewhere), each opening with the task; a slot whose agent already runs gets the task as a message.",
+    body: { slug: str("the issue"), group: str("the group to take it on first (needed when none has)"), branch: str("a new slot's branch (optional; default: the issue's name)"), repos: list("its repos to start, comma-separated or a list (optional; default: all)"), machine: str("the machine (needed when more than one runs agents, but for Mod sync's repo: ask the user which)"), task: str("the first task (optional)") },
     required: ["slug"],
     input: (b) => b.task,
-    args: (b) => ["issue", "start", b.slug, ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],
+    args: (b) => ["issue", "start", b.slug, ...(b.group ? ["--group", b.group] : []), ...(b.branch ? ["--branch", b.branch] : []), ...(b.machine ? ["--on", b.machine] : []), ...(b.repos ? ["--repos", b.repos] : []), ...(b.task ? ["--task"] : [])],
   },
   close_slot: {
     about: "Closes a slot, only when the user says so: its space's terminals ended (its agent's too), its worktree removed, its branch kept, the slot on no machine. A worktree holding uncommitted files (dirty), commits on no remote (unpushed) or commits not landed (unlanded) is refused, naming each count: tell the user what would be lost, and only on their yes send again with those counts. Closing its issue is close.",
-    body: { slot: str("repo@track"), dirty: int("uncommitted files the user agreed to lose (optional)"), unpushed: int("unpushed commits the user agreed to lose (optional)"), unlanded: int("unlanded commits the user agreed to leave on its branch (optional)") },
+    body: { slot: str("repo@group"), dirty: int("uncommitted files the user agreed to lose (optional)"), unpushed: int("unpushed commits the user agreed to lose (optional)"), unlanded: int("unlanded commits the user agreed to leave on its branch (optional)") },
     required: ["slot"],
     args: (b) => ["slot", "close", b.slot, "--shown", JSON.stringify({ dirty: b.dirty ?? 0, unpushed: b.unpushed ?? 0, unlanded: b.unlanded ?? 0 })],
   },
   move_slot: {
     about: "Moves a slot to another machine, only when the user says so: its agent ended, its branch pushed so its commits go with it, its worktree made on the machine from that branch and removed from the old one, and a fresh agent started there opening with the task (its Claude conversation can't follow it, so the task says what to carry over: the issue's comments, a message). Uncommitted files are refused, naming how many: have its agent commit them, or, only on the user's yes, send again with dirty to lose them.",
-    body: { slot: str("repo@track"), to: str("the machine to move it to"), task: str("what its new agent carries on with (optional)"), dirty: int("uncommitted files the user agreed to lose (optional)") },
+    body: { slot: str("repo@group"), to: str("the machine to move it to"), task: str("what its new agent carries on with (optional)"), dirty: int("uncommitted files the user agreed to lose (optional)") },
     required: ["slot", "to"],
     input: (b) => b.task,
     args: (b) => ["slot", "move", b.slot, "--to", b.to, ...(b.dirty ? ["--shown", JSON.stringify({ dirty: b.dirty })] : []), ...(b.task ? ["--task"] : [])],
@@ -322,21 +367,21 @@ export const USER_TYPES = {
   },
   approve_land: {
     about: "The user's approval of a slot's Landing Ask (slot shows it): the hub lands exactly the commit it asked at, as its repo's settings say, and tells its agent how it went. Refused when it hasn't asked, or its branch moved since.",
-    body: { slot: str("repo@track") },
+    body: { slot: str("repo@group") },
     required: ["slot"],
     args: (b) => ["land", "approve", b.slot, "--json"],
   },
   update_pr: {
     about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent is asked to rebase, and it will need review again.",
-    body: { slot: str("repo@track") },
+    body: { slot: str("repo@group") },
     required: ["slot"],
     args: (b) => ["land", "update", b.slot, "--json"],
   },
   follower: {
-    about: "A repo brought onto an issue to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
-    body: { slug: str("the issue"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
-    required: ["slug", "repo"],
-    args: (b) => (b.answer ? ["issue", "follower-answer", b.slug, b.repo, b.answer, "--json"] : ["issue", "follower", b.slug, b.repo, "--json"]),
+    about: "A repo brought into a group to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
+    body: { group: str("the group"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
+    required: ["group", "repo"],
+    args: (b) => (b.answer ? ["group", "follower-answer", b.group, b.repo, b.answer, "--json"] : ["group", "follower", b.group, b.repo, "--json"]),
   },
   docs: asUser("docs", ["slug"]),
   slot: asUser("slot", ["slot"]),
@@ -373,7 +418,7 @@ export const SHORT = {
   approved: "record the user's approval given in your session",
   property: "set or clear a value shown on your slot",
   badge: "set or clear a label shown on your slot",
-  follower: "as lead, ask to bring a repo onto your issue",
+  follower: "as lead, ask to bring a repo into your group",
   ask_land: "ask the user to land your committed work (gated)",
   land: "land your committed work",
   push: "push your branch, landing nothing",
@@ -386,10 +431,12 @@ export const SHORT = {
   link: "add or remove a link on an issue",
   block: "make an issue wait on another, or stop waiting",
   move: "move an open issue top, up or down",
-  lead: "set an issue's lead repo, or none",
+  lead: "set a group's lead repo, or none",
   leash: "set an issue's leash: gated or free",
   draft: "draft an issue from what it's about",
   docs: "an issue's documents, or one's files",
+  group: "a group (default: yours) as it stands now",
+  groups: "the groups at work (all: every one)",
   github: "which GitHub account acts for each org",
   slot: "a slot's record (default: yours)",
   agents: "the agents running, by slot",
@@ -422,16 +469,23 @@ export const USER_SHORT = {
   link: "add or remove a link on an issue",
   block: "make an issue wait on another, or stop waiting",
   move: "move an open issue top, up or down",
-  lead: "set an issue's lead repo, or none",
+  lead: "set a group's lead repo, or none",
   leash: "set an issue's leash: gated or free",
   draft: "draft an issue from what it's about",
-  start: "start an issue's slots, each agent opening with the task",
+  group: "one group as it stands now",
+  groups: "the groups at work (all: every one)",
+  group_new: "make and name a group, with its repos",
+  group_add: "put a repo in a group, on a branch",
+  group_drop: "take a repo out of a group",
+  group_rm: "remove a group, only when the user says so",
+  take_on: "have a group take on an issue",
+  start: "start an issue's slots in its group, each agent opening with the task",
   close_slot: "close a slot (agent, space, worktree), only when the user says so",
   move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
   approve_land: "land a slot's asked work, only when the user says so",
   update_pr: "update a slot's landing PR with its base, only when the user says so",
-  follower: "bring a repo onto an issue, or answer a lead's ask (yes or no)",
+  follower: "bring a repo into a group, or answer a lead's ask (yes or no)",
   docs: "an issue's documents, or one's files",
   slot: "a slot's record",
   agents: "the agents running, by slot",
@@ -472,14 +526,16 @@ function wrong(type, body, types = TYPES) {
 // The body as its command takes it: each list field's list joined with commas.
 const joined = (t, body = {}) => Object.fromEntries(Object.entries(body).map(([k, v]) => [k, Array.isArray(t.body[k]?.type) && Array.isArray(v) ? v.join(",") : v]));
 
+// The issue a slot works on now, as the hub's State has it (its record's).
+const issueOfSlot = (slot) => hubState().slots?.[slot]?.issue ?? "";
+
 // One request from `slot`'s agent: run as that slot by `run(args, env)` (a coord command), answered as
-// { code, stdout, stderr }.
-export async function handle(slot, type, body, run) {
+// { code, stdout, stderr }. `issue`: the issue it works on (default: its record's).
+export async function handle(slot, type, body, run, issue = issueOfSlot(slot)) {
   const bad = wrong(type, body);
   if (bad) return { code: 2, stdout: "", stderr: bad };
   const t = TYPES[type];
   body = joined(t, body);
-  const { track } = parseSlot(slot);
   let dir = null;
   let file = null;
   const made = t.file?.(body ?? {});
@@ -490,7 +546,7 @@ export async function handle(slot, type, body, run) {
     writeFileSync(file, text, { mode: 0o600 });
   }
   try {
-    return await run(t.args(body ?? {}, slot, track, file), { COORD_AS_SLOT: slot });
+    return await run(t.args(body ?? {}, slot, issue, file), { COORD_AS_SLOT: slot });
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }

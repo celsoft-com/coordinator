@@ -1,5 +1,5 @@
 // The hub's log, as every hub process opens it (log.js): each area's files from before the log brought in once,
-// the first time a process finds the area isn't in State. Run by Node on the hub, never loaded by the mod.
+// the first time a process finds the area isn't in State, and groups made once from the slots and issues before them. Run by Node on the hub, never loaded by the mod.
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +15,8 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
   if (!opened.has(dir)) {
     const log = openLog(dir);
     for (const [area, read] of Object.entries(IMPORTS)) if (!importedOf(log.state()).includes(area)) log.append({ type: "area.imported", area, data: read(dirname(dir)) });
+    // Groups made once from the slots and issues of before them.
+    if (!importedOf(log.state()).includes("groups")) log.append({ type: "groups.made" });
     opened.set(dir, log);
   }
   return opened.get(dir);

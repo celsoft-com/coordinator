@@ -9,25 +9,59 @@ export const USER = "user";
 // A slot's record: its machine, stage, landing, properties and badges ({} parts when there's none).
 export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, properties: [], badges: [], ...(state.slots?.[slot] ?? {}) });
 
-// The issue as it stands, or null: each repo's slot with its status (from its record) and the state they give it.
+// A slot's status on issue `slug`: landed once it landed for it; for the issue it works on now (its record's issue),
+// working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it on a
+// machine, which its record names) with no agent running, or failed when its last start ended before Claude came up
+// there; else not started (working on another issue, named as `on`).
+function slotOn(state, slot, slug) {
+  const r = slotRecordOf(state, slot);
+  const mine = (r.issue ?? slug) === slug;
+  const landed = r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue ?? slug) === slug ? r.landing : null;
+  const failed = !landed && mine && r.machine && r.failed ? r.failed : null;
+  const status = landed ? "landed" : !mine ? "not started" : state.agents?.[slot] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
+  return { r, landed, failed, status, on: !mine && !landed ? r.issue : null };
+}
+
+// The issue as it stands, or null: the group that took it on, and each repo's slot in that group with its status
+// (slotOn) and the state they give it. An issue no group has taken on has no slots yet.
 export function issueOf(state, slug) {
   const kept = state.issues?.[slug];
   if (!kept) return null;
   const { body = "", ...meta } = kept;
+  const group = meta.group ? state.groups?.[meta.group] ?? null : null;
   const slots = (meta.repos ?? []).map((repo) => {
-    const r = slotRecordOf(state, `${repo}@${slug}`);
-    const landed = r.landing?.state === "landed" && !r.landing.more ? r.landing : null;
-    // Working while its agent runs (the hub reads it from herdr-core); stopped once started (the hub prepared it on a
-    // machine, which its record names) with no agent running, or failed when its last start ended before Claude came
-    // up there; else not started.
-    const failed = !landed && r.machine && r.failed ? r.failed : null;
-    const status = landed ? "landed" : state.agents?.[`${repo}@${slug}`] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(r.machine ? { machine: r.machine } : {}), ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
+    if (!group) return { repo, slot: null, status: "not started" };
+    const slot = `${repo}@${meta.group}`;
+    const { r, landed, failed, status, on } = slotOn(state, slot, slug);
+    return { repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(group.lead === slot ? { lead: true } : {}), ...(on ? { on } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const st = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  const issue = { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state: st, slots, body };
+  const issue = { slug, title: meta.title, repos: meta.repos ?? [], group: null, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, lead: group?.lead ?? null, state: st, slots, body };
   return { ...issue, blocked: (meta.blocked_by ?? []).filter((d) => !landedIssue(state, d)) };
+}
+
+// A group as it stands, or null: its repos, each one's slot (its branch, machine, status: working while its agent
+// runs, failed when its last start did, stopped once started, else not started; the issue it works on now), its lead, its lead's asks, and the issues
+// it took on (open ones first).
+export function groupOf(state, name) {
+  const g = state.groups?.[name];
+  if (!g) return null;
+  const slots = (g.repos ?? []).map((repo) => {
+    const slot = `${repo}@${name}`;
+    const r = slotRecordOf(state, slot);
+    const status = state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started";
+    return { repo, slot, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
+  });
+  const issues = Object.entries(state.issues ?? {}).filter(([, i]) => i.group === name).map(([slug, i]) => ({ slug, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
+    .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.slug.localeCompare(b.slug));
+  return { name, repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
+}
+
+// The groups, by name; `live` only those with a slot started or an open issue.
+export function groupsOf(state, { live = false } = {}) {
+  return Object.keys(state.groups ?? {}).sort().map((name) => groupOf(state, name))
+    .filter((g) => !live || g.slots.some((s) => s.status !== "not started") || g.issues.some((i) => i.state === "open"));
 }
 
 const landedIssue = (state, slug) => {
@@ -180,7 +214,7 @@ export const githubMissing = (state) => (state?.github?.accounts ?? [])
 
 // Where the user's Mod sync syncs from (hub.mod_sync, as their app tells the hub) and the repo that folder is in, worked
 // out from where the hub keeps its repos on that machine: a main checkout (<development>/repos/<org>/<repo>), a slot's
-// worktree (~/.herdr/worktrees/<repo>/<track>), or another worktree the hub read there. { machine, folder, repo
+// worktree (~/.herdr/worktrees/<repo>/<group>), or another worktree the hub read there. { machine, folder, repo
 // (org/repo) }, or null when it isn't set or its folder is in none of the hub's repos. That repo's slots run only on
 // that machine, so its work reaches the user's Herdr.
 export function modSyncOf(state) {

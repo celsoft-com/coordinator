@@ -1,29 +1,24 @@
-// Issues: the hub's own tracker, the record of each piece of work. An issue is
-// its track (its slug is the track's name, unique on its hub) and spans repos:
-// each repo on it is a slot, repo@track, with its own status: not started,
-// working (its worktree is there), or landed, read from its slot record
-// (records.js). The issue is open until a slot
-// starts, held while its slots work or wait on each other, and closed once every slot has landed (or
-// by hand). Each is a folder in the hub's issues/<slug>/: issue.json (title,
-// repos, links, times, how it closed) and body.md (what it's
-// about). Read and written only by coord on the hub, for agents and the mod
-// alike. Run by Node, never loaded by the mod.
+// Issues: the hub's own tracker, the record of each piece of work, named by its slug (unique on its hub). An issue
+// spans repos and is taken on by a group (groups.js): each of its repos is that group's slot, repo@group, with its own
+// status on it: not started, working, stopped, or landed for it, read from its slot record (records.js). The issue
+// is open until a slot starts on it, held while its slots work or wait on each other, and closed once each slot has
+// landed for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read and written only by
+// coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { TRACK, parseSlot, trackError, titleError, priorityError, PRIORITY } from "../shared/shared.js";
+import { slugError, titleError, priorityError, PRIORITY, slotName } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
-import { readSlot, announce } from "./records.js";
+import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
 import { issueOf, issuesOf } from "../shared/derive.js";
+import * as groups from "./groups.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 // Where coord keeps its state on a machine, and the hub's server's socket there.
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
-const ROOT = join(HUB, "issues");
-const WORKTREES = join(homedir(), ".herdr/worktrees");
 const REPO = /^[A-Za-z0-9._-]+$/;
 export const TYPES = ["bug", "feature", "task", "chore"];
 
@@ -32,10 +27,9 @@ function hub() {
 }
 
 function slugOk(slug) {
-  if (!TRACK.test(slug ?? "")) throw new Refusal("An issue is named by its track: lowercase letters, digits and single dashes, like fix-login.", 2);
+  if (!/^[A-Za-z0-9._-]+$/.test(slug ?? "")) throw new Refusal(slugError(slug ?? "") ?? `${slug} isn't an issue's name.`, 2);
 }
 
-const folder = (slug) => join(ROOT, slug);
 const now = () => new Date().toISOString();
 
 
@@ -49,7 +43,7 @@ const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
 // reopening change whether it's closed: any other save keeps what State has as it saves, so an edit made while
 // its last slot lands never reopens it.
 function save(issue, { changesState = false } = {}) {
-  const { slug, body, slots, state, record, blocked, ...meta } = issue;
+  const { slug, body, slots, state, record, blocked, lead, ...meta } = issue;
   let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
   const was = hubLog().state().issues?.[slug];
   if (!changesState && was) kept = { state: was.state === "closed" ? "closed" : "open", closed: was.closed ?? null };
@@ -82,7 +76,7 @@ export function show(slug) {
 
 function create_({ slug, title, body = "", repos: names = [], type = "task", priority = PRIORITY }) {
   hub();
-  const wrong = trackError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`) ?? priorityError(priority);
+  const wrong = slugError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`) ?? priorityError(priority);
   if (wrong) throw new Refusal(wrong, 2);
   if (read(slug)) throw new Refusal(`There's an issue ${slug} already.`, 4);
   return save({ slug, title: title.trim(), type, priority, repos: repos(names), links: [], created: now(), body, state: "open" });
@@ -99,8 +93,10 @@ function update_(slug, change) {
   if (change.repos !== undefined) {
     names = repos(change.repos);
     const kept = issue.slots.filter((s) => s.status !== "not started" && !names.includes(s.repo)).map((s) => s.repo);
-    if (kept.length) throw new Refusal(`${kept.map((r) => `${r}@${slug}`).join(", ")} ${kept.length > 1 ? "have" : "has"} started or landed, so ${kept.length > 1 ? "they stay" : "it stays"} on the issue.`, 4);
+    if (kept.length) throw new Refusal(`${kept.map((r) => slotName(r, issue.group)).join(", ")} ${kept.length > 1 ? "have" : "has"} started or landed on it, so ${kept.length > 1 ? "they stay" : "it stays"} on the issue.`, 4);
   }
+  // A repo new to an issue its group took on comes into the group too.
+  if (issue.group) for (const repo of names.filter((r) => !issue.repos.includes(r))) groups.addRepo(issue.group, repo, { branch: slug });
   return save({
     ...issue,
     ...(change.title !== undefined ? { title: change.title.trim() } : {}),
@@ -127,23 +123,37 @@ function reopen_(slug) {
 }
 export const reopen = atomic(reopen_);
 
-// After a slot's landing (recorded on its slot record): its issue closes once every slot has landed.
-// Nothing when the track has no issue on this hub. Says the issue as it stands after.
-function settleLanding_(slotName) {
-  const slot = parseSlot(slotName);
-  if (!slot || !existsSync(HUB)) return null;
-  const issue = read(slot.track);
-  if (!issue || !issue.repos.includes(slot.repo) || issue.state === "closed") return null;
-  if (issue.slots.every((s) => s.status === "landed")) return close(slot.track, { how: "landed", note: issue.slots.map((s) => `${s.repo}: ${s.landed.note ?? "landed"}`).join("; ") });
+// After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes once each of its
+// slots has landed for it. Nothing when the slot works on no open issue of its group. Says the issue as it stands after.
+function settleLanding_(slot, slug = readSlot(slot).issue) {
+  if (!slug || !existsSync(HUB)) return null;
+  const issue = read(slug);
+  if (!issue || !issue.slots.some((s) => s.slot === slot) || issue.state === "closed") return null;
+  if (issue.slots.every((s) => s.status === "landed")) return close(slug, { how: "landed", note: issue.slots.map((s) => `${s.repo}: ${s.landed.note ?? "landed"}`).join("; ") });
   return issue;
 }
 export const settleLanding = atomic(settleLanding_);
 
-// Every track name in use on this machine: its issues' slugs and its slots' tracks.
-export function takenTracks() {
-  const out = new Set(Object.keys(hubLog().state().issues ?? {}));
-  if (existsSync(WORKTREES)) for (const repo of readdirSync(WORKTREES)) for (const track of readdirSync(join(WORKTREES, repo))) out.add(track);
-  return out;
+// Every issue's name on this hub.
+export const takenNames = () => new Set(Object.keys(hubLog().state().issues ?? {}));
+
+// The issue taken on by group `name` (made, named so, when there's none): its repos put in the group (a new slot's
+// branch the issue's name, or `branch`), each slot's issue this one as it starts (start). Refused once the issue has
+// started under another group.
+function takeOn_(slug, name, { branch = null } = {}) {
+  const issue = show(slug);
+  if (issue.group && issue.group !== name && issue.slots.some((s) => s.status !== "not started"))
+    throw new Refusal(`${slug} has started in the group ${issue.group}: it stays there.`, 4);
+  const g = hubLog().state().groups?.[name] ? groups.show(name) : groups.create({ name });
+  for (const repo of issue.repos) if (!g.repos.includes(repo)) groups.addRepo(name, repo, { branch: branch || slug });
+  if (issue.group !== name) save({ ...issue, group: name });
+  return show(slug);
+}
+export const takeOn = atomic(takeOn_);
+
+// The slot's issue: the one it works on now, set as it starts on one.
+export function workOn(slot, slug) {
+  if (readSlot(slot).issue !== slug) writeSlot(slot, { issue: slug });
 }
 
 // When work on the issue last landed (its slots' landings), or null.
@@ -166,63 +176,8 @@ function setLeash_(slug, leash) {
 }
 export const setLeash = atomic(setLeash_);
 
-// The repo whose slot leads the issue's others (its followers), or none (null).
-function setLead_(slug, repo) {
-  const issue = show(slug);
-  if (repo !== null && !issue.repos.includes(repo)) throw new Refusal(`${repo} isn't on ${slug}; its repos are ${issue.repos.join(", ") || "none yet"}.`, 2);
-  return save({ ...issue, lead: repo });
-}
-export const setLead = atomic(setLead_);
-
-// A repo asked for by the issue's lead, to follow it: kept for the user to answer.
-function requestFollower_(slug, repo, by) {
-  const issue = show(slug);
-  if (!issue.lead || by !== `${issue.lead}@${slug}`) throw new Refusal(`Only ${slug}'s lead asks for followers${issue.lead ? `: ${issue.lead}@${slug}` : ", and it has none"}.`, 4);
-  if (issue.repos.includes(repo)) throw new Refusal(`${repo} is on ${slug} already.`, 4);
-  const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
-  return save({ ...issue, follower_requests: [...requests, { repo, by, at: now() }] });
-}
-export const requestFollower = atomic(requestFollower_);
-
-// A repo added to the issue to follow its lead, by the user: at once, or answering the lead's request (no: the
-// request is dropped). Says the issue after.
-function addFollower_(slug, repo, { yes = true } = {}) {
-  const issue = show(slug);
-  const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
-  if (!yes) return save({ ...issue, follower_requests: requests });
-  if (!issue.lead) throw new Refusal(`${slug} has no lead to follow: make one of its slots lead first.`, 4);
-  return save({ ...issue, follower_requests: requests, repos: issue.repos.includes(repo) ? issue.repos : [...issue.repos, repo] });
-}
-export const addFollower = atomic(addFollower_);
-
-// Who a landing tells, when the issue has a lead and isn't closed: the lead landing tells each follower not landed
-// yet; a follower landing tells the lead. [{ to: slot, message }].
-export function landingNews(issue, slotName) {
-  if (!issue?.lead || issue.state === "closed") return [];
-  const lead = `${issue.lead}@${issue.slug}`;
-  const waiting = issue.slots.filter((s) => s.status !== "landed" && s.slot !== lead);
-  if (slotName === lead) return waiting.map((s) => ({ to: s.slot, message: `${lead} (your lead) has landed; ${issue.slug} closes once you and the other followers have.` }));
-  const left = issue.slots.filter((s) => s.status !== "landed").map((s) => s.slot);
-  return [{ to: lead, message: `${slotName} has landed.${left.length ? ` ${issue.slug} still waits on ${left.join(", ")}.` : ""}` }];
-}
-
-// What a slot is told of its issue's lead: who leads, and what leading or following means ("" when no one leads).
-export function leadBrief(slug, repo) {
-  let issue;
-  try {
-    issue = show(slug);
-  } catch {
-    return "";
-  }
-  if (!issue.lead) return "";
-  const followers = issue.slots.filter((s) => s.repo !== issue.lead).map((s) => s.slot);
-  if (issue.lead === repo)
-    return `You lead issue ${slug}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you. To bring another repo onto the issue, ask with \`follower\` (the user approves; its slot then starts on your machine, led by you), then \`message\` <repo>@${slug} its task. The issue closes once every slot has landed; you're told as each follower lands, and they're told when you have.`;
-  return `${issue.lead}@${slug} leads issue ${slug}: take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
-}
-
-// What a slot's agent starting afresh is given to do: its repo's part of the issue on its track, with what the issue
-// is about (left out when it's the user's first task, given apart); "" when the track isn't an issue of its repo's.
+// What a slot's agent starting afresh is given to do: its repo's part of the issue it works on, with what the issue
+// is about (left out when it's the user's first task, given apart); "" when it works on none of its repo's.
 export function workBrief(slug, repo, task = "") {
   const issue = read(slug);
   if (!issue || !(issue.repos ?? []).includes(repo)) return "";

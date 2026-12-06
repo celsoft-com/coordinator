@@ -10,14 +10,15 @@
 // below. Pure: loaded by Node on the hub and by the mod.
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 
 const short = (r) => r.split("/").pop();
 
 // Each kind of target, as a refusal says it.
 const NAMED = {
   machine: "a machine agents run on", repo: "a repo on the hub's list", repoFull: "a repo on the hub's list", repoAny: "a repo on the hub's list",
-  issue: "an issue", slot: "a slot of a repo on the hub's list", slotOrNone: "a slot of a repo on the hub's list", issueRepo: "one of the issue's repos",
+  issue: "an issue", slot: "a slot of a group (one of its repos)", slotOrNone: "a slot of a group (one of its repos)", group: "a group",
+  groupSlot: "one of the group's own slots",
   profile: "a profile", install: "a skill install on the hub's list", login: "a GitHub account signed in on the hub",
 };
 
@@ -28,10 +29,16 @@ const TARGETS = {
   repoFull: (s, v) => (s.repos ?? []).includes(v),
   repoAny: (s, v) => (s.repos ?? []).some((r) => r === v || short(r) === v),
   issue: (s, v) => v in (s.issues ?? {}),
-  slot: (s, v) => typeof v === "string" && /^[^@]+@[^@]+$/.test(v) && TARGETS.repo(s, v.split("@")[0]),
+  // repo@group: a repo on the hub's list that's one of the group's.
+  slot: (s, v) => {
+    if (typeof v !== "string" || !/^[^@]+@[^@]+$/.test(v)) return false;
+    const [repo, group] = v.split("@");
+    return TARGETS.repo(s, repo) && (s.groups?.[group]?.repos ?? []).includes(repo);
+  },
   slotOrNone: (s, v) => v === "" || TARGETS.slot(s, v),
-  // One of the issue's own repos (its lead).
-  issueRepo: (s, v, at) => (s.issues?.[at[1]]?.repos ?? []).includes(v),
+  group: (s, v) => v in (s.groups ?? {}),
+  // One of the group's own slots (its lead).
+  groupSlot: (s, v, at) => TARGETS.slot(s, v) && v.split("@")[1] === at[1],
   profile: (s, v) => v in (s.profiles ?? {}) || Object.values(s.repoOwn ?? {}).some((o) => (o.profiles ?? []).some((p) => p.name === v)),
   install: (s, v) => (s.skills ?? []).some((i) => i.source === v),
   login: (s, v) => (s.github ? (s.github.accounts ?? []).some((a) => a.login === v) : undefined),
@@ -56,8 +63,8 @@ export const REFERENCES = [
   { at: "agents.*.machine", to: "machine", remove: "agents.*", observed: true },
   // Repos (the hub's list).
   { at: "issues.*.repos.[]", to: "repo" },
-  { at: "issues.*.lead", to: "issueRepo" },
-  { at: "issues.*.follower_requests.[].repo", to: "repo", remove: "issues.*.follower_requests.[]" },
+  { at: "groups.*.repos.[]", to: "repo" },
+  { at: "groups.*.follower_requests.[].repo", to: "repo", remove: "groups.*.follower_requests.[]" },
   { at: "changes.@", to: "repo" },
   { at: "repoSettings.@", to: "repoAny" },
   { at: "repoOwn.@", to: "repoFull", observed: true },
@@ -69,7 +76,12 @@ export const REFERENCES = [
   { at: "issues.*.blocked_by.[]", to: "issue" },
   { at: "docs.@", to: "issue" },
   { at: "throttle.machines.*.away.[].start.issue", to: "issue", remove: "throttle.machines.*.away.[]", observed: true },
-  // Slots (a repo on the hub's list, on a track).
+  { at: "slots.*.issue", to: "issue" },
+  { at: "groups.*.follower_requests.[].issue", to: "issue" },
+  // Groups: an issue taken on by one.
+  { at: "issues.*.group", to: "group" },
+  // Slots (one of a group's repos, in that group).
+  { at: "groups.*.lead", to: "groupSlot" },
   { at: "slots.@", to: "slot" },
   { at: "agents.@", to: "slot", observed: true },
   { at: "pending.@", to: "slot" },
@@ -78,7 +90,7 @@ export const REFERENCES = [
   { at: "queues.*.turn.slot", to: "slot", remove: "queues.*.turn" },
   { at: "queues.*.waiting.[].slot", to: "slot", remove: "queues.*.waiting.[]" },
   { at: "stuck.*.slot", to: "slot", remove: "stuck.*" },
-  { at: "issues.*.follower_requests.[].by", to: "slot", remove: "issues.*.follower_requests.[]" },
+  { at: "groups.*.follower_requests.[].by", to: "slot", remove: "groups.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
   { at: "throttle.machines.*.away.[].slot", to: "slot", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "throttle.machines.*.ready.[].slot", to: "slot", remove: "throttle.machines.*.ready.[]", observed: true },
@@ -98,10 +110,11 @@ export const DATA = [
   // History: messages, comments, links, plans, documents, Change Summaries name who and what as they were.
   "messages.**",
   "pending.*.[]", "seen.*",
-  "slots.*.slot", "slots.*.updated", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
+  "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
-  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash", "issues.*.follower_requests.[].at",
+  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash",
+  "groups.*.created", "groups.*.follower_requests.[].at",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.

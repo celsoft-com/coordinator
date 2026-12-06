@@ -23,7 +23,7 @@ const dirs = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true 
 
 // `dir`: the hub's state folder (~/.local/state/coordinator).
 export const IMPORTS = {
-  // messages.jsonl, pending/<repo>/<track>.jsonl (kept for a slot's next agent), seen.json.
+  // messages.jsonl, pending/<repo>/<slug>.jsonl (kept for a slot's next agent), seen.json.
   messages: (dir) => {
     const pending = {};
     for (const repo of dirs(join(dir, "pending")))
@@ -76,7 +76,7 @@ export const IMPORTS = {
   github: (dir) => ({ given: json(join(dir, "hub", "github-given.json"), {}) }),
   // hub/settings.json.
   hub: (dir) => ({ hub: json(join(dir, "hub", "settings.json"), {}) }),
-  // slots/<repo>/<track>.json.
+  // slots/<repo>/<slug>.json.
   slots: (dir) => {
     const slots = {};
     for (const repo of dirs(join(dir, "slots")))

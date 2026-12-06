@@ -7,7 +7,7 @@ import { openLink } from "./machine.js";
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
 
-// Claude's draft of a new issue from what it's about: { track, title, body, type, priority }.
+// Claude's draft of a new issue from what it's about: { slug, title, body, type, priority }.
 // Claude may be asked up to three times, a minute each at most.
 export const draftIssue = (text) => coordJson(["issue", "draft", text], { timeout: 200000 });
 
@@ -32,12 +32,6 @@ export const approveLanding = (slot) => coordJson(["land", "approve", slot], { t
 export const updatePr = (slot) => coordJson(["land", "update", slot], { timeout: 600000 });
 
 export const setLeash = (slug, leash) => coordJson(["issue", "leash", slug, leash]);
-// The repo whose slot leads the issue's others, or null for none; its started slots are told.
-export const setLead = (slug, repo) => coordJson(["issue", "lead", slug, repo ?? "none"]);
-
-// The user's answer to the lead's ask to bring a repo on (yes adds it, following the lead); says the issue after.
-export const answerFollower = (slug, repo, yes) => coordJson(["issue", "follower-answer", slug, repo, yes ? "yes" : "no"]);
-
 // Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url }. A
 // browser not paired yet gets the hub's pairing page, which asks every Coordinator for a code (pairingAsked).
 export async function openDoc(slug, name, version) {

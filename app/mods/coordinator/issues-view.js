@@ -1,8 +1,7 @@
 // Issues: the hub's issues, in the side panel beside Files and Changes.
 // A click shows one in place
-// (its description, repos, and whether its track has started), with Start,
-// Edit and Close. An issue's track exists only once it's started: Start makes
-// its slots, one per repo, on the machine picked.
+// (its description, repos, the group that took it on and each of its slots there), with Start, Edit and Close. An
+// issue's slots are its group's: Start starts one per repo, on the machine picked; with no group yet, Edit picks one.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
@@ -12,8 +11,10 @@ import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, docsOf, actionsOf, approvalOf } from "./shared/derive.js";
-import { lacks, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { issuesOf, docsOf, actionsOf, approvalOf, groupOf } from "./shared/derive.js";
+import { setLead, answerFollower } from "./hub-groups.js";
+import { openGroup } from "./group-dialog.js";
+import { lacks, reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { runAction } from "./hub-profiles.js";
 import { openClose } from "./close-dialog.js";
@@ -60,7 +61,7 @@ export class IssuesView {
     this.editInput = input("comment-edit", "Comment", (cx) => this.saveEdit(cx));
     this.linkLabel = input("link-label", "Label, such as Ticket", (cx) => this.addLink(cx));
     this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
-    this.waitInput = input("wait", "Another issue's track", (cx) => this.waitOn(cx));
+    this.waitInput = input("wait", "Another issue's name", (cx) => this.waitOn(cx));
     follow(cx);
   }
 
@@ -91,7 +92,7 @@ export class IssuesView {
     });
   }
 
-  // An issue under one of its repos (`repo`): its other repos named beside its track.
+  // An issue under one of its repos (`repo`): its other repos named beside its name, and its group.
   row(t, i, repo = null) {
     const started = i.state === "held";
     const id = `iv-${repo ?? ""}-${i.slug}`;
@@ -112,7 +113,7 @@ export class IssuesView {
         .child(h_flex().id(`${id}-meta`).gap(6).items_center().min_w(0)
           .child(typeChip(t, i.type ?? "task"))
           .child(priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)))
-          .child(words(t, [i.slug, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, grow: true, size: "tiny", tone: "dim" }))
+          .child(words(t, [i.slug, i.group ? `in ${i.group}` : null, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, grow: true, size: "tiny", tone: "dim" }))
           // Its place among the open ones of its priority, on hover: the order they're started in.
           .when(hovered && i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${i.slug}-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.slug, w))))))))
       .when(waits, (el) => el.child(badge(t, "Plan waits", "warning", { tooltip: "A plan waits for your approval" })))
@@ -207,7 +208,7 @@ export class IssuesView {
 
   // The slot's space, on whichever machine it runs, when this app shows it: a click on its row goes to its agent.
   goTo(i, repo) {
-    const space = spaces().find((s) => slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.track === i.slug);
+    const space = spaces().find((s) => slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.group === i.group);
     if (!space) return false;
     const a = agents().find((x) => x.space === space.id);
     if (a) run("pane.focus", { pane: a.pane });
@@ -220,6 +221,11 @@ export class IssuesView {
     const development = hub?.development ?? "~/Development";
     const fresh = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = [];
+    // No group has taken it on: Edit picks one, and starts it there.
+    if (!i.group) {
+      openIssueDialog({ slug: i.slug });
+      return null;
+    }
     if (fresh.length) said.push(await startIssue(development, { ...i, repos: fresh }, { on: this.on ?? presetMachine(hub, fresh) }));
     for (const x of i.slots.filter((x) => x.status === "stopped" || x.status === "failed")) said.push(await startIssue(development, { ...i, repos: [x.repo] }, { on: x.machine }));
     return said.join(", ");
@@ -243,6 +249,7 @@ export class IssuesView {
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
     const leash = i.leash ?? "gated";
+    const group = i.group && hubState() ? groupOf(hubState(), i.group) : null;
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
@@ -251,19 +258,22 @@ export class IssuesView {
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
         button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.slug, p.name)), { kind: "primary" }),
       ])) : [])
-      // A lead's ask to bring another repo on, its slot following the lead on the lead's machine.
-      .children(live ? (i.follower_requests ?? []).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} onto it, following its lead.`, [
-        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.slug, r.repo, false))),
+      // Its group's lead asking to bring another repo in on this issue, its slot following the lead on the lead's machine.
+      .children(live && group ? group.follower_requests.filter((r) => !r.issue || r.issue === i.slug).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} into ${group.name}, following its lead.`, [
+        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(group.name, r.repo, false))),
         button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
-          const after = await answerFollower(i.slug, r.repo, true);
-          const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
-          post({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
+          await answerFollower(group.name, r.repo, true);
+          const leadOn = group.slots.find((x) => x.lead)?.machine ?? null;
+          post({ title: `${r.repo} follows in ${group.name}`, body: await startIssue(hub?.development ?? "~/Development", { ...i, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub, [r.repo]) }), level: "info" });
         }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
-          (cx) => this.act(cx, "start", async () => post({ title: `${i.slug} started`, body: await this.start(i, hub), level: "info" })), { kind: "primary" })))
+          (cx) => this.act(cx, "start", async () => {
+            const said = await this.start(i, hub);
+            if (said) post({ title: `${i.slug} started`, body: said, level: "info" });
+          }), { kind: "primary" })))
         .when(fresh.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, machineLabel(m)]), on, (v, cx) => { this.on = v; cx.notify(); })))
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(hub?.development ?? "~/Development", i, a);
@@ -274,13 +284,16 @@ export class IssuesView {
 
       .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.slug, leash === "gated" ? "free" : "gated"))) : null))
       .when(live, (el) => el.child(div().px(2).pb(4).child(words(t, leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.", { size: "meta", tone: "dim" }))))
+      .child(h_flex().px(2).pb(4).gap(6).items_center()
+        .child(words(t, i.group ? "Its slots are in the group" : "No group has taken it on yet: Start picks one.", { size: "meta", tone: "dim" }))
+        .when(Boolean(i.group), (el) => el.child(link(t, "iv-group", i.group, () => openGroup(i.group), { tone: "dim", tooltip: "Open its group" }))))
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.repo}`, {
         glyph: slotGlyph(t, x.status),
         name: x.repo,
-        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
+        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? (x.on ? `on ${x.on}` : "not started") : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.branch, x.machine].filter(Boolean).join(" · "),
         right: [
-          x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." }),
-          live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.slug, x.lead ? null : x.repo)); }),
+          x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs its group's other slots, and can bring another repo into it." }),
+          live && group && group.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(group.name, x.lead ? null : x.repo)); }),
         ],
         onClick: x.status !== "not started" ? () => this.goTo(i, x.repo) : null,
       })) : [note(t, "No repos yet: Edit adds them.")])
@@ -357,7 +370,7 @@ export class IssuesView {
   }
 
 
-  // An issue asked to be shown (a track's heading) or the list (the Issues button), taken as it's drawn: Herdr draws
+  // An issue asked to be shown (from a slot or a group) or the list (the Issues button), taken as it's drawn: Herdr draws
   // every view again the moment one is asked, so it shows at once.
   watch() {
     const asked = shared(SHOW);
