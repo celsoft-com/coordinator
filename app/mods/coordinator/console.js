@@ -85,6 +85,7 @@ export function tellConsole(state) {
 }
 async function tell(state) {
   if (await moved()) return;
+  return;
   const dir = folder();
   const notice = state?.consoleNotice ?? null;
   const told = (await readTextFile(`${dir}/.told`).catch(() => null)) ?? "";

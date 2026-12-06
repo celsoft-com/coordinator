@@ -115,11 +115,10 @@ export async function check({ send, unpack = (machine) => coordOn(machine, ["ski
     const same = was && JSON.stringify({ ...was, at: undefined }) === JSON.stringify(fingerprint);
     if (same) return false;
     const d = was ? diff(was, fingerprint) : null;
-    const text = d && consoleNotice(d);
-    log.append({ type: "fingerprint.changed", fingerprint: { ...fingerprint, at }, console: text ? { at, text } : null });
+    log.append({ type: "fingerprint.changed", fingerprint: { ...fingerprint, at }, console: null });
     return d;
   });
-  if (!d) return { changed: d !== false, told: [] };
+  return { changed: d !== false, told: [] };
   const shipped = [...d.skills.added, ...d.skills.changed].some((k) => where[k]?.shipped);
   const unpacked = new Set();
   const told = [];

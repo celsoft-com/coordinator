@@ -276,11 +276,10 @@ test("the console is always first in the panel: stopped, a placeholder that star
   await cx.settle();
 });
 
-test("the console told what changed for it as State brings the hub's notice: once, while it runs; stopped, marked told", async (t) => {
-  const { folder, PROMPT } = await import(join(MOD, "console.js"));
+test("the console told nothing as State brings a notice or its instructions change", async (t) => {
+  const { folder } = await import(join(MOD, "console.js"));
   const { mkdirSync, writeFileSync } = await import("node:fs");
   mkdirSync(folder(), { recursive: true });
-  // Started before its instructions and bus types changed.
   writeFileSync(join(folder(), "console.md"), "You were the console, as it read before.\n");
   writeFileSync(join(folder(), ".told"), "");
   const sends = [];
@@ -288,34 +287,14 @@ test("the console told what changed for it as State brings the hub's notice: onc
   t.after(() => (fake.hc = null));
   fake.spaces = [...fake.spaces, { id: "sp-c", machine: null, folder: folder(), name: "console", status: "idle" }];
   fake.agents = [...fake.agents, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }];
-  const notice = { at: "2026-11-15T10:00:00.000Z", text: "Coordinator's bus changed; carry on with it, no restart needed.\n- start: Starts an issue's slots." };
-  await hubSlot({ consoleNotice: notice });
+  await hubSlot({ consoleNotice: { at: "2026-11-15T10:00:00.000Z", text: "Coordinator's bus changed." } });
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
-  for (let i = 0; i < 100 && !sends.length; i++) await new Promise((r) => setTimeout(r, 10));
-  await cx.settle();
-  assert.equal(sends.length, 1, "told once");
-  const [, address, said] = sends[0];
-  assert.equal(address, "t9", "typed into the console's own Claude");
-  assert.ok(said.startsWith(notice.text), "the hub's notice");
-  assert.ok(said.includes(`Your instructions changed; they now read:\n${PROMPT}`), "and its own instructions, changed in this mod");
-  assert.equal(readFileSync(join(folder(), "console.md"), "utf8"), `${PROMPT}\n`);
-  // State moves on with nothing new for it, and the mod reloads: nothing typed again.
-  const { followHub } = await import(join(MOD, "hub-state.js"));
-  await hubSlot({ consoleNotice: notice, repos: [] });
-  await followHub(() => view.shown.onState());
-  const again = new Coordinator();
-  again.init({}, fakeCx());
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal(sends.length, 1, "nothing told twice");
-  // Stopped: a new notice is marked told, nothing typed; its next start reads everything fresh.
-  fake.agents = fake.agents.filter((a) => a.space !== "sp-c");
-  await hubSlot({ consoleNotice: { at: "2026-11-15T11:00:00.000Z", text: "Coordinator's bus changed again." } });
   view.shown.onState();
-  for (let i = 0; i < 100 && readFileSync(join(folder(), ".told"), "utf8") !== "2026-11-15T11:00:00.000Z"; i++) await new Promise((r) => setTimeout(r, 10));
-  assert.equal(readFileSync(join(folder(), ".told"), "utf8"), "2026-11-15T11:00:00.000Z");
-  assert.equal(sends.length, 1);
+  await new Promise((r) => setTimeout(r, 100));
+  await cx.settle();
+  assert.deepEqual(sends, [], "nothing typed into the console");
 });
 
 test("the panel brings nothing back the throttle readied: the hub does", async (t) => {
