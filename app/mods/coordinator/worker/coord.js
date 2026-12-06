@@ -1203,7 +1203,7 @@ else if (command === "send") {
     failed(e);
   }
 } else if (command === "slot" && args[0] === "recover") {
-  // On the hub, from its server: each Lost Agent's slot (<repo@track>=<its terminal>) brought back, one at a time, each
+  // On the hub, from its server: each Lost Agent's slot (<repo@group>=<its terminal>) brought back, one at a time, each
   // start waiting for its Claude; then the user told, once, what came back and what's flagged lost.
   if (io().as()) fail("Only the hub's server recovers a slot.", 2);
   const work = await import("../hub/work.js");

@@ -1179,7 +1179,7 @@ const recoverRun = (home, pairs, { held = false } = {}) =>
 // A slot's agent started and running (its Claude reporting a status), seen by the hub's server: its terminal.
 async function runningAgent(t, home, track) {
   hubRun(home, "issue", "new", track, "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: track, repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: track, repos: ["demo"] }, { on: "m", group: track });
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
   const term = kept.terminals.find((x) => x.labels["coord.slot"] === `demo@${track}`);
