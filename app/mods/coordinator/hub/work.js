@@ -316,11 +316,13 @@ export async function wake(slot, { kept, admit }) {
 export function bringFor(slot, state = hubLog().state()) {
   const r = Object.values(state.throttle?.machines ?? {}).flatMap((m) => m.ready ?? []).find((x) => x.slot === slot);
   if (!r) return null;
+  const s = parseSlot(slot);
   if (r.why === "held") {
-    const issue = r.start?.issue ? issueOf(state, r.start.issue) : null;
+    // One held with no issue (a slot moved while it worked on none) starts while it's still in its group.
+    if (!r.start?.issue) return s && (state.groups?.[s.group]?.repos ?? []).includes(s.repo) && r.start?.on ? { how: "start", start: r.start } : null;
+    const issue = issueOf(state, r.start.issue);
     return issue && issue.state !== "closed" ? { how: "start", start: r.start } : null;
   }
-  const s = parseSlot(slot);
   const issue = s ? issueFor(slot, state) : null;
   return issue && state.slots?.[slot]?.machine ? { how: "resume" } : null;
 }
@@ -331,7 +333,10 @@ export async function bring(slot, { kept, admit }) {
   const b = bringFor(slot);
   if (!b) return null;
   if (b.how === "resume") return resume(slot, { kept });
-  return startIssue(b.start.issue, { on: b.start.on ?? null, repos: b.start.repos ?? null, admitted: true, kept, admit });
+  if (b.start.issue) return startIssue(b.start.issue, { on: b.start.on ?? null, repos: b.start.repos ?? null, admitted: true, kept, admit });
+  // A slot held with no issue (moved while it worked on none): started on its own.
+  const s = parseSlot(slot);
+  return `${s.repo}: ${await startSlot(s.repo, s.group, b.start.on, { kept })}`;
 }
 
 // The slot's agent brought back on its own machine as Start brings it (startSlot): its worktree made again when it's
@@ -419,7 +424,13 @@ export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
   }
   // On no machine, so its start on `to` is a fresh agent's, not its old conversation carried on.
   writeSlot(slot, { machine: null });
-  const said = await startSlot(s.repo, s.group, to, { task: [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n"), kept });
+  // Started as its issue's slot (the throttle asked), or with none, on its own (asked the same).
+  const told = [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n");
+  const issue = issueFor(slot);
+  let said;
+  if (issue) said = await startIssue(issue.slug, { on: to, repos: [s.repo], task: told, kept, admit });
+  else if ((await admit({ slot, repos: [s.repo], on: to })).held) said = `held: memory is short on ${to}, so it starts there once it's clear.`;
+  else said = `${s.repo}: ${await startSlot(s.repo, s.group, to, { task: told, kept })}`;
   return `moved from ${from} to ${to}: ${said}`;
 }
 

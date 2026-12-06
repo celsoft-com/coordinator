@@ -56,7 +56,7 @@ async function hubSlot(more = {}) {
 }
 const ROW_ID = "hs-coordinator@herdr-mod";
 
-test("the panel lists the hub's tracks and slots with no machine band, each slot naming its machine; its header has Start an agent and Settings", async () => {
+test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine; its header has Start an agent and Settings", async () => {
   await hubSlot();
   const view = new Coordinator();
   fake.props = {};
@@ -70,7 +70,7 @@ test("the panel lists the hub's tracks and slots with no machine band, each slot
   find(view.render(cx), "co-start").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: null }, "the + opens Start an agent, its repo to pick");
   await cx.settle();
-  // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
+  // A group with a started issue: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {});
@@ -80,8 +80,8 @@ test("the panel lists the hub's tracks and slots with no machine band, each slot
   assert.ok(find(view.render(cx), "start-ns-herdr-mod-api"), "Start on hover");
 });
 
-test("a one-slot track is one row naming its track and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
-  const HEADING = "tr-herdr-mod";
+test("a one-slot group is one row naming its group and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
+  const HEADING = "gr-herdr-mod";
   const SLOT = { machine: "mini", properties: [], badges: [] };
   const view = new Coordinator();
   const cx = fakeCx();
@@ -91,16 +91,16 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
     const tree = view.render(cx);
     const row = find(tree, ROW_ID);
     assert.ok(row, "its slot's row");
-    assert.ok(!find(tree, HEADING), "no track heading");
-    // Its track alone on its first line, its repo leading the second.
+    assert.ok(!find(tree, HEADING), "no group heading");
+    // Its group alone on its first line, its repo leading the second.
     const [first, second] = row.kids[1].kids.map((k) => textOf(k).trim());
-    assert.equal(first, "herdr-mod", "its track on its first line");
+    assert.equal(first, "herdr-mod", "its group on its first line");
     assert.ok(second.startsWith("coordinator"), "its repo on its second");
     return tree;
   };
   const nested = (rows) => {
     const tree = view.render(cx);
-    assert.ok(find(tree, HEADING), "its track heading");
+    assert.ok(find(tree, HEADING), "its group heading");
     for (const r of rows) assert.ok(find(tree, r), r);
     const list = find(tree, "co-list").kids.map((k) => k._id);
     assert.ok(rows.every((r) => list.indexOf(r) > list.indexOf(HEADING)), "its rows under its heading");
@@ -110,34 +110,34 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   await hubSlot({ slots: { "coordinator@herdr-mod": { ...SLOT, stage: { name: "building", text: "adding the badge", at: "t" } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
   let tree = flat();
   assert.equal(textOf(find(tree, ROW_ID).kids[1].kids[1]).replace(/\s+/g, " ").trim(), "coordinator mini", "its repo and machine, nothing else");
-  assert.ok(find(tree, "tr-waits-herdr-mod"), "Plan waits on its row");
-  // Its agent running, a click opens its Slot view; with none, its issue, to start it from there.
+  assert.ok(find(tree, "gr-waits-herdr-mod"), "Plan waits on its row");
+  // Its agent running, a click opens its Slot view; with none, its group, to start it from there.
   fake.runs = [];
   find(tree, ROW_ID).handlers.on_click();
   assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
-  // Its track, a link: its issue opened in Issues, its agent left unfocused.
+  // Its group, a link: its Group dialog opened, its agent left unfocused.
   fake.runs = [];
-  const shown = new IssuesView(null, fakeCx());
-  find(view.render(cx), `issue-${ROW_ID}`).handlers.on_click(null, cx);
-  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  find(view.render(cx), `group-${ROW_ID}`).handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", name: "herdr-mod" });
   assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "its agent not focused");
-  assert.equal(shown.render(theme) && shown.shownIssue()?.title, "The rebuild");
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };
   await followHub(() => {});
   fake.runs = [];
+  fake.overlays = [];
   find(view.render(cx), ROW_ID).handlers.on_click();
-  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "group", name: "herdr-mod" });
   assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "nothing to focus");
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } } };
   await followHub(() => {});
-  // A second slot on the track: it nests, both slots under its heading.
+  // A second slot in the group: it nests, both slots under its heading.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
   await followHub(() => {});
   nested([ROW_ID, "hs-api@herdr-mod"]);
-  // Its heading opens Issues at its issue.
-  const issues = new IssuesView(null, fakeCx());
+  // Its heading names the issue it works on, and opens the group.
+  assert.ok(textOf(find(view.render(cx), HEADING)).includes("The rebuild"));
+  fake.overlays = [];
   find(view.render(cx), HEADING).handlers.on_click();
-  assert.equal(issues.render(theme) && issues.shownIssue()?.title, "The rebuild");
+  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "group", name: "herdr-mod" });
   // Down to one again: one row.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } } };
   await followHub(() => {});
@@ -149,28 +149,30 @@ test("a one-slot track is one row naming its track and repo; it nests under its 
   await cx.settle();
 });
 
-test("the Slot view links its track and its issue's title to its issue, opened in Issues; with no issue in State, its track plain", async () => {
+test("the Slot view links its group to the group, and the title of the issue it works on to the issue, opened in Issues; with no issue, only its group", async () => {
   await hubSlot();
   const cx = fakeCx();
   const view = new SlotView(null, cx);
-  for (const id of ["slot-issue", "slot-issue-title"]) {
-    fake.runs = [];
-    const issues = new IssuesView(null, fakeCx());
-    const el = find(view.render(theme), id);
-    assert.ok(el, id);
-    assert.equal(textOf(el).trim(), id === "slot-issue" ? "herdr-mod" : "The rebuild");
-    el.handlers.on_click(null, cx);
-    assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
-    assert.equal(issues.render(theme) && issues.shownIssue()?.title, "The rebuild", `${id} opens its issue`);
-  }
+  const group = find(view.render(theme), "slot-group");
+  assert.equal(textOf(group).trim(), "herdr-mod");
+  group.handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", name: "herdr-mod" }, "its group opens");
+  assert.ok(textOf(view.render(theme)).includes("herdr-mod · mini"), "its branch and machine beside it");
+  fake.runs = [];
+  const issues = new IssuesView(null, fakeCx());
+  const title = find(view.render(theme), "slot-issue-title");
+  assert.equal(textOf(title).trim(), "The rebuild");
+  title.handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  assert.equal(issues.render(theme) && issues.shownIssue()?.title, "The rebuild", "its issue opens");
   await hubSlot({ issues: {} });
   const tree = view.render(theme);
-  assert.ok(!find(tree, "slot-issue") && !find(tree, "slot-issue-title"), "no issue, no link");
-  assert.ok(textOf(tree).includes("herdr-mod"), "its track still shown");
+  assert.ok(!find(tree, "slot-issue-title"), "no issue, no link");
+  assert.ok(find(tree, "slot-group"), "its group still shown");
   await cx.settle();
 });
 
-test("a track's slots on two machines: each slot's row names its own machine on its second line, its track heading none", async () => {
+test("a group's slots on two machines: each slot's row names its own machine on its second line, its group heading none", async () => {
   await hubSlot({
     slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "laptop", properties: [], badges: [] } },
     agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" }, "api@herdr-mod": { machine: "laptop", address: "laptop/t1", status: "idle" } },
@@ -181,8 +183,8 @@ test("a track's slots on two machines: each slot's row names its own machine on 
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  const heading = textOf(find(tree, "tr-herdr-mod"));
-  assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a track has no machine");
+  const heading = textOf(find(tree, "gr-herdr-mod"));
+  assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a group has no machine");
   const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
   assert.deepEqual(lines(ROW_ID), ["coordinator", "mini"]);
   assert.deepEqual(lines("hs-api@herdr-mod"), ["api", "laptop"]);
@@ -212,10 +214,13 @@ test("Start an agent from the panel's +: its repo picked by typing, a machine as
   assert.ok(find(tree, "sd-r-org/web") && !find(tree, "sd-r-org/demo"), "only the repos matching what's typed");
   find(tree, "sd-r-org/web").handlers.on_click(null, cx);
   assert.equal(dialog.repo, "org/web");
-  dialog.track.set_value("speed-up");
+  dialog.group.set_value("fast");
+  dialog.issue.set_value("speed-up");
   find(dialog.render(theme), "sd-go").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("issue start speed-up --on mini --repos web")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes("group new fast --repos web --branches web=speed-up")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes("issue new speed-up")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes("issue start speed-up --group fast --branch speed-up --on mini --repos web")), calls.join("\n"));
   // Two machines run agents: Runs on asks, preset to the last picked.
   await hubWith({ repos: ["org/demo", "org/web"], hub: { machines: ["mini", "laptop"], last_machine: "laptop" } });
   const two = new StartDialog(null, fakeCx());
@@ -691,7 +696,7 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
   const calls = [];
   // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
   const { slots: _s, state: kept, ...meta } = issue ?? {};
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, agents: agent ? { "coordinator@herdr-mod": agent } : {}, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {}, ...more };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, agents: agent ? { "coordinator@herdr-mod": agent } : {}, issues: issue ? { [issue.slug]: { repos: ["coordinator"], ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {}, ...more };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
@@ -1006,11 +1011,11 @@ test("a lead's ask for a follower shows on its issue with Approve and Decline; D
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  assert.ok(text.includes("demo@t3 asks to bring web onto it, following its lead.") && text.includes("Approve") && text.includes("Decline"));
-  assert.ok(text.includes("working · box"), "each slot says its machine");
+  assert.ok(text.includes("demo@t3 asks to bring web into t3, following its lead.") && text.includes("Approve") && text.includes("Decline"));
+  assert.ok(text.includes("working · t3 · box"), "each slot says its branch and machine");
   find(tree, "iv-follow-no-0").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("issue follower-answer t3 web no")));
+  assert.ok(calls.some((c) => c.includes("group follower-answer t3 web no")));
   fake.exec = null;
   Object.assign(fake, kept);
 });
@@ -1130,7 +1135,7 @@ test("Issues: a slot started whose agent isn't running is stopped, and Start bri
   await cx.settle();
   view.open = "t7";
   const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("stopped · box"), "its agent closed: stopped, on its machine");
+  assert.ok(textOf(tree).includes("stopped · t7 · box"), "its agent closed: stopped, its branch, on its machine");
   assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
   find(tree, "iv-start").handlers.on_click(null, cx);
   await cx.settle();
@@ -1140,7 +1145,7 @@ test("Issues: a slot started whose agent isn't running is stopped, and Start bri
   hubEvent({ type: "agents.read", agents: { "demo@t7": { machine: "box", address: "box/t1", status: "working" } } });
   await stepHub();
   const running = view.render(theme);
-  assert.ok(textOf(running).includes("working · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
+  assert.ok(textOf(running).includes("working · t7 · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
 });
 
 test("Issues lists a hub's issues, held first, and opens one with its slots, leash, plans and documents", async () => {
@@ -1174,7 +1179,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start other", "demo", "landed · abc123", "other", "not started", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
   find(tree, "iv-lead-other").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("issue lead t1 other")));
+  assert.ok(calls.some((c) => c.includes("group lead t1 other")));
   find(tree, "iv-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("plan approve Phase 1 --issue t1")));
@@ -1667,19 +1672,19 @@ test("the setup dialog lists what a hub lacks with its command and Copy", async 
   await cx.settle();
 });
 
-test("New issue starts from what it's about, and Draft fills in its track, title, body, type and priority", async () => {
+test("New issue starts from what it's about, and Draft fills in its name, title, body, type and priority", async () => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   fake.props = { dialog: "issue" };
   const cx = fakeCx();
   const dialog = new IssueDialog(null, cx);
   await cx.settle();
   let tree = dialog.render(theme);
-  for (const want of ["New issue", "What's it about?", "Draft with Claude", "Track", "Title", "Type", "Bug", "Feature", "Task", "Chore", "Repos"]) assert.ok(textOf(tree).includes(want), want);
+  for (const want of ["New issue", "What's it about?", "Draft with Claude", "Name", "Title", "Type", "Bug", "Feature", "Task", "Chore", "Repos"]) assert.ok(textOf(tree).includes(want), want);
   find(tree, "is-draft").handlers.on_click(null, cx);
   await cx.settle();
   assert.match(dialog.error, /Say what it's about first/);
   dialog.body = { value: () => "Make hub headers stand out" };
-  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ track: "hub-headers", title: "Make hub headers stand out", body: "Hub headers blend in.\nTests: they stand out.", type: "feature", priority: 2 }), stderr: "" });
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ slug: "hub-headers", title: "Make hub headers stand out", body: "Hub headers blend in.\nTests: they stand out.", type: "feature", priority: 2 }), stderr: "" });
   find(dialog.render(theme), "is-draft").handlers.on_click(null, cx);
   await cx.settle();
   tree = dialog.render(theme);
@@ -2285,7 +2290,7 @@ test("the issue dialog sets a priority: Medium preset, and Save sends the one pi
   fake.props = {};
 });
 
-test("Start an agent on a repo: its issue made for the track, titled by its first task, then started there; what fails shows in the dialog", async () => {
+test("Start an agent on a repo: in the group named, on the issue named (made, titled by its first task), on a branch of its own; what fails shows in the dialog", async () => {
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));
   await hubWith({ repos: ["org/demo"] });
   fake.props = { dialog: "start", mode: "start", repo: "org/demo" };
@@ -2302,16 +2307,20 @@ test("Start an agent on a repo: its issue made for the track, titled by its firs
   const dialog = new StartDialog(null, cx);
   assert.ok(textOf(dialog.render(theme)).includes("Start an agent in demo"));
   assert.ok(!textOf(dialog.render(theme)).includes("Sample"));
-  dialog.track.set_value("Bad Name");
+  dialog.group.set_value("Bad Name");
   assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
-  dialog.track.set_value("fix-login");
+  dialog.group.set_value("web-team");
+  dialog.issue.set_value("fix-login");
+  dialog.branch.set_value("login/fix");
+  assert.ok(textOf(dialog.render(theme)).includes("A new group, web-team. A new issue, fix-login, titled by its first task."));
   dialog.task = { value: () => "Fix the login page.\nIt 500s on a bad password." };
   find(dialog.render(theme), "sd-go").handlers.on_click(null, cx);
   await cx.settle();
+  assert.ok(calls.some((c) => c.a.includes("group new web-team --repos demo --branches demo=login/fix")), "its group made, its slot on the branch typed");
   assert.ok(calls.some((c) => c.a.includes("issue new fix-login Fix the login page. --body Fix the login page.\nIt 500s on a bad password. --repos demo")), "its issue, titled by the task's first line");
   // The hub asked to start it, the task as input, never an argument; its refusal said in the dialog, which stays open.
   const start = calls.find((c) => c.a.includes(" issue start fix-login"));
-  assert.ok(start && start.a.includes("--repos demo --task") && !start.a.includes("500s"), calls.map((c) => c.a).join("\n"));
+  assert.ok(start && start.a.includes("--group web-team --branch login/fix") && start.a.includes("--repos demo --task") && !start.a.includes("500s"), calls.map((c) => c.a).join("\n"));
   assert.equal(start.input, "Fix the login page.\nIt 500s on a bad password.");
   assert.match(dialog.error, /No machine runs agents yet/);
 });
@@ -2341,7 +2350,7 @@ test("Start an agent and the worktree dialogs close their own overlay: on Cancel
   assert.deepEqual(fake.closed, ["ov-start", "ov-delete"]);
 });
 
-test("Actions: on a slot, the action's task told to its agent; on a repo, Start an agent given its task and a track named for it; none, no row", async () => {
+test("Actions: on a slot, the action's task told to its agent; on a repo, Start an agent given its task and an issue named for it; none, no row", async () => {
   const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
   const actions = { mine: { on_for: ["*"], actions: [{ label: "Cut Release", task: "Cut a release." }] } };
   await hubWith({ repos: ["org/coordinator"], profiles: actions });
@@ -2361,7 +2370,7 @@ test("Actions: on a slot, the action's task told to its agent; on a repo, Start 
   fake.overlays = [];
   const repo = new RepoDialog(null, fakeCx());
   find(repo.render(theme), "rd-action-0").handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "org/coordinator", task: "Cut a release.", track: "cut-release" });
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "org/coordinator", task: "Cut a release.", issue: "cut-release" });
   await hubWith({ repos: ["org/coordinator"], profiles: {} });
   assert.ok(!find(new SlotView(null, fakeCx()).render(theme), "slot-action-0") && !find(new RepoDialog(null, fakeCx()).render(theme), "rd-action-0"), "no actions, no row");
 });
@@ -2394,7 +2403,7 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
     assert.ok(!textOf(view.render(theme)).includes("box · not a slot"), "a machine switched off takes its worktrees with it");
     fake.props = { dialog: "start", mode: "adopt", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
     let d = new StartDialog(null, fakeCx());
-    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, with an issue of the same name\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
+    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, on its branch spike, in a new group, spike\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
     fake.spaces = [{ id: "sp-main", machine: "box", folder: "/u/Development/repos/org/demo" }];
     fake.props = { dialog: "start", mode: "adopt", space: "sp-main" };
     const dcx = fakeCx();

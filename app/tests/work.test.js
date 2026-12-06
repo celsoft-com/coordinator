@@ -18,7 +18,7 @@ beforeEach(() => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [], bin: null });
 });
 
-const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { env: env(home), encoding: "utf8" });
+const hubRun = (home, ...args) => execFileSync("node", [join(MOD, "hub/hub-run.js"), ...args], { cwd: home, env: env(home), encoding: "utf8" });
 const AGENT = (await import(join(MOD, "shared", "shared.js"))).agentArgv().join(" ");
 const { SHIM } = await import(join(MOD, "shared/shared.js"));
 
@@ -128,6 +128,7 @@ test("a message to a stopped slot brings its agent up in herdr-core's terminal, 
   const home = workHub(t);
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
+  hubRun(home, "issue", "take-on", "t1", "t1");
   // Claude only where the user's login shell puts it, as on a Mac where it's in ~/.local/bin.
   const claudeBin = join(home, ".login-bin");
   mkdirSync(claudeBin);
@@ -146,6 +147,7 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
   const home = workHub(t);
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
+  hubRun(home, "issue", "take-on", "t1", "t1");
   // Claude nowhere the login shell looks.
   const r = await wakeWhileHerdrRuns(t, home, []);
   assert.equal(r.tab.code, 127);
@@ -177,7 +179,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   const sent = [];
   fake.exec = async (cmd, args, opts) => (sent.push([cmd, ...(args ?? [])].join(" ")), realExec(cmd, args, opts));
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo: started on m");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" }), "demo: started on m");
   fake.exec = null;
   const worktree = join(home, ".herdr/worktrees/demo/t1");
   assert.ok(existsSync(join(worktree, ".git")));
@@ -195,7 +197,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   assert.deepEqual(fake.runs, [], "the mod opens no space");
   assert.deepEqual(slotRecord(home, "demo@t1").reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }]);
   // Its agent gone but its space still open: started again, a tab in that same space, carrying its conversation on.
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo: resumed");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" }), "demo: resumed");
   const again = fakeTerminals(home)[1];
   assert.equal(again.labels["herdr.space"], term.labels["herdr.space"]);
   assert.notEqual(again.labels["herdr.tab"], term.labels["herdr.tab"]);
@@ -205,14 +207,14 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   const kept = JSON.parse(readFileSync(file, "utf8"));
   kept.terminals[1].status = "working";
   writeFileSync(file, JSON.stringify(kept));
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo: running");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" }), "demo: running");
   assert.equal(fakeTerminals(home).length, 2);
 });
 
 test("localhost alone: the hub's own computer the only machine agents run on (as when localhost is the hub) starts a slot reached directly, lands it, and keeps it through a new name for that computer", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo: started on m");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" }), "demo: started on m");
   const calls = readFileSync(join(home, "hc.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(calls.some((a) => a[0] === "run") && !calls.some((a) => a.includes("--on")), "its terminal started on the hub's own herdr-core, no other machine asked");
   const worktree = join(home, ".herdr/worktrees/demo/t1");
@@ -231,7 +233,7 @@ test("a start's first task goes before the messages kept for its slot, which are
   const home = workHub(t);
   hubRun(home, "issue", "new", "t9", "Speed up", "--repos", "demo", "--body", "Make it fast.");
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const taken = [];
-    const out = await runHere(["issue", "start", "t9", "--on", "m", "--task"], { input: "Make it fast.", methods: { admit: () => ({ held: false }), peek: () => "Messages came for this slot while no agent was running here:\\n\\nAlso check the docs.", take: (p) => taken.push(p.slot) } });
+    const out = await runHere(["issue", "start", "t9", "--group", "t9", "--on", "m", "--task"], { input: "Make it fast.", methods: { admit: () => ({ held: false }), peek: () => "Messages came for this slot while no agent was running here:\\n\\nAlso check the docs.", take: (p) => taken.push(p.slot) } });
     console.log(JSON.stringify({ code: out.code, err: out.stderr, taken }));`);
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.taken, ["demo@t9"]);
@@ -247,7 +249,7 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "local only"], { cwd: checkout, env: env(home) });
   const originMain = execFileSync("git", ["rev-parse", "origin/main"], { cwd: checkout, encoding: "utf8" }).trim();
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini", group: "t2" }), "demo: started on mini");
   const mini = join(home, "m/mini");
   const worktree = join(mini, ".herdr/worktrees/demo/t2");
   assert.ok(existsSync(join(mini, "Development/repos/org/demo/.git")), "cloned on mini");
@@ -265,7 +267,7 @@ test("an issue started with no machine named: refused naming the machines when s
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
   setHub(home, { last_machine: "mini" });
   const start = () => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
-    const out = await runHere(["issue", "start", "t2"], { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    const out = await runHere(["issue", "start", "t2", "--group", "t2"], { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify(out));`);
   const refused = start();
   assert.notEqual(refused.code, 0);
@@ -282,6 +284,8 @@ test("the repo Mod sync syncs from starts on Mod sync's machine when none is nam
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
   hubRun(home, "issue", "new", "t3", "Slow down", "--repos", "demo,web");
+  hubRun(home, "issue", "take-on", "t2", "t2");
+  hubRun(home, "issue", "take-on", "t3", "t3");
   setHub(home, { last_machine: "m", mod_sync: { machine: "mini", folder: "~/Development/repos/org/demo/app/mods" } });
   // Told the same again: nothing written.
   const seq = () => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(hubLog().state().seq);`);
@@ -293,7 +297,7 @@ test("the repo Mod sync syncs from starts on Mod sync's machine when none is nam
     console.log(JSON.stringify(out));`);
   const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
   // A message to its slot that hasn't started: on Mod sync's machine, though two machines run agents and none was asked.
-  assert.deepEqual(wakeFor("demo@t2"), { how: "start", on: "mini" });
+  assert.deepEqual(wakeFor("demo@t2"), { how: "start", on: "mini", issue: "t2" });
   assert.deepEqual(wakeFor("web@t3"), { why: "it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues" }, "another repo still waits to be asked");
   // No machine named: Mod sync's, not the last pick, and no warning.
   const r = start("t2");
@@ -313,13 +317,13 @@ test("a track's slots on different machines: started on m, a slot already on min
   const home = workHub(t, { machines: ["m", "mini"] });
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo,web");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini", group: "t2" }), "demo: started on mini");
   // Its agent ended; the slot stays on mini.
   const file = join(home, ".fake-hc.json");
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), terminals: [] }));
   // Every repo, as the console's start or the throttle's asks, on m.
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const asked = [];
-    const out = await runHere(["issue", "start", "t2", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: false }), peek: () => "", take: () => {} } });
+    const out = await runHere(["issue", "start", "t2", "--group", "t2", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: false }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
   assert.equal(r.code, 0, r.err);
   assert.equal(JSON.parse(r.out).said, "demo: resumed on mini, web: started on m");
@@ -335,13 +339,13 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
   hubRun(home, "issue", "new", "t3", "First", "--repos", "demo");
   hubRun(home, "issue", "new", "t4", "Second", "--repos", "demo");
   hubRun(home, "issue", "block", "t4", "t3");
-  await assert.rejects(slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "m" }), /t4 waits on t3/);
+  await assert.rejects(slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "m", group: "t4" }), /t4 waits on t3/);
   hubRun(home, "issue", "new", "t5", "None");
-  await assert.rejects(slots.startIssue("~/Development", { slug: "t5", repos: [] }, { on: "m" }), /Pick the repos/);
-  await assert.rejects(slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "elsewhere" }), /elsewhere doesn't run agents/);
+  await assert.rejects(slots.startIssue("~/Development", { slug: "t5", repos: [] }, { on: "m", group: "t5" }), /Pick the repos/);
+  await assert.rejects(slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "elsewhere", group: "t3" }), /elsewhere doesn't run agents/);
   // As the hub's server runs it, its throttle holding starts on m: held, nothing started.
   const held = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const asked = [];
-    const out = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: true }), peek: () => "", take: () => {} } });
+    const out = await runHere(["issue", "start", "t3", "--group", "t3", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: true }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
   assert.equal(held.code, 0, held.err);
   assert.match(JSON.parse(held.out).said, /^held: memory is short on m/);
@@ -353,7 +357,7 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
 test("resuming a slot opens its agent in its space's new tab, in the slot's worktree, where its start runs", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t6", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t6", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t6", repos: ["demo"] }, { on: "m", group: "t6" });
   // Its agent ended; a shell the user opened in its space, in the worktree, stays.
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
@@ -361,7 +365,7 @@ test("resuming a slot opens its agent in its space's new tab, in the slot's work
   kept.terminals = [];
   writeFileSync(file, JSON.stringify(kept));
   putTerminal(home, { address: "t10", cwd: join(home, ".herdr/worktrees/demo/t6"), argv: ["zsh"], labels: { "herdr.space": space, "herdr.tab": "tby" } });
-  await slots.resume({ id: `m/${space}`, machine: "m" }, { repo: "demo", track: "t6" });
+  await slots.resume({ id: `m/${space}`, machine: "m" }, { repo: "demo", group: "t6" });
   const term = fakeTerminals(home).at(-1);
   assert.equal(term.labels["herdr.space"], space);
   assert.equal(term.cwd, join(home, ".herdr/worktrees/demo/t6"));
@@ -374,13 +378,13 @@ test("resuming a slot opens its agent in its space's new tab, in the slot's work
 test("resuming a slot whose worktree is gone makes it again on its branch and opens its agent there", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t7", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t7", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t7", repos: ["demo"] }, { on: "m", group: "t7" });
   // Its agent, space and worktree closed, its branch kept.
   const worktree = join(home, ".herdr/worktrees/demo/t7");
   writeFileSync(join(home, ".fake-hc.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")), terminals: [] }));
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "remove", "--force", worktree]);
   assert.ok(!existsSync(worktree));
-  assert.deepEqual(await slots.resume(null, { repo: "demo", track: "t7" }), { said: "resumed on m" });
+  assert.deepEqual(await slots.resume(null, { repo: "demo", group: "t7" }), { said: "resumed on m" });
   assert.equal(execFileSync("git", ["-C", worktree, "branch", "--show-current"], { encoding: "utf8" }).trim(), "t7");
   const term = fakeTerminals(home).at(-1);
   assert.equal(term.cwd, worktree);
@@ -393,11 +397,11 @@ test("resuming a slot whose worktree is gone makes it again on its branch and op
 test("a terminal herdr-core refuses to open is a failed start: Resume says herdr-core's reason, and the slot shows it failed", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m", group: "t8" });
   writeFileSync(join(home, ".fake-hc.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")), terminals: [] }));
   process.env.HC_RUN_REFUSE = "cannot start \"coord\": Permission denied (os error 13)";
   t.after(() => delete process.env.HC_RUN_REFUSE);
-  await assert.rejects(slots.resume(null, { repo: "demo", track: "t8" }), /^Error: demo@t8 didn't start on m: herdr-core couldn't start a terminal in .*demo\/t8: cannot start "coord": Permission denied \(os error 13\)$/);
+  await assert.rejects(slots.resume(null, { repo: "demo", group: "t8" }), /^Error: demo@t8 didn't start on m: herdr-core couldn't start a terminal in .*demo\/t8: cannot start "coord": Permission denied \(os error 13\)$/);
   const slot = JSON.parse(hubRun(home, "issue", "t8", "--json")).slots.find((x) => x.repo === "demo");
   assert.equal(slot.status, "failed");
   assert.match(slot.failed.why, /Permission denied/);
@@ -407,6 +411,7 @@ test("a terminal herdr-core refuses to open is a failed start: Resume says herdr
 // own record of its session. The process, ended by the test.
 function handStarted(t, home) {
   hubRun(home, "repos", "add", "org/demo");
+  hubRun(home, "group", "new", "t5", "--repos", "demo");
   const worktree = join(home, ".herdr/worktrees/demo/t5");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t5", worktree], { env: env(home) });
   const old = spawn("sleep", ["30"]);
@@ -420,7 +425,7 @@ function handStarted(t, home) {
 test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in a new tab of its space, whose start ends the old terminal", async (t) => {
   const home = workHub(t);
   const { worktree, old } = handStarted(t, home);
-  await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", track: "t5" }, { address: "m/t7", tab: "m/tb1" });
+  await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", group: "t5" }, { address: "m/t7", tab: "m/tb1" });
   const terms = fakeTerminals(home);
   assert.deepEqual(terms.map((x) => x.address), ["t7", "t1"], "the old terminal runs until the new start can");
   const term = terms[1];
@@ -443,7 +448,7 @@ test("Take it on: the hub carries a hand-started Claude's session on as the slot
 test("Take it on: a new agent that can't start leaves the old one running", async (t) => {
   const home = workHub(t);
   handStarted(t, home);
-  await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", track: "t5" }, { address: "m/t7", tab: "m/tb1" });
+  await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", group: "t5" }, { address: "m/t7", tab: "m/tb1" });
   const term = fakeTerminals(home).find((x) => x.address === "t1");
   // Herdr runs the tab where claude isn't on the user's PATH; herdr-core's hc is where it is on a machine.
   mkdirSync(join(home, ".local/bin"), { recursive: true });
@@ -457,7 +462,7 @@ test("Take it on: a new agent that can't start leaves the old one running", asyn
 test("closing a slot: the hub says what would be lost, ends its space's terminals (its running agent's too), and deletes its worktree, keeping the branch; more than was shown is refused", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m", group: "t8" });
   const path = join(home, ".herdr/worktrees/demo/t8");
   const space = fakeTerminals(home)[0].labels["herdr.space"];
   // A shell the user opened in its space, at home, ends with it; another space's terminal doesn't.
@@ -499,7 +504,7 @@ const asConsole = (home, type, body) =>
 test("the console closes a slot on the user's word: refused naming what its worktree holds, closed once sent with those counts, a clean one at once", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m", group: "t8" });
   const path = join(home, ".herdr/worktrees/demo/t8");
   execFileSync("sh", ["-c", "git commit -q --allow-empty -m local && echo x > new.txt"], { cwd: path, env: env(home) });
   const refused = asConsole(home, "close_slot", { slot: "demo@t8" });
@@ -515,7 +520,7 @@ test("the console closes a slot on the user's word: refused naming what its work
   assert.equal(slotRecord(home, "demo@t8").machine, null);
   // A clean one closes at once.
   hubRun(home, "issue", "new", "t9", "Clean", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t9", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t9", repos: ["demo"] }, { on: "m", group: "t9" });
   const clean = asConsole(home, "close_slot", { slot: "demo@t9" });
   assert.equal(clean.code, 0, clean.stderr);
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t9")));
@@ -525,7 +530,7 @@ test("the console closes a slot on the user's word: refused naming what its work
 test("the console moves a slot on the user's word: ended on its machine, its branch pushed, its worktree made on the other from it, a fresh agent there opening with the task", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t3", "Move it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "m", group: "t3" });
   const path = join(home, ".herdr/worktrees/demo/t3");
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on m"], { cwd: path, env: env(home) });
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: path, encoding: "utf8" }).trim();
@@ -567,10 +572,10 @@ test("a move to a machine whose branch has diverged from origin's is refused the
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t4", "Move it", "--repos", "demo");
   // Its branch on mini has a commit of its own, from a stint there.
-  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "mini" });
+  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "mini", group: "t4" });
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on mini"], { cwd: join(home, "m/mini/.herdr/worktrees/demo/t4"), env: env(home) });
   hubRun(home, "slot", "close", "demo@t4", "--shown", JSON.stringify({ dirty: 9, unpushed: 9, unlanded: 9 }));
-  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t4", repos: ["demo"] }, { on: "m", group: "t4" });
   const path = join(home, ".herdr/worktrees/demo/t4");
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "made on m"], { cwd: path, env: env(home) });
   const r = asConsole(home, "move_slot", { slot: "demo@t4", to: "mini" });
@@ -596,7 +601,7 @@ test("closing and moving a slot are the user's alone: an agent's bus has neither
 // The hub's State, as the mod's copy would have it.
 const stateOf = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
 
-test("worktrees with no space: read by the hub into State, taken on as a slot (moved into place, its issue made, its space opened), or deleted over what it would lose", async (t) => {
+test("worktrees with no space: read by the hub into State, taken on as a slot (moved into place, its group made, its space opened), or deleted over what it would lose", async (t) => {
   const home = workHub(t);
   const checkout = join(home, "Development/repos/org/demo");
   const wt = await import(join(MOD, "worktrees.js"));
@@ -616,7 +621,8 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   assert.deepEqual(wt.looseWorktrees(hub, ["org/other"], state), [], "only the hub's repos");
   assert.deepEqual(wt.looseWorktrees({ ...hub, machines: [] }, ["org/demo"], { ...state, hub: { ...state.hub, machines: [] } }), [], "a machine switched off takes its worktrees with it");
   assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
-  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Its branch Bad_Name can't be a track/);
+  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Name its group: its branch Bad_Name can't name one/);
+  assert.equal(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name"), "bad-one"), null, "a group named for it takes it all the same");
   // Taken on: a program running in its space refuses it; a shell there ends with it.
   const spike = loose.find((w) => w.branch === "spike");
   putTerminal(home, { address: "t30", cwd: spike.path, argv: ["claude"], status: "idle", labels: { "herdr.space": "spx", "herdr.tab": "tbx" } });
@@ -631,13 +637,13 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   const terms = fakeTerminals(home);
   assert.ok(!terms.some((x) => x.address === "t30"), "the shell in its old space ended");
   assert.deepEqual([terms.at(-1).cwd, terms.at(-1).argv, terms.at(-1).labels["coord.slot"]], [moved, [], "demo@spike"], "its space, a shell with no agent");
-  const issue = JSON.parse(hubRun(home, "issue", "spike", "--json"));
-  assert.deepEqual(issue.repos, ["demo"], "its issue, made for the track");
-  assert.deepEqual([issue.slots[0].status, issue.slots[0].machine], ["stopped", "m"], "a slot recorded on its machine, stopped, never left not started");
+  const group = JSON.parse(hubRun(home, "group", "spike", "--json"));
+  assert.deepEqual(group.repos, ["demo"], "its group, made for its branch");
+  assert.deepEqual([group.slots[0].status, group.slots[0].machine, group.slots[0].branch], ["stopped", "m", "spike"], "a slot recorded on its machine, on its branch, stopped, never left not started");
   assert.ok(stateOf(home).worktrees.m.some((w) => w.path === moved), "State has where it is now");
   // Resume starts its agent in that space.
   const space = terms.at(-1).labels["herdr.space"];
-  assert.deepEqual(await slots.resume(null, { repo: "demo", track: "spike" }), { said: "resumed on m" });
+  assert.deepEqual(await slots.resume(null, { repo: "demo", group: "spike" }), { said: "resumed on m" });
   const agent = fakeTerminals(home).at(-1);
   assert.deepEqual([agent.cwd, agent.labels["herdr.space"], agent.argv.join(" ")], [moved, space, `${AGENT} --resume`], "its agent, in the space take-on opened");
   // Deleted over what it would lose: more than shown is refused; then gone with its branch.
@@ -665,7 +671,7 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   assert.deepEqual(fake.runs, [], "the mod opens and closes nothing");
 });
 
-test("a worktree taken on whose space herdr-core refuses says why, and its slot is a failed start, never an issue with no slot", async (t) => {
+test("a worktree taken on whose space herdr-core refuses says why, and its slot is a failed start, kept in its group", async (t) => {
   const home = workHub(t);
   const wt = await import(join(MOD, "worktrees.js"));
   execFileSync("git", ["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")], { cwd: join(home, "Development/repos/org/demo"), env: env(home) });
@@ -673,8 +679,8 @@ test("a worktree taken on whose space herdr-core refuses says why, and its slot 
   t.after(() => delete process.env.HC_RUN_REFUSE);
   await assert.rejects(wt.takeOn({ machine: "m", path: join(home, "elsewhere/spike"), branch: "spike", repo: "org/demo" }), /demo@spike didn't start on m: herdr-core couldn't start a terminal in .*demo\/spike: cannot start "zsh": Permission denied/);
   assert.deepEqual(fakeTerminals(home), [], "nothing left open");
-  const slot = JSON.parse(hubRun(home, "issue", "spike", "--json")).slots.find((x) => x.repo === "demo");
-  assert.deepEqual([slot.status, slot.machine], ["failed", "m"], "its issue keeps the slot, shown as a failed start");
+  const slot = JSON.parse(hubRun(home, "group", "spike", "--json")).slots.find((x) => x.repo === "demo");
+  assert.deepEqual([slot.status, slot.machine], ["failed", "m"], "its group keeps the slot, shown as a failed start");
   assert.match(slot.failed.why, /Permission denied/);
 });
 
@@ -683,7 +689,7 @@ test("removing a repo or a machine: the hub reads what's tied to it, refuses whi
   const removal = await import(join(MOD, "removal.js"));
   const hub = { machine: "m" };
   hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" });
   const checkout = join(home, "Development/repos/org/demo");
   execFileSync("git", ["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")], { cwd: checkout, env: env(home) });
   writeFileSync(join(home, ".herdr/worktrees/demo/t1/notes.txt"), "unsaved");
@@ -737,7 +743,7 @@ test("a machine's setup check is the hub's: run there, kept in State by machine,
   // Out of reach: said so in its check, and a start there refused before anything is made.
   writeFileSync(join(home, ".unreachable-far"), "");
   hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
-  await assert.rejects(slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "far" }), /far isn't ready: Coordinator couldn't run a check there \(ssh: connect to host far port 22: Connection refused\)/);
+  await assert.rejects(slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "far", group: "t1" }), /far isn't ready: Coordinator couldn't run a check there \(ssh: connect to host far port 22: Connection refused\)/);
   assert.equal(stateOf(home).checks.far.problems[0].id, "reach");
   assert.deepEqual(fakeTerminals(home), []);
   // A machine switched off takes its check with it.
@@ -757,7 +763,7 @@ const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mo
 test("the hub keeps each slot's agent in its State as herdr-core reports it: started, its status changing, and gone when it ends", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini", group: "t1" });
   const file = join(home, ".fake-hc.json");
   const status = (s) => {
     const kept = JSON.parse(readFileSync(file, "utf8"));
@@ -800,7 +806,7 @@ const onHub = (home, code, more) => node(home, `
 test("the user's approval reaches the agent: typed in when it can take it, held while it's blocked on a prompt and typed in once it isn't, kept for the next agent when it ended", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini", group: "t1" });
   for (const name of ["plan", "next", "last"]) {
     writeFileSync(join(home, name + ".html"), "<p>" + name + "</p>");
     hubRun(home, "doc", "publish", join(home, name + ".html"), "--name", name, "--issue", "t1");
@@ -872,7 +878,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
   // As the hub's /mcp runs it for the console: the start type, its task as input, never an argument.
   const r = node(home, `const { handleUser } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
     const seen = [];
-    const out = await handleUser("start", { slug: "t1", machine: "m", task: "Make login work with SSO." }, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
+    const out = await handleUser("start", { slug: "t1", group: "t1", machine: "m", task: "Make login work with SSO." }, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
     console.log(JSON.stringify({ ...out, seen }));`);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /demo: started on m/);
@@ -884,7 +890,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
   // Its agent running, as the hub has it: the next task is a message to it, and nothing more opens.
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "m", address: "${term.address}", status: "idle" } } });`);
   const again = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
-    const out = await runHere(["issue", "start", "t1", "--task"], { input: "Also fix logout.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    const out = await runHere(["issue", "start", "t1", "--group", "t1", "--task"], { input: "Also fix logout.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ ...out, sent }));`);
   assert.equal(again.code, 0, again.stderr);
   assert.match(again.stdout, /demo: running, given the task as a message/);
@@ -895,6 +901,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
 test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  hubRun(home, "issue", "take-on", "t1", "t1");
   const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
   // Not started, and two machines run agents: none is picked for the user, whatever the last pick was.
   setHub(home, { last_machine: "mini" });
@@ -908,7 +915,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   assert.equal(fakeTerminals(home).length, 0, "nothing started");
   // One machine runs agents: it starts there.
   setHub(home, { machines: ["m"] });
-  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m" }, "not started: on the one machine that runs agents");
+  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m", issue: "t1" }, "not started: on the one machine that runs agents");
   assert.equal(wakeFor("demo@nothing"), null, "no open issue: nothing starts it");
   // Sent as an agent or the console sends it: answered at once, the start done in a process of its own.
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
@@ -939,11 +946,12 @@ test("a follower's slot, messaged by its lead, starts on the lead's machine", (t
   const home = workHub(t, { machines: ["m", "mini"] });
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  hubRun(home, "issue", "lead", "t1", "demo");
-  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });`);
-  // Brought onto the issue (as the user's Approve does), not started.
-  hubRun(home, "issue", "edit", "t1", "--repos", "demo,web");
-  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini" });
+  hubRun(home, "issue", "take-on", "t1", "t1");
+  hubRun(home, "group", "lead", "t1", "demo");
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini", issue: "t1" } });`);
+  // Brought into the group, onto the lead's issue (as the user's Approve does), not started.
+  hubRun(home, "group", "follower", "t1", "web");
+  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini", issue: "t1" });
 });
 
 // The throttle as the hub's server keeps it (its Throttles, its bringer, and its methods), on machine m, saving to the
@@ -972,7 +980,7 @@ const SERVER_THROTTLE = `
 test("a slot the throttle closed comes back by the hub once memory clears, with no mod running; a message to it meanwhile waits", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
-  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "t1" });
   // The throttle closed its agent for memory: its terminal is gone, the slot away on m.
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
@@ -1002,7 +1010,7 @@ test("a start the throttle held is kept in State and runs by the hub once memory
   const r = node(home, `${SERVER_THROTTLE}
     available = 0.5 * GB;
     for (const now of [1e12, 1e12 + 1]) throttle.tick(now);
-    const held = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods });
+    const held = await runHere(["issue", "start", "t3", "--group", "t3", "--on", "m", "--json"], { methods });
     const kept = away();
     clear(1e12 + 100_000);
     const out = await Promise.all(runs);
@@ -1018,9 +1026,11 @@ test("a start the throttle held is kept in State and runs by the hub once memory
 test("a ready slot with nothing to bring back is recorded done; one that can't start tells the user why", (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t4", "Closed", "--repos", "demo");
+  hubRun(home, "issue", "take-on", "t4", "t4");
   hubRun(home, "issue", "close", "t4");
   hubRun(home, "issue", "new", "t5", "First", "--repos", "demo");
   hubRun(home, "issue", "new", "t6", "Waits", "--repos", "demo");
+  hubRun(home, "issue", "take-on", "t6", "t6");
   hubRun(home, "issue", "block", "t6", "t5");
   const r = node(home, `${SERVER_THROTTLE}
     log.append({ type: "throttle.saved", throttle: { machines: { m: { level: "soft", asked: {}, away: [{ slot: "demo@t4", why: "idle", at: 1 }, { slot: "demo@t6", why: "held", at: 2, start: { slot: "demo@t6", issue: "t6", repos: ["demo"], on: "m" } }], ready: [] } } } });
@@ -1052,7 +1062,7 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
   const home = workHub(t, { machines: ["m", "mini"] });
   for (const [slug, title] of [["t2", "Speed up"], ["t3", "Slow down"]]) {
     hubRun(home, "issue", "new", slug, title, "--repos", "demo");
-    await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "mini" });
+    await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "mini", group: slug });
   }
   // demo@t2's agent idle, demo@t3's working, and a plain shell, all in the old login; each Claude's session there.
   const file = join(home, ".fake-hc.json");
@@ -1100,7 +1110,7 @@ test("a start on a machine whose login has ended restarts its herdr-core first, 
   const home = workHub(t, { machines: ["m", "mini"] });
   loginLost(home, "mini");
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini", group: "t2" }), "demo: started on mini");
   assert.deepEqual(hcLog(join(home, "m/mini")).filter((a) => a[0] === "server"), [["server", "restart"]]);
   assert.ok(!stateOf(home).checks.mini.problems.some((p) => p.id === "login"));
 });

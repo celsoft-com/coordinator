@@ -48,7 +48,7 @@ export class StartDialog {
     this.error = null;
     this.busy = false;
     // Its group, issue and branch, typed (each new or one there is); a worktree taken on goes into the group typed.
-    this.group = InputState.new({ value: p.group ?? (this.mode === "adopt" ? p.branch ?? "" : ""), placeholder: "group-name" });
+    this.group = InputState.new({ value: p.group ?? (this.mode === "adopt" ? p.worktree?.branch ?? "" : ""), placeholder: "group-name" });
     this.issue = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
     this.branch = InputState.new({ value: "", placeholder: "its issue's name" });
     for (const [id, input] of [["group", this.group], ["issue", this.issue], ["branch", this.branch]]) {
@@ -64,6 +64,8 @@ export class StartDialog {
     // A space's folder, read with git on its machine (false: not in a git repo); what deleting a worktree would lose.
     if (this.space) cx.spawn(async (cx) => {
       this.worktree = (await whatIs(this.space.machine ?? null, placeOf(this.space)).catch(() => null)) ?? false;
+      // Its group named for its branch until the user names another.
+      if (this.worktree?.branch && !this.group.value().trim()) this.group.set_value(this.worktree.branch);
       cx.notify();
     });
     if (this.mode === "delete") cx.spawn(async (cx) => {

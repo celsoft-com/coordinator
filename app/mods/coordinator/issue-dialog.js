@@ -10,7 +10,6 @@ import { closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { slugError, groupError, titleError, PRIORITIES, PRIORITY } from "./shared/shared.js";
-import { createGroup } from "./hub-groups.js";
 import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine, offSync } from "./slots.js";
 import { repoName } from "./repos.js";
@@ -163,7 +162,6 @@ export class IssueDialog {
     const started = new Set((this.issue?.slots ?? []).filter((x) => x.status !== "not started").map((x) => x.repo));
     if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
     await this.write();
-    if (!hubState()?.groups?.[group]) await createGroup(group);
     const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = await startIssue(this.hub.development, { ...this.issue, repos: toStart }, { on: this.machineOn(), group });
     post({ title: `${this.slug} started`, body: said, level: "info" });
