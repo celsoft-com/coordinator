@@ -3,12 +3,13 @@
 // the hub's API over MCP's HTTP transport with the token this computer already has, so no token is ever kept where
 // agents run. Its Claude has no built-in tools and no MCP server but the bus.
 
-import { appHome, run, readTextFile } from "herdr";
+import { appHome, run, readTextFile, hc } from "herdr";
 import * as fs from "fs/promises";
 import { hub as chosenHub, settings } from "./store.js";
 import { hubUrl } from "./install.js";
 import { machineKey, sh } from "./machine.js";
 import { herdrNow } from "./slots.js";
+import { hubReturned } from "./hub-state.js";
 
 export const folder = () => `${appHome()}/coordinator/console`;
 
@@ -48,7 +49,7 @@ async function prepare() {
   await fs.writeFile(mcp, `${JSON.stringify({ mcpServers: { bus: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)}\n`);
   await fs.writeFile(`${dir}/console.md`, `${PROMPT}\n`);
   const before = (await readTextFile(`${dir}/.started`).catch(() => null)) !== null;
-  await fs.writeFile(`${dir}/.started`, "");
+  await fs.writeFile(`${dir}/.started`, String(Date.now()));
   return { mcp, prompt: `${dir}/console.md`, before };
 }
 
@@ -71,11 +72,29 @@ export async function openConsole() {
   run("space.new", { folder: dir, machine: "", argv });
 }
 
-// The console kept on the hub's address (moved, below), as the mod loads and as State changes; one look at a time.
+// The console kept on the hub's address (moved, below) and its bus reconnected (reconnect, below), as the mod loads
+// and as State changes; one look at a time.
 let keeping = null;
 export function keepConsole() {
-  keeping ??= moved().finally(() => (keeping = null));
+  keeping ??= (async () => (await moved()) || (await reconnect()))().finally(() => (keeping = null));
   return keeping;
+}
+
+// The hub's API answered again after not answering: Claude Code gives up on an HTTP MCP server after five quick
+// retries, so the console's bus is reconnected (its own /mcp reconnect), once, typed in when its Claude isn't working
+// or on a prompt; until then, tried again as State next changes. A console started since (.started holds when, empty
+// from before it did) connected fresh, and a stopped one will.
+let reconnected = null;
+async function reconnect() {
+  const at = hubReturned();
+  if (at === null || at === reconnected) return;
+  const { agent } = consoleSpace();
+  const started = await readTextFile(`${folder()}/.started`).catch(() => null);
+  if (!agent || started === null || Number(started) > at) return void (reconnected = at);
+  if (agent.status === "working" || agent.status === "blocked") return;
+  const r = await hc(["send", agent.address, "/mcp reconnect bus"]);
+  if (r.code !== 0) throw new Error(`couldn't reconnect the console's bus: ${(r.stderr || r.stdout).trim()}`);
+  reconnected = at;
 }
 
 // A running console whose MCP config names an address the hub no longer has (its address moved, install.js) is

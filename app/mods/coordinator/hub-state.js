@@ -30,6 +30,12 @@ export const hubState = () => held?.state ?? null;
 // How current it is: { ready, behind, at, updating }.
 export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating });
 
+// Whether the hub's API last failed to answer, and when it last answered again after that (null before it has):
+// the console's bus is reconnected then (console.js).
+let unreached = false;
+let returned = null;
+export const hubReturned = () => returned;
+
 // Keeps the mod's copy following the chosen hub from every view: one request to the hub at a time across all of them
 // (loading State is a step of its own; waiting for Events, which the hub answers when it has one or after a while
 // with none, is the next), each view's timer taking the next step. Every view following is redrawn the moment State
@@ -90,8 +96,23 @@ export function follow(cx, changed) {
 // hub's State replaces it: loaded whole, since this load's reducer may not be the one that made it. `get` is the
 // test's hook; the app's is the hub's API.
 export function followHub(changed, { get = hubGet } = {}) {
+  // A request to the hub: its failing marks the hub unreached, and its answer after that, returned.
+  const request = async (path, options) => {
+    let r;
+    try {
+      r = await get(path, options);
+    } catch (e) {
+      unreached = true;
+      throw e;
+    }
+    if (unreached) {
+      unreached = false;
+      returned = Date.now();
+    }
+    return r;
+  };
   const load = async (key, h) => {
-    const r = await timed("State from the hub", () => get("/state", { copying: () => ((updating = true), changed()) }));
+    const r = await timed("State from the hub", () => request("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
     if (shared(KEPT)) setShared(KEPT, null);
@@ -109,7 +130,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     }
     try {
       if (!held || held.behind || held.kept) return await load(key, h);
-      const { events } = await get(`/events?after=${held.seq}`);
+      const { events } = await request(`/events?after=${held.seq}`);
       // The Events since this copy's are gone from the hub's log (saved over): State loaded again, at once.
       if (events === null) return await load(key, h);
       let state = held.state;

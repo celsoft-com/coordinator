@@ -399,6 +399,9 @@ test("the console is told nothing when its instructions or bus types change: its
   mkdirSync(folder(), { recursive: true });
   // Started before its instructions changed in this mod.
   writeFileSync(join(folder(), "console.md"), "You were the console, as it read before.\n");
+  // Started just now, with the hub answering: no bus to reconnect.
+  await hubSlot();
+  writeFileSync(join(folder(), ".started"), String(Date.now() + 1));
   const sends = [];
   fake.hc = async (args) => (args[0] === "send" && sends.push(args), { code: 0, stdout: "", stderr: "" });
   t.after(() => (fake.hc = null));
@@ -414,6 +417,52 @@ test("the console is told nothing when its instructions or bus types change: its
   await cx.settle();
   assert.deepEqual(sends, [], "nothing typed into the console");
   assert.equal(readFileSync(join(folder(), "console.md"), "utf8"), "You were the console, as it read before.\n", "left for its next start");
+});
+
+test("the hub's API answering again after it didn't: a running console's bus is reconnected (/mcp reconnect bus), once, typed in only when it isn't working; a stopped one is told nothing", async (t) => {
+  const { folder } = await import(join(MOD, "console.js"));
+  const { followHub, hubReturned } = await import(join(MOD, "hub-state.js"));
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(folder(), { recursive: true });
+  const { PROMPT } = await import(join(MOD, "console.js"));
+  writeFileSync(join(folder(), "console.md"), `${PROMPT}\n`);
+  // Running since before the hub stopped answering.
+  writeFileSync(join(folder(), ".started"), String(Date.now() - 60_000));
+  const sends = [];
+  fake.hc = async (args) => (args[0] === "send" && sends.push(args), { code: 0, stdout: "", stderr: "" });
+  t.after(() => (fake.hc = null));
+  fake.spaces = [...fake.spaces.filter((x) => x.id !== "sp-c"), { id: "sp-c", machine: null, folder: folder(), name: "console", status: "working" }];
+  fake.agents = [...fake.agents.filter((a) => a.space !== "sp-c"), { address: "t9", space: "sp-c", pane: "p-c", status: "working" }];
+  await hubSlot();
+  const view = new Coordinator();
+  view.init({}, fakeCx());
+  const settle = async () => {
+    view.shown.onState();
+    await new Promise((r) => setTimeout(r, 100));
+  };
+  await settle();
+  assert.deepEqual(sends, [], "nothing while the hub answers");
+  // The hub stops answering, then answers again.
+  const was = hubReturned();
+  await followHub(() => {}, { get: async () => { throw new TypeError("fetch failed"); } });
+  await hubSlot({ repos: [] });
+  assert.ok(hubReturned() !== was, "its return noted");
+  await settle();
+  assert.deepEqual(sends, [], "not typed while the console works");
+  fake.agents = fake.agents.map((a) => (a.space === "sp-c" ? { ...a, status: "done" } : a));
+  await settle();
+  assert.deepEqual(sends.map((x) => x.slice(1)), [["t9", "/mcp reconnect bus"]], "typed in once it isn't working");
+  await settle();
+  assert.equal(sends.length, 1, "once");
+  // Stopped through another outage: told nothing, its next start connects fresh.
+  fake.agents = fake.agents.filter((a) => a.space !== "sp-c");
+  await followHub(() => {}, { get: async () => { throw new TypeError("fetch failed"); } });
+  await hubSlot({ repos: [] });
+  await settle();
+  writeFileSync(join(folder(), ".started"), String(Date.now()));
+  fake.agents = [...fake.agents, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }];
+  await settle();
+  assert.equal(sends.length, 1, "a console started since connects fresh");
 });
 
 test("the panel brings nothing back the throttle readied: the hub does", async (t) => {
