@@ -218,9 +218,9 @@ export class PanelView {
 
   // A repo of a group whose slot isn't started yet: dim, with Start on hover (an open issue of the group it's on, else
   // Start an agent, preset to the group).
-  unstartedRow(t, h, group, repo) {
+  unstartedRow(t, h, group, repo, issues) {
     const id = `ns-${group.name}-${repo}`;
-    const issue = group.issues.filter((i) => i.state === "open").map((i) => this.issues.find((x) => x.slug === i.slug)).find((i) => i?.repos.includes(repo)) ?? null;
+    const issue = group.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).find((i) => i?.repos.includes(repo)) ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { hover: true })
       .on_hover((on, cx) => {
         if (on) this.hovered = id;
@@ -243,11 +243,11 @@ export class PanelView {
   // runs. Flat, as its group's only row: at the group's indent, its group on the first line and its repo, then its
   // machine, on the second, its issue's Plan waits, and its group opened from its name, or on any click when no agent
   // runs.
-  hubSlotRow(t, { h, x, local, flat = null }) {
+  hubSlotRow(t, { h, x, local, inbox, flat = null }) {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
     const agent = state.agents?.[x.slot] ?? null;
-    const unread = this.mail.inbox[x.slot]?.unread ?? 0;
+    const unread = inbox[x.slot]?.unread ?? 0;
     const hovered = this.hovered === id;
     const stage = x.stage?.name;
     const status = agent ? agent.status : x.status === "landed" ? null : x.status === "failed" ? "failed" : "stopped";
@@ -292,6 +292,7 @@ export class PanelView {
     const state = hubState() ?? {};
     const local = agents();
     const issues = new Map(this.issues.map((i) => [i.slug, i]));
+    const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const groups = groupsOf(state, { live: true });
     const startedOf = (g) => g.slots.filter((x) => x.status !== "not started").map((x) => ({ ...x, group: g.name }));
@@ -316,15 +317,15 @@ export class PanelView {
       const open = g.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).filter(Boolean);
       const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       if (started.length === 1 && unstarted.length === 0) {
-        rows.push(this.hubSlotRow(t, { h, x: started[0], local: this.localOf(started[0].slot, local), flat: { waits } }));
+        rows.push(this.hubSlotRow(t, { h, x: started[0], local: this.localOf(started[0].slot, local), inbox, flat: { waits } }));
         continue;
       }
       const working = open.map((i) => i.title);
       rows.push(groupHeader(t, `gr-${g.name}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, () => openGroup(g.name), [
         waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.name}`, tooltip: "A plan waits for your approval: open its issue" }),
       ]));
-      for (const x of started) rows.push(this.hubSlotRow(t, { h, x, local: this.localOf(x.slot, local) }));
-      for (const y of unstarted) rows.push(this.unstartedRow(t, h, g, y.repo));
+      for (const x of started) rows.push(this.hubSlotRow(t, { h, x, local: this.localOf(x.slot, local), inbox }));
+      for (const y of unstarted) rows.push(this.unstartedRow(t, h, g, y.repo, issues));
     }
     if (others.length) {
       rows.push(groupLabel(t, "Other"));

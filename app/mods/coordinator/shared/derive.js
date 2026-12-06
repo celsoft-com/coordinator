@@ -70,8 +70,16 @@ const landedIssue = (state, slug) => {
 };
 
 // The open and held issues (all: closed ones too, last and newest first): by priority, held before open within one,
-// held ones newest first and open ones in their order.
+// held ones newest first and open ones in their order. Worked out once per State: the reducer makes a new one for each
+// Event, and views ask many times a draw, which Herdr interrupts once it runs too long.
+const issuesKept = new WeakMap();
 export function issuesOf(state, { all = false } = {}) {
+  const kept = issuesKept.get(state) ?? {};
+  if (!kept[all]) issuesKept.set(state, { ...kept, [all]: issuesWorkedOut(state, all) });
+  return issuesKept.get(state)[all];
+}
+
+function issuesWorkedOut(state, all) {
   const rank = { held: 0, open: 1, closed: 2 };
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
   const newest = (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "");
