@@ -22,7 +22,7 @@ import { words, icon, iconButton, button, link, field, inputField, segmented, ba
 import { PRIORITIES } from "./shared/shared.js";
 import { panelFrame, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { post } from "./notices.js";
-import { guarded } from "./errors.js";
+import { guarded, reportError } from "./errors.js";
 
 
 
@@ -87,6 +87,7 @@ export class IssuesView {
         await work();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("issues view", e);
       }
       this.busy = null;
       cx.notify();

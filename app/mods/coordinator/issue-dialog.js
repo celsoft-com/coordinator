@@ -18,6 +18,7 @@ import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 import { post } from "./notices.js";
+import { reportError } from "./errors.js";
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -104,6 +105,7 @@ export class IssueDialog {
         await work();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("issue dialog", e);
       }
       this.busy = null;
       cx.notify();

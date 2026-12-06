@@ -8,6 +8,7 @@ import { sameMachine } from "./machine.js";
 import { coord, coordJson } from "./install.js";
 import { hub } from "./store.js";
 import { knownTargets, enroll } from "./bootstrap.js";
+import { reportError } from "./errors.js";
 
 // The machines under the hub, from the hub: [{ name, target }].
 export const underHub = async () => (await coordJson(["machine", "ls"])).machines ?? [];
@@ -23,7 +24,7 @@ export async function bringUnder(wanted) {
   const out = {};
   for (const name of ready) {
     out[name] = await (there.has(name) ? coordJson(["machine", "update", name]).then((r) => r[name]) : bring(name, known.find((k) => k.name === name)))
-      .catch((e) => ({ error: String(e?.message ?? e) }));
+      .catch((e) => (reportError("machines", e), { error: String(e?.message ?? e) }));
   }
   return out;
 }

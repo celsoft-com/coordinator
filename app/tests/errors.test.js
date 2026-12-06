@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fake } from "herdr";
+import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
@@ -99,7 +100,7 @@ test("agents read the error logs on the bus, and their brief has them check befo
   assert.match(r.brief, /- Errors: after building and before you land or ask to, read `errors` since you started building/);
 });
 
-test("the mod reports what throws in a view's draw or a click, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
+test("the mod reports what throws in a view's draw or a click, an error a view shows in place, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -124,16 +125,25 @@ test("the mod reports what throws in a view's draw or a click, and a notice of a
   await assert.rejects(click(), ReferenceError);
   post({ title: "Couldn't make the group", body: "There's no repo api.", level: "error" });
   post({ title: "Started", level: "info" });
+  // A refusal a dialog shows in place, never as a notice.
+  fake.props = { dialog: "group", group: null };
+  const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
+  const cx = fakeCx();
+  const dialog = new GroupDialog(null, cx);
+  dialog.act(cx, "create", async () => { throw new Error("There's no repo api on the hub's list."); });
+  await cx.settle();
+  assert.equal(dialog.error, "There's no repo api on the hub's list.", "still shown in the dialog");
   // Reports go to the hub without being waited on.
   let got = [];
-  for (let i = 0; i < 100 && got.length < 3; i++) {
+  for (let i = 0; i < 100 && got.length < 4; i++) {
     await new Promise((r) => setTimeout(r, 50));
     got = lines(join(home, LOG));
   }
   await new Promise((r) => setTimeout(r, 200));
   got = lines(join(home, LOG));
-  assert.deepEqual(got.map((l) => [l.place, l.source]).sort(), [["mod", "click gd-create"], ["mod", "notice"], ["mod", "panel: draw"]], "the draw that failed three times reported once; the info notice not at all");
+  assert.deepEqual(got.map((l) => [l.place, l.source]).sort(), [["mod", "click gd-create"], ["mod", "group dialog"], ["mod", "notice"], ["mod", "panel: draw"]], "the draw that failed three times reported once; the info notice not at all");
   assert.match(got.find((l) => l.source === "panel: draw").message, /Cannot read properties of null \(reading 'repos'\)/);
   assert.match(got.find((l) => l.source === "panel: draw").version, /^\d+-/);
   assert.equal(got.find((l) => l.source === "notice").message, "Couldn't make the group: There's no repo api.");
+  assert.equal(got.find((l) => l.source === "group dialog").message, "There's no repo api on the hub's list.");
 });

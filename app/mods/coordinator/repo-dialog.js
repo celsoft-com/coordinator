@@ -13,6 +13,7 @@ import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
 import { openStart } from "./start-dialog.js";
 import { dialogFrame, dialogHeader, intro, label, note, panelRow, decision } from "./ui.js";
+import { reportError } from "./errors.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -86,6 +87,7 @@ export class RepoDialog {
         await work();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("repo dialog", e);
       }
       this.busy = null;
       cx.notify();
@@ -226,6 +228,7 @@ export class AddRepoDialog {
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("repo dialog", e);
       }
       this.busy = false;
       cx.notify();

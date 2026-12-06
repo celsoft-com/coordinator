@@ -12,6 +12,7 @@ import { showIssues } from "./layout.js";
 import { words, button, field, link, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout } from "./ui.js";
 import { post } from "./notices.js";
+import { reportError } from "./errors.js";
 
 const short = (repo) => repo.split("/").pop();
 
@@ -58,6 +59,7 @@ export class GroupDialog {
         await work();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("group dialog", e);
       }
       this.busy = null;
       cx.notify();

@@ -12,6 +12,7 @@ import { writeHubSettings } from "./hub.js";
 import { hubState } from "./hub-state.js";
 import { settings, hub as chosenHub } from "./store.js";
 import { timed } from "./timing.js";
+import { reportError } from "./errors.js";
 
 const MACHINES = "coordinator.machines";
 const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatus()) && setShared(MACHINES, status);
@@ -51,6 +52,7 @@ export async function upkeep(hub) {
   } catch (e) {
     console.log(String(e?.message ?? e));
     keep({ error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });
+    reportError("upkeep", e);
   }
   return problems;
 }

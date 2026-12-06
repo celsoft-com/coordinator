@@ -11,6 +11,7 @@ import { agentMachines } from "./slots.js";
 import { skillsOf, addSkills, removeSkills } from "./hub-skills.js";
 import { words, button, link, field, segmented, surface } from "./ui-controls.js";
 import { listRow, about, progress, note } from "./ui.js";
+import { reportError } from "./errors.js";
 
 const KIND = { npx: "npx skills", plugin: "plugin" };
 // The commands each machine runs for an install, as skills.js runs them.
@@ -99,6 +100,7 @@ export class SkillsSettings {
         this.error = null;
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("skills settings", e);
       }
       cx.notify();
     });

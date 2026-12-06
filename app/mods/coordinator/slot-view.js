@@ -21,6 +21,7 @@ import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { post } from "./notices.js";
 import { showIssues } from "./layout.js";
+import { reportError } from "./errors.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -141,6 +142,7 @@ export class SlotView {
         await sendToSlot(c.name, `${action.label}: ${action.task}`);
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("slot view", e);
       }
       this.acting = null;
       cx.notify();
@@ -149,6 +151,7 @@ export class SlotView {
 
   fail(e) {
     this.error = String(e?.message ?? e);
+    reportError("slot view", e);
   }
 
   // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in a new tab as the slot's
@@ -163,6 +166,7 @@ export class SlotView {
         post({ title: `${c.name} ${done}`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("slot view", e);
       }
       this.adopting = false;
       cx.notify();
@@ -187,6 +191,7 @@ export class SlotView {
 
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("slot view", e);
       }
       this.sending = false;
       cx.notify();

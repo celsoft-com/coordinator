@@ -4,6 +4,7 @@
 
 import { exec, hc, appHome, shared, setShared, readTextFile } from "herdr";
 import { keepState } from "./hub-state.js";
+import { reportError } from "./errors.js";
 
 export const STATUS = "coordinator.sync";
 
@@ -53,6 +54,7 @@ export class Syncer {
       this.publish({ from, at: changed ? Date.now() : was?.at ?? null, error: null, mods });
     } catch (e) {
       this.publish({ from, at: was?.at ?? null, error: String(e?.message ?? e), mods });
+      reportError("mod sync", e);
     } finally {
       this.busy = false;
     }

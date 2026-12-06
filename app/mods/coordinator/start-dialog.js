@@ -16,6 +16,7 @@ import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./
 import { words, button, field, box, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning } from "./ui.js";
 import { post } from "./notices.js";
+import { reportError } from "./errors.js";
 
 const short = (repo) => repo.split("/").pop();
 const open = (props, height) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height, props: { dialog: "start", ...props } });
@@ -69,7 +70,7 @@ export class StartDialog {
       cx.notify();
     });
     if (this.mode === "delete") cx.spawn(async (cx) => {
-      this.state = await worktreeState(this.worktree).catch((e) => ({ error: String(e?.message ?? e) }));
+      this.state = await worktreeState(this.worktree).catch((e) => (reportError("start dialog", e), { error: String(e?.message ?? e) }));
       cx.notify();
     });
   }
@@ -91,6 +92,7 @@ export class StartDialog {
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("start dialog", e);
       }
       this.busy = false;
       cx.notify();

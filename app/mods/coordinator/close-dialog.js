@@ -14,6 +14,7 @@ import { closeChoices, closeTicked } from "./close.js";
 import { words, button } from "./ui-controls.js";
 import { tilde, dialogFrame, dialogHeader, intro, checkRow, note } from "./ui.js";
 import { post } from "./notices.js";
+import { reportError } from "./errors.js";
 
 // Opens the Close Prompt for a slot's space ({ space }: its id) or an issue ({ slug }).
 export const openClose = (from) => openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 440, props: { dialog: "close", ...from } });
@@ -54,6 +55,7 @@ export class CloseDialog {
           this.states[s.name] = await slotState(s.name, s.machine);
         } catch (e) {
           this.states[s.name] = { error: String(e?.message ?? e) };
+          reportError("close dialog", e);
         }
         cx.notify();
       });
@@ -86,6 +88,7 @@ export class CloseDialog {
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
+        reportError("close dialog", e);
         this.busy = false;
         cx.notify();
       }
