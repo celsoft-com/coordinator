@@ -102,6 +102,14 @@ export async function coord(args, { timeout = 60000, input } = {}) {
   return callApi(machine, args, timeout, input);
 }
 
+// coord run on the hub as it is, never brought onto this mod's version first: only for reporting this mod's errors
+// (errors.js), which matter most when the two differ.
+export async function coordAsIs(args, { timeout = 60000, input } = {}) {
+  const machine = hubMachine();
+  if (!apiOf(machine)) await connectApi(machine);
+  return callApi(machine, args, timeout, input);
+}
+
 // coord current on the hub and its server running, so it watches its landings even after a restart.
 export async function keepCurrent() {
   const machine = hubMachine();

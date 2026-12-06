@@ -10,6 +10,7 @@ import { hub } from "./store.js";
 import { hubGet } from "./install.js";
 import { machineKey } from "./machine.js";
 import { timed } from "./timing.js";
+import { reportError } from "./errors.js";
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
@@ -116,7 +117,9 @@ export function followHub(changed, { get = hubGet } = {}) {
       held = { ...held, state, seq: state.seq, at: Date.now(), behind: false };
       if (moved) changed();
     } catch (e) {
-      // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind.
+      // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and said in
+      // the hub's error log, when it can be reached).
+      reportError("hub State", e);
       if (updating) {
         updating = false;
         changed();

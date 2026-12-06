@@ -100,7 +100,7 @@ test("agents read the error logs on the bus, and their brief has them check befo
   assert.match(r.brief, /- Errors: after building and before you land or ask to, read `errors` since you started building/);
 });
 
-test("the mod reports what throws in a view's draw or a click, an error a view shows in place, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
+test("the mod reports what throws in a view's draw or a click, an error a view shows in place, State it can't read, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -146,4 +146,10 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   assert.match(got.find((l) => l.source === "panel: draw").version, /^\d+-/);
   assert.equal(got.find((l) => l.source === "notice").message, "Couldn't make the group: There's no repo api.");
   assert.equal(got.find((l) => l.source === "group dialog").message, "There's no repo api on the hub's list.");
+  // State the hub can't serve: the panel keeps saying it's reading the hub, and the hub's log says why.
+  fake.hubState = null;
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {});
+  for (let i = 0; i < 100 && !lines(join(home, LOG)).some((l) => l.source === "hub State"); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.match(lines(join(home, LOG)).find((l) => l.source === "hub State")?.message ?? "", /the hub's API answered 503/);
 });

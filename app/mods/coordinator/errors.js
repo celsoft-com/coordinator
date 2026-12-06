@@ -3,7 +3,7 @@
 // key, so a view failing on every draw reports once. Reporting never throws, and never posts a notice of its own.
 
 import { errorLine } from "./shared/errors.js";
-import { coord } from "./install.js";
+import { coordAsIs } from "./install.js";
 import { hub } from "./store.js";
 import { ownVersion } from "./sync.js";
 
@@ -17,7 +17,7 @@ export function reportError(source, error) {
     if (Date.now() - (sent.get(line.key) ?? -Infinity) < QUIET_MS) return;
     sent.set(line.key, Date.now());
     ownVersion()
-      .then((v) => coord(["errors", "add"], { input: JSON.stringify({ ...line, version: v ? `${v.version}-${v.hashes?.mod ?? ""}` : null }) }))
+      .then((v) => coordAsIs(["errors", "add"], { input: JSON.stringify({ ...line, version: v ? `${v.version}-${v.hashes?.mod ?? ""}` : null }) }))
       .catch(() => {});
   } catch {
     // Reporting an error never makes another.
