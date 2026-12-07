@@ -5,15 +5,23 @@
 // finds the log replaced loads the saved State and goes on from there. Run by Node on the Hub, never loaded by the mod.
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { apply, empty } from "../shared/state.js";
 import { SCHEMA } from "../shared/schema.js";
 import { lockedSync } from "./lock.js";
 
 const SAVE_EVERY = 500;
 
+// Under test (tests/fakes/register.js gives each test process a scratch HOME and names the real one), a log inside
+// the real home is refused before anything is made, so no test can reach the live hub's log.
+function untested(dir) {
+  const real = process.env.COORD_TEST_REAL_HOME;
+  if (real && (resolve(dir) + sep).startsWith(resolve(real) + sep)) throw new Error(`A test may never open a log in the real home: ${dir}`);
+}
+
 // The log in `dir`. `seed()` gives State the very first time, when there's neither saved State nor a log.
 export function openLog(dir, { seed = empty } = {}) {
+  untested(dir);
   mkdirSync(dir, { recursive: true });
   const SAVED = join(dir, "state.json");
   const LOG = join(dir, "events.jsonl");

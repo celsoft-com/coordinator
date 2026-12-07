@@ -1,0 +1,33 @@
+// No test reaches the real home: every test process, and what it starts, has a scratch HOME, and the hub's log
+// refuses a folder inside the real home under test. Checked on a folder that's never made, never on the live log.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { MOD } from "./helpers.js";
+
+const REAL = process.env.COORD_TEST_REAL_HOME;
+
+test("a test process and what it starts run with a scratch HOME, never the real one", () => {
+  assert.ok(REAL, "the real home is named");
+  for (const home of [homedir(), execFileSync(process.execPath, ["-p", "require('os').homedir()"], { encoding: "utf8" }).trim()]) {
+    assert.notEqual(home, REAL);
+    assert.ok(realpathSync(home).startsWith(realpathSync(tmpdir())), home);
+  }
+});
+
+test("the hub's log refuses a folder in the real home under test, before making anything", async () => {
+  const { openLog } = await import(MOD + "/worker/log.js");
+  const dir = join(REAL, ".coord-test-guard-never-made", "log");
+  assert.throws(() => openLog(dir), /A test may never open a log in the real home/);
+  assert.equal(existsSync(join(REAL, ".coord-test-guard-never-made")), false);
+});
+
+test("the hub's log, opened as the hub opens it, is in the scratch home", async () => {
+  assert.notEqual(homedir(), REAL);
+  const { hubLog } = await import(MOD + "/worker/hub-log.js");
+  hubLog();
+  assert.ok(existsSync(join(homedir(), ".local/state/coordinator/log/events.jsonl")));
+});
