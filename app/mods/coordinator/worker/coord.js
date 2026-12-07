@@ -418,7 +418,7 @@ async function group(args) {
 // Coordinator's error logs (worker/errors.js), the hub's: `errors add` keeps an error the user's mod met (its JSON on
 // stdin) in the hub's log; `errors` reads the hub's log with each machine's that runs agents, oldest first, each line
 // naming its machine, the last --limit (default 50), after --since, from --machine alone when given; `errors keep`
-// opens the Error Watcher's tab when it isn't running (hub/watcher.js), and `errors watch` is that tab's loop (--once:
+// opens the Error Watcher when it isn't running (hub/watcher.js), and `errors watch` is its pane's loop (--once:
 // one pass).
 async function errors(args) {
   const f = flags(args);

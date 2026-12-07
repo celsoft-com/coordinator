@@ -51,12 +51,13 @@ export const spaceOf = (slot, machine, all = listing()) => slotTerminals(slot, m
 export const agentRunning = (slot, machine, all = listing()) => slotTerminals(slot, machine, all).some((t) => t.status);
 
 // A terminal started in `folder` on `machine`, in the slot's space there (a new one when `space` is null), as a tab
-// of its own; the Herdr app shows it. Its address; refused with herdr-core's own reason when it can't start it.
-export function open(slot, machine, folder, argv, space = null, labels = {}) {
+// of its own, or in tab `tab` of that space as a pane below what it holds; the Herdr app shows it. Its address;
+// refused with herdr-core's own reason when it can't start it.
+export function open(slot, machine, folder, argv, space = null, labels = {}, tab = null) {
   let out;
   try {
     out = hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
-      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0",
+      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${tab ?? fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0",
       ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]), ...(argv.length ? ["--", ...argv] : []));
   } catch (e) {
     let why = null;
@@ -244,9 +245,10 @@ export async function newSlot(repo, ref, branch, picked, { kept }) {
   return { slot, said: `${slot}: ${said}${offSync(slot, repo, on)}` };
 }
 
-// The Error Watcher's tab (hub/watcher.js) in its slot's space on the hub's computer, running `argv`, its terminal
-// labelled `label`: its worktree made, the slot recorded there, and a Watcher that ended (its output kept in its tab)
-// closed first. Its address, or null when one runs already.
+// The Error Watcher (hub/watcher.js) in its slot's space on the hub's computer, running `argv`, its terminal labelled
+// `label`: in the tab of the slot's agent when one runs, a pane below Claude, else a tab of its own; its worktree made,
+// the slot recorded there, and a Watcher that ended (its output kept in its pane) closed first. Its address, or null
+// when one runs already.
 export function openWatcher({ repo, slot, machine }, argv, label) {
   const folder = worktree(fullOf(repo), slot, machine);
   const all = listing().filter(onMachine(machine));
@@ -254,9 +256,25 @@ export function openWatcher({ repo, slot, machine }, argv, label) {
   for (const t of mine.filter((t) => t.state === "finished")) hc("kill", t.address);
   if (mine.some((t) => t.state !== "finished")) return null;
   if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
-  const address = open(slot, machine, folder, argv, spaceOf(slot, machine, all), { [label]: slot });
+  const agent = slotTerminals(slot, machine, all).find((t) => t.status && !t.labels?.[label] && t.labels?.[TAB]);
+  const address = agent
+    ? open(slot, machine, folder, argv, agent.labels[SPACE], { [label]: slot }, agent.labels[TAB])
+    : open(slot, machine, folder, argv, spaceOf(slot, machine, all), { [label]: slot });
   readWorktrees(machine);
   return address;
+}
+
+// The running Error Watcher (its terminal labelled `label`) moved into the tab of its slot's agent, the terminal at
+// `agent` (as the hub's herdr-core lists it, State's agents) on `machine`: the Herdr app moves it there as a pane below Claude. Whether it moved (not when it's there
+// already, or either terminal is missing).
+export function joinWatcher({ machine }, agent, label) {
+  const all = listing().filter(onMachine(machine));
+  const into = all.find((t) => t.address === agent)?.labels ?? {};
+  const watcher = all.find((t) => t.labels?.[label] && t.state !== "finished");
+  if (!watcher || !into[SPACE] || !into[TAB]) return false;
+  if (watcher.labels[SPACE] === into[SPACE] && watcher.labels[TAB] === into[TAB]) return false;
+  hc("label", watcher.address, `${SPACE}=${into[SPACE]}`, `${TAB}=${into[TAB]}`);
+  return true;
 }
 
 // An issue started in a slot of its repo, working on it from now: the slot named, else the one working on it already

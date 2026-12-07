@@ -1,6 +1,6 @@
 // The Error Watcher: a standing slot, <repo>@error-watch, on the hub's computer, in the repo Mod sync syncs from. Its
-// space has two tabs: the Watcher (this loop, `coord errors watch`, run in a terminal of its own so the user sees it)
-// and the slot's Claude agent. The Watcher reads each machine's errors.log once its stats say it changed, opens one
+// space has one tab of two panes: the slot's Claude agent on top and the Watcher below it (this loop, `coord errors
+// watch`, in a terminal of its own, so the user sees both at once). The Watcher reads each machine's errors.log once its stats say it changed, opens one
 // issue per new error (by its key; or comments on the open issue already naming it), tells the user of each issue it
 // opens, and hands those issues to the agent one at a time, sending it /clear once it says it's done with one (its
 // stage `done`). What it handled is State's `errorWatch`; the logs stay the record of every occurrence. Run by Node on the hub, never loaded by the mod.
@@ -181,11 +181,22 @@ export async function handOff({ slot }, { send, start, clear: clearIt = clear })
   return [`${next} handed to ${slot}${agent ? "" : ", started fresh"}${rest.length ? `; ${rest.length} more waiting` : ""}`];
 }
 
+// The Watcher kept in its slot's agent's tab, a pane below Claude: once for each agent terminal State names (an agent
+// started after the Watcher opens in a tab of its own), so a pane the user moves afterwards stays where they put it.
+// `joined`: the agent terminal last joined (in memory, the loop's).
+export async function keepBelow({ slot, machine }, joined, join = async (...a) => (await import("./work.js")).joinWatcher(...a)) {
+  const agent = state().agents?.[slot]?.address ?? null;
+  if (!agent || joined.agent === agent) return;
+  joined.agent = agent;
+  await join({ slot, machine }, agent, LABEL);
+}
+
 // The machines' new lines read and triaged, then the agent handed what's next. `seen`: when each machine's log was
 // last read (in memory, the loop's), so a log is read only after it changed; a machine never read before starts at its
 // newest line, since what it logged before the Watcher came isn't new, and one with no log yet from its first line.
-// Says what it did.
-export async function pass(place, { seen = {}, send, start, clear: clearIt, read } = {}) {
+// The Watcher moved below the agent first (keepBelow). Says what it did.
+export async function pass(place, { seen = {}, joined = {}, send, start, clear: clearIt, read } = {}) {
+  await keepBelow(place, joined);
   const said = [];
   const s = state();
   const machines = [...new Set([place.machine, ...agentMachines()])];
@@ -225,12 +236,13 @@ export function ready(place) {
   return place;
 }
 
-// The loop in the Watcher's tab: a pass whenever State changes (a machine's log, its agent's stage or status) or a
+// The loop in the Watcher's pane: a pass whenever State changes (a machine's log, its agent's stage or status) or a
 // minute goes by, each step printed; `once`, a single pass. It runs only on the current code: once newer code is
 // current (`fresh`), or the hub's log holds an Event only newer code knows, it stops, and the hub's server opens it
 // again on that code (server.js watcherKeeper).
 export async function watch({ once = false, print, send, start, report, fresh = () => liveVersion() === versionOf() }) {
   const seen = {};
+  const joined = {};
   let last = null;
   // What the last pass said, so a line that still holds (the agent still at work) isn't printed again.
   let shown = new Set();
@@ -247,7 +259,7 @@ export async function watch({ once = false, print, send, start, report, fresh = 
         last = "watching";
         try {
           ready(place);
-          const said = await pass(place, { seen, send, start });
+          const said = await pass(place, { seen, joined, send, start });
           for (const line of said) if (!shown.has(line)) print(line);
           shown = new Set(said);
         } catch (e) {

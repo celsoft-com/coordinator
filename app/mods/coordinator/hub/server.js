@@ -72,7 +72,7 @@ export function reloginer(start) {
   };
 }
 
-// The Error Watcher's tab kept running (hub/watcher.js): `start` (coord errors keep, in a process of its own) when none
+// The Error Watcher kept running (hub/watcher.js): `start` (coord errors keep, in a process of its own) when none
 // runs and it can, at most once every `every` ms while it's missing. (running, can) for each reading.
 export function watcherKeeper(start, every = 60_000) {
   let tried = -Infinity;
