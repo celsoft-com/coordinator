@@ -1296,8 +1296,7 @@ test("a follower that lands its issue for good is closed (its space's terminals 
   const home = workHub(t);
   makeRepo(home, "api");
   hubRun(home, "issue", "new", "t1", "Work together", "--repos", "demo,api");
-  hubRun(home, "issue", "take-on", "t1", "t1");
-  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo", "api"] }, { on: "m", group: "t1" });
+  for (const repo of ["demo", "api"]) await slots.startIssue("~/Development", { id: `${repo}#t1` }, { on: "m", group: "t1" });
   hubRun(home, "group", "lead", "t1", "api@t1");
   const land = (slot) => {
     const path = join(home, ".herdr/worktrees", slot.split("@")[0], "t1");
