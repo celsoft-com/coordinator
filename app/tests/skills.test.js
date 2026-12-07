@@ -112,8 +112,16 @@ test("a skills sync whose hub is removed under it ends with an error at once, ne
   const log = join(home, ".installs.log");
   for (let i = 0; i < 200 && !(existsSync(log) && readFileSync(log, "utf8").includes("skills add")); i++) await new Promise((r) => setTimeout(r, 50));
   assert.match(readFileSync(log, "utf8"), /skills add me\/my-skills/, "held mid-install");
-  // The sync may still write as it dies, so a pass can find the folder refilled.
-  rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+  // Its hold file goes first, so the held install can wake and finish into the home as it's removed: removed again
+  // until it's gone (rmSync's maxRetries only retries the last rmdir, never what was written after its listing).
+  for (;;) {
+    try {
+      rmSync(home, { recursive: true, force: true });
+      break;
+    } catch (e) {
+      if (e.code !== "ENOTEMPTY") throw e;
+    }
+  }
   const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 5000))]);
   assert.notEqual(code, "still running", "ended within 5 seconds");
   assert.notEqual(code, 0);
