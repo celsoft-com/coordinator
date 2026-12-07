@@ -20,6 +20,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 10. **Trust flows down, never up.** Each link (user, mod, hub, machine, agent) is trusted by the one above and holds nothing that reaches higher; private keys stay where they were made, only public halves and narrow tokens travel, encrypted; revoking a link cuts off everything below it. Exceptions: credentials the work needs on a machine (GitHub accounts, repo secrets), sent as input only, kept private, removed with the machine; known risk: agents run as the OS user who holds them.
 11. **Understand before changing.** Fix causes, not symptoms; prove each change works the way it really runs. Exceptions: none.
 12. **Build on what exists.** Use the platform's way before making one. Exceptions: a real gap.
+13. **Always improving, efficiently.** Every change leaves Coordinator better to work on, not only better to use: what slows work without preventing bugs is cut or simplified, and what keeps letting bugs through is fixed at its cause. Design, structure and tests earn their place by making bugs unlikely; layers and ceremony that only add overhead go. Code is written so it tends not to break: few moving parts, one obvious path, tests where bugs really come from (real processes, timing, Herdr as it is), not on plumbing. Exceptions: none.
 
 ### Principles (`app/`)
 
