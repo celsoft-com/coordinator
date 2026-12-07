@@ -19,4 +19,11 @@ export class InputState {
   on(ev, fn) { this._on[ev] = fn; }
   focus() {}
 }
+// A textarea's state is an input's, with rows.
+export class TextareaState extends InputState {
+  static new(options = {}) {
+    return Object.assign(new TextareaState(), InputState.new(options), { rows: options.rows ?? 1 });
+  }
+}
+export const Textarea = { new: () => el() };
 export const EditorState = { new: ({ value = "" } = {}) => ({ value: () => value }) };

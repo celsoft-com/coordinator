@@ -32,7 +32,12 @@ export const svg = (path) => {
   e.path = path;
   return e;
 };
-export const image = () => el();
+// An image keeps its path, as an icon does.
+export const image = (path) => {
+  const e = el();
+  e.path = path;
+  return e;
+};
 export class View {}
 
 export function textOf(node) {

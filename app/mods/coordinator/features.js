@@ -6,8 +6,9 @@
 
 import repoIssues from "./feature-repo-issues.js";
 import issue from "./feature-issue.js";
+import feedback from "./feature-feedback.js";
 
-export const FEATURES = [repoIssues, issue];
+export const FEATURES = [repoIssues, issue, feedback];
 
 export const featureDialogs = () => Object.assign({}, ...FEATURES.map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => FEATURES.flatMap((f) => f.slotButtons?.(t, slot) ?? []);

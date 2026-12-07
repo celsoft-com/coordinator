@@ -1,10 +1,10 @@
 // The UI's second layer: the controls every view and piece is made of, each drawn from ui-scale.js's measures
 // alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
 
-import { div, svg } from "gpui-kit";
-import { h_flex, Input } from "gpui-base";
+import { div, svg, image } from "gpui-kit";
+import { h_flex, Input, Textarea } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT, SWATCH } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT, SWATCH, AREA, SHOT } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -97,6 +97,23 @@ export const inputField = (t, id, state, { size = "panel", focused = false } = {
 
 // A box around an editor (a description), as a field.
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
+
+// A multi-line text field, as Herdr's feedback form draws its message.
+export const textArea = (t, state, focused = false) =>
+  div().w_full().h(AREA.h).flex_none().p(AREA.p).rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_color(t.foreground).text_size(TYPE[FIELD.dialog.type])
+    .child(Textarea.new(state).size_full());
+
+// A screenshot in a form, with × taking it out, as Herdr's feedback form shows one.
+export const screenshot = (t, id, path, onRemove) =>
+  div().id(id).relative().flex_none().h(SHOT.h).rounded(SHOT.radius).overflow_hidden().border_1().border_color(t.border)
+    .child(image(path).h(SHOT.h))
+    .child(div().id(`${id}-remove`).absolute().top(SHOT.closeAt).right(SHOT.closeAt).size(SHOT.close).rounded(SHOT.closeRadius).bg(t.raised).text_color(t.foreground)
+      .flex().items_center().justify_center().cursor_pointer().tooltip("Remove")
+      .on_click(guarded(`click ${id}-remove`, (_e, cx) => {
+        cx.stop_propagation();
+        onRemove(cx);
+      }))
+      .child(svg("mods/workspace-chrome/x.svg").size(ICON.tiny)));
 
 // An on/off switch.
 export const toggle = (t, id, on, onClick, enabled = true) =>

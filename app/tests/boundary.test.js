@@ -12,6 +12,7 @@ const ALLOWED = {
   "bootstrap.js": "what no hub can do yet: setting one up, its server started and token taken, a new machine given its key",
   "console.js": "the user's own console, on their own computer",
   "zed.js": "opening Zed, on the user's own computer",
+  "clipboard.js": "the clipboard's image, on the user's own computer, which Herdr gives a mod no way to read",
   "sync.js": "Mod sync, the mod's own code",
 };
 
