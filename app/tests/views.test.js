@@ -120,7 +120,7 @@ test("a panel draw reads Herdr's spaces, panes and agents once each, however man
   }
 });
 
-test("the default group heads the list below the console, holding every loose slot; other groups follow, each in its icon's color with its + for a new slot; a group's lead is marked and nominated from a slot's row", async () => {
+test("the default group heads the list below the console, holding every loose slot; other groups follow, each in its icon's color with its + for a new slot; a group's lead is made in its settings and crowned in gold on its slot's icon", async () => {
   const SLOT = { machine: "mini", properties: [], badges: [] };
   const { followHub } = await import(join(MOD, "hub-state.js"));
   // One slot, its group named for its issue as the tracks were: folded into the default group.
@@ -180,12 +180,19 @@ test("the default group heads the list below the console, holding every loose sl
   find(tree, "gr-default").handlers.on_click(null, cx);
   assert.ok(!find(view.render(cx), ROW_ID));
   find(view.render(cx), "gr-default").handlers.on_click(null, cx);
-  // No Lead on a slot's row: its group's settings (the gear) make one lead. Once one leads: marked Lead.
-  assert.ok(!find(tree, "lead-hs-api@team"), "no action on a slot's row");
+  // No Lead on a slot's row: its group's settings (the gear) make one lead. Once one leads: a gold crown on its icon's
+  // top corner, and no Lead chip anywhere in the sidebar.
+  assert.ok(!find(tree, "lead-hs-api@team") && !find(tree, "crown-hs-api@team"), "no action on a slot's row, and no crown yet");
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), groups: { ...fake.hubState.groups, team: { ...fake.hubState.groups.team, lead: "api@team" } } };
   await followHub(() => {});
   tree = view.render(cx);
-  assert.ok(find(tree, "lead-badge-hs-api@team") && !find(tree, "lead-badge-hs-web@team"), "the lead marked, the rest not");
+  const crown = find(tree, "crown-hs-api@team");
+  assert.ok(crown && !find(tree, "crown-hs-web@team"), "the lead crowned, the rest not");
+  assert.equal(crown.kids[0].path, "mods/coordinator/crown.svg");
+  assert.equal(crown.kids[0].color, theme.ansi3, "gold");
+  assert.equal(crown.tooltip, "It leads Web team: its other slots follow it.");
+  assert.ok(find(tree, "hs-api@team").kids[0].kids.includes(crown), "on the slot's icon");
+  assert.ok(!/\bLead\b/.test(textOf(tree)), "no Lead chip in the sidebar");
   // Its slot's row focuses its agent and opens its Slot view.
   fake.runs = [];
   find(view.render(cx), ROW_ID).handlers.on_click();

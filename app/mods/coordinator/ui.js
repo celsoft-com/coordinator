@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
-import { ROW, DOT } from "./ui-scale.js";
+import { ROW, DOT, CROWN_OUT } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
@@ -120,6 +120,12 @@ export function agentGlyph(t, status) {
   if (status === "idle") return div().mx(3).child(dot(t, t.idle ? "idle" : "dim", { ring: true }));
   return div().mx(3).child(dot(t, "done"));
 }
+
+// A slot's icon, given `crown` (its tooltip), with a small gold crown at its top right corner: the lead of its group.
+export const crowned = (t, id, el, crown = null) =>
+  div().relative().flex_none().child(el)
+    .when(Boolean(crown), (d) => d.child(div().id(id).absolute().top(-CROWN_OUT).right(-CROWN_OUT).tooltip(crown)
+      .child(icon(t, "mods/coordinator/crown.svg", { size: "crown", tone: "ansi3" }))));
 
 // A program's icon as Herdr draws it (a tinted glyph or an image); a plain terminal gets Herdr's terminal icon, dimmed.
 export function programIcon(t, program) {

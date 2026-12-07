@@ -33,7 +33,10 @@ export const RADIUS = { frame: 10, card: 8, row: 7, chip: 12, badge: 5, key: 5, 
 export const FIELD = { dialog: { h: 34, px: 10, radius: 8, type: "body" }, panel: { h: 28, px: 8, radius: 7, type: "text" } };
 export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
 
-export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11 };
+export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11, crown: 10 };
+
+// How far the crown on a group's lead's icon sits out past the icon's top right corner.
+export const CROWN_OUT = 5;
 
 // A status dot.
 export const DOT = 7;

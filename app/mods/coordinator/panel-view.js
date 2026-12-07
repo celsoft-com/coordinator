@@ -2,7 +2,7 @@
 // console first (stopped or running, started and focused from its row), the Error Watcher's slot, the default group
 // (always, holding every slot not put in another), then every other group of the hub's, empty or not (each heading its slots, in its
 // icon's color, with what it works on and its + for a new slot), and each slot's row (its agent's icon, its repo, the
-// machine it runs on and its worktree's branch, Lead when it leads, its agent's glyph,
+// machine it runs on and its worktree's branch, a crown on its icon when it leads, its agent's glyph,
 // and no action). Everything it shows comes from Herdr
 // live, and from the hub's State as its Events arrive. Nothing here runs on a timer: notices come from State changing,
 // and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes.
@@ -32,7 +32,7 @@ import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph } from "./ui.js";
 import { guarded } from "./errors.js";
 
 // Landing's own stages, shown as a badge.
@@ -201,7 +201,7 @@ export class PanelView {
   }
 
   // A slot the hub manages, as its State has it: its repo on its first line and the machine it runs on and its
-  // worktree's branch on its second, Lead when it leads its group, its unread messages, and its agent's live glyph
+  // worktree's branch on its second, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
   // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
   // status chip or word, which only the Slot view shows; no action on it, which the Slot view and its group's
   // settings have; a click selects it (`select`).
@@ -215,13 +215,12 @@ export class PanelView {
     const tone = chosen || (agent && agent.status !== "idle") ? "foreground" : "muted";
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: chosen, hover: true })
       .on_click(guarded("click a panel row", () => this.select(x.slot, local)))
-      .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
+      .child(crowned(t, `crown-${id}`, agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)), leads ? `It leads ${group.name}: its other slots follow it.` : null))
       .child(v_flex().flex_1().min_w(0)
         .child(words(t, x.repo, { size: "body", truncate: true, tone }))
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))
           .when(Boolean(x.branch), (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
-      .when(leads, (el) => el.child(badge(t, "Lead", "info", { id: `lead-badge-${id}`, tooltip: `It leads ${group.name}: its other slots follow it.` })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
   }
