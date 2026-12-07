@@ -11,22 +11,25 @@ test("the user makes and names a group, puts repos in it each on a branch of its
   const home = scratch(t);
   makeHub(home);
   for (const r of ["demo", "api", "web"]) makeRepo(home, r);
-  assert.match(coord(home, ["group", "new", "Bad_Name"]).err, /lowercase letters, digits and single dashes/);
+  assert.match(coord(home, ["group", "new", " "]).err, /Name the group/);
   assert.match(coord(home, ["group", "new", "team", "--repos", "nope"]).err, /nope isn't on the hub's list of repos/);
   let g = json(home, ["group", "new", "team", "--repos", "demo,api", "--branches", "api=api-work"]);
-  assert.deepEqual(g.slots.map((s) => [s.slot, s.branch, s.status]), [["demo@team", "team", "not started"], ["api@team", "api-work", "not started"]], "each slot's branch its own, else the group's name");
-  assert.match(coord(home, ["group", "new", "team"]).err, /There's a group team already/);
+  assert.deepEqual([g.id, g.name], ["team", "team"]);
+  assert.deepEqual(g.slots.map((s) => [s.slot, s.branch, s.status]), [["demo@team", "team", "not started"], ["api@team", "api-work", "not started"]], "each slot's branch its own, else the group's id");
+  assert.match(coord(home, ["group", "new", "Team"]).err, /answers to Team already/);
   g = json(home, ["group", "add", "team", "web", "--branch", "feature/web"]);
   assert.deepEqual(g.repos, ["demo", "api", "web"]);
   assert.equal(g.slots.find((s) => s.repo === "web").branch, "feature/web");
   assert.match(coord(home, ["group", "add", "team", "web", "--branch", "bad..branch"]).err, /branch/i);
-  assert.match(coord(home, ["group", "lead", "team", "nope"]).err, /nope isn't in team/);
+  assert.match(coord(home, ["group", "lead", "team", "nope"]).err, /nope isn't a slot of team/);
   g = json(home, ["group", "lead", "team", "api"]);
   assert.equal(g.lead, "api@team");
   assert.deepEqual(g.slots.filter((s) => s.lead).map((s) => s.slot), ["api@team"]);
+  g = json(home, ["group", "lead", "team", "demo@team"]);
+  assert.equal(g.lead, "demo@team", "a slot named by its address leads, the one before following");
   g = json(home, ["group", "drop", "team", "web"]);
   assert.deepEqual(g.repos, ["demo", "api"]);
-  assert.deepEqual(json(home, ["group", "ls", "--all"]).map((x) => x.name), ["team"]);
+  assert.deepEqual(json(home, ["group", "ls", "--all"]).map((x) => x.id), ["default", "team"], "the default group always there, first");
   assert.deepEqual(json(home, ["group", "ls"]), [], "not live: nothing started, no open issue");
   // Its slot's worktree made on its own branch, and its record says so.
   const path = startSlot(home, "api", "team", "api-work");
@@ -36,7 +39,69 @@ test("the user makes and names a group, puts repos in it each on a branch of its
   assert.match(coord(home, ["group", "rm", "team"]).err, /api@team is on a machine/);
   coord(home, ["group", "new", "spare", "--repos", "web"]);
   assert.equal(coord(home, ["group", "rm", "spare"]).code, 0);
-  assert.deepEqual(json(home, ["group", "ls", "--all"]).map((x) => x.name), ["team"], "a group with nothing started removed, its slots with it");
+  assert.deepEqual(json(home, ["group", "ls", "--all"]).map((x) => x.id), ["default", "team"], "a group with nothing started removed, its slots with it");
+  assert.match(coord(home, ["group", "rm", "default"]).err, /default group: it always exists/);
+});
+
+test("a group's name is only what the user calls it: renamed and recolored, its id, slots, branches and worktrees stay, and it answers to either", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  let g = json(home, ["group", "new", "Web Team!", "--repos", "demo"]);
+  assert.deepEqual([g.id, g.name, g.slots[0].slot, g.slots[0].branch], ["web-team", "Web Team!", "demo@web-team", "web-team"], "its id made from its name");
+  const path = startSlot(home, "demo", "web-team", "web-team");
+  g = json(home, ["group", "edit", "web team!", "--name", "Frontend", "--color", "ansi4"]);
+  assert.deepEqual([g.id, g.name, g.color, g.slots[0].slot, g.slots[0].branch, g.slots[0].status], ["web-team", "Frontend", "ansi4", "demo@web-team", "web-team", "stopped"]);
+  assert.equal(sh(home, "git branch --show-current", path).trim(), "web-team", "its worktree untouched");
+  assert.equal(json(home, ["group", "Frontend"]).id, "web-team", "by its new name");
+  assert.equal(json(home, ["group", "web-team"]).name, "Frontend", "by its id");
+  assert.equal(json(home, ["group", "edit", "web-team", "--color", "none"]).color, null);
+  assert.match(coord(home, ["group", "edit", "web-team", "--color", "pink"]).err, /A group's color is one of/);
+  assert.match(coord(home, ["group", "edit", "web-team", "--name", "Default"]).err, /answers to Default already/);
+  // A message still reaches its slot by its address.
+  const r = node(home, `
+    const { messages } = await import(mod + "/hub/messages.js");
+    const m = messages({ log: (await import(mod + "/worker/hub-log.js")).hubLog(), agents: () => [], hc: () => "" });
+    console.log(JSON.stringify({ sent: m.send({ from: { name: "the user" }, to: "demo@web-team", message: "hello" }).state }));`);
+  assert.equal(r.sent, "queued");
+});
+
+test("the default group: an issue taken on into it is a loose group of its own, two of one repo side by side; any of its slots leads, each told as its lead changes", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "fix-a", "Fix A", "--repos", "demo"]);
+  coord(home, ["issue", "new", "fix-b", "Fix B", "--repos", "demo"]);
+  for (const slug of ["fix-a", "fix-b"]) coord(home, ["issue", "take-on", slug, "default"]);
+  const d = json(home, ["group", "default"]);
+  assert.deepEqual(d.slots.map((s) => [s.slot, s.group, s.branch]), [["demo@fix-a", "fix-a", "fix-a"], ["demo@fix-b", "fix-b", "fix-b"]], "two slots of one repo, each on its own branch");
+  assert.deepEqual(d.issues.map((i) => i.slug), ["fix-a", "fix-b"]);
+  assert.equal(json(home, ["group", "fix-a"]).loose, true);
+  assert.match(coord(home, ["group", "add", "default", "demo"]).err, /default group/);
+  assert.match(coord(home, ["group", "lead", "default", "demo"]).err, /has 2 slots of demo/);
+  // Both on a machine: each told of the lead as it changes.
+  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const h = await import(mod + "/worker/hub-settings.js");
+    if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
+    for (const s of ["demo@fix-a", "demo@fix-b"]) writeSlot(s, { machine: h.hubSettings().self }); console.log("{}");`);
+  const lead = (who) => node(home, `
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const r = await runHere(${JSON.stringify(["group", "lead", "default", "WHO", "--json"])}.map((a) => (a === "WHO" ? ${JSON.stringify(who)} : a)), { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.map((m) => [m.to, m.message])) }));`);
+  let r = lead("demo@fix-b");
+  assert.equal(r.group.lead, "demo@fix-b", r.err);
+  assert.match(r.told["demo@fix-b"], /^You lead the group Default: its other slots follow you \(demo@fix-a\)/);
+  assert.match(r.told["demo@fix-a"], /^demo@fix-b leads the group Default: you follow it/);
+  assert.equal(json(home, ["issue", "fix-a"]).lead, "demo@fix-b", "a loose slot follows the default group's lead");
+  r = lead("demo@fix-a");
+  assert.match(r.told["demo@fix-b"], /^demo@fix-a leads the group Default: you follow it/, "the lead before follows the new one");
+  assert.match(r.told["demo@fix-a"], /^You lead the group Default/);
+  let g = json(home, ["group", "lead", "fix-a", "demo@fix-a"]);
+  assert.equal(g.id, "default", "a loose group's lead is the default group's");
+  assert.equal(g.lead, "demo@fix-a");
+  r = lead("none");
+  assert.equal(r.group.lead, null);
+  assert.match(r.told["demo@fix-a"], /^No one leads Default now/);
 });
 
 test("a group takes on more than one issue; each slot works on one at a time, and lands for it", (t) => {

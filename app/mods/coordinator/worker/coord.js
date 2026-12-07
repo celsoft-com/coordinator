@@ -278,14 +278,15 @@ async function issue(args) {
       printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) }), f.json);
     }
     else if (sub === "start") {
-      // An agent in each of its repos' slots in its group (--group takes it on first; --repos, else all) on the
+      // An agent in each of its repos' slots in its group (--group takes it on first, else the default group when none
+      // has; --repos, else all) on the
       // machine picked (--on, else the preset), each space opened in the user's Herdr by the hub; --task: the user's
       // first task, on stdin.
       const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
-      if (f.group) issues.takeOn(slug, f.group, { branch: f.branch ?? null });
+      // No group named, and none has it: the default group takes it on.
+      if (f.group || !issues.show(slug).group) issues.takeOn(slug, f.group || null, { branch: f.branch ?? null });
       const group = issues.show(slug).group;
-      if (!group) fail(`No group has taken ${slug} on: start it in a group (--group <name>).`, 2);
       // A slot whose agent already runs is given the task as a message instead, and works on this issue now.
       const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, group)]) : [];
       for (const r of running) {
@@ -312,7 +313,7 @@ async function issue(args) {
 
 function printGroup(g, json) {
   if (json) return print(JSON.stringify(g, null, 2));
-  print(`${g.name}: ${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead"}`);
+  print(`${g.name}${g.name !== g.id ? ` (${g.id})` : ""}: ${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead"}`);
   for (const s of g.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.issue ? `, on ${s.issue}` : ""}${s.lead ? ", leads" : ""}`);
   for (const r of g.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} in, following it${r.issue ? ` on ${r.issue}` : ""}`);
   for (const i of g.issues) print(`  issue ${i.slug} (${i.state}): ${i.title}`);
@@ -324,6 +325,7 @@ const startedOf = (g) => g.slots.filter((s) => s.status !== "not started");
 async function group(args) {
   const [sub, ...rest] = args;
   const f = flags(rest);
+  // `name`: the group by its id or its name.
   const [name, repo] = f.rest;
   const user = { name: "the user" };
   try {
@@ -331,23 +333,26 @@ async function group(args) {
       const g = flags(args);
       const found = groups.list({ live: !g.all });
       if (g.json) return print(JSON.stringify(found, null, 2));
-      for (const x of found) print(`${x.name}\t${x.lead ?? "no lead"}\t${x.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+      for (const x of found) print(`${x.id}\t${x.name}\t${x.lead ?? "no lead"}\t${x.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
     } else if (sub === "new") {
       const branches = Object.fromEntries((split(f.branches) ?? []).map((b) => b.split("=")).filter((p) => p.length === 2));
-      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches }), f.json);
+      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches, color: f.color && f.color !== "none" ? f.color : null }), f.json);
+    } else if (sub === "edit") {
+      // Renamed (--name) or its icon's color changed (--color, a color's key, or none); its id and slots stay.
+      printGroup(groups.edit(name, { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.color !== undefined ? { color: f.color === "none" ? null : f.color } : {}) }), f.json);
     } else if (sub === "add") printGroup(groups.addRepo(name, repo, { branch: f.branch ?? null }), f.json);
     else if (sub === "drop") {
       const g = groups.removeRepo(name, repo);
-      if (g.lead) await attempt("send", { from: user, to: g.lead, message: `${slotName(repo, name)} is out of ${name} now: it no longer follows you.${handlersFor(g.lead, "follower_removed")}` });
+      if (g.lead) await attempt("send", { from: user, to: g.lead, message: `${slotName(repo, g.id)} is out of ${g.name} now: it no longer follows you.${handlersFor(g.lead, "follower_removed")}` });
       printGroup(g, f.json);
     } else if (sub === "rm") {
       const gone = groups.remove(name);
-      print(f.json ? JSON.stringify(gone) : `Removed ${name}.`);
+      print(f.json ? JSON.stringify(gone) : `Removed ${gone.name}.`);
     } else if (sub === "lead") {
       // The lead, or none; each started slot is told what changed.
       const g = groups.setLead(name, !repo || repo === "none" ? null : repo);
       for (const s of startedOf(g))
-        await attempt("send", { from: user, to: s.slot, message: `${groups.leadBrief(name, s.repo) || `No one leads ${name} now: work with its other slots as peers.`}${handlersFor(s.slot, g.lead ? "lead_given" : "lead_cleared")}` });
+        await attempt("send", { from: user, to: s.slot, message: `${groups.leadBrief(s.group, s.repo) || `No one leads ${g.name} now: work with its other slots as peers.`}${handlersFor(s.slot, g.lead ? "lead_given" : "lead_cleared")}` });
       printGroup(g, f.json);
     } else if (sub === "follower" || sub === "follower-answer") {
       // A repo to follow the group's lead: asked by the lead's agent (kept for the user), or added by the user at once
@@ -357,7 +362,7 @@ async function group(args) {
       let g;
       if (sub === "follower" && asker) {
         g = groups.requestFollower(name, repo, asker);
-        await attempt("send", { from: me(), to: "user", message: `${asker} asks to bring ${repo} into the group ${name} as its follower: answer in Coordinator.` });
+        await attempt("send", { from: me(), to: "user", message: `${asker} asks to bring ${repo} into the group ${g.name} as its follower: answer in Coordinator.` });
       } else {
         const yes = sub === "follower" || f.rest[2] === "yes";
         const r = groups.answerFollower(name, repo, { yes });
@@ -365,10 +370,10 @@ async function group(args) {
         const on = r.issue ?? (g.lead ? hubLog().state().slots?.[g.lead]?.issue : null);
         if (yes && on) {
           const i = issues.show(on);
-          if (i.group === name && !i.repos.includes(repo)) issues.update(on, { repos: [...i.repos, repo] });
+          if (i.group === g.id && !i.repos.includes(repo)) issues.update(on, { repos: [...i.repos, repo] });
         }
-        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${slotName(repo, name)} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${name}.` });
-        g = groups.show(name);
+        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${slotName(repo, g.id)} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${g.name}.` });
+        g = groups.show(g.id);
       }
       printGroup(g, f.json);
     } else {
@@ -1167,6 +1172,19 @@ else if (command === "send") {
   if (!slot) fail(USAGE, 2);
   try {
     print(JSON.stringify(start.receive(STATE, slot, io().input())));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    failed(e);
+  }
+} else if (command === "slot" && args[0] === "new") {
+  // On the hub, the user's + on a group: a new slot of repo <repo> in group --group (its id or its name; the default
+  // group: a loose group of its own, named for its branch) on branch --branch, started on machine --on.
+  const work = await import("../hub/work.js");
+  const f = flags(args.slice(1));
+  if (io().as()) fail("Only the user makes a slot from a group's +.", 2);
+  if (!f.rest[0] || !f.group || !f.branch) fail("coord slot new <repo> --group <group> --branch <branch> [--on <machine>]", 2);
+  try {
+    print(JSON.stringify(await work.newSlot(f.rest[0], f.group, f.branch, f.on || null, { kept: await kept() })));
   } catch (e) {
     if (e instanceof Exit) throw e;
     failed(e);

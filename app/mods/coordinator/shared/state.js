@@ -4,6 +4,7 @@
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
+import { DEFAULT_GROUP } from "./shared.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -70,12 +71,26 @@ function madeGroups(s, at) {
   return { ...s, groups, issues: nextIssues, slots };
 }
 
+// The default group made, and the groups that are loose slots folded into it: each with one repo, no lead and no
+// asks, named for an issue it took on (as the tracks before groups were, and take-on named them), never the Error
+// Watcher's. Each stays a group of its own, marked loose, so its slots keep their addresses, branches, worktrees,
+// machines and issues; only the panel shows them under the default group.
+function defaultGroup(s, at) {
+  const watcher = (s.errorWatch?.slot ?? "").split("@")[1];
+  const loose = (id, g) => id !== watcher && (g.repos ?? []).length === 1 && !g.lead && !(g.follower_requests ?? []).length && s.issues?.[id]?.group === id;
+  const groups = Object.fromEntries(Object.entries(s.groups ?? {}).map(([id, g]) => [id, loose(id, g) ? { ...g, loose: true } : g]));
+  groups[DEFAULT_GROUP] ??= { name: "Default", repos: [], lead: null, created: at, follower_requests: [] };
+  return { ...s, groups };
+}
+
 // What each kind of Event does to State.
 const EVENTS = {
   // An area's files from before the log, brought in once: a second import of the same area changes nothing.
   "area.imported": (s, { area, data }) => (importedOf(s).includes(area) ? s : { ...s, ...data, imported: [...importedOf(s), area] }),
   // The groups made once from what State held before groups (madeGroups).
   "groups.made": (s, { at }) => (importedOf(s).includes("groups") ? s : { ...madeGroups(s, at), imported: [...importedOf(s), "groups"] }),
+  // The default group made once, the loose slots' groups folded into it (defaultGroup).
+  "groups.defaulted": (s, { at }) => (importedOf(s).includes("default-group") ? s : { ...defaultGroup(s, at), imported: [...importedOf(s), "default-group"] }),
   // A group as kept (its repos, its lead slot, its lead's asks for followers), saved whole; null takes it out, and its
   // slots with it.
   "group.saved": (s, { name, group }) => {

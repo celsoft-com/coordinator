@@ -56,7 +56,7 @@ async function hubSlot(more = {}) {
 }
 const ROW_ID = "hs-coordinator@herdr-mod";
 
-test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine; its header has Start an agent and Settings", async () => {
+test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine and its worktree's branch; its header's + makes a group", async () => {
   await hubSlot();
   const view = new Coordinator();
   fake.props = {};
@@ -67,8 +67,10 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.ok(!find(view.render(cx), "hub-mini"), "no band for the hub's machine");
   assert.ok(!text.includes("adding the badge"), "what its agent is doing is in its Slot view, not its row");
   assert.ok(find(view.render(cx), "co-settings"), "Settings is a gear at the panel's top right");
-  find(view.render(cx), "co-start").handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: null }, "the + opens Start an agent, its repo to pick");
+  assert.ok(!find(view.render(cx), "co-start"), "no Start an agent in the header: a group's + makes a slot");
+  find(view.render(cx), "co-group").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group" }, "the + makes a group");
+  assert.deepEqual(find(view.render(cx), ROW_ID).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["coordinator", "mini herdr-mod"], "its repo, then its machine and its worktree's branch");
   await cx.settle();
   // A group with a started issue: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
@@ -115,73 +117,133 @@ test("a panel draw reads Herdr's spaces, panes and agents once each, however man
   }
 });
 
-test("a one-slot group is one row naming its group and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
-  const HEADING = "gr-herdr-mod";
+test("the default group heads the list below the console, holding every loose slot; other groups follow, each in its icon's color with its + for a new slot; a group's lead is marked and nominated from a slot's row", async () => {
   const SLOT = { machine: "mini", properties: [], badges: [] };
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  // One slot, its group named for its issue as the tracks were: folded into the default group.
+  await hubSlot({ slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
-  const { followHub } = await import(join(MOD, "hub-state.js"));
-  const flat = () => {
-    const tree = view.render(cx);
-    const row = find(tree, ROW_ID);
-    assert.ok(row, "its slot's row");
-    assert.ok(!find(tree, HEADING), "no group heading");
-    // Its group alone on its first line, its repo leading the second.
-    const [first, second] = row.kids[1].kids.map((k) => textOf(k).trim());
-    assert.equal(first, "herdr-mod", "its group on its first line");
-    assert.ok(second.startsWith("coordinator"), "its repo on its second");
-    return tree;
-  };
-  const nested = (rows) => {
-    const tree = view.render(cx);
-    assert.ok(find(tree, HEADING), "its group heading");
-    for (const r of rows) assert.ok(find(tree, r), r);
-    const list = find(tree, "co-list").kids.map((k) => k._id);
-    assert.ok(rows.every((r) => list.indexOf(r) > list.indexOf(HEADING)), "its rows under its heading");
-    return tree;
-  };
-  // One slot: one row, its repo and machine alone on its second line, and its plan waiting shown on it.
-  await hubSlot({ slots: { "coordinator@herdr-mod": { ...SLOT, stage: { name: "building", text: "adding the badge", at: "t" } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
-  let tree = flat();
-  assert.equal(textOf(find(tree, ROW_ID).kids[1].kids[1]).replace(/\s+/g, " ").trim(), "coordinator mini", "its repo and machine, nothing else");
-  assert.ok(find(tree, "gr-waits-herdr-mod"), "Plan waits on its row");
-  // Its agent running, a click opens its Slot view; with none, its group, to start it from there.
-  fake.runs = [];
-  find(tree, ROW_ID).handlers.on_click();
-  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
-  // Its group, a link: its Group dialog opened, its agent left unfocused.
-  fake.runs = [];
-  find(view.render(cx), `group-${ROW_ID}`).handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", name: "herdr-mod" });
-  assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "its agent not focused");
-  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };
+  let tree = view.render(cx);
+  let list = find(tree, "co-list").kids.map((k) => k._id);
+  assert.deepEqual(list.slice(0, 3), ["console", "gr-default", ROW_ID], "the console, then the default group heading its slot");
+  assert.ok(!find(tree, "gr-herdr-mod"), "no heading of its own");
+  assert.ok(textOf(find(tree, "gr-default")).includes("Default"));
+  assert.ok(find(tree, "gr-waits-default"), "a plan waiting in it shows on its heading");
+  assert.equal(find(tree, "gr-default").kids[0].path, "mods/coordinator/group.svg", "a group's icon");
+  // A group the user made, recolored, with two slots: after the default group, its own heading, its icon in its color.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000),
+    groups: { team: { name: "Web team", color: "ansi4", repos: ["api", "web"], lead: null, created: "t", follower_requests: [] } },
+    slots: { ...fake.hubState.slots, "api@team": { ...SLOT, branch: "api-work" }, "web@team": { ...SLOT, branch: "team" } } };
   await followHub(() => {});
-  fake.runs = [];
+  // The hub reached (this test's machines answer nothing, so a probe on the way marked it out of reach).
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: HUB };
+  tree = view.render(cx);
+  list = find(tree, "co-list").kids.map((k) => k._id);
+  assert.ok(list.indexOf("gr-team") > list.indexOf(ROW_ID), "after the default group's slots");
+  assert.ok(textOf(find(tree, "gr-team")).includes("Web team"), "its name, not its id");
+  assert.equal(find(tree, "gr-team").kids[0].color, "#ansi4", "its icon in its color");
+  assert.equal(find(tree, "gr-default").kids[0].color, "#foreground", "the default group's, plain");
+  assert.deepEqual(find(tree, "hs-api@team").kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["api", "mini api-work"]);
+  // Its +: a new slot in it, its repo and branch picked there.
   fake.overlays = [];
-  find(view.render(cx), ROW_ID).handlers.on_click();
-  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "group", name: "herdr-mod" });
-  assert.ok(!fake.runs.some(([n]) => n === "pane.focus"), "nothing to focus");
-  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } } };
-  await followHub(() => {});
-  // A second slot in the group: it nests, both slots under its heading.
-  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
-  await followHub(() => {});
-  nested([ROW_ID, "hs-api@herdr-mod"]);
-  // Its heading names the issue it works on, and opens the group.
-  assert.ok(textOf(find(view.render(cx), HEADING)).includes("The rebuild"));
-  fake.overlays = [];
-  find(view.render(cx), HEADING).handlers.on_click();
-  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "group", name: "herdr-mod" });
-  // Down to one again: one row.
-  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "" } } };
-  await followHub(() => {});
-  flat();
-  // One started and a repo not started yet: two rows, so it nests, Start on the one not started.
-  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
-  await followHub(() => {});
-  nested([ROW_ID, "ns-herdr-mod-api"]);
+  find(tree, "gr-new-team").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "slot", group: "team" });
+  find(tree, "gr-new-default").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "slot", group: "default" });
+  // Its heading opens it, by its id.
+  find(tree, "gr-team").handlers.on_click();
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "team" });
+  // Lead on a slot's row, on hover; the hub asked to make that slot lead.
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  find(tree, "hs-api@team").handlers.on_hover(true, cx);
+  find(view.render(cx), "lead-hs-api@team").handlers.on_click(null, cx);
   await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group lead team api@team")), calls.join("\n"));
+  // Once it leads: marked Lead, and No lead on hover clears it.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), groups: { ...fake.hubState.groups, team: { ...fake.hubState.groups.team, lead: "api@team" } } };
+  await followHub(() => {});
+  tree = view.render(cx);
+  assert.ok(find(tree, "lead-badge-hs-api@team") && !find(tree, "lead-badge-hs-web@team"), "the lead marked, the rest not");
+  find(tree, "hs-api@team").handlers.on_hover(true, cx);
+  assert.equal(textOf(find(view.render(cx), "lead-hs-api@team")).trim(), "No lead");
+  // Its slot's row focuses its agent and opens its Slot view.
+  fake.runs = [];
+  find(view.render(cx), ROW_ID).handlers.on_click();
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
+  fake.exec = async () => ({ code: 1, stdout: "", stderr: "not in this test" });
+  await cx.settle();
+});
+
+test("a group made from the header's +, named and colored; an open group renamed and recolored from its dialog; the default group only that; a group's + makes a slot of a repo picked, on the branch named", async (t) => {
+  const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  t.after(() => { fake.exec = null; fake.props = {}; });
+  await hubWith({ repos: ["org/coordinator", "org/web"], hub: { machines: ["mini"] }, groups: { team: { name: "Web team", repos: [], lead: null, created: "t", follower_requests: [] } } });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes(" slot new ")) return { code: 0, stdout: JSON.stringify({ slot: "web@team", said: "web@team: started on mini" }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ id: "team", name: "Web team", repos: [], slots: [] }), stderr: "" };
+  };
+  // New: a name and a color, nothing else.
+  fake.props = { dialog: "group" };
+  let cx = fakeCx();
+  let d = new GroupDialog(null, cx);
+  let tree = d.render(theme);
+  assert.ok(!find(tree, "gd-repos"), "no repos to pick: its + makes its slots");
+  d.nameInput.set_value("web team");
+  assert.ok(textOf(d.render(theme)).includes("Another group answers to web team already."), "a name another group answers to");
+  d.nameInput.set_value("Backend");
+  find(d.render(theme), "gd-color-ansi2").handlers.on_click(null, cx);
+  find(d.render(theme), "gd-create").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group new Backend --color ansi2")), calls.join("\n"));
+  // Open: renamed and recolored, by its id.
+  fake.props = { dialog: "group", id: "team" };
+  cx = fakeCx();
+  d = new GroupDialog(null, cx);
+  tree = d.render(theme);
+  assert.equal(d.nameInput.value(), "Web team");
+  assert.ok(!find(tree, "gd-rename"), "nothing to rename until the name changes");
+  d.nameInput.set_value("Frontend");
+  find(d.render(theme), "gd-rename").handlers.on_click(null, cx);
+  await cx.settle();
+  find(d.render(theme), "gd-color-ansi1").handlers.on_click(null, cx);
+  await cx.settle();
+  find(d.render(theme), "gd-color-none").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group edit team --name Frontend")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes("group edit team --color ansi1")), calls.join("\n"));
+  assert.ok(!calls.some((c) => c.includes("group edit team --color none")), "its plain color already: nothing to change");
+  assert.ok(find(d.render(theme), "gd-remove"), "a group the user made can go");
+  // The default group: renamed and recolored only.
+  fake.props = { dialog: "group", id: "default" };
+  d = new GroupDialog(null, fakeCx());
+  tree = d.render(theme);
+  assert.equal(d.nameInput.value(), "Default");
+  assert.ok(find(tree, "gd-color-ansi6") && !find(tree, "gd-remove") && !textOf(tree).includes("Put repos in"), "no Remove, no repos to put in");
+  // A group's +: a repo picked and its branch named, started on the one machine.
+  fake.props = { dialog: "start", mode: "slot", group: "team" };
+  cx = fakeCx();
+  const s = new StartDialog(null, cx);
+  assert.ok(textOf(s.render(theme)).includes("New slot in Web team"));
+  s.filter.set_value("web");
+  find(s.render(theme), "sd-r-org/web").handlers.on_click(null, cx);
+  s.branch.set_value("bad..branch");
+  assert.ok(find(s.render(theme), "sd-go") && textOf(s.render(theme)).includes("A branch is letters"));
+  s.branch.set_value("web-work");
+  assert.ok(textOf(s.render(theme)).includes("A new slot of web in Web team, its worktree on the branch web-work"));
+  find(s.render(theme), "sd-go").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("slot new web --group team --branch web-work --on mini")), calls.join("\n"));
 });
 
 test("the Slot view links its group to the group, and the title of the issue it works on to the issue, opened in Issues; with no issue, only its group", async () => {
@@ -189,9 +251,9 @@ test("the Slot view links its group to the group, and the title of the issue it 
   const cx = fakeCx();
   const view = new SlotView(null, cx);
   const group = find(view.render(theme), "slot-group");
-  assert.equal(textOf(group).trim(), "herdr-mod");
+  assert.equal(textOf(group).trim(), "Default", "a loose slot's group is the default group");
   group.handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", name: "herdr-mod" }, "its group opens");
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "default" }, "its group opens");
   assert.ok(textOf(view.render(theme)).includes("herdr-mod · mini"), "its branch and machine beside it");
   fake.runs = [];
   const issues = new IssuesView(null, fakeCx());
@@ -207,7 +269,7 @@ test("the Slot view links its group to the group, and the title of the issue it 
   await cx.settle();
 });
 
-test("a group's slots on two machines: each slot's row names its own machine on its second line, its group heading none", async () => {
+test("a group's slots on two machines: each slot's row names its own machine and branch on its second line, its group heading none", async () => {
   await hubSlot({
     slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "laptop", properties: [], badges: [] } },
     agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" }, "api@herdr-mod": { machine: "laptop", address: "laptop/t1", status: "idle" } },
@@ -221,12 +283,12 @@ test("a group's slots on two machines: each slot's row names its own machine on 
   const heading = textOf(find(tree, "gr-herdr-mod"));
   assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a group has no machine");
   const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
-  assert.deepEqual(lines(ROW_ID), ["coordinator", "mini"]);
-  assert.deepEqual(lines("hs-api@herdr-mod"), ["api", "laptop"]);
+  assert.deepEqual(lines(ROW_ID), ["coordinator", "mini herdr-mod"]);
+  assert.deepEqual(lines("hs-api@herdr-mod"), ["api", "laptop herdr-mod"]);
   await cx.settle();
 });
 
-test("Start an agent from the panel's +: its repo picked by typing, a machine asked for only when more than one runs agents, then started there", async (t) => {
+test("Start an agent with no repo given: its repo picked by typing, a machine asked for only when more than one runs agents, then started there", async (t) => {
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));
   t.after(() => { fake.exec = null; fake.props = {}; });
   await hubWith({ repos: ["org/demo", "org/web"], hub: { machines: ["mini"] } });
@@ -237,6 +299,7 @@ test("Start an agent from the panel's +: its repo picked by typing, a machine as
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.includes(" issue start ")) return { code: 0, stdout: JSON.stringify({ said: "web: started on mini" }), stderr: "" };
+    if (a.includes(" group new ")) return { code: 0, stdout: JSON.stringify({ id: "fast", name: "fast", repos: ["web"], slots: [] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ slug: "speed-up", title: "speed-up", state: "open", repos: ["web"], slots: [] }), stderr: "" };
   };
   const cx = fakeCx();
@@ -2353,14 +2416,16 @@ test("Start an agent on a repo: in the group named, on the issue named (made, ti
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     // No machine runs agents in this test: the hub refuses the start.
     if (a.includes(" issue start ")) return { code: 2, stdout: "", stderr: "No machine runs agents yet: switch one on in Settings, Hub, Machines." };
+    if (a.includes(" group new ")) return { code: 0, stdout: JSON.stringify({ id: "web-team", name: "web-team", repos: ["demo"], slots: [] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ slug: "fix-login", title: "Fix the login page.", state: "open", repos: ["demo"], slots: [] }), stderr: "" };
   };
   const cx = fakeCx();
   const dialog = new StartDialog(null, cx);
   assert.ok(textOf(dialog.render(theme)).includes("Start an agent in demo"));
   assert.ok(!textOf(dialog.render(theme)).includes("Sample"));
-  dialog.group.set_value("Bad Name");
-  assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
+  assert.ok(textOf(dialog.render(theme)).includes("In the default group."), "no group named: the default group");
+  dialog.group.set_value("x".repeat(61));
+  assert.ok(textOf(dialog.render(theme)).includes("A group's name is at most 60 characters."));
   dialog.group.set_value("web-team");
   dialog.issue.set_value("fix-login");
   dialog.branch.set_value("login/fix");

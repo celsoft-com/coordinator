@@ -87,7 +87,7 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual([r.before.group.repos, r.before.group.lead, r.before.issue.group], [["api"], "api@fix", "fix"], "then its group made from its slots and issue, the issue's lead its");
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
-  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups"]);
+  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group"]);
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 

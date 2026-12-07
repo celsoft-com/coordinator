@@ -1,34 +1,41 @@
-// A group, new or open: the user names a new one and picks its repos; an open one shows its slots (each repo's
-// branch, status and machine), which one leads (Make lead), its lead's asks to bring a repo in, the issues it took on,
-// and puts a repo in it on a branch of its own or takes one out; Remove takes the group out.
+// A group, new or open: the user names a new one and picks its icon's color; an open one is renamed and recolored here
+// (its id, and so its slots, never changing), and shows its slots (each one's branch, status and machine), which one
+// leads (Make lead), its lead's asks to bring a repo in, the issues it took on, and puts a repo in it on a branch of
+// its own or takes one out; Remove takes the group out. The default group is renamed and recolored only: its slots
+// come and go with their issues, and it always exists.
 
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
-import { groupOf } from "./shared/derive.js";
-import { groupError, branchError } from "./shared/shared.js";
-import { createGroup, addToGroup, dropFromGroup, removeGroup, setLead, answerFollower } from "./hub-groups.js";
+import { groupOf, groupNameTaken } from "./shared/derive.js";
+import { groupNameError, branchError, GROUP_COLORS, DEFAULT_GROUP } from "./shared/shared.js";
+import { createGroup, editGroup, addToGroup, dropFromGroup, removeGroup, setLead, answerFollower } from "./hub-groups.js";
 import { showIssues } from "./layout.js";
-import { words, button, field, link, badge } from "./ui-controls.js";
+import { words, button, field, link, badge, swatches } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 const short = (repo) => repo.split("/").pop();
 
-// `name`: an open group; none: a new one.
-export const openGroup = (name = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.8, props: { dialog: "group", ...(name ? { name } : {}) } });
+// The colors a group's icon takes, its plain color first.
+const COLORS = [[null, "Plain"], ...Object.entries(GROUP_COLORS)];
+
+// `id`: an open group, by its id; none: a new one.
+export const openGroup = (id = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: id ? 0.8 : 360, props: { dialog: "group", ...(id ? { id } : {}) } });
 
 export class GroupDialog {
   constructor(_view, cx) {
     follow(cx);
     const p = props() ?? {};
-    this.name = p.name ?? null;
+    this.id = p.id ?? null;
+    // A new group's icon color, picked before it's made.
+    this.color = null;
     this.chosen = new Set();
     this.error = null;
     this.busy = null;
     this.focused = null;
-    this.nameInput = InputState.new({ placeholder: "group-name" });
+    this.nameInput = InputState.new({ value: this.group?.name ?? "", placeholder: "Web team" });
     this.filter = InputState.new({ placeholder: "Find a repo" });
     this.branch = InputState.new({ placeholder: "the group's name" });
     for (const [id, input] of [["name", this.nameInput], ["repos", this.filter], ["branch", this.branch]]) {
@@ -41,7 +48,7 @@ export class GroupDialog {
   }
 
   get group() {
-    return this.name && hubState() ? groupOf(hubState(), this.name) : null;
+    return this.id && hubState() ? groupOf(hubState(), this.id) : null;
   }
 
   close() {
@@ -66,31 +73,46 @@ export class GroupDialog {
     });
   }
 
-  // The new group made with the repos picked, then shown open.
+  // What's wrong with the name typed: its form, or another group answering to it; null when it's fine.
+  nameWrong() {
+    const typed = this.nameInput.value().trim();
+    if (!typed) return null;
+    const taken = hubState() ? groupNameTaken(hubState(), typed, this.id) : null;
+    return groupNameError(typed) ?? (taken ? `${groupOf(hubState(), taken)?.loose ? "A slot of the default group" : "Another group"} answers to ${typed} already.` : null);
+  }
+
+  // The new group made with its name and color; the dialog closes, the group showing in the panel.
   async create() {
     const name = this.nameInput.value().trim();
-    const wrong = groupError(name);
+    const wrong = groupNameError(name) ?? this.nameWrong();
     if (wrong) throw new Error(wrong);
-    await createGroup(name, { repos: [...this.chosen] });
+    await createGroup(name, { color: this.color });
     post({ title: `Group ${name} made`, level: "info" });
-    this.name = name;
-    this.chosen = new Set();
-    this.filter.set_value("");
+    this.close();
+  }
+
+  // The open group renamed to what's typed.
+  async rename() {
+    const name = this.nameInput.value().trim();
+    const wrong = groupNameError(name) ?? this.nameWrong();
+    if (wrong) throw new Error(wrong);
+    await editGroup(this.id, { name });
   }
 
   // The repos picked put in the open group, each on the branch typed (else the group's name).
   async add() {
     const branch = this.branch.value().trim();
     if (branch && branchError(branch)) throw new Error(branchError(branch));
-    for (const repo of this.chosen) await addToGroup(this.name, repo, branch || null);
+    for (const repo of this.chosen) await addToGroup(this.id, repo, branch || null);
     this.chosen = new Set();
     this.filter.set_value("");
     this.branch.set_value("");
   }
 
   async remove() {
-    await removeGroup(this.name);
-    post({ title: `Group ${this.name} removed`, level: "info" });
+    const name = this.group?.name ?? this.id;
+    await removeGroup(this.id);
+    post({ title: `Group ${name} removed`, level: "info" });
     this.close();
   }
 
@@ -110,23 +132,46 @@ export class GroupDialog {
     return rows;
   }
 
-  // An open group: its lead's asks, its slots, the issues it took on, and repos to put in it.
+  // A group's name and its icon's color: typed and picked for a new one, changed at once for an open one.
+  look(t, g) {
+    const typed = this.nameInput.value().trim();
+    const wrong = this.nameWrong();
+    const renamed = g && typed && typed !== g.name && !wrong;
+    return v_flex()
+      .child(label(t, "Name"))
+      .child(h_flex().gap(8).items_center()
+        .child(v_flex().flex_1().min_w(0).child(field(t, Input.new(this.nameInput), this.focused === "name")))
+        .when(Boolean(renamed), (el) => el.child(button(t, "gd-rename", this.busy === "rename" ? "Renaming…" : "Rename", (cx) => this.act(cx, "rename", () => this.rename()), { size: "dialog" }))))
+      .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
+      .child(label(t, "Color"))
+      .child(swatches(t, "gd-color", COLORS, g ? g.color : this.color, (color, cx) => {
+        if (!g) {
+          this.color = color;
+          return cx.notify();
+        }
+        if (color !== g.color) this.act(cx, "color", () => editGroup(g.id, { color }));
+      }));
+  }
+
+  // An open group: its lead's asks, its slots, the issues it took on, and repos to put in it (none for the default).
   openBody(t, g) {
     const many = g.slots.length > 1;
+    const own = g.id !== DEFAULT_GROUP;
     return v_flex()
+      .child(this.look(t, g))
       .children(g.follower_requests.map((r, n) => callout(t, `gd-follow-${n}`, `${r.by} asks to bring ${r.repo} in, following it${r.issue ? ` on ${r.issue}` : ""}.`, [
-        button(t, `gd-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(g.name, r.repo, false))),
-        button(t, `gd-follow-yes-${n}`, "Approve", (cx) => this.act(cx, "follower", () => answerFollower(g.name, r.repo, true)), { kind: "primary" }),
+        button(t, `gd-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, false))),
+        button(t, `gd-follow-yes-${n}`, "Approve", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, true)), { kind: "primary" }),
       ])))
       .child(label(t, "Slots"))
-      .children(g.slots.length ? g.slots.map((x) => panelRow(t, `gd-slot-${x.repo}`, {
+      .children(g.slots.length ? g.slots.map((x) => panelRow(t, `gd-slot-${x.slot}`, {
         glyph: slotGlyph(t, x.status),
         name: x.slot,
         detail: [x.branch ? `branch ${x.branch}` : null, x.status, x.issue ? `on ${x.issue}` : null, x.machine].filter(Boolean).join(" · "),
         right: [
           x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the group's other slots, and can bring another repo in." }),
-          many && link(t, `gd-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(g.name, x.lead ? null : x.repo)); }),
-          x.status === "not started" && link(t, `gd-drop-${x.repo}`, "Take out", (_e, cx) => { cx.stop_propagation(); this.act(cx, "drop", () => dropFromGroup(g.name, x.repo)); }),
+          many && link(t, `gd-lead-${x.slot}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(g.id, x.lead ? null : x.slot)); }),
+          own && x.status === "not started" && link(t, `gd-drop-${x.repo}`, "Take out", (_e, cx) => { cx.stop_propagation(); this.act(cx, "drop", () => dropFromGroup(g.id, x.repo)); }),
         ],
       })) : [note(t, "No repos yet: put some in below.")])
       .child(label(t, "Issues"))
@@ -139,44 +184,43 @@ export class GroupDialog {
           showIssues({ slug: i.slug });
         },
       })) : [note(t, "None yet: start an issue in this group from Issues.")])
-      .child(label(t, "Put repos in"))
-      .child(field(t, Input.new(this.filter), this.focused === "repos"))
-      .child(v_flex().id("gd-repos").pt(4).children(this.repoRows(t)))
-      .child(label(t, "Their branch"))
-      .child(field(t, Input.new(this.branch), this.focused === "branch"))
-      .when(Boolean(this.branch.value().trim() && branchError(this.branch.value().trim())), (el) => el.child(warning(t, branchError(this.branch.value().trim()))));
+      .when(own, (el) => el
+        .child(label(t, "Put repos in"))
+        .child(field(t, Input.new(this.filter), this.focused === "repos"))
+        .child(v_flex().id("gd-repos").pt(4).children(this.repoRows(t)))
+        .child(label(t, "Their branch"))
+        .child(field(t, Input.new(this.branch), this.focused === "branch"))
+        .when(Boolean(this.branch.value().trim() && branchError(this.branch.value().trim())), (el) => el.child(warning(t, branchError(this.branch.value().trim())))));
   }
 
   render(t) {
     const g = this.group;
     const typed = this.nameInput.value().trim();
-    const wrong = typed ? groupError(typed) : null;
-    const taken = typed && hubState()?.groups?.[typed];
-    const making = !this.name;
+    const making = !this.id;
+    // An open group's name shows once State has it, until the user types another.
+    if (g && !this.named) {
+      this.named = true;
+      if (!typed) this.nameInput.set_value(g.name);
+    }
     return dialogFrame(v_flex().id("group").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, making ? "New group" : `Group ${this.name}`, () => this.close()))
+      .child(dialogHeader(t, making ? "New group" : `Group ${g?.name ?? this.id}`, () => this.close()))
       .child(intro(t, making
-        ? "A group holds repos that work on things together, each repo's slot on a branch of its own. Make one of its slots lead; the rest follow it. It takes on issues, one or more."
-        : g ? `${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead yet"}.` : "Reading the group…"))
+        ? "A group holds slots that work on things together, each on a branch of its own. Its + makes a slot in it; make one of its slots lead, and the rest follow it."
+        : !g ? "Reading the group…"
+        : g.id === DEFAULT_GROUP ? `${g.slots.length} slot${g.slots.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ""}: every slot not put in another group, any number of one repo, each on its own worktree.`
+        : `${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead yet"}.`))
       .child(v_flex().id("gd-body").flex_1().min_h(0).overflow_y_scrollbar()
-        .when(making, (el) => el
-          .child(label(t, "Name"))
-          .child(field(t, Input.new(this.nameInput), this.focused === "name"))
-          .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
-          .when(!wrong && Boolean(taken), (el) => el.child(warning(t, `There's a group ${typed} already.`)))
-          .child(label(t, "Repos"))
-          .child(field(t, Input.new(this.filter), this.focused === "repos"))
-          .child(v_flex().id("gd-repos").pt(4).children(this.repoRows(t))))
+        .when(making, (el) => el.child(this.look(t, null)))
         .when(!making && Boolean(g), (el) => el.child(this.openBody(t, g))))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
-        .when(!making, (el) => el.child(button(t, "gd-remove", this.busy === "remove" ? "Removing…" : "Remove group", (cx) => this.act(cx, "remove", () => this.remove()), { size: "dialog" })))
+        .when(!making && g?.id !== DEFAULT_GROUP, (el) => el.child(button(t, "gd-remove", this.busy === "remove" ? "Removing…" : "Remove group", (cx) => this.act(cx, "remove", () => this.remove()), { size: "dialog" })))
         .when(!making && this.chosen.size > 0, (el) => el.child(button(t, "gd-add", this.busy === "add" ? "Putting in…" : `Put ${[...this.chosen].join(", ")} in`, (cx) => this.act(cx, "add", () => this.add()), { size: "dialog", kind: "primary" })))
-        .when(making, (el) => el.child(button(t, "gd-create", this.busy === "create" ? "Making…" : "Make group", (cx) => this.act(cx, "create", () => this.create()), { size: "dialog", kind: "primary", disabled: !typed || Boolean(wrong) || Boolean(taken) }))));
+        .when(making, (el) => el.child(button(t, "gd-create", this.busy === "create" ? "Making…" : "Make group", (cx) => this.act(cx, "create", () => this.create()), { size: "dialog", kind: "primary", disabled: !typed || Boolean(groupNameError(typed)) || Boolean(this.nameWrong()) }))));
   }
 }

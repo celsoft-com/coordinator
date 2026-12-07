@@ -9,6 +9,8 @@
 // Paths: "." between steps; "*" any key; "@" the keys themselves (the reference); "[]" each item of a list; "**" all
 // below. Pure: loaded by Node on the hub and by the mod.
 
+import { DEFAULT_GROUP } from "./shared.js";
+
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
 export const SCHEMA = 2;
 
@@ -37,8 +39,8 @@ const TARGETS = {
   },
   slotOrNone: (s, v) => v === "" || TARGETS.slot(s, v),
   group: (s, v) => v in (s.groups ?? {}),
-  // One of the group's own slots (its lead).
-  groupSlot: (s, v, at) => TARGETS.slot(s, v) && v.split("@")[1] === at[1],
+  // One of the group's own slots (its lead); the default group's are its loose groups' slots.
+  groupSlot: (s, v, at) => TARGETS.slot(s, v) && (v.split("@")[1] === at[1] || (at[1] === DEFAULT_GROUP && Boolean(s.groups?.[v.split("@")[1]]?.loose))),
   profile: (s, v) => v in (s.profiles ?? {}) || Object.values(s.repoOwn ?? {}).some((o) => (o.profiles ?? []).some((p) => p.name === v)),
   install: (s, v) => (s.skills ?? []).some((i) => i.source === v),
   login: (s, v) => (s.github ? (s.github.accounts ?? []).some((a) => a.login === v) : undefined),
@@ -120,7 +122,7 @@ export const DATA = [
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
   "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash",
-  "groups.*.created", "groups.*.follower_requests.[].at",
+  "groups.*.created", "groups.*.follower_requests.[].at", "groups.*.name", "groups.*.color", "groups.*.loose",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.

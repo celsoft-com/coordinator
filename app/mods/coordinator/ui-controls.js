@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT, SWATCH } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -122,6 +122,17 @@ export function segmented(t, id, choices, current, onPick) {
         .on_click(guarded(`click ${id}-${value}`, (_e, cx) => onPick(value, cx)))
         .child(label))));
 }
+
+// A color picked from the theme's own, as Herdr's space menu offers them: [[key, name], ...], each a square of the
+// theme's color by that key (null: the plain foreground), the one picked checked.
+export const swatches = (t, id, choices, current, onPick) =>
+  h_flex().gap(3).items_center().children(choices.map(([key, name]) =>
+    h_flex().id(`${id}-${key ?? "none"}`).size(SWATCH.cell).flex_none().items_center().justify_center().rounded(SWATCH.cellRadius)
+      .tooltip(name).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(current === key, (el) => el.bg(t.selected))
+      .on_click(guarded(`click ${id}-${key ?? "none"}`, (_e, cx) => onPick(key, cx)))
+      .child(h_flex().size(SWATCH.mark).items_center().justify_center().rounded(SWATCH.markRadius).bg(t[key ?? "foreground"])
+        .when(current === key, (el) => el.child(svg("frame/settings/check.svg").size(SWATCH.icon).text_color(t.chrome))))));
 
 // A choice that's on or off among several, as a pill.
 export const chip = (t, id, label, on, onClick) =>

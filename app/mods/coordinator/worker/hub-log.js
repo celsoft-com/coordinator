@@ -17,6 +17,8 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
     for (const [area, read] of Object.entries(IMPORTS)) if (!importedOf(log.state()).includes(area)) log.append({ type: "area.imported", area, data: read(dirname(dir)) });
     // Groups made once from the slots and issues of before them.
     if (!importedOf(log.state()).includes("groups")) log.append({ type: "groups.made" });
+    // The default group made once, the loose slots folded into it.
+    if (!importedOf(log.state()).includes("default-group")) log.append({ type: "groups.defaulted" });
     opened.set(dir, log);
   }
   return opened.get(dir);

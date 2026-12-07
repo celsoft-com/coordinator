@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { MOD } from "./helpers.js";
 
-const { issuesOf } = await import(join(MOD, "shared/derive.js"));
+const { issuesOf, groupOf, groupsOf, groupNameOf } = await import(join(MOD, "shared/derive.js"));
 const { apply } = await import(join(MOD, "shared/state.js"));
 
 // Herdr interrupts a draw that runs too long, showing the last one that worked: views ask for the issues many times a
@@ -22,4 +22,34 @@ test("the issues are worked out once per State, and again after each Event", () 
   assert.notEqual(after, first);
   assert.equal(after.length, 101);
   assert.ok(after.some((i) => i.slug === "new" && i.title === "New"));
+});
+
+// The default group made once on every hub: the one-slot groups the tracks before groups became (named for their
+// issue, no lead, no asks) fold into it, each kept as a loose group so its slot's address, branch, worktree, machine
+// and issue stay; a group the user made, one of several repos or with a lead, and the Error Watcher's stay as they are.
+test("the default group is made once, the loose slots folded into it with nothing they hold changed; the rest stay", () => {
+  const slot = (machine) => ({ machine, branch: null, properties: [], badges: [] });
+  const before = {
+    seq: 1, imported: ["groups"], repos: ["org/coordinator", "org/api"],
+    issues: { "fix-a": { title: "A", repos: ["coordinator"], group: "fix-a" }, "fix-b": { title: "B", repos: ["coordinator"], group: "fix-b" }, both: { title: "Both", repos: ["coordinator", "api"], group: "both" }, led: { title: "Led", repos: ["api"], group: "led" }, "error-x": { title: "E", repos: ["coordinator"], group: "error-watch" } },
+    groups: {
+      "fix-a": { repos: ["coordinator"], lead: null, created: "t", follower_requests: [] },
+      "fix-b": { repos: ["coordinator"], lead: null, created: "t", follower_requests: [] },
+      both: { repos: ["coordinator", "api"], lead: null, created: "t", follower_requests: [] },
+      led: { repos: ["api"], lead: "api@led", created: "t", follower_requests: [] },
+      mine: { name: "Mine", repos: ["api"], lead: null, created: "t", follower_requests: [] },
+      "error-watch": { repos: ["coordinator"], lead: null, created: "t", follower_requests: [] },
+    },
+    slots: { "coordinator@fix-a": slot("mini"), "coordinator@fix-b": slot("laptop"), "coordinator@error-watch": slot("mini") },
+    agents: { "coordinator@fix-a": { machine: "mini", address: "mini/t1", status: "working" } },
+    errorWatch: { slot: "coordinator@error-watch" },
+  };
+  const after = apply(before, { seq: 2, at: "now", type: "groups.defaulted" });
+  assert.deepEqual(Object.keys(after.groups).filter((id) => after.groups[id].loose).sort(), ["fix-a", "fix-b"], "only the one-slot groups named for their issue");
+  assert.deepEqual(after.groups.default, { name: "Default", repos: [], lead: null, created: "now", follower_requests: [] });
+  assert.deepEqual([after.slots, after.agents, after.issues], [before.slots, before.agents, before.issues], "every slot, running agent and issue as it was");
+  assert.deepEqual(groupOf(after, "default").slots.map((x) => [x.slot, x.group, x.machine, x.status]), [["coordinator@fix-a", "fix-a", "mini", "working"], ["coordinator@fix-b", "fix-b", "laptop", "stopped"]]);
+  assert.deepEqual(groupsOf(after).map((g) => g.id), ["default", "both", "error-watch", "fix-a", "fix-b", "led", "mine"], "the default group first, the rest by name");
+  assert.equal(groupNameOf(after, "fix-a"), "Default", "a loose slot shows under the default group");
+  assert.equal(apply(after, { seq: 3, at: "later", type: "groups.defaulted" }).groups.default.created, "now", "made once");
 });

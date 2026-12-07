@@ -39,8 +39,9 @@ exec node --no-warnings --experimental-vm-modules "$2/worker/install-code.js" "$
 
 export const slotName = (repo, group) => `${repo}@${group}`;
 
-// A name the user gives: a group's or an issue's, lowercase letters, digits and single dashes (a group's is in its
-// slots' addresses and worktree folders). What's wrong with one, in the words the dialogs and coord both use, or null.
+// An id: a group's (in its slots' addresses, worktree folders and branches, fixed once it's made) or an issue's name,
+// lowercase letters, digits and single dashes. What's wrong with one, in the words the dialogs and coord both use, or
+// null.
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const nameError = (what, text) => {
   if (!text) return `Name the ${what}.`;
@@ -50,6 +51,30 @@ const nameError = (what, text) => {
 };
 export const groupError = (text) => nameError("group", text);
 export const slugError = (text) => nameError("issue", text);
+
+// A group's name, only what the user calls it (changed at any time, its id never): one line, at most 60 characters.
+export function groupNameError(text) {
+  if (!text?.trim()) return "Name the group.";
+  if (/[\n\r\t]/.test(text)) return "A group's name is one line.";
+  if (text.trim().length > 60) return "A group's name is at most 60 characters.";
+  return null;
+}
+
+// The id a new group named `name` is made with, readable as its name (lowercase, dashes for the rest), "group" when
+// nothing of it is; `taken` (a Set) never given again, the next free number added.
+export function groupIdFor(name, taken) {
+  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50).replace(/-+$/, "") || "group";
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+// The default group's id: it always exists, and holds every slot not put in another group, each a loose group of its
+// own (its id in the slot's address), so it can hold several slots of one repo, each on its own worktree.
+export const DEFAULT_GROUP = "default";
+
+// The colors a group's icon takes, as Herdr's spaces have them: the theme's own, by its key; none is its plain color.
+export const GROUP_COLORS = { ansi6: "Cyan", ansi3: "Yellow", ansi4: "Blue", ansi5: "Magenta", ansi2: "Green", ansi1: "Red" };
 
 // A branch a slot's worktree is made on: what's wrong with its name, or null.
 export function branchError(text) {

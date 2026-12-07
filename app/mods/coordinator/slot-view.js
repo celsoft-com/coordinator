@@ -9,7 +9,7 @@ import { LABEL, sender, ordinal } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf, groupNameOf, shownGroupOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
 import { openInZed } from "./zed.js";
@@ -287,8 +287,8 @@ export class SlotView {
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       // Its group (opening it), its branch and machine; then the title of the issue it works on, opening it in Issues.
       .child(h_flex().gap(6).items_center()
-        .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
-        .child(link(t, "slot-group", c.slot.group, () => openGroup(c.slot.group), { tone: "dim", tooltip: "Open its group" }))
+        .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[shownGroupOf(hubState(), c.slot.group)]?.color ?? "dim" }))
+        .child(link(t, "slot-group", groupNameOf(hubState(), c.slot.group), () => openGroup(shownGroupOf(hubState(), c.slot.group)), { tone: "dim", tooltip: "Open its group" }))
         .child(words(t, [r.branch, machineLabel(c.space.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and

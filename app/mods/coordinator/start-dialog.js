@@ -1,15 +1,16 @@
-// Starting an agent on one of the hub's repos, as its slot in a group (the group made when it's new) working on an
-// issue (made when it's new, for its plans and landing), on a branch of its own; taking on what's already there as a slot (a worktree with no space, from Repos, or a space that isn't a
+// Starting an agent on one of the hub's repos, as its slot in a group (the group made when it's new; none named, the
+// default group) working on an issue (made when it's new, for its plans and landing), on a branch of its own; a new
+// slot in a group from its + (a repo and its branch, no issue); taking on what's already there as a slot (a worktree with no space, from Repos, or a space that isn't a
 // slot, from the panel); and deleting a worktree with no space. Each says what it will do before the button.
 
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, openOverlay, props, theme, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
-import { groupError, slugError, branchError } from "./shared/shared.js";
+import { groupNameError, slugError, branchError, DEFAULT_GROUP } from "./shared/shared.js";
 import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
 import { createIssue, editIssue } from "./hub-issues.js";
-import { createGroup, addToGroup } from "./hub-groups.js";
-import { issueOf } from "./shared/derive.js";
+import { createGroup, addToGroup, newSlot } from "./hub-groups.js";
+import { issueOf, groupIdOf, groupOf, newGroupId } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
@@ -24,6 +25,8 @@ const open = (props, height) => openOverlay({ mod: "coordinator", kind: "dialog"
 // `repo` null: the repo picked in the dialog. `action`: one of the repo's actions, its task given as the first task
 // and its issue named for it. `group`: the group it starts in, preset.
 export const openStart = (repo, action = null, group = null) => open({ mode: "start", repo, ...(group ? { group } : {}), ...(action ? { task: action.task, issue: action.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") } : {}) }, 0.8);
+// A new slot in the group `group` (its id), from its +: a repo picked and the branch its worktree is on.
+export const openNewSlot = (group) => open({ mode: "slot", group }, 0.7);
 // A worktree with no space ({ machine, repo, path, branch }), or a space that isn't a slot ({ space: its id }).
 export const openTakeOn = (target) => open({ mode: "adopt", ...target }, 380);
 export const openDeleteWorktree = (worktree) => open({ mode: "delete", worktree }, 280);
@@ -38,7 +41,9 @@ export class StartDialog {
     this.on = null;
     this.repo = p.repo ?? null;
     // Opened with no repo (the panel's +): one picked from the hub's repos, found by typing.
-    this.picking = this.mode === "start" && !this.repo;
+    this.picking = ["start", "slot"].includes(this.mode) && !this.repo;
+    // The group a new slot comes into (slot), by its id.
+    this.into = this.mode === "slot" ? p.group : null;
     this.filter = InputState.new({ placeholder: "Find a repo" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("focus", (_e, cx) => { this.focused = "repo"; cx.notify(); });
@@ -49,9 +54,9 @@ export class StartDialog {
     this.error = null;
     this.busy = false;
     // Its group, issue and branch, typed (each new or one there is); a worktree taken on goes into the group typed.
-    this.group = InputState.new({ value: p.group ?? (this.mode === "adopt" ? p.worktree?.branch ?? "" : ""), placeholder: "group-name" });
+    this.group = InputState.new({ value: (this.mode === "slot" ? null : p.group) ?? (this.mode === "adopt" ? p.worktree?.branch ?? "" : ""), placeholder: this.mode === "adopt" ? "group name" : "the default group" });
     this.issue = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
-    this.branch = InputState.new({ value: "", placeholder: "its issue's name" });
+    this.branch = InputState.new({ value: "", placeholder: this.mode === "slot" ? "fix/login" : "its issue's name" });
     for (const [id, input] of [["group", this.group], ["issue", this.issue], ["branch", this.branch]]) {
       input.on("change", (_e, cx) => cx.notify());
       input.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
@@ -104,10 +109,32 @@ export class StartDialog {
     return this.on ?? presetMachine(this.hub, this.repo ? [this.repo] : []);
   }
 
-  // What's wrong with the group, issue or branch typed, or null.
+  // What's wrong with the group, issue or branch typed, or null (no group: the default group); a new slot's branch only.
   get wrong() {
     const branch = this.branch.value().trim();
-    return groupError(this.group.value().trim()) ?? slugError(this.issue.value().trim()) ?? (branch ? branchError(branch) : null);
+    if (this.mode === "slot") return branchError(branch);
+    const group = this.group.value().trim();
+    return (group ? groupNameError(group) : null) ?? slugError(this.issue.value().trim()) ?? (branch ? branchError(branch) : null);
+  }
+
+  // A new slot of the repo picked in the group, on the branch typed, its agent started on the machine picked.
+  async newSlot() {
+    if (!this.repo) throw new Error("Pick its repo first.");
+    if (this.wrong) throw new Error(this.wrong);
+    const { said } = await newSlot(short(this.repo), this.into, this.branch.value().trim(), this.machineOn());
+    return said;
+  }
+
+  // What a new slot will be: in which group, on which branch, and a repo already there.
+  slotWords() {
+    const state = hubState() ?? {};
+    const g = groupOf(state, this.into);
+    if (!g) return "Reading the group…";
+    const repo = this.repo ? short(this.repo) : null;
+    const branch = this.branch.value().trim();
+    const there = repo && g.id !== DEFAULT_GROUP && g.slots.find((x) => x.repo === repo);
+    if (there && there.status !== "not started") return `${g.name} has a slot of ${repo} already (${there.slot}): a group has one of each repo, the default group any number.`;
+    return `A new slot${repo ? ` of ${repo}` : ""} in ${g.name}${branch ? `, its worktree on the branch ${branch}` : ""}, its agent started with no issue yet.`;
   }
 
   // An agent on the repo, as its slot in the group typed (made when it's new, the repo put in it), working on the issue
@@ -122,15 +149,17 @@ export class StartDialog {
     const repo = short(this.repo);
     const task = this.task.value().trim();
     const state = hubState() ?? {};
-    const g = state.groups?.[group];
-    if (!g) await createGroup(group, { repos: [repo], branches: { [repo]: branch } });
-    else if (!(g.repos ?? []).includes(repo)) await addToGroup(group, repo, branch);
+    // The group typed, by its id or its name (made when there's none); none typed, the default group, a loose group of
+    // the issue's own made as it starts.
+    let id = group ? groupIdOf(state, group) : null;
+    if (group && !id) id = (await createGroup(group, { repos: [repo], branches: { [repo]: branch } })).id;
+    else if (id && id !== DEFAULT_GROUP && !(state.groups[id].repos ?? []).includes(repo)) await addToGroup(id, repo, branch);
     const kept = state.issues?.[slug];
     if (!kept) await createIssue(slug, { title: (task.split("\n")[0] || slug).slice(0, 120), body: task, repos: [repo] });
     else if (!(kept.repos ?? []).includes(repo)) await editIssue(slug, { repos: [...(kept.repos ?? []), repo] });
     const issue = issueOf(hubState() ?? {}, slug) ?? { slug, repos: [repo] };
-    const said = await startIssue(this.hub?.development ?? "~/Development", { ...issue, slug, repos: [repo] }, { on: this.machineOn(), task, group, branch });
-    return `${repo}@${group}: ${said}`;
+    const said = await startIssue(this.hub?.development ?? "~/Development", { ...issue, slug, repos: [repo] }, { on: this.machineOn(), task, group: id, branch });
+    return `${repo}: ${said}`;
   }
 
   // What the group, issue and branch typed mean: the group's repos or that it's new; the issue's title or that it's
@@ -140,12 +169,13 @@ export class StartDialog {
     const group = this.group.value().trim();
     const slug = this.issue.value().trim();
     const repo = this.repo ? short(this.repo) : null;
-    const g = group && !groupError(group) ? state.groups?.[group] : null;
+    const id = group && !groupNameError(group) ? groupIdOf(state, group) : null;
+    const g = id ? groupOf(state, id) : null;
     const i = slug && !slugError(slug) ? state.issues?.[slug] : null;
-    const kept = repo && g ? state.slots?.[`${repo}@${group}`]?.branch : null;
+    const kept = repo && g && id !== DEFAULT_GROUP ? state.slots?.[`${repo}@${id}`]?.branch : null;
     return [
-      group && !groupError(group) ? (g ? `Group ${group}: ${(g.repos ?? []).join(", ") || "no repos yet"}.` : `A new group, ${group}.`) : null,
-      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${i.group && i.group !== group ? `, taken on by ${i.group}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
+      !group ? "In the default group." : groupNameError(group) ? null : g ? `Group ${g.name}${id === DEFAULT_GROUP ? "" : `: ${g.repos.join(", ") || "no repos yet"}`}.` : `A new group, ${group}.`,
+      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${i.group && i.group !== id && !state.groups?.[i.group]?.loose ? `, taken on by ${groupOf(state, i.group)?.name ?? i.group}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
       kept ? `Its slot is on ${kept} already.` : null,
     ].filter(Boolean).join(" ");
   }
@@ -175,9 +205,12 @@ export class StartDialog {
     if (w === null) return `Reading ${placeOf(this.space)} on ${machineLabel(this.space?.machine ?? null)}…`;
     if (this.refusal) return this.refusal;
     const name = short(w.repo);
-    const group = this.group.value().trim();
-    const g = hubState()?.groups?.[group];
-    return `${w.path} on ${machineLabel(w.machine)} becomes ${name}@${group}, on its branch ${w.branch}, in ${g ? `the group ${group}` : `a new group, ${group}`}. It moves to ~/.herdr/worktrees/${name}/${group} and opens as its space, with no agent until you Resume it.`;
+    const state = hubState() ?? {};
+    const group = this.group.value().trim() || w.branch;
+    const named = groupIdOf(state, group);
+    // Into the default group: a loose group of its own, named for its branch.
+    const id = named && named !== DEFAULT_GROUP ? named : newGroupId(state, named ? w.branch : group);
+    return `${w.path} on ${machineLabel(w.machine)} becomes ${name}@${id}, on its branch ${w.branch}, in ${named ? `the group ${groupOf(state, named).name}` : `a new group, ${group}`}. It moves to ~/.herdr/worktrees/${name}/${id} and opens as its space, with no agent until you Resume it.`;
   }
 
   // What deleting does, and what would be lost.
@@ -210,15 +243,18 @@ export class StartDialog {
     const wrong = [this.group, this.issue, this.branch].some((i) => i.value().trim()) ? this.wrong : null;
     const machines = agentMachines(this.hub);
     const offsync = this.repo ? offSync([this.repo], this.machineOn()) : null;
-    const title = { start: this.picking ? "Start an agent" : `Start an agent in ${short(this.repo ?? "")}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
+    const into = mode === "slot" ? groupOf(hubState() ?? {}, this.into) : null;
+    const title = { start: this.picking ? "Start an agent" : `Start an agent in ${short(this.repo ?? "")}`, slot: `New slot in ${into?.name ?? "the group"}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
     const said = mode === "start" ? "An agent as its repo's slot in a group, working on an issue, on a branch of its own. A new group or issue is made with it."
+      : mode === "slot" ? "A slot of one of the hub's repos, its worktree on a branch you name, its agent started there."
       : mode === "adopt" ? this.adoptWords() : this.deleteWords();
-    const can = mode === "start" ? Boolean(this.repo) && !this.wrong : (mode === "adopt" ? this.refusal === null : Boolean(this.state && !this.state.error));
-    const work = mode === "start" ? () => this.start() : mode === "adopt" ? () => this.adopt() : async () => {
+    const can = ["start", "slot"].includes(mode) ? Boolean(this.repo) && !this.wrong : (mode === "adopt" ? this.refusal === null : Boolean(this.state && !this.state.error));
+    const work = mode === "start" ? () => this.start() : mode === "slot" ? () => this.newSlot() : mode === "adopt" ? () => this.adopt() : async () => {
       await deleteWorktree(this.worktree, this.state);
       return `Deleted ${this.worktree.path}.`;
     };
-    const named = this.busy ? { start: "Starting…", adopt: "Taking it on…", delete: "Deleting…" }[mode] : { start: "Start", adopt: "Take it on", delete: "Delete" }[mode];
+    const named = this.busy ? { start: "Starting…", slot: "Starting…", adopt: "Taking it on…", delete: "Deleting…" }[mode] : { start: "Start", slot: "Start", adopt: "Take it on", delete: "Delete" }[mode];
+    const typed = this.branch.value().trim() ? this.wrong : null;
     return dialogFrame(v_flex().id("start").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -249,10 +285,24 @@ export class StartDialog {
             ? segmented(t, "sd-on", machines.map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
             : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))
         .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))))
+      .when(mode === "slot", (el) => el.child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(label(t, "Repo"))
+        .child(field(t, Input.new(this.filter), this.focused === "repo"))
+        .child(v_flex().id("sd-repos").pt(4).children(this.repoRows(t)))
+        .child(label(t, "Branch"))
+        .child(field(t, Input.new(this.branch), this.focused === "branch"))
+        .when(Boolean(typed), (el) => el.child(warning(t, typed)))
+        .when(!typed, (el) => el.child(words(t, this.slotWords(), { size: "small", tone: "dim" })))
+        .when(machines.length !== 1, (el) => el
+          .child(label(t, "Runs on"))
+          .child(machines.length
+            ? segmented(t, "sd-on", machines.map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })
+            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" })))
+        .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))))
       .when(mode === "adopt", (el) => el.child(v_flex().pt(8)
         .child(label(t, "Group"))
         .child(field(t, Input.new(this.group), this.focused === "group"))))
-      .when(mode !== "start", (el) => el.child(v_flex().flex_1()))
+      .when(!["start", "slot"].includes(mode), (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
         .child(button(t, "sd-cancel", "Cancel", () => this.close(), { size: "dialog" }))

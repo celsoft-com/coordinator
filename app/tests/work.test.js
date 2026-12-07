@@ -6,7 +6,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { fake, realExec } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node } from "./helpers.js";
@@ -260,6 +260,41 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   assert.equal(term.cwd, worktree);
   assert.equal(slotRecord(home, "demo@t2").machine, "mini");
   assert.equal(JSON.parse(hubRun(home, "hub", "settings")).last_machine, "mini", "kept as the last pick");
+});
+
+test("the default group: an issue started with no group named goes into it on a branch of its own; a group's + makes a slot of a repo on the branch named, in the default group as many as asked, started", (t) => {
+  const home = workHub(t);
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  const run = (args) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify(out));`);
+  const group = (id) => JSON.parse(hubRun(home, "group", id, "--json"));
+  // No group named: a loose group of its own, its slot in the default group.
+  let r = run(["issue", "start", "t2", "--on", "m"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(slotRecord(home, "demo@t2").machine, "m");
+  assert.deepEqual(group("default").slots.map((x) => [x.slot, x.branch, x.status]), [["demo@t2", "t2", "stopped"]]);
+  // Two more slots of demo in the default group, each on the branch named, each started.
+  for (const branch of ["fix/login", "spike"]) {
+    r = run(["slot", "new", "demo", "--group", "Default", "--branch", branch, "--on", "m"]);
+    assert.equal(r.code, 0, r.stderr);
+  }
+  assert.deepEqual(group("default").slots.map((x) => [x.slot, x.branch]), [["demo@t2", "t2"], ["demo@fix-login", "fix/login"], ["demo@spike", "spike"]]);
+  assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: join(home, ".herdr/worktrees/demo/fix-login"), encoding: "utf8" }).trim(), "fix/login", "its worktree on the branch named");
+  assert.ok(fakeTerminals(home).some((x) => x.cwd === join(home, ".herdr/worktrees/demo/spike")), "its agent started in it");
+  // A group the user made: a slot of web on its branch; a second of a repo that has started there is refused.
+  hubRun(home, "group", "new", "Web team");
+  r = run(["slot", "new", "web", "--group", "Web team", "--branch", "web-work", "--on", "m"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).said, /^web@web-team: started on m/);
+  assert.deepEqual(group("web-team").slots.map((x) => [x.slot, x.branch, x.status]), [["web@web-team", "web-work", "stopped"]]);
+  r = run(["slot", "new", "web", "--group", "web-team", "--branch", "again", "--on", "m"]);
+  assert.match(r.stderr, /has started already: a group has one slot of each repo/);
+  // As a slot: refused, the user's alone.
+  const as = spawnSync("node", [join(MOD, "hub/hub-run.js"), "slot", "new", "demo", "--group", "default", "--branch", "x"], { cwd: home, env: { ...env(home), COORD_AS_SLOT: "demo@t2" }, encoding: "utf8" });
+  assert.notEqual(as.status, 0);
+  assert.match(as.stderr, /Only the user makes a slot/);
 });
 
 test("an issue started with no machine named: refused naming the machines when several run agents, whatever the last pick; with one, it starts there", async (t) => {
@@ -621,8 +656,8 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   assert.deepEqual(wt.looseWorktrees(hub, ["org/other"], state), [], "only the hub's repos");
   assert.deepEqual(wt.looseWorktrees({ ...hub, machines: [] }, ["org/demo"], { ...state, hub: { ...state.hub, machines: [] } }), [], "a machine switched off takes its worktrees with it");
   assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
-  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Name its group: its branch Bad_Name can't name one/);
-  assert.equal(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name"), "bad-one"), null, "a group named for it takes it all the same");
+  assert.equal(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), null, "any branch names a group: only its id is made of lowercase letters, digits and dashes");
+  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name"), "x".repeat(61)), /at most 60 characters/);
   // Taken on: a program running in its space refuses it; a shell there ends with it.
   const spike = loose.find((w) => w.branch === "spike");
   putTerminal(home, { address: "t30", cwd: spike.path, argv: ["claude"], status: "idle", labels: { "herdr.space": "spx", "herdr.tab": "tbx" } });

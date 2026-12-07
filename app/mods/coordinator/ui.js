@@ -122,11 +122,11 @@ export function programIcon(t, program) {
   return icon(t, "icons/shell.svg", { size: "row", tone: "dim" });
 }
 
-// A group heading its slots, as a space heads its worktrees in Herdr's list: its name in full color, what it works on
-// under it; clickable.
-export function groupHeader(t, id, name, title, onClick, right = []) {
+// A group heading its slots, as a space heads its worktrees in Herdr's list: its icon in its color (a theme color's
+// key, else full color), its name, what it works on under it; clickable.
+export function groupHeader(t, id, name, title, onClick, right = [], { color = null } = {}) {
   return surface(h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9), t, "row", { onClick: onClick ? () => onClick() : null })
-    .child(icon(t, "mods/workspace-chrome/branch.svg", { size: "header", tone: "foreground" }))
+    .child(icon(t, "mods/coordinator/group.svg", { size: "header", tone: color ?? "foreground" }))
     .child(v_flex().flex_1().min_w(0)
       .child(words(t, name, { size: "body", weight: "bold", truncate: true }))
       .when(Boolean(title), (el) => el.child(words(t, title, { size: "meta", tone: "muted", truncate: true }))))

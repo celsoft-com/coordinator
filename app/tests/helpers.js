@@ -202,12 +202,14 @@ export function node(home, code, more = {}) {
 // A stand-in for hubs' APIs (http://<machine>.hub.test): each call is answered by the fake Herdr's exec on that
 // machine, as a coord command run there, so a test's answers serve hubs reached through the API too.
 export const API = (machine) => ({ url: `http://${machine}.hub.test`, token: "test-token" });
-// A test's State as a hub serves it: its groups made from its slots and issues (as every hub's log does once, on
-// opening), when the test wrote it without them.
+// A test's State as a hub serves it: its groups made from its slots and issues, then the default group made and the
+// loose slots' groups folded into it (as every hub's log does once, on opening), when the test wrote it without them.
 async function grouped(state) {
-  if ((state.imported ?? []).includes("groups")) return state;
   const { apply } = await import(join(MOD, "shared/state.js"));
-  return { ...apply({ ...state, seq: 0 }, { seq: 1, at: "t", type: "groups.made" }), seq: state.seq };
+  let s = { ...state, seq: 0 };
+  if (!(state.imported ?? []).includes("groups")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.made" });
+  if (!(state.imported ?? []).includes("default-group")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.defaulted" });
+  return { ...s, seq: state.seq };
 }
 
 export function fakeHubApi(fake) {

@@ -8,11 +8,11 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { slugError, titleError, priorityError, PRIORITY, slotName } from "../shared/shared.js";
+import { slugError, titleError, priorityError, PRIORITY, slotName, DEFAULT_GROUP } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
-import { issueOf, issuesOf } from "../shared/derive.js";
+import { issueOf, issuesOf, groupNameOf } from "../shared/derive.js";
 import * as groups from "./groups.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
@@ -137,16 +137,21 @@ export const settleLanding = atomic(settleLanding_);
 // Every issue's name on this hub.
 export const takenNames = () => new Set(Object.keys(hubLog().state().issues ?? {}));
 
-// The issue taken on by group `name` (made, named so, when there's none): its repos put in the group (a new slot's
+// The issue taken on by the group `ref` names, by its id or its name (made, named so, when none does; none, or the
+// default group: a loose group of its own, named for it, in the default group): its repos put in the group (a new slot's
 // branch the issue's name, or `branch`), each slot's issue this one as it starts (start). Refused once the issue has
 // started under another group.
-function takeOn_(slug, name, { branch = null } = {}) {
+function takeOn_(slug, ref = null, { branch = null } = {}) {
   const issue = show(slug);
-  if (issue.group && issue.group !== name && issue.slots.some((s) => s.status !== "not started"))
-    throw new Refusal(`${slug} has started in the group ${issue.group}: it stays there.`, 4);
-  const g = hubLog().state().groups?.[name] ? groups.show(name) : groups.create({ name });
-  for (const repo of issue.repos) if (!g.repos.includes(repo)) groups.addRepo(name, repo, { branch: branch || slug });
-  if (issue.group !== name) save({ ...issue, group: name });
+  const named = ref ? groups.idOf(ref) : DEFAULT_GROUP;
+  // Into the default group: a loose group of the issue's own (the one it's in already, when that's loose).
+  const loose = named === DEFAULT_GROUP;
+  const id = loose && hubLog().state().groups?.[issue.group]?.loose ? issue.group : named;
+  if (issue.group && issue.group !== id && issue.slots.some((s) => s.status !== "not started"))
+    throw new Refusal(`${slug} has started in the group ${groupNameOf(hubLog().state(), issue.group)}: it stays there.`, 4);
+  const g = id && id !== DEFAULT_GROUP ? groups.show(id) : groups.create({ name: loose ? slug : ref, loose });
+  for (const repo of issue.repos) if (!g.repos.includes(repo)) groups.addRepo(g.id, repo, { branch: branch || slug });
+  if (issue.group !== g.id) save({ ...issue, group: g.id });
   return show(slug);
 }
 export const takeOn = atomic(takeOn_);

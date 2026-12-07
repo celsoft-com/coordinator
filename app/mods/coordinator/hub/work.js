@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
-import { parseSlot, slotOfTerminal, slotName, agentArgv, groupError, WORKTREE } from "../shared/shared.js";
+import { parseSlot, slotOfTerminal, slotName, agentArgv, groupNameError, branchError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
@@ -21,7 +21,7 @@ import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
-import { issueOf, modSyncMachine } from "../shared/derive.js";
+import { issueOf, modSyncMachine, newGroupId } from "../shared/derive.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -210,6 +210,25 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   await settle(slot, on, address, kept, waiting);
   if (space) return "resumed";
   return before ? `resumed on ${on}` : `started on ${on}`;
+}
+
+// The user's + on a group: a new slot of `repo` (short) on `branch` in the group `ref` names (the default group: a loose
+// group of its own, named for its branch), its agent started on machine `on` (machineFor). Refused for a repo whose
+// slot in that group has started. { slot, said }.
+export async function newSlot(repo, ref, branch, picked, { kept }) {
+  const id = groups.idOf(ref);
+  if (!id) throw new Refusal(`No group ${ref}. \`coord group ls\` lists them.`, 3);
+  const wrong = branchError(branch);
+  if (wrong) throw new Refusal(wrong, 2);
+  const on = machineFor(picked);
+  const g = id === DEFAULT_GROUP ? groups.create({ name: branch, repos: [repo], branches: { [repo]: branch }, loose: true }) : groups.show(id);
+  if (id !== DEFAULT_GROUP) {
+    if (readSlot(slotName(repo, id))?.machine) throw new Refusal(`${slotName(repo, id)} has started already: a group has one slot of each repo, and the default group any number.`, 4);
+    groups.addRepo(id, repo, { branch });
+  }
+  const slot = slotName(repo, g.id);
+  const said = await startSlot(repo, g.id, on, { kept });
+  return { slot, said: `${slot}: ${said}${offSync(slot, repo, on)}` };
 }
 
 // The Error Watcher's tab (hub/watcher.js) in its slot's space on the hub's computer, running `argv`, its terminal
@@ -498,8 +517,7 @@ function terminalsIn(machine, path, all = listing()) {
 // Why a worktree can't be taken on into `group`, or null when it can.
 function takeOnRefusal(w, group) {
   if (!w.branch) return `${w.path} has no branch checked out (a detached HEAD): check one out there first.`;
-  const wrong = groupError(group);
-  return wrong ? (group === w.branch ? `Name its group: its branch ${w.branch} can't name one (${wrong})` : wrong) : null;
+  return groupNameError(group);
 }
 
 // A worktree on `machine` taken on as its repo's slot in `group` (made when there's none; else the group named for
@@ -516,15 +534,20 @@ export function take(machine, path, group = null) {
   const refused = takeOnRefusal(w, group);
   if (refused) throw new Refusal(refused, 2);
   const name = short(w.repo);
-  const slot = slotName(name, group);
+  // The group by its id or its name; a new one's id worked out first, its worktree moving into its folder.
+  // Into the default group: a loose group of its own, named for its branch.
+  const loose = groups.idOf(group) === DEFAULT_GROUP;
+  const made = loose ? null : groups.idOf(group);
+  const id = made ?? newGroupId(hubLog().state(), loose ? w.branch : group);
+  const slot = slotName(name, id);
   if (readSlot(slot)?.machine) throw new Refusal(`${slot} has started already: take it into another group.`, 4);
   const inIt = terminalsIn(machine, w.path);
   if (inIt.some((t) => t.status))
     throw new Refusal("A program is running in it: end it first. Its worktree moves into the slot's place, and a Claude there couldn't carry its conversation over.", 3);
   for (const t of inIt) hc("kill", t.address);
-  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, group });
-  if (!hubLog().state().groups?.[group]) groups.create({ name: group, repos: [name], branches: { [name]: w.branch } });
-  else groups.addRepo(group, name, { branch: w.branch });
+  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, group: id });
+  if (!made) groups.create({ name: loose ? w.branch : group, id, repos: [name], branches: { [name]: w.branch }, loose });
+  else groups.addRepo(id, name, { branch: w.branch });
   writeSlot(slot, { machine, ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   readWorktrees(machine);
   try {

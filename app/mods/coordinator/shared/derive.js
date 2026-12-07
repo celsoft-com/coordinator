@@ -2,7 +2,7 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
-import { onFor, PRIORITY, GITHUB_SCOPES } from "./shared.js";
+import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP } from "./shared.js";
 
 export const USER = "user";
 
@@ -29,40 +29,81 @@ export function issueOf(state, slug) {
   if (!kept) return null;
   const { body = "", ...meta } = kept;
   const group = meta.group ? state.groups?.[meta.group] ?? null : null;
+  // Its lead: its group's, or the default group's for a loose one.
+  const lead = group ? state.groups[shownGroupOf(state, meta.group)]?.lead ?? null : null;
   const slots = (meta.repos ?? []).map((repo) => {
     if (!group) return { repo, slot: null, status: "not started" };
     const slot = `${repo}@${meta.group}`;
     const { r, landed, failed, status, on } = slotOn(state, slot, slug);
-    return { repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(group.lead === slot ? { lead: true } : {}), ...(on ? { on } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
+    return { repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(lead === slot ? { lead: true } : {}), ...(on ? { on } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const st = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  const issue = { slug, title: meta.title, repos: meta.repos ?? [], group: null, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, lead: group?.lead ?? null, state: st, slots, body };
+  const issue = { slug, title: meta.title, repos: meta.repos ?? [], group: null, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, lead, state: st, slots, body };
   return { ...issue, blocked: (meta.blocked_by ?? []).filter((d) => !landedIssue(state, d)) };
 }
 
-// A group as it stands, or null: its repos, each one's slot (its branch, machine, status: working while its agent
-// runs, failed when its last start did, stopped once started, else not started; the issue it works on now), its lead, its lead's asks, and the issues
-// it took on (open ones first).
-export function groupOf(state, name) {
-  const g = state.groups?.[name];
+// A group as it stands, or null: its id (in its slots' addresses, never changed), its name (only what the user calls
+// it; a group made before groups had names is called by its id), its icon's color (a GROUP_COLORS key, or null),
+// whether it's loose (a slot of the default group), its repos, each one's slot (its group's id, its branch, machine,
+// status: working while its agent runs, failed when its last start did, stopped once started, else not started; the
+// issue it works on now), its lead, its lead's asks, and the issues it took on (open ones first). The default group
+// holds its loose groups' slots and issues with its own.
+export function groupOf(state, id) {
+  const g = state.groups?.[id];
   if (!g) return null;
-  const slots = (g.repos ?? []).map((repo) => {
-    const slot = `${repo}@${name}`;
+  const parts = id === DEFAULT_GROUP ? [id, ...Object.keys(state.groups).filter((k) => state.groups[k].loose)] : [id];
+  const slots = parts.flatMap((part) => (state.groups[part].repos ?? []).map((repo) => {
+    const slot = `${repo}@${part}`;
     const r = slotRecordOf(state, slot);
     const status = state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started";
-    return { repo, slot, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
-  });
-  const issues = Object.entries(state.issues ?? {}).filter(([, i]) => i.group === name).map(([slug, i]) => ({ slug, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
+    return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(state.groups[part].lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
+  }));
+  const mine = new Set(parts);
+  const issues = Object.entries(state.issues ?? {}).filter(([, i]) => mine.has(i.group)).map(([slug, i]) => ({ slug, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.slug.localeCompare(b.slug));
-  return { name, repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
+  return { id, name: g.name ?? id, color: g.color ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
 }
 
-// The groups, by name; `live` only those with a slot started or an open issue.
+// The groups, by name, the default group first; `live` only those with a slot started or an open issue. Worked out
+// once per State, as issuesOf.
+const groupsKept = new WeakMap();
 export function groupsOf(state, { live = false } = {}) {
-  return Object.keys(state.groups ?? {}).sort().map((name) => groupOf(state, name))
+  const kept = groupsKept.get(state) ?? {};
+  if (!kept[live]) groupsKept.set(state, { ...kept, [live]: groupsWorkedOut(state, live) });
+  return groupsKept.get(state)[live];
+}
+
+function groupsWorkedOut(state, live) {
+  return Object.keys(state.groups ?? {}).map((id) => groupOf(state, id))
+    .sort((a, b) => (b.id === DEFAULT_GROUP) - (a.id === DEFAULT_GROUP) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id))
     .filter((g) => !live || g.slots.some((s) => s.status !== "not started") || g.issues.some((i) => i.state === "open"));
 }
+
+// The group a slot of group `id` shows under: the default group for a loose one, else its own.
+export const shownGroupOf = (state, id) => (state?.groups?.[id]?.loose && state.groups[DEFAULT_GROUP] ? DEFAULT_GROUP : id);
+
+// The group `ref` names: by its id, else by its id or its name ignoring case (groupNameTaken keeps that one group at
+// most); null when none does.
+export function groupIdOf(state, ref) {
+  const text = (ref ?? "").trim();
+  if (state.groups?.[text]) return text;
+  return text ? groupNameTaken(state, text) : null;
+}
+
+// The name of the group a slot of group `id` shows under (the id itself for one State doesn't have).
+export const groupNameOf = (state, id) => (id && state?.groups?.[shownGroupOf(state, id)]?.name) || id;
+
+// Another group (not `except`) that `name` would name, by its id or its name (a loose group's by its id alone, its name
+// shown nowhere), ignoring case: a group's name is never one another group answers to, so a ref names one group at
+// most. Its id, or null.
+export function groupNameTaken(state, name, except = null) {
+  const lower = (name ?? "").trim().toLowerCase();
+  return Object.entries(state.groups ?? {}).find(([id, g]) => id !== except && (id === lower || (!g.loose && (g.name ?? id).toLowerCase() === lower)))?.[0] ?? null;
+}
+
+// The id a new group named `name` gets in this State.
+export const newGroupId = (state, name) => groupIdFor(name, new Set(Object.keys(state.groups ?? {})));
 
 const landedIssue = (state, slug) => {
   const i = state.issues?.[slug];
