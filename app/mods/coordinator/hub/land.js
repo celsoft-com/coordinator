@@ -84,19 +84,19 @@ export class Landings {
     this.closeSlot = closeSlot;
   }
 
-  // A follower (a slot of a group with a lead, not the lead) done once it lands for good: closed as Close does (its
-  // space's terminals ended, its agent's included, its worktree removed, its branch kept), last, after everything
-  // else its landing does. A worktree holding anything more (uncommitted files) is left, saying why. A lead never
-  // closes so.
+  // A one-off follower (a slot of a group with a lead, not the lead, nor a Kept Follower) done once it lands for good:
+  // closed completely as Close does (its space's terminals ended, its agent's included, its worktree and landed branch
+  // removed, the slot out of State), last, after everything else its landing does. A worktree holding anything more
+  // (uncommitted files) is left, saying why. A lead and a Kept Follower never close so.
   done(name, more) {
-    if (more) return;
+    if (more || readSlot(name).keep) return;
     const state = hubLog().state();
     const s = parseSlot(name);
     const lead = s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
     if (!lead || lead === name) return;
     try {
       this.closeSlot(name);
-      this.tell("user", `${name} landed and is closed: a follower is done once it lands (its branch kept).`);
+      this.tell("user", `${name} landed and is closed: a one-off follower is done once it lands.`);
     } catch (e) {
       this.tell("user", `${name} landed, but wasn't closed: ${e.message}`);
     }
@@ -411,6 +411,8 @@ export class Landings {
       return;
     }
     this.store.put("landings", name, undefined);
+    // A slot closed while its PR was watched leaves the list as its PR settles.
+    if (readSlot(name).closed) groups.dropSlot(name);
   }
 
   // The user's Update of a slot's open landing PR, behind its base: brought up to date on GitHub's side, or, when

@@ -1,6 +1,6 @@
 // Closing a slot or an issue, and offering the other: what the Close Prompt lists for either, and closing what the
-// user ticked. Closing a slot is the hub removing it (its space's terminals ended, its worktree deleted, its branch kept);
-// closing an issue is the hub's.
+// user ticked. Closing a slot is the hub removing it (its space's terminals ended, its worktree deleted, its branch with
+// it once landed, the slot out of State); closing an issue is the hub's.
 
 import { spaces, panes } from "herdr";
 import { issueOf } from "./shared/derive.js";

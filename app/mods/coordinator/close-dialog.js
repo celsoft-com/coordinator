@@ -84,7 +84,7 @@ export class CloseDialog {
     cx.spawn(async (cx) => {
       try {
         const closed = await closeTicked(choices, keys, this.states);
-        post({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "Each slot's branch stays." : "", level: "info" });
+        post({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "A branch holding work not landed stays." : "", level: "info" });
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -105,8 +105,8 @@ export class CloseDialog {
     const st = this.states[s.name];
     const pr = slotRecordOf(hubState() ?? {}, s.name).landing;
     const detail = [
-      `Closes its agent and space, and deletes its worktree, ${s.space ? tilde(placeOf(s.space)) : `~/.herdr/worktrees/${s.name.replace("@", "/")}`}, on ${machineLabel(s.machine)}. Its branch stays.`,
-      pr?.state === "pr" ? `Its pull request stays open (${pr.url}), and still lands it when it merges.` : null,
+      `Closes its agent and space, and deletes its worktree, ${s.space ? tilde(placeOf(s.space)) : `~/.herdr/worktrees/${s.name.replace("@", "/")}`}, on ${machineLabel(s.machine)}, its branch with it once landed, and takes the slot off the list.`,
+      pr?.state === "pr" ? `Its pull request stays open (${pr.url}), and still lands it when it merges; the slot leaves the list then.` : null,
     ].filter(Boolean).join(" ");
     const lost = st && !st.gone && !st.error ? [
       st.dirty ? `${plural(st.dirty, "uncommitted change")}, lost on closing` : null,

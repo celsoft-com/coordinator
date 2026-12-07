@@ -163,6 +163,17 @@ function removeRepo_(ref, repo) {
 }
 export const removeRepo = atomic(removeRepo_);
 
+// A closed slot taken out of State: a loose group's with its loose group, any other by taking its repo out of the group
+// of its address. The schema takes out its record and everything naming it. Nothing on a machine is touched.
+function dropSlot_(slot) {
+  const p = parseSlot(slot ?? "");
+  const g = p ? kept(p.group) : null;
+  if (!g || !(g.repos ?? []).includes(p.repo)) return;
+  if (g.loose && g.repos.length === 1) save(p.group, null);
+  else save(p.group, { ...g, repos: g.repos.filter((r) => r !== p.repo) });
+}
+export const dropSlot = atomic(dropSlot_);
+
 // The group taken out, its slots and its issues' hold on it with it: refused while any of its slots is on a machine,
 // those moved into another group (their addresses its) included.
 function remove_(ref) {
@@ -247,7 +258,7 @@ export function leadBrief(id, repo) {
   if (!g?.lead) return "";
   const followers = g.slots.filter((s) => s.slot !== g.lead).map((s) => s.slot);
   if (g.lead === me)
-    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} An issue closes once each of its slots has landed for it. Nothing tells you as slots join, leave or land: read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`;
+    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} Move your followers forward yourself, keeping at most one follower of each repo in the group: start each with \`start\`, one-off (closed as it lands for good) or with keep true for a repo you'll give more work (it stays as it lands, and the repo's next issue you start goes to it). As a follower lands, start its next issue or close it with \`close_follower\`. An issue closes once each of its slots has landed for it. Nothing tells you as slots join, leave or land: read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`;
   return `${g.lead} leads the group ${g.name}: you follow it. Take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
 }
 

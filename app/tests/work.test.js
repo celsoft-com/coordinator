@@ -502,7 +502,7 @@ test("Take it on: a new agent that can't start leaves the old one running", asyn
   assert.ok(fakeTerminals(home).some((x) => x.address === "t7" && x.state === "live"), "the old terminal still runs");
 });
 
-test("closing a slot: the hub says what would be lost, ends its space's terminals (its running agent's too), and deletes its worktree, keeping the branch; more than was shown is refused", async (t) => {
+test("closing a slot: the hub says what would be lost, ends its space's terminals (its running agent's too), deletes its worktree, keeps a branch holding unlanded work, and takes the slot out of State; more than was shown is refused", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m", group: "t8" });
@@ -533,8 +533,25 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   assert.match(execFileSync("git", ["-C", shown.main, "branch", "--list", "t8"], { encoding: "utf8" }), /t8/);
   assert.deepEqual(await slots.slotState("demo@t8", "m"), { machine: "m", gone: true });
   assert.deepEqual(fake.runs, []);
-  assert.equal(slotRecord(home, "demo@t8").machine, null, "closed: on no machine, so not started again until it's started or messaged");
-  assert.equal(JSON.parse(hubRun(home, "issue", "t8", "--json")).slots[0].status, "not started");
+  assert.ok(!slotsOf(home).slots.includes("demo@t8"), "the slot out of State");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "t8", "--json")).repos, [], "and out of its group, so off the list");
+  assert.deepEqual(JSON.parse(hubRun(home, "issue", "t8", "--json")).slots, []);
+});
+
+// The slots and groups the hub's State has now.
+const slotsOf = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const s = hubLog().state(); console.log(JSON.stringify({ slots: Object.keys(s.slots ?? {}), groups: Object.keys(s.groups ?? {}) }));`);
+const branches = (home, repo = "demo") => execFileSync("git", ["-C", join(home, "Development/repos/org", repo), "branch", "--format=%(refname:short)"], { encoding: "utf8" }).split("\n").filter(Boolean);
+
+test("closing a slot on no machine (as an older Close left it, or never started) only takes it out of State", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "group", "new", "Team", "--repos", "demo");
+  assert.ok(slotsOf(home).groups.includes("team"));
+  const closed = JSON.parse(hubRun(home, "slot", "close", "demo@team"));
+  assert.deepEqual([closed.machine, closed.removed], [null, false]);
+  const after = slotsOf(home);
+  assert.ok(!after.slots.includes("demo@team"));
+  assert.ok(after.groups.includes("team"), "a group the user made stays, its repo's slot out of it");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "team", "--json")).repos, []);
 });
 
 // One of the console's bus types, as the hub's /mcp runs it: { code, stdout, stderr, seen } with the commands it ran.
@@ -559,15 +576,16 @@ test("the console closes a slot on the user's word: refused naming what its work
   assert.equal(closed.code, 0, closed.stderr);
   assert.deepEqual(fakeTerminals(home), [], "its agent and space ended");
   assert.ok(!existsSync(path), "its worktree removed");
-  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t8"], { encoding: "utf8" }), /t8/, "its branch kept");
-  assert.equal(slotRecord(home, "demo@t8").machine, null);
-  // A clean one closes at once.
+  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t8"], { encoding: "utf8" }), /t8/, "its branch kept: it holds a commit not landed");
+  assert.ok(!slotsOf(home).slots.includes("demo@t8"));
+  // A clean one closes at once, its branch with it.
   hubRun(home, "issue", "new", "t9", "Clean", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t9", repos: ["demo"] }, { on: "m", group: "t9" });
   const clean = asConsole(home, "close_slot", { slot: "demo@t9" });
   assert.equal(clean.code, 0, clean.stderr);
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t9")));
   assert.deepEqual(fakeTerminals(home), []);
+  assert.ok(!branches(home).includes("t9"), "nothing on it unlanded, so its branch deleted");
 });
 
 test("the console moves a slot on the user's word: ended on its machine, its branch pushed, its worktree made on the other from it, a fresh agent there opening with the task", async (t) => {
@@ -1310,7 +1328,7 @@ test("a Lost Agent on a machine short of memory is held by the throttle, not sta
   assert.equal(fakeTerminals(home).length, before, "nothing opened");
 });
 
-test("a follower that lands its issue for good is closed (its space's terminals ended, its worktree removed, its branch kept), the user told; its lead landing keeps its slot", async (t) => {
+test("a one-off follower that lands its issue for good is closed completely (its space's terminals ended, its worktree and landed branch removed, the slot out of State), the user told; its lead landing keeps its slot", async (t) => {
   const home = workHub(t);
   makeRepo(home, "api");
   hubRun(home, "issue", "new", "t1", "Work together", "--repos", "demo,api");
@@ -1328,15 +1346,131 @@ test("a follower that lands its issue for good is closed (its space's terminals 
   assert.ok(ours("demo@t1").length && ours("api@t1").length, "both agents run");
   const follower = land("demo@t1");
   assert.equal(follower.method, "push");
-  assert.ok(follower.told.includes("user: demo@t1 landed and is closed: a follower is done once it lands (its branch kept)."), follower.told.join("\n"));
+  assert.ok(follower.told.includes("user: demo@t1 landed and is closed: a one-off follower is done once it lands."), follower.told.join("\n"));
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t1")), "its worktree removed");
-  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t1"], { encoding: "utf8" }), /t1/, "its branch kept");
+  assert.ok(!branches(home).includes("t1"), "its landed branch deleted");
   assert.equal(ours("demo@t1").length, 0, "its agent ended");
-  assert.equal(slotRecord(home, "demo@t1").machine, null, "on no machine, until it's started again");
+  assert.ok(!slotsOf(home).slots.includes("demo@t1"), "out of State, so off the list");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "t1", "--json")).slots.map((x) => x.slot), ["api@t1"]);
   const lead = land("api@t1");
   assert.equal(lead.method, "push");
   assert.ok(!lead.told.some((x) => x.includes("closed: a follower")), lead.told.join("\n"));
   assert.ok(existsSync(join(home, ".herdr/worktrees/api/t1")), "a lead keeps its worktree");
   assert.equal(slotRecord(home, "api@t1").machine, "m");
   assert.ok(ours("api@t1").length, "and its agent");
+});
+
+// One of an agent's bus types, as the hub's /bus runs it for `slot`: { code, stdout, stderr }.
+const asAgent = (home, slot, type, body) =>
+  node(home, `const { handle } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
+    console.log(JSON.stringify(await handle(${JSON.stringify(slot)}, ${JSON.stringify(type)}, ${JSON.stringify(body)}, (args, env, input) => answer(args, input, ${JSON.stringify(slot)}, null))));`);
+
+// A slot's work committed and landed as the hub lands it: { method, told, ... }.
+function landSlot(home, slot) {
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `work in ${slot}`], { cwd: join(home, ".herdr/worktrees", ...slot.split("@")), env: env(home) });
+  return node(home, `const { Landings } = await import(mod + "/hub/land.js");
+    const told = [];
+    const r = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)} });
+    console.log(JSON.stringify({ ...r, told }));`);
+}
+
+// A group "team" led by api@team, at work on api#lead.
+async function ledTeam(home) {
+  makeRepo(home, "api");
+  hubRun(home, "issue", "new", "lead", "Lead the work", "--repos", "api");
+  await slots.startIssue("~/Development", { id: "api#lead" }, { on: "m", group: "team" });
+  hubRun(home, "group", "lead", "team", "api@team");
+}
+
+const demoSlots = (home) => JSON.parse(hubRun(home, "group", "team", "--json")).slots.filter((x) => x.repo === "demo").map((x) => x.slot);
+
+test("a lead starts a follower kept or one-off: a Kept Follower stays as it lands and takes the repo's next issue, a one-off closes as it lands, so the group holds one follower of the repo", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  for (const slug of ["k1", "k2", "o1"]) hubRun(home, "issue", "new", slug, `Work ${slug}`, "--repos", "demo");
+  const kept = asAgent(home, "api@team", "start", { slug: "k1", keep: true, machine: "m" });
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.match(kept.stdout, /^demo@team: started on m/);
+  assert.equal(slotRecord(home, "demo@team").keep, true);
+  const landed = landSlot(home, "demo@team");
+  assert.equal(landed.method, "push");
+  assert.ok(!landed.told.some((x) => x.includes("is closed")), landed.told.join("\n"));
+  assert.ok(existsSync(join(home, ".herdr/worktrees/demo/team")), "a Kept Follower keeps its worktree as it lands");
+  // The repo's next issue, no slot named: the free Kept Follower takes it.
+  const next = asAgent(home, "api@team", "start", { slug: "k2", machine: "m" });
+  assert.equal(next.code, 0, next.stderr);
+  assert.match(next.stdout, /^demo@team:/);
+  assert.equal(slotRecord(home, "demo@team").issue, "demo#k2");
+  assert.deepEqual(demoSlots(home), ["demo@team"]);
+  // A one-off beside it while it's busy: a slot of its own, closed completely as it lands.
+  const oneOff = asAgent(home, "api@team", "start", { slug: "o1", machine: "m" });
+  assert.equal(oneOff.code, 0, oneOff.stderr);
+  assert.match(oneOff.stdout, /^demo@o1: started on m/);
+  assert.deepEqual(demoSlots(home), ["demo@team", "demo@o1"]);
+  const gone = landSlot(home, "demo@o1");
+  assert.ok(gone.told.includes("user: demo@o1 landed and is closed: a one-off follower is done once it lands."), gone.told.join("\n"));
+  assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/o1")));
+  assert.ok(!branches(home).includes("o1"));
+  assert.ok(!slotsOf(home).groups.includes("o1"), "its loose group out of State with it");
+  assert.deepEqual(demoSlots(home), ["demo@team"]);
+  // keep false makes it one-off again.
+  hubRun(home, "issue", "start", "k2", "--keep", "no");
+  assert.equal(slotRecord(home, "demo@team").keep, null);
+});
+
+test("close_follower: a lead closes its own follower whose work is landed, completely; refused for a slot that isn't its follower, and for one holding work not landed", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
+  assert.equal(asAgent(home, "api@team", "start", { slug: "f1", keep: true, machine: "m" }).code, 0);
+  const path = join(home, ".herdr/worktrees/demo/team");
+  assert.match(asAgent(home, "api@team", "close_follower", { slot: "api@team" }).stderr, /isn't a follower of yours/);
+  assert.match(asAgent(home, "demo@team", "close_follower", { slot: "api@team" }).stderr, /isn't a follower of yours/);
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "not landed"], { cwd: path, env: env(home) });
+  const refused = asAgent(home, "api@team", "close_follower", { slot: "demo@team" });
+  assert.equal(refused.code, 3);
+  assert.match(refused.stderr, /holds work not landed \(0 dirty, 1 unpushed, 1 unlanded\)/);
+  assert.ok(existsSync(path), "nothing removed");
+  // Landed, it closes.
+  execFileSync("git", ["reset", "-q", "--hard", "HEAD~1"], { cwd: path, env: env(home) });
+  landSlot(home, "demo@team");
+  const closed = asAgent(home, "api@team", "close_follower", { slot: "demo@team" });
+  assert.equal(closed.code, 0, closed.stderr);
+  assert.ok(!existsSync(path), "its worktree removed");
+  assert.ok(!branches(home).includes("team"), "its landed branch deleted");
+  assert.ok(!slotsOf(home).slots.includes("demo@team"), "the slot out of State");
+  assert.deepEqual(demoSlots(home), []);
+  assert.ok(!fakeTerminals(home).some((x) => x.labels?.["coord.slot"] === "demo@team" || String(x.cwd) === path), "its agent ended");
+});
+
+test("a slot closed while its landing PR is open stays in State, on no machine, until the PR merges, then leaves it", async (t) => {
+  const home = workHub(t);
+  makeRepo(home, "web", "pr");
+  hubRun(home, "issue", "new", "p1", "Fix it", "--repos", "web");
+  await slots.startIssue("~/Development", { id: "web#p1" }, { on: "m", group: "p1" });
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "work"], { cwd: join(home, ".herdr/worktrees/web/p1"), env: env(home) });
+  const bin = join(home, "gh-bin");
+  mkdirSync(bin);
+  writeFileSync(join(home, "pr.json"), JSON.stringify({ state: "OPEN", title: "Work" }));
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in "pr create"*) echo https://github.com/o/web/pull/5 ;; "pr view https://"*) cat "${home}/pr.json" ;; *) exit 1 ;; esac\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+  const r = node(home, `const { writeFileSync } = await import("node:fs");
+    const { Landings, logStore } = await import(mod + "/hub/land.js"); const { close } = await import(mod + "/hub/work.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const l = new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null });
+    l.land({ slot: "web@p1", summary: "s" });
+    const closed = close("web@p1", { unlanded: 1 });
+    const slot = () => hubLog().state().slots?.["web@p1"] ?? null;
+    const during = slot();
+    l.watch();
+    const open = slot();
+    writeFileSync(${JSON.stringify(join(home, "pr.json"))}, JSON.stringify({ state: "MERGED", mergeCommit: { oid: "abcdef1234" }, title: "Work" }));
+    l.watch();
+    console.log(JSON.stringify({ closed, during, open, after: slot(), landings: hubLog().state().landings ?? {} }));`, { PATH: `${bin}:${env(home).PATH}` });
+  assert.equal(r.closed.removed, true);
+  assert.equal(r.closed.branch, "kept", "its branch holds what the PR hasn't merged yet");
+  assert.equal(r.during.machine, null);
+  assert.ok(r.during.closed, "marked closed while its PR is watched");
+  assert.ok(r.open, "still there while the PR stays open");
+  assert.equal(r.after, null, "out of State once it merged");
+  assert.deepEqual(r.landings, {});
 });

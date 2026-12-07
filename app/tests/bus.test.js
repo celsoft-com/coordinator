@@ -302,7 +302,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
   const { USER_TYPES } = await import(join(MOD, "hub/bus.js"));
   for (const x of Object.keys(USER_TYPES)) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
-  assert.match(tool.description, /^- start\(slug, slot\?, group\?, branch\?, machine\?, task\?\): start an issue in a slot of its repo/m);
+  assert.match(tool.description, /^- start\(slug, slot\?, group\?, branch\?, machine\?, task\?, keep\?\): start an issue in a slot of its repo/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
   assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);

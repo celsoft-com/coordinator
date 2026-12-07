@@ -99,7 +99,7 @@ export const adopt = (space, slot, agent) =>
 export const slotState = (name, machine) => coordJson(["slot", "lose", name, "--on", machine ?? ""]);
 
 // The slot closed by the hub: its space's terminals ended, its worktree removed (over what `shown` told the user it
-// would lose, and nothing more), its branch kept.
+// would lose, and nothing more), its branch deleted once landed, and the slot taken out of State.
 export const removeSlot = (name, machine, shown) =>
   coordJson(["slot", "close", name, "--on", machine ?? "", "--shown", JSON.stringify(shown)], { timeout: 600000 });
 

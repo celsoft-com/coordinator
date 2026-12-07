@@ -129,6 +129,10 @@ export const DATA = [
   "messages.**",
   "pending.*.[]", "seen.*",
   "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
+  // A Kept Follower: its lead keeps it for the repo's next issue rather than closing it as it lands.
+  "slots.*.keep",
+  // When the slot was closed while its landing PR was still watched: it leaves State as that PR settles.
+  "slots.*.closed",
   // The user's own task list for the slot: the next id to give, and each task (its id, text, when changed; `done` only on
   // tasks from before a task done was removed).
   "slots.*.tasks.next", "slots.*.tasks.items.[].id", "slots.*.tasks.items.[].text", "slots.*.tasks.items.[].done", "slots.*.tasks.items.[].at",

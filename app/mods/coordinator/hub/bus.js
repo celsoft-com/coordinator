@@ -43,11 +43,11 @@ export const TYPES = {
     args: (b, _me, issue) => ["issue", b.slug ?? issue, "--json"],
   },
   start: {
-    about: "Starts an issue (yours by its name, or repo#name) in a slot of its repo, its agent opening with the task: the slot named, else the one working on it already, else a new one in the group named (default: yours; none for the console: the default group) on a branch (default: the issue's name). On the machine given (needed when more than one machine runs agents and the slot has none yet: ask the user which, or a lead uses its own; the repo Mod sync syncs from defaults to Mod sync's machine). A slot whose agent already runs gets the task as a message. A lead starts its followers this way.",
-    body: { slug: str("the issue"), slot: str("the slot to start it in, repo@group (optional)"), group: str("the group for a new slot (optional)"), branch: str("a new slot's branch (optional; default: the issue's name)"), machine: str("the machine (optional, see above)"), task: str("the first task (optional)") },
+    about: "Starts an issue (yours by its name, or repo#name) in a slot of its repo, its agent opening with the task: the slot named, else the one working on it already, else a new one in the group named (default: yours; none for the console: the default group) on a branch (default: the issue's name). On the machine given (needed when more than one machine runs agents and the slot has none yet: ask the user which, or a lead uses its own; the repo Mod sync syncs from defaults to Mod sync's machine). A slot whose agent already runs gets the task as a message. A lead starts its followers this way: one-off by default (closed as it lands for good), or with keep true a Kept Follower, left as it lands for the repo's next issue, which start then puts in it once it's free (no slot named and none on the issue).",
+    body: { slug: str("the issue"), slot: str("the slot to start it in, repo@group (optional)"), group: str("the group for a new slot (optional)"), branch: str("a new slot's branch (optional; default: the issue's name)"), machine: str("the machine (optional, see above)"), task: str("the first task (optional)"), keep: bool("true: a Kept Follower, kept for the repo's next issue; false: one-off again (optional)") },
     required: ["slug"],
     input: (b) => b.task,
-    args: (b) => ["issue", "start", b.slug, ...(b.slot ? ["--slot", b.slot] : []), ...(b.group ? ["--group", b.group] : []), ...(b.branch ? ["--branch", b.branch] : []), ...(b.machine ? ["--on", b.machine] : []), ...(b.task ? ["--task"] : [])],
+    args: (b) => ["issue", "start", b.slug, ...(b.slot ? ["--slot", b.slot] : []), ...(b.group ? ["--group", b.group] : []), ...(b.branch ? ["--branch", b.branch] : []), ...(b.machine ? ["--on", b.machine] : []), ...(b.keep === undefined ? [] : ["--keep", b.keep ? "yes" : "no"]), ...(b.task ? ["--task"] : [])],
   },
   issues: {
     about: "The open and held issues, with each slot's status.",
@@ -185,6 +185,12 @@ export const TYPES = {
     body: { slot: str("the slot, repo@group"), group: str("the group it moves to, by its id or its name") },
     required: ["slot", "group"],
     args: (b) => ["group", "move", b.slot, b.group, "--json"],
+  },
+  close_follower: {
+    about: "As lead, closes a follower of your group whose work is done: its agent and space ended, its worktree removed, its branch deleted (its work is landed), and the slot taken out of the group's list. Refused for a slot that isn't your follower, and for one holding work not landed (uncommitted files, unpushed or unlanded commits): have it land, or tell the user, whose Close alone loses work.",
+    body: { slot: str("the follower, repo@group") },
+    required: ["slot"],
+    args: (b) => ["slot", "close", b.slot, "--follower"],
   },
   group: {
     about: "A group (default: yours), by its id or its name: its name and color, its repos, each slot's branch, machine, status and the issue it works on, its lead and its lead's asks, and the issues it took on.",
@@ -377,7 +383,7 @@ export const USER_TYPES = {
   draft: TYPES.draft,
   start: TYPES.start,
   close_slot: {
-    about: "Closes a slot, only when the user says so: its space's terminals ended (its agent's too), its worktree removed, its branch kept, the slot on no machine. A worktree holding uncommitted files (dirty), commits on no remote (unpushed) or commits not landed (unlanded) is refused, naming each count: tell the user what would be lost, and only on their yes send again with those counts. Closing its issue is close.",
+    about: "Closes a slot completely, only when the user says so: its space's terminals ended (its agent's too), its worktree removed, its branch deleted when nothing on it is unlanded (else kept), and the slot taken out of its group's list. A worktree holding uncommitted files (dirty), commits on no remote (unpushed) or commits not landed (unlanded) is refused, naming each count: tell the user what would be lost, and only on their yes send again with those counts. Closing its issue is close.",
     body: { slot: str("repo@group"), dirty: int("uncommitted files the user agreed to lose (optional)"), unpushed: int("unpushed commits the user agreed to lose (optional)"), unlanded: int("unlanded commits the user agreed to leave on its branch (optional)") },
     required: ["slot"],
     args: (b) => ["slot", "close", b.slot, "--shown", JSON.stringify({ dirty: b.dirty ?? 0, unpushed: b.unpushed ?? 0, unlanded: b.unlanded ?? 0 })],
@@ -467,6 +473,7 @@ export const SHORT = {
   move: "move an open issue top, up or down",
   lead: "set a group's lead slot, or none",
   move_to_group: "move a slot into another group, running or not",
+  close_follower: "as lead, close a follower whose work is done",
   leash: "set an issue's leash: gated or free",
   draft: "draft an issue from what it's about",
   docs: "an issue's documents, or one's files",

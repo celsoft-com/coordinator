@@ -21,7 +21,7 @@ import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
-import { issueOf, modSyncMachine, newGroupId, shownGroupOf } from "../shared/derive.js";
+import { groupOf, issueOf, modSyncMachine, newGroupId, shownGroupOf } from "../shared/derive.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -200,6 +200,8 @@ async function settle(slot, on, address, kept, waiting) {
 export async function startSlot(repo, group, on, { task = "", kept, anew = false, replaces = null }) {
   const slot = slotName(repo, group);
   const full = fullOf(repo);
+  // Started again after it was closed while its PR was watched: it stays.
+  if (readSlot(slot)?.closed) writeSlot(slot, { closed: null });
   const before = Boolean(readSlot(slot)?.machine);
   const folder = worktree(full, slot, on);
   const all = listing();
@@ -262,14 +264,15 @@ export function openWatcher({ repo, slot, machine }, argv, label) {
 // the issue's name), made as a group's + makes one (placeSlot). On the slot's own machine when it has one, else on
 // machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor); held
 // while memory is short there unless `admitted`. Says what happened, warning of Mod sync's repo started elsewhere.
-export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false }) {
+export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null }) {
   const issue = issues.show(ref);
   if (issue.blocked?.length) throw new Refusal(`${issue.id} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
   // A group named that isn't there yet is made, named so.
   const into = group && !groups.idOf(group) ? groups.create({ name: group }).id : group;
-  const slot = named ?? issue.slots.find((x) => x.status !== "landed")?.slot ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? issue.slug);
+  const slot = named ?? issue.slots.find((x) => x.status !== "landed")?.slot ?? keptFollower(issue.repo, into) ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? issue.slug);
   issues.workOn(slot, issue.id);
+  setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
   const at = readSlot(slot)?.machine ?? (sync && agentMachines().includes(sync) ? sync : machineFor(picked));
@@ -277,6 +280,19 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear.`;
   const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
   return `${slot}: ${how}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
+}
+
+// The group's free Kept Follower of `repo` (the group `ref` names, the default group when none): one its lead keeps for
+// the repo's next issue, with no open issue it hasn't landed for; null for none.
+export function keptFollower(repo, ref, state = hubLog().state()) {
+  const id = groups.idOf(ref ?? DEFAULT_GROUP);
+  const g = id ? groupOf(state, shownGroupOf(state, id)) : null;
+  return g?.slots.find((x) => x.repo === repo && x.slot !== g.lead && state.slots?.[x.slot]?.keep && !issueFor(x.slot, state))?.slot ?? null;
+}
+
+// A slot made a Kept Follower (true) or one-off again (false); null leaves it as it is.
+export function setKeep(slot, keep) {
+  if (keep !== null && Boolean(readSlot(slot)?.keep) !== keep) writeSlot(slot, { keep: keep || null });
 }
 
 // The open issue a slot is for: the one it works on now (its record's), while it's open and the slot hasn't landed for
@@ -424,18 +440,47 @@ export function lose(slot, on = null) {
 const COUNTS = ["dirty", "unpushed", "unlanded"];
 const holds = (state) => COUNTS.map((k) => `${state[k] ?? 0} ${k}`).join(", ");
 
-// The slot closed: its space's terminals ended, its agent's included, then its worktree removed (forced over what the
-// user was shown), its branch kept. Refused when the worktree now holds more than `shown` said.
+// The slot closed completely: its space's terminals ended, its agent's included, its worktree removed (forced over what
+// the user was shown), its branch deleted when nothing on it is unlanded (else kept), and the slot taken out of State
+// (groups.js dropSlot). One on no machine is only taken out. Refused when the worktree now holds more than `shown`
+// said, and for the Error Watcher's slot.
 export function close(slot, shown, on = null) {
-  const state = lose(slot, on);
-  if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
-    throw new Refusal(`${slot}'s worktree holds more than you were shown: ${holds(state)}, and closing loses what isn't pushed. Look again before closing it.`, 3);
-  const ended = closeSpace(slot, state.machine);
-  if (!state.gone) stepsOn(state.machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
-  readWorktrees(state.machine);
-  // Closed: on no machine, so it's not started again (its branch kept) until it's started or messaged.
-  writeSlot(slot, { machine: null });
-  return { slot, machine: state.machine, ended, removed: !state.gone };
+  if (hubLog().state().errorWatch?.slot === slot) throw new Refusal(`${slot} is the Error Watcher's: it isn't closed.`, 4);
+  const machine = readSlot(slot)?.machine ?? on;
+  let ended = 0;
+  let removed = false;
+  let branch = null;
+  if (machine) {
+    const state = lose(slot, machine);
+    if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
+      throw new Refusal(`${slot}'s worktree holds more than you were shown: ${holds(state)}, and closing loses what isn't pushed. Look again before closing it.`, 3);
+    ended = closeSpace(slot, machine);
+    branch = !state.gone && !state.unlanded ? state.branch ?? null : null;
+    if (!state.gone) stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty), branch });
+    removed = !state.gone;
+    readWorktrees(machine);
+  }
+  // A landing PR still watched keeps the slot, on no machine, until it settles (land.js settle drops it then).
+  if (hubLog().state().landings?.[slot]) writeSlot(slot, { machine: null, closed: new Date().toISOString() });
+  else groups.dropSlot(slot);
+  return { slot, machine, ended, removed, branch: branch ? "deleted" : "kept" };
+}
+
+// A follower closed by its group's lead, as close does, only with nothing on it unlanded: refused for a slot that
+// isn't `lead`'s follower, and for a worktree holding uncommitted files or commits not landed, which only the user's
+// Close loses.
+export function closeFollower(slot, lead) {
+  const state = hubLog().state();
+  const p = parseSlot(slot ?? "");
+  const listed = p && (state.groups?.[p.group]?.repos ?? []).includes(p.repo);
+  const leads = listed ? state.groups?.[slotGroupOf(state, slot)]?.lead ?? null : null;
+  if (!lead || slot === lead || leads !== lead) throw new Refusal(`${slot} isn't a follower of yours: a lead closes only its own group's followers.`, 4);
+  const machine = readSlot(slot)?.machine;
+  if (machine) {
+    const held = lose(slot, machine);
+    if (!held.gone && COUNTS.some((k) => held[k])) throw new Refusal(`${slot}'s worktree holds work not landed (${holds(held)}): land it first, or tell the user, whose Close alone loses it.`, 3);
+  }
+  return close(slot, {});
 }
 
 // The slot moved to machine `to`: its space's terminals ended on its machine, its branch pushed so its commits go

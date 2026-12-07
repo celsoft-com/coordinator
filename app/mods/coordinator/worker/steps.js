@@ -267,6 +267,7 @@ export const here = {
       dirty: count("--no-optional-locks", "status", "--porcelain"),
       unpushed: count("log", "--oneline", "HEAD", "--not", "--remotes"),
       unlanded: count("log", "--oneline", "HEAD", "--not", base),
+      branch: tryGit(path, "symbolic-ref", "-q", "--short", "HEAD") || null,
       main: dirname(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")),
     };
   },

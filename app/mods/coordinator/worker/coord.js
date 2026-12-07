@@ -223,7 +223,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued", "once"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued", "once", "follower"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -297,14 +297,18 @@ async function issue(args) {
       // the user's first task, on stdin, given as a message when that slot's agent already runs.
       const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
+      // --keep yes: a Kept Follower, left for the repo's next issue as it lands; no: one-off again.
+      const keep = f.keep === undefined ? null : f.keep === "yes";
       const i = issues.show(slug);
-      const at = f.slot || i.slots.find((x) => x.status !== "landed")?.slot || null;
+      const group = f.group || (me().slot ? slotGroupOf(hubLog().state(), me().slot) : null);
+      const at = f.slot || i.slots.find((x) => x.status !== "landed")?.slot || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
       let said;
       if (task && at && hubLog().state().agents?.[at]) {
         issues.workOn(at, i.id);
+        work.setKeep(at, keep);
         await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
         said = `${at}: running, given the task as a message`;
-      } else said = await work.startIssue(i.id, { slot: f.slot || null, group: f.group || (me().slot ? slotGroupOf(hubLog().state(), me().slot) : null), branch: f.branch || null, on: f.on || null, task, admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
+      } else said = await work.startIssue(i.id, { slot: f.slot || null, group, branch: f.branch || null, on: f.on || null, task, admitted: Boolean(f.admitted), keep, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
@@ -1242,14 +1246,15 @@ else if (command === "send") {
   if (lines.length) await say("user", lines.join(" "));
   print(JSON.stringify({ recovered: done }));
 } else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
-  // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed (its space's
-  // terminals ended, its worktree removed, its branch kept), --shown: what the user was shown it would lose (JSON);
+  // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed completely (its
+  // space's terminals ended, its worktree removed, its branch deleted when landed, the slot out of State), --shown: what the user was shown it would lose (JSON);
   // or moved to machine --to, its new agent's task on stdin (--task). Closing and moving are the user's alone.
   const work = await import("../hub/work.js");
   const f = flags(args.slice(1));
   const slot = f.rest[0];
   if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@group>`, 2);
-  if (["close", "move"].includes(args[0]) && io().as()) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
+  // A lead closes its own followers (--follower), with nothing on them unlanded; the user closes any slot.
+  if (["close", "move"].includes(args[0]) && io().as() && !(args[0] === "close" && f.follower)) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
     // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be.
@@ -1265,7 +1270,7 @@ else if (command === "send") {
       }
     }
     else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
-    else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
+    else if (args[0] === "close") print(JSON.stringify(f.follower ? work.closeFollower(slot, io().as() ?? null) : work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
     else if (args[0] === "move") {
       if (!f.to) fail(`coord slot move <repo@group> --to <machine>`, 2);
       const said = await work.move(slot, f.to, { shown: f.shown ? JSON.parse(f.shown) : {}, task: f.task ? io().input().trim() : "", kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });

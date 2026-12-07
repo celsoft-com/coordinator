@@ -2403,7 +2403,7 @@ const issueClosed = (calls) => calls.some((c) => c.includes("issue close coordin
 test("closing a slot that is its issue's last open slot offers the issue, unticked, and says what work it hasn't landed", async () => {
   useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api"], slots: [{ repo: "coordinator", status: "working" }] }]);
   const p = await closePrompt({ space: "sp1" }, { held: { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": [2, 1, 3] } });
-  for (const want of ["Close coordinator@herdr-mod?", "Pick what to close. What you leave unticked stays.", "Slot coordinator@herdr-mod", "~/.herdr/worktrees/coordinator/herdr-mod, on mini. Its branch stays.",
+  for (const want of ["Close coordinator@herdr-mod?", "Pick what to close. What you leave unticked stays.", "Slot coordinator@herdr-mod", "~/.herdr/worktrees/coordinator/herdr-mod, on mini, its branch with it once landed, and takes the slot off the list.",
     "Unlanded work: 2 uncommitted changes, lost on closing; 3 commits not landed, kept on its branch (1 only on mini).", "Issue herdr-mod", "\"The rebuild\". This is its last open slot.", "Cancel", "Close", "Esc"]) assert.ok(p.text().includes(want), want);
   assert.deepEqual([p.dialog.ticked("coordinator@herdr-mod"), p.dialog.ticked("issue")], [true, false], "what was clicked is ticked, the issue not");
   // Ticked, the issue closes too, after the slot.
@@ -2491,7 +2491,7 @@ test("a slot with its PR still open says, in the Close Prompt, the PR stays and 
   useIssues([{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
   fake.hubState.slots["coordinator@herdr-mod"].landing = { state: "pr", url: "https://github.com/o/r/pull/3" };
   const p = await closePrompt({ space: "sp1" });
-  assert.ok(p.text().includes("Its pull request stays open (https://github.com/o/r/pull/3), and still lands it when it merges."));
+  assert.ok(p.text().includes("Its pull request stays open (https://github.com/o/r/pull/3), and still lands it when it merges; the slot leaves the list then."));
 });
 
 test("the Slot view's Close and an issue's Close open the Close Prompt; Reopen reopens at once", async () => {
