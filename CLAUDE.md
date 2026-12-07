@@ -21,6 +21,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 11. **Understand before changing.** Fix causes, not symptoms; prove each change works the way it really runs. Exceptions: none.
 12. **Build on what exists.** Use the platform's way before making one. Exceptions: a real gap.
 13. **Always improving, efficiently.** Every change leaves Coordinator better to work on, not only better to use: what slows work without preventing bugs is cut or simplified, and what keeps letting bugs through is fixed at its cause. Design, structure and tests earn their place by making bugs unlikely; layers and ceremony that only add overhead go. Code is written so it tends not to break: few moving parts, one obvious path, tests where bugs really come from (real processes, timing, Herdr as it is), not on plumbing. Exceptions: none.
+14. **Built for flexibility, not unique types.** Each layer offers general, reusable things (a way to keep and change data, a command, a UI piece) written once and tested once; a new feature, such as a list or a button, is a use of them, made in one place, not a new type threaded through every layer. Exceptions: what one-truth or correctness needs that a general thing can't give (kept in one place, named).
 
 ### Principles (`app/`)
 
