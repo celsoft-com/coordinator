@@ -135,7 +135,7 @@ export const DATA = [
   // Each repo's issues, by name (issues.<repo>.<slug>); an issue's id elsewhere is repo#slug.
   "issues.*.*.title", "issues.*.*.type", "issues.*.*.body", "issues.*.*.links.**", "issues.*.*.comments.**", "issues.*.*.plans.**", "issues.*.*.created", "issues.*.*.updated",
   "issues.*.*.state", "issues.*.*.closed.**", "issues.*.*.order", "issues.*.*.priority", "issues.*.*.leash",
-  "groups.*.created", "groups.*.follower_requests.[].at", "groups.*.name", "groups.*.color", "groups.*.loose",
+  "groups.*.created", "groups.*.follower_requests.[].at", "groups.*.name", "groups.*.color", "groups.*.icon", "groups.*.loose",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",
   // Where the user's Mod sync syncs from, as their app tells the hub: a machine it names, under the hub or not.

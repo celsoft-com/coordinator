@@ -139,6 +139,16 @@ export const swatches = (t, id, choices, current, onPick) =>
       .child(h_flex().size(SWATCH.mark).items_center().justify_center().rounded(SWATCH.markRadius).bg(t[key ?? "foreground"])
         .when(current === key, (el) => el.child(svg("frame/settings/check.svg").size(SWATCH.icon).text_color(t.chrome))))));
 
+// An icon picked from several, as swatches pick a color: [[key, name, path], ...], each drawn in the theme's color by
+// `color` (null: the plain foreground), the one picked on a selected square.
+export const iconPicks = (t, id, choices, current, color, onPick) =>
+  h_flex().gap(3).items_center().flex_wrap().children(choices.map(([key, name, path]) =>
+    h_flex().id(`${id}-${key ?? "none"}`).size(SWATCH.cell).flex_none().items_center().justify_center().rounded(SWATCH.cellRadius)
+      .tooltip(name).cursor_pointer().hover((s) => s.bg(t.hover))
+      .when(current === key, (el) => el.bg(t.selected))
+      .on_click(guarded(`click ${id}-${key ?? "none"}`, (_e, cx) => onPick(key, cx)))
+      .child(svg(path).size(ICON.row).flex_none().text_color(t[color ?? "foreground"] ?? t.foreground))));
+
 // A choice that's on or off among several, as a pill.
 export const chip = (t, id, label, on, onClick) =>
   div().id(id).flex_none().px(9).h(24).flex().items_center().rounded(RADIUS.chip).text_size(TYPE.small).cursor_pointer()

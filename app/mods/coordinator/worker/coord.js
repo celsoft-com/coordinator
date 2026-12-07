@@ -341,10 +341,11 @@ async function group(args) {
       for (const x of found) print(`${x.id}\t${x.name}\t${x.lead ?? "no lead"}\t${x.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
     } else if (sub === "new") {
       const branches = Object.fromEntries((split(f.branches) ?? []).map((b) => b.split("=")).filter((p) => p.length === 2));
-      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches, color: f.color && f.color !== "none" ? f.color : null }), f.json);
+      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches, color: f.color && f.color !== "none" ? f.color : null, icon: f.icon && f.icon !== "none" ? f.icon : null }), f.json);
     } else if (sub === "edit") {
-      // Renamed (--name) or its icon's color changed (--color, a color's key, or none); its id and slots stay.
-      printGroup(groups.edit(name, { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.color !== undefined ? { color: f.color === "none" ? null : f.color } : {}) }), f.json);
+      // Renamed (--name), its icon's color changed (--color, a color's key, or none) or its icon (--icon, an icon's
+      // key, or none); its id and slots stay.
+      printGroup(groups.edit(name, { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.color !== undefined ? { color: f.color === "none" ? null : f.color } : {}), ...(f.icon !== undefined ? { icon: f.icon === "none" ? null : f.icon } : {}) }), f.json);
     } else if (sub === "order") {
       const order = groups.reorder(name, repo ?? null);
       print(f.json ? JSON.stringify({ order }) : order.join(", "));

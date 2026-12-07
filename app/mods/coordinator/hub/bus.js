@@ -343,10 +343,10 @@ export const USER_TYPES = {
     args: (b) => ["group", "new", b.group, ...(b.repos ? ["--repos", b.repos] : []), ...(b.branches ? ["--branches", b.branches] : []), "--json"],
   },
   group_edit: {
-    about: "A group renamed, or its icon's color changed (ansi6 cyan, ansi3 yellow, ansi4 blue, ansi5 magenta, ansi2 green, ansi1 red, or none), as the user asks; its id, and so its slots' addresses, branches and worktrees, stay.",
-    body: { group: str("the group, by its id or its name"), name: str("its new name (optional)"), color: str("its icon's color, or none (optional)") },
+    about: "A group renamed, its icon's color changed (ansi6 cyan, ansi3 yellow, ansi4 blue, ansi5 magenta, ansi2 green, ansi1 red, or none) or its icon (house, code, rocket, wrench, server, globe, flask, book, bot, zap, star, leaf, heart, or none for people), as the user asks; its id, and so its slots' addresses, branches and worktrees, stay.",
+    body: { group: str("the group, by its id or its name"), name: str("its new name (optional)"), color: str("its icon's color, or none (optional)"), icon: str("its icon, or none (optional)") },
     required: ["group"],
-    args: (b) => ["group", "edit", b.group, ...(b.name ? ["--name", b.name] : []), ...(b.color ? ["--color", b.color] : []), "--json"],
+    args: (b) => ["group", "edit", b.group, ...(b.name ? ["--name", b.name] : []), ...(b.color ? ["--color", b.color] : []), ...(b.icon ? ["--icon", b.icon] : []), "--json"],
   },
   group_order: {
     about: "A group moved in the panel's order, as the user asks: just before another group, or to the end with none. The console and the Error Watcher stay first.",
@@ -512,7 +512,7 @@ export const USER_SHORT = {
   group: "one group as it stands now",
   groups: "the groups at work (all: every one)",
   group_new: "make and name a group, with its repos",
-  group_edit: "rename a group or change its color",
+  group_edit: "rename a group or change its color or icon",
   group_order: "move a group in the panel's order",
   move_to_group: "move a slot into another group, running or not",
   group_add: "put a repo in a group, on a branch",

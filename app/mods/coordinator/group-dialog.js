@@ -8,11 +8,11 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
-import { groupNameError, branchError, GROUP_COLORS, DEFAULT_GROUP } from "./shared/shared.js";
+import { groupNameError, branchError, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "./shared/shared.js";
 import { createGroup, editGroup, addToGroup, dropFromGroup, removeGroup, setLead, answerFollower } from "./hub-groups.js";
 import { openIssueOf } from "./feature-issue.js";
-import { words, button, field, link, badge, swatches } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout } from "./ui.js";
+import { words, button, field, link, badge, swatches, iconPicks } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout, groupIcon } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
@@ -20,6 +20,8 @@ const short = (repo) => repo.split("/").pop();
 
 // The colors a group's icon takes, its plain color first.
 const COLORS = [[null, "Plain"], ...Object.entries(GROUP_COLORS)];
+// The icons it takes, its plain people icon first.
+const ICONS = [[null, "People"], ...Object.entries(GROUP_ICONS)].map(([key, name]) => [key, name, groupIcon(key)]);
 
 // `id`: an open group, by its id; none: a new one.
 export const openGroup = (id = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: id ? 0.8 : 360, props: { dialog: "group", ...(id ? { id } : {}) } });
@@ -31,6 +33,8 @@ export class GroupDialog {
     this.id = p.id ?? null;
     // A new group's icon color, picked before it's made.
     this.color = null;
+    // And its icon.
+    this.icon = null;
     this.chosen = new Set();
     this.error = null;
     this.busy = null;
@@ -86,7 +90,7 @@ export class GroupDialog {
     const name = this.nameInput.value().trim();
     const wrong = groupNameError(name) ?? this.nameWrong();
     if (wrong) throw new Error(wrong);
-    await createGroup(name, { color: this.color });
+    await createGroup(name, { color: this.color, icon: this.icon });
     post({ title: `Group ${name} made`, level: "info" });
     this.close();
   }
@@ -132,7 +136,7 @@ export class GroupDialog {
     return rows;
   }
 
-  // A group's name and its icon's color: typed and picked for a new one, changed at once for an open one.
+  // A group's name, its icon's color and its icon: typed and picked for a new one, changed at once for an open one.
   look(t, g) {
     const typed = this.nameInput.value().trim();
     const wrong = this.nameWrong();
@@ -150,6 +154,14 @@ export class GroupDialog {
           return cx.notify();
         }
         if (color !== g.color) this.act(cx, "color", () => editGroup(g.id, { color }));
+      }))
+      .child(label(t, "Icon"))
+      .child(iconPicks(t, "gd-icon", ICONS, g ? g.icon : this.icon, g ? g.color : this.color, (icon, cx) => {
+        if (!g) {
+          this.icon = icon;
+          return cx.notify();
+        }
+        if (icon !== g.icon) this.act(cx, "icon", () => editGroup(g.id, { icon }));
       }));
   }
 

@@ -6,7 +6,7 @@
 // Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
-import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, DEFAULT_GROUP } from "../shared/shared.js";
+import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "../shared/shared.js";
 import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, shownGroupOf } from "../shared/derive.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
@@ -67,6 +67,7 @@ function branchFor(slot, branch) {
   if (readSlot(slot).branch !== branch) writeSlot(slot, { branch });
 }
 
+const iconWords = `A group's icon is one of ${Object.keys(GROUP_ICONS).join(", ")}, or none.`;
 const colorWords = `A group's color is one of ${Object.keys(GROUP_COLORS).join(", ")} (${Object.values(GROUP_COLORS).join(", ")}), or none.`;
 
 // The default group's own slots come only as loose groups of their own: refused for it.
@@ -77,7 +78,7 @@ function notDefault(g, what) {
 // A group made and named, with its repos (each slot's branch from `branches`, else the group's id). Its id is made from
 // its name (`id`: the one a caller worked out first, as a worktree taken on moves into its folder before). `loose`: a
 // slot of the default group, a group of its own only for its slots' addresses.
-function create_({ name, id = null, repos = [], branches = {}, loose = false, color = null }) {
+function create_({ name, id = null, repos = [], branches = {}, loose = false, color = null, icon = null }) {
   hub();
   name = name?.trim() ?? "";
   nameOk(name);
@@ -86,21 +87,23 @@ function create_({ name, id = null, repos = [], branches = {}, loose = false, co
   if (wrong) throw new Refusal(wrong, 2);
   if (kept(id)) throw new Refusal(`There's a group ${id} already.`, 4);
   if (color !== null && !(color in GROUP_COLORS)) throw new Refusal(colorWords, 2);
+  if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
   const names = [...new Set(repos.map((r) => r.trim()).filter(Boolean))];
   names.forEach(repoOk);
   for (const repo of names) if (branches[repo]) {
     const bad = branchError(branches[repo]);
     if (bad) throw new Refusal(bad, 2);
   }
-  save(id, { name, repos: names, lead: null, created: now(), follower_requests: [], ...(loose ? { loose: true } : {}), ...(color ? { color } : {}) });
+  save(id, { name, repos: names, lead: null, created: now(), follower_requests: [], ...(loose ? { loose: true } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
   for (const repo of names) branchFor(slotName(repo, id), branches[repo] || id);
   return show(id);
 }
 export const create = atomic(create_);
 
-// The group renamed (`name`) or its icon's color changed (`color`: a GROUP_COLORS key, or none for its plain color);
+// The group renamed (`name`), its icon's color changed (`color`: a GROUP_COLORS key, or none for its plain color) or
+// its icon (`icon`: a GROUP_ICONS key, or none for its plain people icon);
 // nothing else changes: its id, and so its slots' addresses, branches and worktrees, stay.
-function edit_(ref, { name = null, color } = {}) {
+function edit_(ref, { name = null, color, icon } = {}) {
   const g = show(ref);
   const next = { ...kept(g.id) };
   if (name !== null) {
@@ -111,6 +114,11 @@ function edit_(ref, { name = null, color } = {}) {
     if (color !== null && !(color in GROUP_COLORS)) throw new Refusal(colorWords, 2);
     if (color === null) delete next.color;
     else next.color = color;
+  }
+  if (icon !== undefined) {
+    if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
+    if (icon === null) delete next.icon;
+    else next.icon = icon;
   }
   return save(g.id, next);
 }

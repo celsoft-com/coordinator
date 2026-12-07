@@ -337,7 +337,7 @@ export class PanelView {
         waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.id}`, tooltip: "A plan waits for your approval: open its issue" }),
         h.online && iconButton(t, `gr-new-${g.id}`, "mods/workspace-chrome/plus.svg", `New slot in ${g.name}`, () => openNewSlot(g.id)),
         iconButton(t, `gr-settings-${g.id}`, "mods/coordinator/gear.svg", `${g.name}'s settings`, () => openGroup(g.id)),
-      ], { color: g.color, folded: this.folded.has(g.id), dropping: Boolean(this.pressed) && this.over === g.id })
+      ], { color: g.color, icon: g.icon, folded: this.folded.has(g.id), dropping: Boolean(this.pressed) && this.over === g.id })
         .on_mouse_down("left", () => this.pressGroup(g.id))
         .on_mouse_move((_e, cx) => this.dragOver(g.id, cx))
         .on_mouse_up("left", (_e, cx) => this.drop(g.id, cx));

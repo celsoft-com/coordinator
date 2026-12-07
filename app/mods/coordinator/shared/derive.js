@@ -84,7 +84,7 @@ export function groupOf(state, id) {
   const issues = [...new Set(slots.map((x) => x.issue).filter(Boolean))].map((ref) => issueOf(state, ref)).filter(Boolean)
     .map((i) => ({ id: i.id, slug: i.slug, repo: i.repo, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.id.localeCompare(b.id));
-  return { id, name: g.name ?? id, color: g.color ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
+  return { id, name: g.name ?? id, color: g.color ?? null, icon: g.icon ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
 }
 
 // The groups, by name, the default group first; `live` only those with a slot started or an open issue. Worked out

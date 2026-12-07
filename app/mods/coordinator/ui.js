@@ -134,11 +134,14 @@ export function programIcon(t, program) {
 }
 
 // A group heading its slots, as a space heads its worktrees in Herdr's list: its icon in its color (a theme color's
-// key, else full color), its name, what it works on under it; clickable; given `folded`, a chevron at its end, as
+// key, else full color; its own icon, else the plain people icon), its name, what it works on under it; clickable; given `folded`, a chevron at its end, as
 // Herdr's Spaces draws a machine's heading; `dropping`, marked as where a dragged slot would go.
-export function groupHeader(t, id, name, title, onClick, right = [], { color = null, folded = null, dropping = false } = {}) {
+// The path of a group's icon: its GROUP_ICONS key's, else the plain people icon.
+export const groupIcon = (key) => `mods/coordinator/${key ? `group-${key}` : "group"}.svg`;
+
+export function groupHeader(t, id, name, title, onClick, right = [], { color = null, icon: picked = null, folded = null, dropping = false } = {}) {
   return surface(h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9), t, "row", { onClick: onClick ? (cx) => onClick(cx) : null, selected: dropping })
-    .child(icon(t, "mods/coordinator/group.svg", { size: "header", tone: color ?? "foreground" }))
+    .child(icon(t, groupIcon(picked), { size: "header", tone: color ?? "foreground" }))
     .child(v_flex().flex_1().min_w(0)
       .child(words(t, name, { size: "body", weight: "bold", truncate: true }))
       .when(Boolean(title), (el) => el.child(words(t, title, { size: "meta", tone: "muted", truncate: true }))))

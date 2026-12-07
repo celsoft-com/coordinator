@@ -158,7 +158,7 @@ test("the default group heads the list below the console, holding every loose sl
   assert.equal(find(tree, "gr-default").kids[0].path, "mods/coordinator/group.svg", "a group's icon");
   // A group the user made, recolored, with two slots: after the default group, its own heading, its icon in its color.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000),
-    groups: { team: { name: "Web team", color: "ansi4", repos: ["api", "web"], lead: null, created: "t", follower_requests: [] } },
+    groups: { team: { name: "Web team", color: "ansi4", icon: "rocket", repos: ["api", "web"], lead: null, created: "t", follower_requests: [] } },
     slots: { ...fake.hubState.slots, "api@team": { ...SLOT, branch: "api-work" }, "web@team": { ...SLOT, branch: "team" } } };
   await followHub(() => {});
   // The hub reached (this test's machines answer nothing, so a probe on the way marked it out of reach).
@@ -168,6 +168,7 @@ test("the default group heads the list below the console, holding every loose sl
   assert.ok(list.indexOf("gr-team") > list.indexOf(ROW_ID), "after the default group's slots");
   assert.ok(textOf(find(tree, "gr-team")).includes("Web team"), "its name, not its id");
   assert.equal(find(tree, "gr-team").kids[0].color, "#ansi4", "its icon in its color");
+  assert.equal(find(tree, "gr-team").kids[0].path, "mods/coordinator/group-rocket.svg", "the icon picked for it");
   assert.equal(find(tree, "gr-default").kids[0].color, "#foreground", "the default group's, plain");
   assert.deepEqual(find(tree, "hs-api@team").kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["api", "mini api-work"]);
   // Its +: a new slot in it, its repo and branch picked there.
@@ -245,9 +246,12 @@ test("a group made from the header's +, named and colored; an open group renamed
   assert.ok(textOf(d.render(theme)).includes("Another group answers to web team already."), "a name another group answers to");
   d.nameInput.set_value("Backend");
   find(d.render(theme), "gd-color-ansi2").handlers.on_click(null, cx);
+  assert.equal(find(d.render(theme), "gd-icon-none").kids[0].path, "mods/coordinator/group.svg", "the plain people icon first");
+  assert.equal(find(d.render(theme), "gd-icon-house").kids[0].color, "#ansi2", "each icon in the color picked");
+  find(d.render(theme), "gd-icon-house").handlers.on_click(null, cx);
   find(d.render(theme), "gd-create").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("group new Backend --color ansi2")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes("group new Backend --color ansi2 --icon house")), calls.join("\n"));
   // Open: renamed and recolored, by its id.
   fake.props = { dialog: "group", id: "team" };
   cx = fakeCx();
@@ -265,6 +269,9 @@ test("a group made from the header's +, named and colored; an open group renamed
   assert.ok(calls.some((c) => c.includes("group edit team --name Frontend")), calls.join("\n"));
   assert.ok(calls.some((c) => c.includes("group edit team --color ansi1")), calls.join("\n"));
   assert.ok(!calls.some((c) => c.includes("group edit team --color none")), "its plain color already: nothing to change");
+  find(d.render(theme), "gd-icon-leaf").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group edit team --icon leaf")), calls.join("\n"));
   assert.ok(find(d.render(theme), "gd-remove"), "a group the user made can go");
   // The default group: renamed and recolored only.
   fake.props = { dialog: "group", id: "default" };
