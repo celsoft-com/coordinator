@@ -478,7 +478,7 @@ test("the panel's slots are the hub's, from its State: one whose space this app 
   view.init({}, cx);
   const tree = view.render(cx);
   assert.ok(find(tree, ROW_ID), "its agent runs on mini, as the hub has it, though this app shows no space for it");
-  assert.ok(find(tree, "hs-api@herdr-mod") && textOf(find(tree, "hs-api@herdr-mod")).includes("stopped"), "started, with no agent running: stopped");
+  assert.ok(find(tree, "hs-api@herdr-mod"), "started, with no agent running: listed");
   find(tree, "hs-api@herdr-mod").handlers.on_hover(true, cx);
   assert.ok(find(view.render(cx), "resume-hs-api@herdr-mod"), "Resume on hover");
   assert.ok(textOf(tree).includes("Other") && find(tree, "s-sp5"), "a space that isn't a hub slot");
@@ -521,22 +521,36 @@ test("the Error watcher is one line directly below the console's, drawn as the c
   await cx.settle();
 });
 
-test("a slot whose last start failed shows start failed on its panel line, not stopped, with why on hover, and Resume", async () => {
+test("no slot row in the panel shows a status chip or word: not a stage, a failed start, stopped, landed or an agent needing the user; Resume on hover still", async () => {
   const why = "Couldn't run claude: it isn't on PATH here.";
-  await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [], failed: { at: "2026-11-15T20:33:20.000Z", machine: "mini", why } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  const at = "2026-11-15T20:33:20.000Z";
+  await hubSlot({
+    slots: {
+      "coordinator@herdr-mod": { ...SLOT, stage: { name: "waiting", text: null, at } },
+      "api@herdr-mod": { ...SLOT, failed: { at, machine: "mini", why }, stage: { name: "landing", text: null, at } },
+      "web@herdr-mod": { ...SLOT, stage: { name: "rebase", text: null, at } },
+      "docs@herdr-mod": { ...SLOT, stage: { name: "pr", text: null, at } },
+    },
+    agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "blocked" } },
+    issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api", "web", "docs"], body: "" } },
+  });
   fake.spaces = [];
   fake.agents = [];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
-  const row = find(view.render(cx), "hs-api@herdr-mod");
-  assert.ok(row, "listed as started");
-  assert.ok(textOf(row).includes("start failed") && !textOf(row).includes("stopped"), "start failed, not stopped");
-  assert.equal(find(row, "failed-hs-api@herdr-mod").tooltip, why, "why on hover");
-  row.handlers.on_hover(true, cx);
-  const hovered = find(view.render(cx), "hs-api@herdr-mod");
-  assert.ok(find(hovered, "resume-hs-api@herdr-mod"), "Resume on hover");
-  assert.ok(find(hovered, "failed-hs-api@herdr-mod"), "and the failure still there, its why reachable");
+  const tree = view.render(cx);
+  for (const repo of ["coordinator", "api", "web", "docs"]) {
+    const row = find(tree, `hs-${repo}@herdr-mod`);
+    assert.ok(row, `${repo} listed`);
+    const text = textOf(row).replace(/\s+/g, " ");
+    for (const chip of ["Waiting", "Landing", "Rebas", "PR", "Landed", "start failed", "stopped", "Needs you"]) assert.ok(!text.includes(chip), `${repo}'s row says no ${chip}: ${text}`);
+    assert.ok(!find(row, `stage-hs-${repo}@herdr-mod`) && !find(row, `failed-hs-${repo}@herdr-mod`), `${repo}: no chip`);
+  }
+  // Its start's failure is still told, in its Slot view; on the row only its glyph, and Resume on hover.
+  find(tree, "hs-api@herdr-mod").handlers.on_hover(true, cx);
+  assert.ok(find(view.render(cx), "resume-hs-api@herdr-mod"), "Resume on hover");
   await cx.settle();
 });
 

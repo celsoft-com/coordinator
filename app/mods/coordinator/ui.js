@@ -110,8 +110,13 @@ export function stageBadge(t, stage, { id, tooltip } = {}) {
 
 // An agent's status as Herdr's lists show it: a spinner while it works, Needs you when blocked, a ring idle, a dot done.
 export function agentStatus(t, status) {
+  return status === "blocked" ? badge(t, "Needs you", "danger") : agentGlyph(t, status);
+}
+
+// An agent's status as a glyph alone, never a chip: agentStatus's, blocked a dot in its color.
+export function agentGlyph(t, status) {
   if (status === "working") return div().mx(1).child(spinner(t));
-  if (status === "blocked") return badge(t, "Needs you", "danger");
+  if (status === "blocked") return div().mx(3).child(dot(t, "blocked"));
   if (status === "idle") return div().mx(3).child(dot(t, t.idle ? "idle" : "dim", { ring: true }));
   return div().mx(3).child(dot(t, "done"));
 }

@@ -34,11 +34,10 @@ import { openConsole, shutDownConsole, consoleSpace, keepConsole } from "./conso
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, stageBadge, agentStatus, programIcon, groupHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, groupHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 import { guarded } from "./errors.js";
 
 // Landing's own stages, shown as a badge.
-const LANDING_STAGES = ["landing", "waiting", "rebase", "pr", "landed"];
 
 // Runs a slot action, telling the user when it fails.
 // Which machines are short of memory, and what that means there.
@@ -245,9 +244,10 @@ export class PanelView {
   }
 
   // A slot the hub manages, as its State has it: its repo on its first line and the machine it runs on and its
-  // worktree's branch on its second, Lead when it leads its group, its agent's status (the hub reads it from herdr-core
-  // on its machine), its landing stage, its unread messages; a click focuses its agent or space when this app shows
-  // them, and opens its Slot view; on hover, Resume when no agent runs, and Lead or No lead in a group of more than one
+  // worktree's branch on its second, Lead when it leads its group, its unread messages, and its agent's live glyph
+  // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
+  // status chip or word, which only the Slot view shows; a click focuses its agent or space when this app shows them,
+  // and opens its Slot view; on hover, Resume when no agent runs, and Lead or No lead in a group of more than one
   // slot (`group`).
   hubSlotRow(t, { h, x, local, inbox, group = null }) {
     const state = hubState() ?? {};
@@ -255,8 +255,6 @@ export class PanelView {
     const agent = state.agents?.[x.slot] ?? null;
     const unread = inbox[x.slot]?.unread ?? 0;
     const hovered = this.hovered === id;
-    const stage = x.stage?.name;
-    const status = agent ? agent.status : x.status === "landed" ? null : x.status === "failed" ? "failed" : "stopped";
     const resumable = !agent && (x.status === "stopped" || x.status === "failed");
     const leads = Boolean(group && group.lead === x.slot);
     const many = group && group.slots.filter((y) => y.status !== "not started").length > 1;
@@ -288,8 +286,7 @@ export class PanelView {
       }, { tooltip: leads ? "Its group's slots work as peers" : "The rest of its group follow it" })))
       .when(leads, (el) => el.child(badge(t, "Lead", "info", { id: `lead-badge-${id}`, tooltip: `It leads ${group.name}: its other slots follow it.` })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
-      .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${id}` })))
-      .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : status === "failed" ? badge(t, "start failed", "danger", { id: `failed-${id}`, tooltip: x.failed.why }) : agentStatus(t, status)));
+      .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
   }
 
   // The Error Watcher (hub/watcher.js), directly below the console's row once the hub has started its slot: one line as
