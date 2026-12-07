@@ -1062,6 +1062,41 @@ test("the Slot view sends the user's message to its agent, and says when it's ke
   assert.match(notes().at(-1).title, /Kept for coordinator@herdr-mod/);
 });
 
+test("the Slot view's buttons are icons alone, each named by its tooltip, what it's doing in the tooltip while it does", async () => {
+  const icons = (tree, id) => {
+    const b = find(tree, id);
+    const paths = [];
+    const walk = (n) => { if (typeof n.path === "string") paths.push(n.path); n.kids.forEach(walk); };
+    walk(b);
+    return { tooltip: b.tooltip, paths, text: textOf(b).trim() };
+  };
+  // Its agent running here: Restart, Zed, Move to group and Close.
+  hubAnswers({ record: { machine: "mini" } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  let tree = view.render(theme);
+  assert.deepEqual(["slot-restart", "slot-zed", "slot-move-group", "slot-close"].map((id) => icons(tree, id)), [
+    { tooltip: "Restart", paths: ["mods/coordinator/restart.svg"], text: "" },
+    { tooltip: "Open in Zed", paths: ["mods/coordinator/code.svg"], text: "" },
+    { tooltip: "Move to group", paths: ["mods/coordinator/take.svg"], text: "" },
+    { tooltip: "Close", paths: ["mods/workspace-chrome/x.svg"], text: "" },
+  ]);
+  for (const word of ["Restart", "Zed", "Move to group", "Close"]) assert.ok(!textOf(tree).includes(word), `no ${word} written out`);
+  view.adopting = true;
+  assert.equal(icons(view.render(theme), "slot-restart").tooltip, "Restarting…", "what it's doing, in its tooltip");
+  view.adopting = false;
+  // Stopped, with no agent here or on the hub: Resume, its icon alone.
+  fake.agents = [];
+  hubAnswers({ record: { machine: "mini" }, agent: null });
+  await stepHub();
+  tree = view.render(theme);
+  assert.deepEqual(icons(tree, "slot-resume"), { tooltip: "Resume", paths: ["mods/coordinator/resume.svg"], text: "" });
+  assert.ok(!find(tree, "slot-restart"), "no agent to restart");
+  view.resuming = true;
+  assert.equal(icons(view.render(theme), "slot-resume").tooltip, "Resuming…");
+});
+
 test("the Slot view lists the user's own tasks before its plans, and toggles, edits, removes and adds them through the hub", async () => {
   const tasks = { next: 4, items: [{ id: 1, text: "Write the test", done: false, at: "t" }, { id: 3, text: "Ship it", done: true, at: "t" }] };
   const calls = hubAnswers({ record: { tasks }, issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null }] } });

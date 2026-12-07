@@ -154,6 +154,9 @@ export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, t
 // The same with its icon alone, its title the tooltip, as the sidebar header's.
 export const tabBarIcon = (t, id, path, title, on, onClick) => button(t, id, "", () => onClick(), { kind: "quiet", icon: path, selected: on, tooltip: title });
 
+// A button with its icon alone and its name as the tooltip, in a view's row of actions (the Slot view's).
+export const iconAction = (t, id, path, title, onClick, { kind = "secondary" } = {}) => button(t, id, "", (cx) => onClick(cx), { kind, icon: path, tooltip: title });
+
 // The bell after the tab bar, as its buttons: how many notices wait, on it, red while one is an error.
 export const bellButton = (t, id, count, error, onClick) =>
   button(t, id, count ? badge(t, String(count), "neutral", { id: `${id}-count`, color: error ? "blocked" : "accent" }) : "", () => onClick(), { kind: "quiet", icon: "mods/coordinator/bell.svg", tooltip: "Notifications" });

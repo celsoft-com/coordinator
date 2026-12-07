@@ -20,7 +20,7 @@ import { addTask, changeTask, removeTask } from "./hub-tasks.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge, inputField } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow, taskRow } from "./ui.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow, taskRow, iconAction } from "./ui.js";
 import { post } from "./notices.js";
 import { showIssues } from "./layout.js";
 import { reportError } from "./errors.js";
@@ -379,18 +379,19 @@ export class SlotView {
         .child(link(t, "slot-group", hubState()?.groups?.[gid]?.name ?? gid, () => openGroup(gid), { tone: "dim", tooltip: "Open its group" }))
         .child(words(t, [r.branch, machineLabel(c.space?.machine ?? r.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
-      // Its buttons: Resume (an agent started on its machine), Restart its agent (its conversation carried on as the
-      // slot's agent, on the latest code, bus and profiles), Zed on its machine (where its focused terminal is, else its
-      // worktree), Move to group (the groups to move it into), and Close (the Close Prompt), each where it applies.
+      // Its buttons, icons named by their tooltips: Resume (an agent started on its machine), Restart its agent (its
+      // conversation carried on as the slot's agent, on the latest code, bus and profiles), Zed on its machine (where its
+      // focused terminal is, else its worktree), Move to group (the groups to move it into), and Close (the Close
+      // Prompt), each where it applies.
       .child(h_flex().pt(8).gap(6).items_center()
-        .when(resumable, (el) => el.child(button(t, "slot-resume", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
-        .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
-        .when(Boolean(c.space && placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
+        .when(resumable, (el) => el.child(iconAction(t, "slot-resume", "mods/coordinator/resume.svg", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
+        .when(Boolean(a), (el) => el.child(iconAction(t, "slot-restart", "mods/coordinator/restart.svg", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
+        .when(Boolean(c.space && placeOf(c.space)), (el) => el.child(iconAction(t, "slot-zed", "mods/coordinator/code.svg", "Open in Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
-        .when(!watcher, (el) => el.child(button(t, "slot-move-group", "Move to group", () => openMoveGroup(c.name))))
-        .when(Boolean(c.space) && !watcher, (el) => el.child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id })))))
+        .when(!watcher, (el) => el.child(iconAction(t, "slot-move-group", "mods/coordinator/take.svg", "Move to group", () => openMoveGroup(c.name))))
+        .when(Boolean(c.space) && !watcher, (el) => el.child(iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: c.space.id })))))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.
