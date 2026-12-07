@@ -11,14 +11,39 @@ process.env.COORD_START_WAIT_MS ??= "0";
 export const MOD = join(dirname(fileURLToPath(import.meta.url)), "../mods/coordinator");
 const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 
-// A home of its own in the system's temp folder, removed after its test (`t`), else when the run ends.
+// A home of its own in the system's temp folder, removed after its test (`t`), else when the run ends. What the test
+// set going there (a hub's detached `github give`, a server's restart, a skills sync) can outlive the test and write
+// into the home as it's removed, so every process running with it as HOME is ended first.
 const unowned = [];
 process.on("exit", () => unowned.forEach((home) => rmSync(home, { recursive: true, force: true })));
 export function scratch(t) {
   const home = mkdtempSync(join(tmpdir(), "coord-test-"));
-  if (t?.after) t.after(() => rmSync(home, { recursive: true, force: true }));
+  if (t?.after) t.after(() => endHome(home));
   else unowned.push(home);
   return home;
+}
+
+async function endHome(home) {
+  for (let i = 0; i < 50; i++) {
+    const pids = runningIn(home);
+    if (!pids.length) break;
+    for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch {}
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  rmSync(home, { recursive: true, force: true });
+}
+
+// The pids of this user's processes whose HOME is `home`. A process's environment is read one way per platform:
+// ps -E on macOS, /proc on Linux.
+function runningIn(home) {
+  const mark = `HOME=${home}`;
+  if (process.platform === "linux") {
+    return readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
+      try { return readFileSync(`/proc/${p}/environ`, "utf8").split("\0").includes(mark); } catch { return false; }
+    }).map(Number);
+  }
+  const ps = execFileSync("ps", ["-E", "-ww", "-U", String(process.getuid()), "-o", "pid=,command="], { encoding: "utf8" });
+  return ps.split("\n").filter((l) => l.split(" ").includes(mark)).map((l) => Number(l.trim().split(" ")[0])).filter((p) => p !== process.pid);
 }
 
 // A machine with this home: never the real herdr-core. A stand-in hc that refuses everything comes first on
