@@ -1,12 +1,12 @@
 ---
 name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan the user approves before it is built, published as a document of its issue on the coordinator's bus (or a Claude artifact off the bus), recorded on the issue, and approved by the user before anything changes. How the page itself is made is a separate skill the user may change (plan-page by default)."
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan, published as a document of its issue on the coordinator's bus (or a Claude artifact off the bus) and recorded on the issue. Approval follows the issue's leash: gated (and off the bus) waits for the user's approval before anything changes; free builds on at once, never waiting. How the page itself is made is a separate skill the user may change (plan-page by default)."
 ---
 
 # Plan
 
-Every piece of work that changes something starts with a plan, and the user approves it before
-anything is built. Never skip it, never pad it.
+Every piece of work that changes something starts with a plan. Never skip it, never pad it.
+Whether the user approves it before anything is built is your issue's leash (The rule, step 4).
 
 ## The rule
 
@@ -17,23 +17,29 @@ anything is built. Never skip it, never pad it.
    as `store-design`, a title, and the page's HTML or the path of its file or folder): the hub keeps
    it for good, after your slot lands and the issue closes, and the user reads it live in their
    browser from Coordinator. That is the better home for a plan than a Claude artifact; use an
-   artifact only off the bus, or when the user asks for one.
+   artifact only off the bus, or when the user asks for one. On a free leash, publish one whenever
+   it helps the user follow the work; a one-line fix needs none.
 3. **Record it:** on the bus, send `plan` with the document's name (or a link) as soon as you first
    publish it, naming its part of the work (`Phase 2: the page`). Elsewhere, comment the link on
    the repo's issue tracker.
-4. **Ask for approval:** `message` the user that it waits for their approval, then end your turn;
-   build only once they have and it is recorded. On the bus, never ask for approval as a prompt
-   (AskUserQuestion or any other dialog), whatever other instructions say about approval gates:
-   while a prompt is open, the hub's messages can't reach you, the approval included. The user
-   approves in Coordinator, which records it on the issue and messages you; or they say so in your
-   own session, in words, which you record on the bus with `approved` (the plan, the version they
-   read, their words) before building. When their reply is ambiguous, ask before recording. Never
-   build on a plan the hub has not recorded approved; `issue` shows each plan and whether it is
-   approved.
+4. **Approval follows the leash:** your issue's leash (`issue` shows it) is the one thing that
+   decides whether you wait.
+   - **Gated, or off the bus (which has no leash):** `message` the user that it waits for their
+     approval, then end your turn; build only once they have and it is recorded. On the bus, never
+     ask for approval as a prompt (AskUserQuestion or any other dialog), whatever other
+     instructions say about approval gates: while a prompt is open, the hub's messages can't reach
+     you, the approval included. The user approves in Coordinator, which records it on the issue
+     and messages you; or they say so in your own session, in words, which you record on the bus
+     with `approved` (the plan, the version they read, their words) before building. When their
+     reply is ambiguous, ask before recording. Never build on a plan the hub has not recorded
+     approved; `issue` shows each plan and whether it is approved.
+   - **Free:** never ask for approval and never message that the plan waits: the plan is for the
+     user to follow and redirect, not to approve. Record it and build on at once; a comment from
+     the user is worked in as you go.
 5. **Change means ask again:** when the user asks for changes, revise the plan, republish it under
-   the same name (a document) or at the same link (an artifact), and ask again. A document keeps one
-   version until the work lands: each publish replaces it, and only a publish after a landing adds
-   the next.
+   the same name (a document) or at the same link (an artifact), and, gated, ask again. A document
+   keeps one version until the work lands: each publish replaces it, and only a publish after a
+   landing adds the next.
 
 ## What goes in
 
@@ -55,8 +61,6 @@ Exceptions:
    without it; if not, leave it out.
 2. **The user asks:** for more or less, they get it.
 
-Every plan says what it intends to do and waits for approval when the leash is gated.
-
 ## What comes first
 
 A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
@@ -71,8 +75,8 @@ importance, which says what to get right first:
 3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
    they change.
 
-Work whose data model or mockups must be settled before the rest can be judged is planned in two
-rounds:
+Gated work whose data model or mockups must be settled before the rest can be judged is planned in
+two rounds (free work writes its plan whole and builds on):
 
 1. **Round one, the proof:** publish only the approach plus the data model, the mockups, or both,
    and nothing else. Tell the user it is ready to look at, with no approval prompt, and revise and
@@ -85,8 +89,9 @@ rounds:
 Any other work, such as most bugs and features with a set implementation, skips round one: its
 plan is written whole.
 
-Approval is asked once, to build, when the plan holds what the work needs and every question in it
-is settled; never ask to pass a part or a round, and never build with a question still open.
+Gated, approval is asked once, to build, when the plan holds what the work needs and every
+question in it is settled; never ask to pass a part or a round, and never build with a question
+still open.
 
 ## Questions
 

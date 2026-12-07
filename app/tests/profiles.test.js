@@ -88,8 +88,14 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
   assert.ok(existsSync(join(plugins[0], "skills/git-workflow/SKILL.md")), "the shipped Default skills, for every repo");
   const planSkill = readFileSync(join(plugins[0], "skills/plan/SKILL.md"), "utf8");
-  assert.match(planSkill, /then end your turn;[\s\S]*never ask for approval as a prompt\s+\(AskUserQuestion or any other dialog\)/, "the plan skill asks for approval by message, never a prompt");
+  assert.match(planSkill, /then end your turn;[\s\S]*never\s+ask for approval as a prompt\s+\(AskUserQuestion or any other dialog\)/, "the plan skill asks for approval by message, never a prompt");
   assert.ok(!planSkill.includes("through AskUserQuestion"));
+  // Approval follows the leash, the skill agreeing with the brief: gated waits, free builds on.
+  assert.match(planSkill, /\*\*Gated, or off the bus[^*]*:\*\* `message` the user that it waits for their\s+approval, then end your turn;/, "gated waits for approval");
+  assert.match(planSkill, /\*\*Free:\*\* never ask for approval and never message that the plan waits[\s\S]*?build on at once/, "free builds on");
+  assert.match(planSkill, /^description: .*gated \(and off the bus\) waits .*; free builds on at once, never waiting\./m, "the description Claude reads first says so");
+  assert.ok(!/every change gets a plan the user approves/.test(planSkill), "no line says every plan waits");
+  assert.ok(prompt.includes("Free: plan as you see fit (a plan you publish is for the user to follow, not to approve: never message that it waits, build on)"), "the brief's free rule");
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
   assert.ok(!existsSync(join(plugins[1], "skills/plan")), "only what its profiles pick");
   assert.deepEqual(a.slice(-3), ["--name", "demo@t1", "From the user: hi"]);

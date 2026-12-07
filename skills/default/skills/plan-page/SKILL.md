@@ -5,9 +5,9 @@ description: "How to make a plan page, the page the plan skill requires (a docum
 
 # Plan page
 
-The `plan` skill says every change gets a plan the user approves, published as a page: on the
-coordinator's bus, one of its issue's documents; elsewhere, a Claude artifact. This skill is how that
-page is made: what a good plan says, and the page that shows it.
+The `plan` skill says every change gets a plan, published as a page (approved first when the issue
+is gated): on the coordinator's bus, one of its issue's documents; elsewhere, a Claude artifact.
+This skill is how that page is made: what a good plan says, and the page that shows it.
 
 ## How a plan is built
 
@@ -306,10 +306,9 @@ unplaced, in the shell's comment list.
    `icon` `checklist`.
 4. **Link:** for an artifact, give the user the link, and say Done, tell Claude sends the comments
    to you.
-5. **Record and ask:** on the bus, send `plan` with the document's name to record it, then
-   `message` the user that it waits for their approval and end your turn, never asking it as a
-   prompt, since its approval reaches you as a message; elsewhere,
-   record the link and ask for approval as the `plan` skill says.
+5. **Record it:** on the bus, send `plan` with the document's name; elsewhere, record the link.
+   Then wait for approval or build on as your issue's leash says (the `plan` skill's The rule,
+   step 4).
 6. **Another plan:** stage a fresh folder and publish under a new name (a document) or without
    `url` (an artifact), so a new plan gets its own link.
 7. **Later sessions:** to revise a document, keep its stage folder in your worktree (git ignores
