@@ -43,9 +43,12 @@ export const hubReturned = () => returned;
 // before); its own `changed()` runs as its answer comes, or at its next tick. Time is the views' ticks (`clock`, each
 // gap at most TICK_MS), so a computer asleep never counts. Herdr never settles a request whose view closed under it
 // (its task's owner gone), so once that view's timer has stopped for GONE_MS another view asks again at once; a view
-// whose timer stopped is dropped. A request out STUCK_MS while its view still ticks is the hub not answering.
+// whose timer stopped is dropped. A request out across AWAY_MS with no tick (the computer asleep, or the app
+// suspended) went on a connection that may have died meanwhile, and one waiting to receive never fails on its own, so
+// it's asked again at once. A request out STUCK_MS while its view still ticks is the hub not answering.
 const STUCK_MS = 60_000;
 const GONE_MS = 10_000;
+const AWAY_MS = 10_000;
 const TICK_MS = 2_000;
 let clock = 0;
 let lastTick = 0;
@@ -77,6 +80,7 @@ function answered() {
 }
 const ask = (me, told) => {
   const now = Date.now();
+  if (now - lastTick > AWAY_MS) asking = null;
   clock += Math.min(Math.max(now - lastTick, 0), TICK_MS);
   lastTick = now;
   me.at = clock;
