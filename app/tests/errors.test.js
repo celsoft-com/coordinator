@@ -196,3 +196,41 @@ test("Mod sync reports only a bug in its own code to the hub's log: a line to it
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" ")[0]]), [["mod sync", "Expected"]], "the bug reported; the lost line not");
 });
+
+test("the hub's State reports what's wrong with it to the hub's log, never the hub out of reach: the panel says it's behind, and the next step tries again", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.bin = standIns(home);
+  // Herdr's fetch, the hub not answering: rejected as Herdr rejects it, a plain Error naming the URL.
+  const served = globalThis.fetch;
+  let reachable = true;
+  globalThis.fetch = async (url, init) => {
+    if (!reachable && /\.hub\.test\/(state|events)/.test(String(url))) throw new Error(`fetching ${url} failed: error sending request for url (${url})`);
+    return served(url, init);
+  };
+  t.after(() => Object.assign(fake, { bin: null, hubState: null, hubEvents: null }));
+  fake.hubState = { seq: 500, imported: [], messages: [], pending: {}, seen: {}, slots: {}, agents: {}, issues: {}, docs: {}, changes: {}, hub: {} };
+  const { followHub, hubStatus } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {});
+  assert.equal(hubStatus().behind, false, "State loaded");
+  // Out of reach, following Events and then loading State: behind, and nothing logged.
+  reachable = false;
+  await followHub(() => {});
+  assert.equal(hubStatus().behind, true);
+  await followHub(() => {});
+  // Reachable again, its Events naming one this code doesn't know: that's logged.
+  reachable = true;
+  await followHub(() => {});
+  assert.equal(hubStatus().behind, false, "caught up");
+  fake.hubEvents = [{ seq: 501, type: "no.such.event" }];
+  await followHub(() => {});
+  const reported = () => lines(join(home, LOG)).filter((l) => l.source === "hub State");
+  for (let i = 0; i < 100 && !reported().length; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(reported().map((l) => l.message.split(":")[0]), ["There's no Event no.such.event in this code"], "the unknown Event reported; the hub out of reach not");
+});

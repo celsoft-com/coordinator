@@ -118,9 +118,9 @@ export function followHub(changed, { get = hubGet } = {}) {
       held = { ...held, state, seq: state.seq, at: Date.now(), behind: false };
       if (moved) changed();
     } catch (e) {
-      // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and said in
-      // the hub's error log, when it can be reached).
-      reportError("hub State", e);
+      // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and, but for
+      // the hub out of reach, which the panel already says and the next step retries, said in the hub's error log).
+      if (!e?.unreachable) reportError("hub State", e);
       if (updating) {
         updating = false;
         changed();

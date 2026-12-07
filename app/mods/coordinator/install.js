@@ -74,9 +74,10 @@ export async function hubGet(path, { again = true, copying } = {}) {
   try {
     res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
   } catch (e) {
-    // Not answering at the address kept: tried once more where the hub says it is now, when that moved.
-    if (again && (await readdress(machine))) return hubGet(path, { again: false });
-    throw e;
+    // Not answering at the address kept: tried once more where the hub says it is now, when that moved. Still out of
+    // reach (Herdr unable to ask it either), it's marked so: the hub away, not a fault in Coordinator.
+    if (again && (await readdress(machine).catch(() => false))) return hubGet(path, { again: false });
+    throw Object.assign(new Error(String(e?.message ?? e)), { unreachable: true, cause: e });
   }
   if (res.status === 401 && again) {
     await connectApi(machine);
