@@ -1271,17 +1271,16 @@ else if (command === "send") {
   if (!target) fail("Name the slot (repo@group): this isn't a slot's worktree.", 2);
   if (sub === "task") {
     // The slot's task list, the user's for any slot and an agent's for its own: --text alone adds one; --id changes
-    // its --text or --done (yes or no), or --remove takes it out.
+    // its --text, or --remove takes it out (as it's done).
     if (io().as() && io().as() !== target) fail("An agent keeps only its own slot's tasks.", 2);
     if (!parseSlot(target)) fail(`${target} isn't a slot: repo@group.`, 2);
-    if (f.done !== undefined && !["yes", "no"].includes(f.done)) fail("--done is yes or no.", 2);
     const id = f.id === undefined ? undefined : Number(f.id);
     if (id !== undefined && !(Number.isInteger(id) && id > 0)) fail("--id is a task's number, such as 3 for T3.", 2);
     try {
       const { setTask } = await import("./records.js");
-      const tasks = setTask(target, { id, text: f.text, done: f.done === undefined ? undefined : f.done === "yes", remove: Boolean(f.remove) });
+      const tasks = setTask(target, { id, text: f.text, remove: Boolean(f.remove) });
       if (f.json) print(JSON.stringify(tasks, null, 2));
-      else print(tasks.items.map((x) => `T${x.id} ${x.done ? "[x]" : "[ ]"} ${x.text}`).join("\n") || `${target}: no tasks`);
+      else print(tasks.items.map((x) => `T${x.id} ${x.text}`).join("\n") || `${target}: no tasks`);
     } catch (e) {
       failed(e);
     }

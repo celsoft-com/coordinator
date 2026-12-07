@@ -129,7 +129,8 @@ export const DATA = [
   "messages.**",
   "pending.*.[]", "seen.*",
   "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
-  // The user's own task list for the slot: the next id to give, and each task (its id, text, whether done, when changed).
+  // The user's own task list for the slot: the next id to give, and each task (its id, text, when changed; `done` only on
+  // tasks from before a task done was removed).
   "slots.*.tasks.next", "slots.*.tasks.items.[].id", "slots.*.tasks.items.[].text", "slots.*.tasks.items.[].done", "slots.*.tasks.items.[].at",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   // Each repo's issues, by name (issues.<repo>.<slug>); an issue's id elsewhere is repo#slug.

@@ -1176,8 +1176,8 @@ test("the Slot view's buttons are icons alone, each named by its tooltip, what i
   assert.equal(icons(view.render(theme), "slot-resume").tooltip, "Resuming…");
 });
 
-test("the Slot view lists the user's own tasks before its plans, and toggles, edits, removes and adds them through the hub", async () => {
-  const tasks = { next: 4, items: [{ id: 1, text: "Write the test", done: false, at: "t" }, { id: 3, text: "Ship it", done: true, at: "t" }] };
+test("the Slot view lists the user's own tasks before its plans, with no checkbox, and edits, removes and adds them through the hub", async () => {
+  const tasks = { next: 4, items: [{ id: 1, text: "Write the test", at: "t" }, { id: 3, text: "Ship it", at: "t" }] };
   const calls = hubAnswers({ record: { tasks }, issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null }] } });
   const cx = fakeCx();
   const view = new SlotView(null, cx);
@@ -1186,15 +1186,9 @@ test("the Slot view lists the user's own tasks before its plans, and toggles, ed
   for (const want of ["Tasks", "T1", "Write the test", "T3", "Ship it"]) assert.ok(text.includes(want), want);
   assert.ok(text.indexOf("Tasks") < text.indexOf("Plans"), "Tasks comes before Plans");
   const holding = (node, s) => (node.texts.includes(s) ? node : node.kids.map((k) => holding(k, s)).find(Boolean) ?? null);
-  assert.equal(holding(view.render(theme), "Ship it").color, theme.dim, "a done task's text dimmed");
   assert.equal(holding(view.render(theme), "Write the test").color, theme.foreground);
+  assert.ok(!find(view.render(theme), "slot-task-1-done"), "no checkbox: a task done is removed");
   const tasked = () => calls.filter((c) => c.includes("slot task"));
-  // Its checkbox: done or not.
-  find(view.render(theme), "slot-task-1-done").handlers.on_click(null, cx);
-  find(view.render(theme), "slot-task-3-done").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(tasked().some((c) => c.includes("slot task coordinator@herdr-mod --id 1 --done yes")), tasked().join("\n"));
-  assert.ok(tasked().some((c) => c.includes("--id 3 --done no")));
   // Its text clicked: edited in place; Enter keeps the new text.
   find(view.render(theme), "slot-task-1-text").handlers.on_click(null, cx);
   assert.ok(find(view.render(theme), "slot-task-1-edit") && !find(view.render(theme), "slot-task-1-text"), "a box in its text's place");

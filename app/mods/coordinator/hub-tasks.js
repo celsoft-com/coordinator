@@ -5,9 +5,8 @@ import { coordJson } from "./install.js";
 // A task added to the slot's list with its text.
 export const addTask = (slot, text) => coordJson(["slot", "task", slot, "--text", text]);
 
-// A task's text changed, or whether it's done.
-export const changeTask = (slot, id, { text, done }) =>
-  coordJson(["slot", "task", slot, "--id", String(id), ...(text !== undefined ? ["--text", text] : []), ...(done !== undefined ? ["--done", done ? "yes" : "no"] : [])]);
+// A task's text changed.
+export const changeTask = (slot, id, text) => coordJson(["slot", "task", slot, "--id", String(id), "--text", text]);
 
-// A task taken off the slot's list.
+// A task taken off the slot's list, as it's done.
 export const removeTask = (slot, id) => coordJson(["slot", "task", slot, "--id", String(id), "--remove"]);

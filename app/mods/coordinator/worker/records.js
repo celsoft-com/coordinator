@@ -47,9 +47,9 @@ export function setProperty(slot, { name, value, link, by }) {
 }
 
 // The user's own task list for the slot changed (state.js slot.task): a task added with its text (no id), or the
-// task with that id given new text or done, or removed. Says the slot's tasks after it.
-export function setTask(slot, { id, text, done, remove }) {
-  hubLog().append({ type: "slot.task", slot, ...(id != null ? { id } : {}), ...(text !== undefined ? { text } : {}), ...(done !== undefined ? { done } : {}), ...(remove ? { remove: true } : {}) });
+// task with that id given new text, or removed (as it's done). Says the slot's tasks after it.
+export function setTask(slot, { id, text, remove }) {
+  hubLog().append({ type: "slot.task", slot, ...(id != null ? { id } : {}), ...(text !== undefined ? { text } : {}), ...(remove ? { remove: true } : {}) });
   announce();
   return readSlot(slot).tasks ?? { next: 1, items: [] };
 }

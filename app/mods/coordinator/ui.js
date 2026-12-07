@@ -209,11 +209,10 @@ export function panelRow(t, id, { glyph, name, detail, right, onClick, selected 
     .children((Array.isArray(right) ? right : [right]).filter(Boolean));
 }
 
-// A task in a side panel's list: its checkbox (done or not), its number, dim, and its text, dimmed once done, which
-// a click edits in place (`editing`, an input state, while it does; Escape cancels), then a trash button removing it.
-export const taskRow = (t, id, { number, text, done, editing = null, focused = false, onToggle, onEdit, onCancel, onRemove }) =>
+// A task in a side panel's list: its number, dim, and its text, which a click edits in place (`editing`, an input
+// state, while it does; Escape cancels), then a trash button removing it, as a task done is.
+export const taskRow = (t, id, { number, text, editing = null, focused = false, onEdit, onCancel, onRemove }) =>
   h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center()
-    .child(checkbox(t, `${id}-done`, done, onToggle))
     .child(words(t, number, { size: "meta", tone: "dim", fixed: true }))
     .child(editing
       ? div().id(`${id}-editing`).flex_1().min_w(0).flex().on_key_down((e, cx) => {
@@ -221,7 +220,7 @@ export const taskRow = (t, id, { number, text, done, editing = null, focused = f
         cx.stop_propagation();
         onCancel(cx);
       }).child(inputField(t, `${id}-edit`, editing, { focused }))
-      : div().flex_1().min_w(0).child(link(t, `${id}-text`, text, (_e, cx) => onEdit(cx), { size: "body", tone: done ? "dim" : "foreground", truncate: true, tooltip: "Click to edit" })))
+      : div().flex_1().min_w(0).child(link(t, `${id}-text`, text, (_e, cx) => onEdit(cx), { size: "body", tone: "foreground", truncate: true, tooltip: "Click to edit" })))
     .child(iconButton(t, `${id}-remove`, "mods/coordinator/trash.svg", "Remove", onRemove));
 
 // A slot's status as a glyph: working spins, landed is a check, one not started a dim ring.

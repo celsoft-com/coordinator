@@ -135,7 +135,7 @@ export class SlotView {
     };
   }
 
-  // The user's own tasks for the slot, from its record: each with its checkbox, number, text and trash.
+  // The user's own tasks for the slot, from its record: each with its number, text and trash (a task done is removed).
   tasks(t, c) {
     const items = this.record?.tasks?.items ?? [];
     return items.map((x) => {
@@ -143,10 +143,8 @@ export class SlotView {
       return taskRow(t, `slot-task-${x.id}`, {
         number: `T${x.id}`,
         text: x.text,
-        done: x.done,
         editing: editing ? this.editTask : null,
         focused: this.focusedEdit,
-        onToggle: (cx) => this.taskAction(cx, () => changeTask(c.name, x.id, { done: !x.done })),
         onEdit: (cx) => this.editStart(cx, c, x),
         onCancel: (cx) => { this.editing = null; cx.notify(); },
         onRemove: (cx) => this.taskAction(cx, () => removeTask(c.name, x.id)),
@@ -187,7 +185,7 @@ export class SlotView {
     this.editing = null;
     const text = this.editTask.value().trim();
     cx.notify();
-    if (text && text !== e.text) this.taskAction(cx, () => changeTask(e.slot, e.id, { text }));
+    if (text && text !== e.text) this.taskAction(cx, () => changeTask(e.slot, e.id, text));
   }
 
   actionsRow(t, c) {

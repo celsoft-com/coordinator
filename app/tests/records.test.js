@@ -57,23 +57,26 @@ test("a slot's task list: ids start at 1 and only go up, never reused after a re
     r.setTask("demo@t1", { id: 3, remove: true });
     const after = r.setTask("demo@t1", { text: "Ship it, again" });
     r.setTask("demo@t1", { id: 1, text: "Write the tests" });
-    r.setTask("demo@t1", { id: 2, done: true });
     const out = {
       after,
       emptyAdd: refused(() => r.setTask("demo@t1", { text: "   " })),
       noText: refused(() => r.setTask("demo@t1", {})),
       emptyEdit: refused(() => r.setTask("demo@t1", { id: 1, text: "" })),
-      unknown: refused(() => r.setTask("demo@t1", { id: 3, done: true })),
+      unknown: refused(() => r.setTask("demo@t1", { id: 3, remove: true })),
       notSlot: refused(() => r.setTask("nope@t1", { text: "x" })),
     };
     const { apply } = await import(mod + "/shared/state.js");
     const s = log.state();
-    out.replayed = apply(s, { type: "slot.task", slot: "demo@t1", id: 99, done: true, seq: s.seq + 1, at: "t", schema: 99 }).slots["demo@t1"].tasks;
+    out.replayed = apply(s, { type: "slot.task", slot: "demo@t1", id: 99, remove: true, seq: s.seq + 1, at: "t", schema: 99 }).slots["demo@t1"].tasks;
+    // A tick from before tasks done were removed replays as it was applied.
+    out.old = apply(s, { type: "slot.task", slot: "demo@t1", id: 2, done: true, seq: s.seq + 1, at: "t" }).slots["demo@t1"].tasks.items.find((x) => x.id === 2).done;
     out.tasks = r.readSlot("demo@t1").tasks;
     console.log(JSON.stringify(out));`);
   assert.deepEqual(r.after.items.map((x) => x.id), [1, 2, 4], "T3 removed, and the next is T4, not T3 again");
   assert.deepEqual(r.tasks.next, 5);
-  assert.deepEqual(r.tasks.items.map((x) => [x.id, x.text, x.done]), [[1, "Write the tests", false], [2, "Build it", true], [4, "Ship it, again", false]]);
+  assert.deepEqual(r.tasks.items.map((x) => [x.id, x.text]), [[1, "Write the tests"], [2, "Build it"], [4, "Ship it, again"]]);
+  assert.ok(r.tasks.items.every((x) => !("done" in x)), "a task is never ticked: done, it's removed");
+  assert.equal(r.old, true);
   assert.ok(r.tasks.items.every((x) => typeof x.at === "string"));
   for (const k of ["emptyAdd", "noText", "emptyEdit"]) assert.deepEqual(r[k], { message: "A task needs its text.", code: 2, wrote: false }, k);
   assert.deepEqual(r.unknown, { message: "demo@t1 has no task T3.", code: 2, wrote: false });
@@ -95,27 +98,25 @@ test("coord slot task: the mod's request through the hub's API keeps the slot's 
     const out = {};
     out.add = await user(["slot", "task", "demo@t1", "--text", "Write the test", "--json"]);
     out.add2 = await user(["slot", "task", "demo@t1", "--text", "--looks like a flag", "--json"]);
-    out.done = await user(["slot", "task", "demo@t1", "--id", "1", "--done", "yes", "--json"]);
     out.edit = await user(["slot", "task", "demo@t1", "--id", "2", "--text", "Build it", "--json"]);
     out.remove = await user(["slot", "task", "demo@t1", "--id", "1", "--remove", "--json"]);
-    out.unknown = await user(["slot", "task", "demo@t1", "--id", "7", "--done", "no", "--json"]);
+    out.unknown = await user(["slot", "task", "demo@t1", "--id", "7", "--remove", "--json"]);
     out.empty = await user(["slot", "task", "demo@t1", "--text", " ", "--json"]);
     out.agent = await bus("task", { text: "Issue popup: issue-popup" });
-    out.agentDone = await bus("task", { id: 3, done: true });
+    out.agentDone = await bus("task", { id: 3, remove: true });
     out.quick = a.quick(["slot", "task"]);
     s.forEach((x) => x.close());
     console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
-  for (const k of ["add", "add2", "done", "edit", "remove"]) assert.equal(r[k].code, 0, `${k}: ${r[k].stderr}`);
+  for (const k of ["add", "add2", "edit", "remove"]) assert.equal(r[k].code, 0, `${k}: ${r[k].stderr}`);
   assert.ok(r.quick, "answered inside the hub's server");
-  assert.deepEqual(JSON.parse(r.add.stdout).items.map((x) => [x.id, x.text, x.done]), [[1, "Write the test", false]]);
-  assert.deepEqual(JSON.parse(r.done.stdout).items.map((x) => [x.id, x.done]), [[1, true], [2, false]]);
-  assert.deepEqual(JSON.parse(r.remove.stdout), { next: 3, items: [{ id: 2, text: "Build it", done: false, at: JSON.parse(r.edit.stdout).items[1].at }] });
+  assert.deepEqual(JSON.parse(r.add.stdout).items.map((x) => [x.id, x.text]), [[1, "Write the test"]]);
+  assert.deepEqual(JSON.parse(r.remove.stdout), { next: 3, items: [{ id: 2, text: "Build it", at: JSON.parse(r.edit.stdout).items[1].at }] });
   assert.deepEqual([r.unknown.code, r.unknown.stderr.trim()], [2, "demo@t1 has no task T7."]);
   assert.deepEqual([r.empty.code, r.empty.stderr.trim()], [2, "A task needs its text."]);
   assert.equal(r.agent.code, 0, r.agent.stderr);
-  assert.deepEqual(JSON.parse(r.agentDone.stdout).items.map((x) => [x.id, x.text, x.done]), [[2, "Build it", false], [3, "Issue popup: issue-popup", true]], "its agent adds and ticks its own");
+  assert.deepEqual(JSON.parse(r.agentDone.stdout).items.map((x) => [x.id, x.text]), [[2, "Build it"]], "its agent adds its own, and removes it once done");
   const state = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].tasks));`);
-  assert.deepEqual(state.items.map((x) => x.text), ["Build it", "Issue popup: issue-popup"], "kept in the hub's State");
+  assert.deepEqual(state.items.map((x) => x.text), ["Build it"], "kept in the hub's State");
   const { TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
   assert.deepEqual(TYPES.task.args({ text: "x" }, "demo@t1").slice(0, 3), ["slot", "task", "demo@t1"], "an agent's bus keeps its own slot's alone");
   assert.equal(OFF_BUS["slot task"], undefined);

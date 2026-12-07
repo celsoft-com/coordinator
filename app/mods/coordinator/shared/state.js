@@ -236,8 +236,9 @@ const EVENTS = {
   // A slot's badge by name: replaced in place, or taken out with no label.
   "slot.badge": (s, { slot, name, label, tone, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, badges: named(slotOf(s, slot).badges, "name", name, label ? { name, label, tone, by: by ?? null, at } : null) }),
   // The user's own task list for a slot: no id adds a task with the text, its id the slot's next (the first 1, none
-  // given twice); with an id, that task's text or done changed, or it removed. Empty text or an id the slot doesn't
-  // have is refused as the hub appends it, and changes nothing otherwise.
+  // given twice); with an id, that task's text changed, or it removed (a task done is removed; `done`, which ticked one,
+  // is only in Events from before). Empty text or an id the slot doesn't have is refused as the hub appends it, and
+  // changes nothing otherwise.
   "slot.task": (s, { slot, id, text, done, remove, at }, { strict }) => {
     const tasks = slotOf(s, slot).tasks ?? { next: 1, items: [] };
     const refuse = (why) => {
@@ -247,7 +248,7 @@ const EVENTS = {
     const words = typeof text === "string" ? text.trim() : undefined;
     if ((id == null || words !== undefined) && !words) return refuse("A task needs its text.");
     const set = (next) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, tasks: next });
-    if (id == null) return set({ next: tasks.next + 1, items: [...tasks.items, { id: tasks.next, text: words, done: false, at }] });
+    if (id == null) return set({ next: tasks.next + 1, items: [...tasks.items, { id: tasks.next, text: words, at }] });
     if (!tasks.items.some((x) => x.id === id)) return refuse(`${slot} has no task T${id}.`);
     if (remove) return set({ ...tasks, items: tasks.items.filter((x) => x.id !== id) });
     return set({ ...tasks, items: tasks.items.map((x) => (x.id === id ? { ...x, ...(words !== undefined ? { text: words } : {}), ...(done !== undefined ? { done: Boolean(done) } : {}), at } : x)) });
