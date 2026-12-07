@@ -2,7 +2,7 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
-import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP } from "./shared.js";
+import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot } from "./shared.js";
 
 export const USER = "user";
 
@@ -48,17 +48,22 @@ export function issueOf(state, slug) {
 // whether it's loose (a slot of the default group), its repos, each one's slot (its group's id, its branch, machine,
 // status: working while its agent runs, failed when its last start did, stopped once started, else not started; the
 // issue it works on now), its lead, its lead's asks, and the issues it took on (open ones first). The default group
-// holds its loose groups' slots and issues with its own.
+// holds its loose groups' slots and issues with its own. A slot the user moved to another group (its record's
+// `group`) is that group's, keeping its address (`group` on it stays the one in its address).
 export function groupOf(state, id) {
   const g = state.groups?.[id];
   if (!g) return null;
   const parts = id === DEFAULT_GROUP ? [id, ...Object.keys(state.groups).filter((k) => state.groups[k].loose)] : [id];
-  const slots = parts.flatMap((part) => (state.groups[part].repos ?? []).map((repo) => {
+  const movedTo = (slot) => (state.groups?.[state.slots?.[slot]?.group] ? state.slots[slot].group : null);
+  const own = parts.flatMap((part) => (state.groups[part].repos ?? []).map((repo) => [repo, part])).filter(([repo, part]) => [null, id].includes(movedTo(`${repo}@${part}`)));
+  const movedIn = Object.keys(state.slots ?? {}).filter((k) => movedTo(k) === id).map(parseSlot)
+    .filter((p) => p && !parts.includes(p.group) && (state.groups?.[p.group]?.repos ?? []).includes(p.repo)).map((p) => [p.repo, p.group]);
+  const slots = [...own, ...movedIn].map(([repo, part]) => {
     const slot = `${repo}@${part}`;
     const r = slotRecordOf(state, slot);
     const status = state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started";
-    return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(state.groups[part].lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
-  }));
+    return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
+  });
   const mine = new Set(parts);
   const issues = Object.entries(state.issues ?? {}).filter(([, i]) => mine.has(i.group)).map(([slug, i]) => ({ slug, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.slug.localeCompare(b.slug));

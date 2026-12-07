@@ -5,13 +5,14 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, agents, terminals } from "herdr";
-import { LABEL, sender, ordinal } from "./shared/shared.js";
+import { LABEL, sender, ordinal, slotGroupOf } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf, groupNameOf, shownGroupOf } from "./shared/derive.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
+import { openMoveGroup } from "./move-group-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
@@ -301,16 +302,18 @@ export class SlotView {
     const ask = this.landAsk(t, c);
     const issue = this.issue;
     const toIssue = () => showIssues({ slug: issue?.slug });
+    // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
+    const gid = slotGroupOf(hubState(), c.name);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       // Its group (opening it), its branch and machine; then the title of the issue it works on, opening it in Issues.
       .child(h_flex().gap(6).items_center()
-        .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[shownGroupOf(hubState(), c.slot.group)]?.color ?? "dim" }))
-        .child(link(t, "slot-group", groupNameOf(hubState(), c.slot.group), () => openGroup(shownGroupOf(hubState(), c.slot.group)), { tone: "dim", tooltip: "Open its group" }))
+        .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[gid]?.color ?? "dim" }))
+        .child(link(t, "slot-group", hubState()?.groups?.[gid]?.name ?? gid, () => openGroup(gid), { tone: "dim", tooltip: "Open its group" }))
         .child(words(t, [r.branch, machineLabel(c.space?.machine ?? r.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons: Resume (an agent started on its machine), Restart its agent (its conversation carried on as the
       // slot's agent, on the latest code, bus and profiles), Zed on its machine (where its focused terminal is, else its
-      // worktree), and Close (the Close Prompt), each where it applies.
+      // worktree), Move to group (the groups to move it into), and Close (the Close Prompt), each where it applies.
       .child(h_flex().pt(8).gap(6).items_center()
         .when(resumable, (el) => el.child(button(t, "slot-resume", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
         .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
@@ -318,6 +321,7 @@ export class SlotView {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
+        .when(!watcher, (el) => el.child(button(t, "slot-move-group", "Move to group", () => openMoveGroup(c.name))))
         .when(Boolean(c.space) && !watcher, (el) => el.child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id })))))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))

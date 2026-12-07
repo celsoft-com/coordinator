@@ -16,8 +16,10 @@ import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
-import { DEFAULT_GROUP } from "./shared/shared.js";
+import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
+import { shownGroups, moveSlotTo } from "./hub-groups.js";
+import { openMoveGroup } from "./move-group-dialog.js";
 import { upkeep } from "./upkeep.js";
 import { herdrNow, agentMachines, selected, pick, dropMovedPick } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
@@ -65,6 +67,9 @@ export class PanelView {
     this.hovered = null;
     this.checking = new Set();
     this.folded = readFolded();
+    // A slot's row pressed and dragged (its address), and the group heading it's over: dropped there, it moves there.
+    this.pressed = null;
+    this.over = null;
     followSettings(cx, (cx) => this.onHubs(cx));
     follow(cx, () => this.onState());
     this.keepConsole();
@@ -215,6 +220,9 @@ export class PanelView {
     const tone = chosen || (agent && agent.status !== "idle") ? "foreground" : "muted";
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: chosen, hover: true })
       .on_click(guarded("click a panel row", () => this.select(x.slot, local)))
+      .on_mouse_down("left", () => this.press(x.slot))
+      .on_mouse_move((_e, cx) => this.dragOver(null, cx))
+      .on_mouse_down("right", () => openMoveGroup(x.slot))
       .child(crowned(t, `crown-${id}`, agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)), leads ? `It leads ${group.name}: its other slots follow it.` : null))
       .child(v_flex().flex_1().min_w(0)
         .child(words(t, x.repo, { size: "body", truncate: true, tone }))
@@ -252,6 +260,32 @@ export class PanelView {
     showSlot();
   }
 
+  // A slot's row dragged onto a group's heading, as Herdr's Spaces drags a space: pressed, the heading it's over marked,
+  // and released there, moved into that group (running or not); released anywhere else, nothing.
+  press(slot) {
+    this.pressed = slot;
+    this.over = null;
+  }
+
+  dragOver(id, cx) {
+    if (!this.pressed || this.over === id) return;
+    this.over = id;
+    cx.notify();
+  }
+
+  drop(id, cx) {
+    const slot = this.pressed;
+    this.release(cx);
+    if (slot && id && slotGroupOf(hubState() ?? {}, slot) !== id) moveSlotTo(slot, id);
+  }
+
+  release(cx) {
+    if (!this.pressed) return;
+    this.pressed = null;
+    this.over = null;
+    cx.notify();
+  }
+
   // A group's heading clicked: its slots hidden, or shown again.
   fold(id, cx) {
     if (!this.folded.delete(id)) this.folded.add(id);
@@ -273,10 +307,9 @@ export class PanelView {
     const started = (g) => g.slots.filter((x) => x.status !== "not started");
     const hubSlots = new Set(all.flatMap((g) => started(g).map((x) => x.slot)));
     // The Error Watcher's group has its row below the console's (watcherRow), never here; loose groups show in the
-    // default group.
-    const watcher = state.errorWatch?.slot ?? null;
-    const groups = all.filter((g) => g.id !== DEFAULT_GROUP && !g.loose && !g.slots.some((x) => x.slot === watcher));
-    const home = groupsOf(state).find((g) => g.id === DEFAULT_GROUP);
+    // default group (shownGroups).
+    const groups = shownGroups(state).filter((g) => g.id !== DEFAULT_GROUP);
+    const home = all.find((g) => g.id === DEFAULT_GROUP);
     // This app's spaces that aren't the hub's slots, on the machines agents run on (the console has its own row).
     const own = consoleSpace(now).space?.id;
     const others = now.spaces
@@ -295,7 +328,9 @@ export class PanelView {
         waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.id}`, tooltip: "A plan waits for your approval: open its issue" }),
         h.online && iconButton(t, `gr-new-${g.id}`, "mods/workspace-chrome/plus.svg", `New slot in ${g.name}`, () => openNewSlot(g.id)),
         iconButton(t, `gr-settings-${g.id}`, "mods/coordinator/gear.svg", `${g.name}'s settings`, () => openGroup(g.id)),
-      ], { color: g.color, folded: this.folded.has(g.id) });
+      ], { color: g.color, folded: this.folded.has(g.id), dropping: Boolean(this.pressed) && this.over === g.id })
+        .on_mouse_move((_e, cx) => this.dragOver(g.id, cx))
+        .on_mouse_up("left", (_e, cx) => this.drop(g.id, cx));
     };
     if (home) {
       rows.push(header(home));
@@ -344,6 +379,6 @@ export class PanelView {
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
-      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t, now)).children([this.watcherRow(t, h, now)].filter(Boolean)).children(rows));
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().on_mouse_up("left", (_e, cx) => this.release(cx)).child(this.consoleRow(t, now)).children([this.watcherRow(t, h, now)].filter(Boolean)).children(rows));
   }
 }

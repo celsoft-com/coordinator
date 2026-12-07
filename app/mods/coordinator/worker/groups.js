@@ -6,7 +6,7 @@
 // Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
-import { groupError, groupNameError, branchError, slotName, parseSlot, GROUP_COLORS, DEFAULT_GROUP } from "../shared/shared.js";
+import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, DEFAULT_GROUP } from "../shared/shared.js";
 import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, shownGroupOf } from "../shared/derive.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
@@ -143,16 +143,40 @@ function removeRepo_(ref, repo) {
 }
 export const removeRepo = atomic(removeRepo_);
 
-// The group taken out, its slots and its issues' hold on it with it: refused while any of its slots is on a machine.
+// The group taken out, its slots and its issues' hold on it with it: refused while any of its slots is on a machine,
+// those moved into another group (their addresses its) included.
 function remove_(ref) {
   const g = show(ref);
   notDefault(g, "it always exists.");
-  const on = g.slots.filter((s) => s.machine).map((s) => s.slot);
+  const on = [...new Set([...g.slots.map((s) => s.slot), ...g.repos.map((r) => slotName(r, g.id))])].filter((s) => readSlot(s).machine);
   if (on.length) throw new Refusal(`${on.join(", ")} ${on.length > 1 ? "are" : "is"} on a machine: close ${on.length > 1 ? "them" : "it"} first, then remove ${g.name}.`, 4);
   save(g.id, null);
   return { id: g.id, name: g.name, removed: true };
 }
 export const remove = atomic(remove_);
+
+// A slot moved into the group `ref`, running or not: its address, repo, branch, worktree, machine, agent and issue stay;
+// only the group it works in changes (its record's `group`, null back in its own). Leading the group it leaves, that
+// group has no lead after (the schema takes it out); it follows its new group's lead. Refused for the Error Watcher's
+// slot or group, and into a group (not the default) that has a slot of its repo already. { slot, from, to, led }:
+// the groups as they stand after, `led` whether it led the one it left.
+function moveSlot_(slot, ref) {
+  const state = hubLog().state();
+  const p = parseSlot(slot ?? "");
+  if (!p || !(state.groups?.[p.group]?.repos ?? []).includes(p.repo)) throw new Refusal(`${slot} isn't a slot of a group: repo@group.`, 2);
+  const to = show(shownGroupOf(state, idOf(ref) ?? ref));
+  const watcher = parseSlot(state.errorWatch?.slot ?? "")?.group;
+  if (watcher && (p.group === watcher || to.id === watcher)) throw new Refusal("The Error Watcher's slot stays in its own group, and no other comes into it.", 4);
+  const from = slotGroupOf(state, slot);
+  if (from === to.id) throw new Refusal(`${slot} is in ${to.name} already.`, 4);
+  const clash = to.id !== DEFAULT_GROUP && to.slots.find((x) => x.repo === p.repo);
+  if (clash) throw new Refusal(`${to.name} has a slot of ${p.repo} already (${clash.slot}): a group has one of each repo.`, 4);
+  const led = state.groups?.[from]?.lead === slot;
+  const home = state.groups[p.group].loose ? DEFAULT_GROUP : p.group;
+  writeSlot(slot, { group: to.id === home ? null : to.id });
+  return { slot, from: show(from), to: show(to.id), led };
+}
+export const moveSlot = atomic(moveSlot_);
 
 // The slot that leads the group's others, or none (null): `who` its address, or its repo when the group has one slot
 // of it. The default group's leads its slots of every loose group; a loose group's lead is the default group's.
@@ -194,16 +218,17 @@ function answerFollower_(ref, repo, { yes = true } = {}) {
 }
 export const answerFollower = atomic(answerFollower_);
 
-// What a slot (`repo` in the group `id`) is told of its group's lead: who leads, and what leading or following means
-// ("" when no one leads). A loose slot's group is the default group.
+// What a slot (`repo` in the group `id` of its address) is told of its group's lead: who leads, and what leading or
+// following means ("" when no one leads). Its group is the one it works in (slotGroupOf): the one the user moved it
+// to, else its own, the default group for a loose one.
 export function leadBrief(id, repo) {
   const state = hubState();
-  const g = groupOf(state, shownGroupOf(state, id ?? ""));
-  if (!g?.lead) return "";
   const me = slotName(repo, id);
+  const g = groupOf(state, slotGroupOf(state, me) ?? "");
+  if (!g?.lead) return "";
   const followers = g.slots.filter((s) => s.slot !== g.lead).map((s) => s.slot);
   if (g.lead === me)
-    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${id} its task.`} An issue closes once each of its slots has landed for it; you're told as each follower lands, and they're told when you have.`;
+    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} An issue closes once each of its slots has landed for it; you're told as each follower lands, and they're told when you have.`;
   return `${g.lead} leads the group ${g.name}: you follow it. Take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
 }
 

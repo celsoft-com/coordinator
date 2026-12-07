@@ -2,6 +2,9 @@
 // on a branch of its own), its lead, its lead's asks, and the issues it takes on. Their answers come back as State.
 
 import { coordJson } from "./install.js";
+import { groupsOf } from "./shared/derive.js";
+import { parseSlot } from "./shared/shared.js";
+import { post } from "./notices.js";
 
 // A group made and named, its icon's color (a GROUP_COLORS key, or null), with its repos (`branches`: { repo: branch }
 // for any not on the group's id). The group as made, its id with it.
@@ -25,3 +28,15 @@ export const setLead = (name, slot) => coordJson(["group", "lead", name, slot ??
 export const answerFollower = (name, repo, yes) => coordJson(["group", "follower-answer", name, repo, yes ? "yes" : "no"]);
 // An issue taken on by a group: its repos put in the group (a new slot's branch the issue's name, or `branch`).
 export const takeOnIssue = (slug, name, branch = null) => coordJson(["issue", "take-on", slug, name, ...(branch ? ["--branch", branch] : [])]);
+
+// A slot (its address) moved into the group `id`, running or not: only its group changes; its agent is told.
+export const moveToGroup = (slot, id) => coordJson(["group", "move", slot, id]);
+// The same from the panel (a slot's row dropped on a group, or Move to group): a refusal told as an error notice.
+export const moveSlotTo = (slot, id) => moveToGroup(slot, id).catch((e) => post({ title: `Couldn't move ${slot}`, body: String(e?.message ?? e), level: "error" }));
+
+// The groups the panel shows, a slot can be moved into: the default group first, then the rest by name, but the
+// default group's loose groups (their slots its) and the Error Watcher's (its own row).
+export function shownGroups(state) {
+  const watcher = parseSlot(state?.errorWatch?.slot ?? "")?.group ?? null;
+  return groupsOf(state ?? {}).filter((g) => !g.loose && g.id !== watcher);
+}

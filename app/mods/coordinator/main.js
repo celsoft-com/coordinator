@@ -21,10 +21,11 @@ import { RepoDialog, AddRepoDialog } from "./repo-dialog.js";
 import { StartDialog } from "./start-dialog.js";
 import { GroupDialog } from "./group-dialog.js";
 import { NoticesDialog } from "./notices-dialog.js";
+import { MoveGroupDialog } from "./move-group-dialog.js";
 import { reportError } from "./errors.js";
 
 const SYNC_MS = 2000;
-const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog };
+const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog };
 const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {

@@ -104,6 +104,59 @@ test("the default group: an issue taken on into it is a loose group of its own, 
   assert.match(r.told["demo@fix-a"], /^No one leads Default now/);
 });
 
+test("the user moves a slot into another group, running: its address, branch, worktree, machine, agent and issue stay; the group it led has no lead, its new lead is told, it follows; the console's bus does the same", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  for (const r of ["demo", "api", "web"]) makeRepo(home, r);
+  coord(home, ["group", "new", "Alpha", "--repos", "demo,api"]);
+  coord(home, ["group", "new", "Beta", "--repos", "web"]);
+  coord(home, ["issue", "new", "fix", "Fix", "--repos", "demo"]);
+  takeOn(home, "fix", "alpha");
+  const path = startSlot(home, "demo", "alpha", "fix");
+  startSlot(home, "web", "beta", "beta");
+  coord(home, ["group", "lead", "alpha", "demo"]);
+  coord(home, ["group", "lead", "beta", "web"]);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    hubLog().append({ type: "agents.read", agents: { "demo@alpha": { machine: hubLog().state().slots["demo@alpha"].machine, address: "t5", status: "working" } } }); console.log("{}");`);
+  const before = slotRecord(home, "demo@alpha");
+  const move = (argv, as = null) => node(home, `
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const r = await runHere(${JSON.stringify(argv)}, { as: ${JSON.stringify(as)}, methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.map((m) => [m.to, m.message])) }));`);
+  assert.match(move(["group", "move", "demo@alpha", "beta", "--json"], "api@alpha").err, /Only the user moves a slot/, "an agent can't");
+  let r = move(["group", "move", "demo@alpha", "Beta", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]), [["web@beta", "stopped"], ["demo@alpha", "working"]], "under Beta, its agent still running");
+  assert.equal(r.group.lead, "web@beta");
+  const alpha = json(home, ["group", "alpha"]);
+  assert.deepEqual(alpha.slots.map((s) => s.slot), ["api@alpha"], "out of Alpha");
+  assert.equal(alpha.lead, null, "Alpha led by it, now by no one");
+  const after = slotRecord(home, "demo@alpha");
+  assert.deepEqual([after.branch, after.machine, after.issue], [before.branch, before.machine, before.issue], "its branch, machine and issue stay");
+  assert.equal(after.group, "beta");
+  assert.equal(sh(home, "git branch --show-current", path).trim(), "fix", "its worktree as it was");
+  assert.match(r.told["demo@alpha"], /^The user moved you into the group Beta \(from Alpha\).*web@beta leads the group Beta: you follow it/s, "its agent told its new group");
+  assert.match(r.told["web@beta"], /demo@alpha is in Beta now and follows you/, "its new lead told");
+  assert.equal(json(home, ["issue", "fix"]).slots[0].slot, "demo@alpha", "still its issue's slot");
+  // Refused: where it is already, the Error Watcher's, and a group with a slot of its repo; Alpha can't go while its
+  // moved slot runs.
+  assert.match(move(["group", "move", "demo@alpha", "beta"]).err, /in Beta already/);
+  coord(home, ["group", "new", "Gamma", "--repos", "demo"]);
+  assert.match(move(["group", "move", "demo@alpha", "gamma"]).err, /Gamma has a slot of demo already \(demo@gamma\)/);
+  assert.match(coord(home, ["group", "rm", "alpha"]).err, /demo@alpha is on a machine/);
+  // The console's bus type: the same move, back into Alpha, where it leads no more.
+  const bus = node(home, `const b = await import(mod + "/hub/bus.js"); console.log(JSON.stringify({ args: b.USER_TYPES.move_to_group.args({ slot: "demo@alpha", group: "Alpha" }), agents: "move_to_group" in b.TYPES }));`);
+  assert.equal(bus.agents, false, "the console's alone");
+  r = move(bus.args);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]), [["demo@alpha", "working"], ["api@alpha", "not started"]], "back in Alpha, running");
+  assert.equal(slotRecord(home, "demo@alpha").group, null, "in its own group, nothing kept");
+  assert.equal(r.group.lead, null);
+  assert.match(r.told["web@beta"], /demo@alpha is out of Beta now: it no longer follows you/, "the lead it left told");
+  assert.match(r.told["demo@alpha"], /No one leads Alpha/);
+});
+
 test("a group takes on more than one issue; each slot works on one at a time, and lands for it", (t) => {
   const home = scratch(t);
   makeHub(home);

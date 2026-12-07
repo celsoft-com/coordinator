@@ -39,8 +39,9 @@ const TARGETS = {
   },
   slotOrNone: (s, v) => v === "" || TARGETS.slot(s, v),
   group: (s, v) => v in (s.groups ?? {}),
-  // One of the group's own slots (its lead); the default group's are its loose groups' slots.
-  groupSlot: (s, v, at) => TARGETS.slot(s, v) && (v.split("@")[1] === at[1] || (at[1] === DEFAULT_GROUP && Boolean(s.groups?.[v.split("@")[1]]?.loose))),
+  // One of the group's own slots (its lead): one the user moved into it, else one of its address's not moved away; the
+  // default group's are its loose groups' slots.
+  groupSlot: (s, v, at) => TARGETS.slot(s, v) && (s.slots?.[v]?.group ? s.slots[v].group === at[1] : v.split("@")[1] === at[1] || (at[1] === DEFAULT_GROUP && Boolean(s.groups?.[v.split("@")[1]]?.loose))),
   profile: (s, v) => v in (s.profiles ?? {}) || Object.values(s.repoOwn ?? {}).some((o) => (o.profiles ?? []).some((p) => p.name === v)),
   install: (s, v) => (s.skills ?? []).some((i) => i.source === v),
   login: (s, v) => (s.github ? (s.github.accounts ?? []).some((a) => a.login === v) : undefined),
@@ -86,8 +87,9 @@ export const REFERENCES = [
   { at: "throttle.machines.*.away.[].start.issue", to: "issue", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "slots.*.issue", to: "issue" },
   { at: "groups.*.follower_requests.[].issue", to: "issue" },
-  // Groups: an issue taken on by one.
+  // Groups: an issue taken on by one; the group the user moved a slot to (gone, it's back in its own).
   { at: "issues.*.group", to: "group" },
+  { at: "slots.*.group", to: "group" },
   // Slots (one of a group's repos, in that group).
   { at: "groups.*.lead", to: "groupSlot" },
   { at: "slots.@", to: "slot" },

@@ -110,6 +110,18 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
 });
 
+test("a slot moved into another group: its record names the group, which it leads only there; the group it led loses it as lead, and that group gone, it's back in its own", () => {
+  let s = next(full(), { type: "slot.set", slot: "api@other", fields: { group: "fix" }, at: "t" });
+  assert.equal(s.slots["api@other"].group, "fix");
+  assert.ok(!s.groups.other.lead, "the group it led has no lead now");
+  assert.throws(() => next(s, { type: "group.saved", name: "other", group: { ...s.groups.other, lead: "api@other" } }), /api@other isn't one of the group's own slots \(groups\.other\.lead\)/, "it leads the group it left no more");
+  s = next(s, { type: "group.saved", name: "fix", group: { ...s.groups.fix, lead: "api@other" } });
+  assert.equal(s.groups.fix.lead, "api@other", "it may lead the group it's in");
+  s = next(s, { type: "group.saved", name: "fix", group: null });
+  assert.equal(s.slots["api@other"].group, undefined, "its group gone: back in its own");
+  assert.throws(() => next(full(), { type: "slot.set", slot: "api@other", fields: { group: "nope" }, at: "t" }), /nope isn't a group \(slots\.api@other\.group\)/);
+});
+
 test("the Error Watcher's record: its slot goes with its repo, an error's sighting and its place in the queue with the issue, a log read with its machine; a new reference to what isn't there is refused", () => {
   let s = next(full(), { type: "repos.set", repos: ["org/api"] });
   assert.equal(s.errorWatch.slot, undefined, "its slot, off the list with its repo");

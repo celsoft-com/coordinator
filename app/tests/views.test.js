@@ -1245,6 +1245,74 @@ test("every group the user made shows in the panel, empty or not: one with no sl
   await cx.settle();
 });
 
+test("a running slot moves into another group from the sidebar: dragged onto its heading, or from its row's right-click list or its Slot view's Move to group; it shows there with its agent still running", async (t) => {
+  t.after(() => { fake.props = {}; });
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  const groups = {
+    default: { name: "Default", repos: [], lead: null, created: "t", follower_requests: [] },
+    "herdr-mod": { name: "Rebuild", repos: ["coordinator"], lead: "coordinator@herdr-mod", created: "t", follower_requests: [] },
+    team: { name: "Team", color: "ansi4", repos: ["api"], lead: null, created: "t", follower_requests: [] },
+  };
+  await hubSlot({ groups, slots: { "coordinator@herdr-mod": SLOT, "api@team": SLOT }, imported: ["groups", "default-group"] });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const moved = () => calls.filter((c) => c.includes("group move coordinator@herdr-mod team"));
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  // Dragged: pressed on its row, over Team's heading (marked), released there.
+  find(view.render(cx), ROW_ID).handlers.on_mouse_down_left();
+  find(view.render(cx), "gr-team").handlers.on_mouse_move(null, cx);
+  find(view.render(cx), "gr-team").handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.equal(moved().length, 1, "moved by the hub");
+  // Dropped on its own group's heading, or released over a row: nothing.
+  find(view.render(cx), ROW_ID).handlers.on_mouse_down_left();
+  find(view.render(cx), "gr-herdr-mod").handlers.on_mouse_up_left(null, cx);
+  find(view.render(cx), ROW_ID).handlers.on_mouse_down_left();
+  find(view.render(cx), "co-list").handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.equal(calls.filter((c) => c.includes("group move")).length, 1, "only the drop on another group moves it");
+  // As the hub moved it: under Team now, its agent still running, Rebuild led by no one.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), groups: { ...groups, "herdr-mod": { ...groups["herdr-mod"], lead: null } }, slots: { ...fake.hubState.slots, "coordinator@herdr-mod": { ...SLOT, group: "team" } } };
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {});
+  const list = find(view.render(cx), "co-list").kids.map((k) => k._id);
+  assert.ok(list.indexOf(ROW_ID) > list.indexOf("gr-team"), "under Team");
+  assert.ok(list.includes("gr-herdr-mod") && list.indexOf("gr-herdr-mod") < list.indexOf("gr-team"), "Rebuild still listed above it, empty");
+  const row = find(view.render(cx), ROW_ID);
+  assert.equal(row.kids.at(-1).kids[0].path, "mods/workspace-chrome/spinner.svg", "its agent still working");
+  assert.ok(!find(view.render(cx), `crown-${ROW_ID}`), "it leads nothing now");
+  // Its row's right click: the groups to move it into, Team marked as where it is.
+  find(view.render(cx), ROW_ID).handlers.on_mouse_down_right();
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "move-group", slot: "coordinator@herdr-mod" });
+  fake.props = { dialog: "move-group", slot: "coordinator@herdr-mod", overlay: "ov1" };
+  fake.closed = [];
+  const menu = new Coordinator();
+  menu.init({}, cx);
+  const rows = () => find(menu.render(cx), "mg-list").kids;
+  assert.deepEqual(rows().map((r) => r._id), ["mg-default", "mg-herdr-mod", "mg-team"]);
+  assert.ok(textOf(find(menu.render(cx), "mg-team")).includes("now in it"));
+  find(menu.render(cx), "mg-herdr-mod").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(fake.closed, ["ov1"]);
+  assert.ok(calls.some((c) => c.includes("group move coordinator@herdr-mod herdr-mod")), "moved back from the list");
+  // Its Slot view's Move to group opens the same list.
+  fake.props = {};
+  fake.focused = { space: "sp1" };
+  const { SlotView } = await import(join(MOD, "slot-view.js"));
+  const slotView = new SlotView(null, cx);
+  const tree = slotView.render(theme);
+  assert.ok(textOf(find(tree, "slot-group")).includes("Team"), "its group as it is now");
+  find(tree, "slot-move-group").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "move-group", slot: "coordinator@herdr-mod" });
+  await cx.settle();
+});
+
 test("Issues and Repos are icons alone in the sidebar's header, beside its gear, each opening its view; the tab bar has neither", async () => {
   await hubSlot();
   fake.shared.layout = "coordinator";
