@@ -104,7 +104,7 @@ test("a slot's task moved onto another takes its place, down or up, and stays th
   assert.deepEqual(r.after, r.up, "a refused move changes nothing");
 });
 
-test("coord slot task: the mod's request through the hub's API keeps the slot's tasks, and an agent keeps its own slot's through its bus", async (t) => {
+test("coord slot task: the mod's request through the hub's API keeps the slot's tasks, and an agent keeps its own slot's through its bus; a task the user adds is told to its agent by its id alone", async (t) => {
   const home = scratch(t);
   makeHub(home);
   node(home, `${DEMO} console.log("{}");`);
@@ -112,10 +112,11 @@ test("coord slot task: the mod's request through the hub's API keeps the slot's 
   const port = freePort();
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
-    const s = await a.listen(() => {}, () => true, () => ({}));
+    const sent = [];
+    const s = await a.listen(() => {}, () => true, () => ({ send: (m) => sent.push(m) }));
     const user = (args) => fetch(made.url + "/coord", { method: "POST", headers: { authorization: "Bearer " + made.token }, body: JSON.stringify({ args }) }).then((r) => r.json());
     const bus = (type, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
-    const out = {};
+    const out = { sent };
     out.add = await user(["slot", "task", "demo@t1", "--text", "Write the test", "--json"]);
     out.add2 = await user(["slot", "task", "demo@t1", "--text", "--looks like a flag", "--json"]);
     out.edit = await user(["slot", "task", "demo@t1", "--id", "2", "--text", "Build it", "--json"]);
@@ -140,6 +141,7 @@ test("coord slot task: the mod's request through the hub's API keeps the slot's 
   assert.deepEqual(JSON.parse(r.agentDone.stdout).items.map((x) => [x.id, x.text]), [[2, "Build it"], [4, "Second of its own"]], "its agent adds its own, and removes it once done");
   const state = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].tasks));`);
   assert.deepEqual(state.items.map((x) => x.text), ["Build it", "Second of its own"], "kept in the hub's State, in its order");
+  assert.deepEqual(r.sent, [1, 2].map((n) => ({ from: { name: "coordinator" }, to: "demo@t1", message: `Task T${n} was added to your task list.` })), "each task the user adds is told once, by its id; a change, a removal, a refusal and the agent's own tell nothing");
   const { TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
   assert.deepEqual(TYPES.task.args({ text: "x" }, "demo@t1").slice(0, 3), ["slot", "task", "demo@t1"], "an agent's bus keeps its own slot's alone");
   assert.equal(OFF_BUS["slot task"], undefined);

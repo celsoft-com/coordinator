@@ -1292,6 +1292,8 @@ else if (command === "send") {
     try {
       const { setTask } = await import("./records.js");
       const tasks = setTask(target, { id, text: f.text, remove: Boolean(f.remove), to });
+      // A task added by anyone but the slot's own agent is told to its agent, by its id alone.
+      if (id === undefined && io().as() !== target) await attempt("send", { from: { name: "coordinator" }, to: target, message: `Task T${tasks.next - 1} was added to your task list.` });
       if (f.json) print(JSON.stringify(tasks, null, 2));
       else print(tasks.items.map((x) => `T${x.id} ${x.text}`).join("\n") || `${target}: no tasks`);
     } catch (e) {
