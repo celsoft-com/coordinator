@@ -40,23 +40,22 @@ export const hubReturned = () => returned;
 // (loading State is a step of its own; waiting for Events, which the hub answers when it has one or after a while
 // with none, is the next), each view's timer taking the next step. Every view following is redrawn the moment State
 // or how current it is changes, through the cx it was last handed (Herdr's cx for a tick, never one kept from
-// before); its own `changed()` runs as its answer comes, or at its next tick. A request that never ends (its view closed under it) stops
-// holding the others back after a while; a view whose timer stopped (closed) is dropped. How long a request has been
-// out counts only time the views' timers ran (each tick at most TICK_MS), so a computer asleep never counts as the hub
-// not answering.
+// before); its own `changed()` runs as its answer comes, or at its next tick. Time is the views' ticks (`clock`, each
+// gap at most TICK_MS), so a computer asleep never counts. Herdr never settles a request whose view closed under it
+// (its task's owner gone), so once that view's timer has stopped for GONE_MS another view asks again at once; a view
+// whose timer stopped is dropped. A request out STUCK_MS while its view still ticks is the hub not answering.
 const STUCK_MS = 60_000;
 const GONE_MS = 10_000;
 const TICK_MS = 2_000;
-let asking = 0;
-let asks = 0;
-let waited = 0;
-let lastAsk = 0;
+let clock = 0;
+let lastTick = 0;
+let asking = null;
 let version = 0;
 const followers = new Set();
 function redrawAll() {
   version++;
   for (const f of followers) {
-    if (Date.now() - f.ticked > GONE_MS) {
+    if (clock - f.at > GONE_MS) {
       followers.delete(f);
       continue;
     }
@@ -67,39 +66,37 @@ function redrawAll() {
     }
   }
 }
-// How long requests to the hub have gone unanswered since one first did past STUCK_MS (its connection dead), or null:
+// When requests to the hub began going unanswered past STUCK_MS (its connection dead), on the views' clock, or null:
 // the copy is marked behind meanwhile, so the panel says so, and the stall is reported once the hub answers again.
 let stalled = null;
 function answered() {
   if (stalled === null) return;
-  const minutes = Math.max(1, Math.round(stalled / 60_000));
+  const minutes = Math.max(1, Math.round((clock - stalled) / 60_000));
   reportError("hub State", new Error(`a request to the hub went unanswered for ${minutes} minute${minutes === 1 ? "" : "s"}; the view was behind meanwhile`));
   stalled = null;
 }
-const ask = (cx, told) => {
+const ask = (me, told) => {
   const now = Date.now();
-  const gap = Math.min(Math.max(now - lastAsk, 0), TICK_MS);
-  lastAsk = now;
-  if (asking) {
-    waited += gap;
-    if (stalled !== null) stalled += gap;
-    if (waited < STUCK_MS) return;
-    stalled ??= waited;
+  clock += Math.min(Math.max(now - lastTick, 0), TICK_MS);
+  lastTick = now;
+  me.at = clock;
+  if (asking && clock - asking.by.at <= GONE_MS) {
+    if (clock - asking.at < STUCK_MS) return;
+    stalled ??= asking.at;
     if (held && !held.behind) {
       held = { ...held, behind: true };
       redrawAll();
     }
   }
-  const mine = (asking = ++asks);
-  waited = 0;
-  cx.spawn(async () => {
+  const mine = (asking = { by: me, at: clock });
+  me.cx.spawn(async () => {
     await followHub(redrawAll).catch(() => null);
-    if (asking === mine) asking = 0;
+    if (asking === mine) asking = null;
     told();
   });
 };
 export function follow(cx, changed) {
-  const me = { cx, ticked: Date.now(), seen: version };
+  const me = { cx, at: clock, seen: version };
   followers.add(me);
   // The view that asked runs its own `changed()` as its answer comes; the rest at their next tick.
   const tell = () => {
@@ -110,12 +107,11 @@ export function follow(cx, changed) {
   };
   cx.timer.every(1000, (now) => {
     me.cx = now ?? me.cx;
-    me.ticked = Date.now();
     followers.add(me);
-    ask(me.cx, tell);
+    ask(me, tell);
     tell();
   });
-  ask(cx, tell);
+  ask(me, tell);
 }
 
 // One step of following the chosen hub: State loaded when this copy has none (or is behind, or kept from before a

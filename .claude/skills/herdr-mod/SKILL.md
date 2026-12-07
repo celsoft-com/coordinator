@@ -30,3 +30,6 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
 7. **The runtime isn't Node or a browser:** no `setTimeout` (use the view's timer), no rename in its fs, and a limit
    on outstanding host calls.
 8. **A watched folder reports every change in it,** your own writes included. Act only on the files you mean.
+9. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
+   replaced), Herdr never settles its promise (`fetch`, `cx.spawn`'s work: its task's owner is gone), so nothing waits
+   on one for anything another view needs. `hub-state.js` asks again from another view once the asker's timer stops.
