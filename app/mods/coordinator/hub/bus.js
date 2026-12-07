@@ -290,7 +290,7 @@ export const TYPES = {
 // Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
 // only at its start.
 const catalogType = (user) => ({
-  about: "Every bus type as it is now, with its body; or one's (type). Coordinator changes while you run, and your tool's description was read at your start: read this when told a type changed, or when one doesn't do what you expect.",
+  about: "The Coordinator version running now, then every bus type as it is now, with its body; or one's (type). Coordinator changes while you run, and your tool's description was read at your start: send this when a type doesn't do what you expect, to see whether Coordinator is newer than the version you started on and what the type is now.",
   body: { type: str("one type (optional)") },
   args: (b) => ["catalog", ...(user ? ["--user"] : []), ...(b.type ? [b.type] : [])],
 });

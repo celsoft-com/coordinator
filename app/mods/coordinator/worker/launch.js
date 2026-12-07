@@ -16,6 +16,7 @@ import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags } from "./profiles.js";
 import { effective } from "./repo-settings.js";
 import { launchFile } from "./start.js";
+import { ROOT, versionFile } from "./install-code.js";
 import { fileURLToPath } from "node:url";
 
 // The repo's main checkout and default branch, from the worktree.
@@ -29,9 +30,10 @@ function repoOf(cwd) {
   return { checkout, base };
 }
 
-// What an agent in the slot is told at its start: the brief (in the group it works in, as the hub handed it over),
+// What an agent in the slot is told at its start: the brief (in the group it works in, as the hub handed it over, naming
+// the version of the coord writing it),
 // its group's lead (as the hub handed it over, else read here on the hub), its profiles' agent_started handlers.
-const startPrompt = (slot, given, lead = leadBrief(slot.group, slot.repo), shown = slot.group) => [brief(slot.repo, slot.group, shown), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+const startPrompt = (slot, given, lead = leadBrief(slot.group, slot.repo), shown = slot.group) => [brief(slot.repo, slot.group, shown, versionFile(ROOT)?.version), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
 // Claude's own record of its running sessions: { pid, sessionId } per process.
 const SESSIONS = () => join(homedir(), ".claude", "sessions");

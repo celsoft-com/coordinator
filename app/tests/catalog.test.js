@@ -2,7 +2,9 @@
 // an agent at its next start. The bus's catalog gives every type as it is now.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hubHome, makeRepo, node, setHub, keepProfile } from "./helpers.js";
+import { hubHome, makeRepo, node, setHub, keepProfile, MOD } from "./helpers.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // A hub with demo@t1's agent running on its own computer, and api@t1 a slot with none.
 function hub(t) {
@@ -45,7 +47,7 @@ test("an old hub's fingerprint Event replays to nothing kept, and its check is n
   assert.notEqual(r.check.code, 0);
 });
 
-test("catalog on the bus, as a slot and as the user: every type's full description as it is now, or one's", (t) => {
+test("catalog on the bus, as a slot and as the user: the version running now, then every type's full description as it is now, or one's", (t) => {
   const home = hub(t);
   const r = node(home, `const bus = await import(mod + "/hub/bus.js");
     const { runHere } = await import(mod + "/worker/coord.js");
@@ -57,13 +59,15 @@ test("catalog on the bus, as a slot and as the user: every type's full descripti
       user: await bus.handleUser("catalog", { type: "start" }, (args) => run(args)),
       tool: bus.USER_TOOL().description,
     }));`);
+  const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
+  for (const x of [r.agent, r.one, r.user]) assert.equal(x.stdout.split("\n")[0], `Coordinator version ${version}`, "led by the version running now");
   assert.match(r.agent.stdout, /^- land: Lands your committed work/m);
-  assert.match(r.agent.stdout, /^- catalog: Every bus type as it is now/m);
-  assert.equal(r.one.stdout.trim().split("\n").length, 1);
-  assert.match(r.one.stdout, /^- land: /);
+  assert.match(r.agent.stdout, /^- catalog: The Coordinator version running now, then every bus type as it is now/m);
+  assert.equal(r.one.stdout.trim().split("\n").length, 2);
+  assert.match(r.one.stdout.split("\n")[1], /^- land: /);
   assert.equal(r.none.code, 2);
   assert.match(r.none.stderr, /There's no type nope; there are message, /);
-  assert.match(r.user.stdout, /^- start: Starts an issue \(yours by its name, or repo#name\) in a slot of its repo/);
+  assert.match(r.user.stdout, /^- start: Starts an issue \(yours by its name, or repo#name\) in a slot of its repo/m);
   assert.match(r.tool, /- catalog\(type\?\): every type in full/);
   assert.ok(r.tool.length < 4096);
 });

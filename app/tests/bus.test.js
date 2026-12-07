@@ -87,8 +87,10 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   assert.equal(r.catalog.body.code, 0);
   assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@group\) or to the user\./m);
   assert.match(r.catalog.body.stdout, /^- changes: What landed in a repo before, newest first\. Body: /m);
-  assert.match(r.one.body.stdout, /^- land: Lands your committed work/);
-  assert.equal(r.one.body.stdout.trim().split("\n").length, 1);
+  const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
+  assert.equal(r.catalog.body.stdout.split("\n")[0], `Coordinator version ${version}`, "the version running now first");
+  assert.match(r.one.body.stdout, /^Coordinator version \d+\n- land: Lands your committed work/);
+  assert.equal(r.one.body.stdout.trim().split("\n").length, 2);
   assert.deepEqual([r.user, r.nobody], [401, 401]);
   assert.match(r.bad.body.stderr, /message needs text/);
 });
@@ -333,7 +335,7 @@ test("the console's newer types run through /mcp, and its repos are text or a li
   assert.equal(r.list.inputSchema.properties.type.enum, undefined);
   for (const x of ["catalog", "close_slot", "move_slot", "approve_land", "update_pr", "pair"]) assert.match(r.list.description, new RegExp(`^- ${x}\\(`, "m"), x);
   assert.equal(r.catalog.isError, false, r.catalog.text);
-  assert.match(r.catalog.text, /^- close_slot: Closes a slot/, "catalog gives the console's own type in full");
+  assert.match(r.catalog.text, /^Coordinator version \d+\n- close_slot: Closes a slot/, "catalog gives the console's own type in full");
   for (const k of ["closeSlot", "moveSlot"]) assert.doesNotMatch(r[k].text, /There's no type|needs |takes /, `${k} reaches its command: ${r[k].text}`);
   assert.equal(r.text.isError, false, r.text.text);
   assert.deepEqual(JSON.parse(r.text.text).repos, ["demo"]);

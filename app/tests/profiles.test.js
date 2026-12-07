@@ -62,6 +62,10 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   const a = r.args;
   const prompt = a[a.indexOf("--append-system-prompt") + 1];
   assert.match(prompt, /^You are the agent for demo in the group t1/);
+  // The version it starts on (its coord's version.json), and to check the version running now before trusting a problem.
+  const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
+  assert.match(prompt, new RegExp(`^You are the agent for demo .* Your slot is demo@t1\\. You started on Coordinator version ${version}\\.$`, "m"));
+  assert.ok(prompt.includes("- When Coordinator seems wrong (a bus type refused or answering unlike what you were told, a skill's steps not matching what happens): Coordinator changes while you run, and your tool, this brief and your skills were read at your start. First send `catalog`, which names the version running now; if it isn't yours, re-read there the types you're using and invoke your skills again (each is read afresh), then try again. Only what's still wrong on the current version is a real problem"), "checks the version and re-reads before treating a problem as real");
   assert.match(prompt, /subagents \(your Agent tool\) are for your own issue only\. Work on another issue happens only in that issue's slot/);
   assert.match(prompt, /When your change affects another issue .*`message` its slot \(repo@group\)/);
   assert.match(prompt, /- Problems you run into: one outside your task .* gets logged, not worked around or only mentioned\. Check `issues` first and `comment` on one that matches; else `draft` it and `open` it .* name the issue's slug to the user\. A small fix inside your task is still yours to make in place\./, "a problem outside its task is logged, a duplicate avoided");

@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
-import { homeOf, live, liveVersion, ROOT } from "./install-code.js";
+import { homeOf, live, liveRoot, liveVersion, ROOT, versionFile } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
@@ -1184,7 +1184,8 @@ else if (command === "send") {
   const all = bus.catalog(f.user ? bus.USER_TYPES : bus.TYPES);
   const chosen = f.rest[0] ? all.filter((t) => t.type === f.rest[0]) : all;
   if (!chosen.length) fail(`There's no type ${f.rest[0]}; there are ${all.map((t) => t.type).join(", ")}.`, 2);
-  print(f.json ? JSON.stringify(chosen, null, 2) : chosen.map(typeLine).join("\n"));
+  // Led by the version running now, so an agent can tell whether what it was given at its start is older.
+  print(f.json ? JSON.stringify(chosen, null, 2) : [`Coordinator version ${versionFile(liveRoot()).version}`, ...chosen.map(typeLine)].join("\n"));
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
