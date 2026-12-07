@@ -11,10 +11,6 @@ export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p)
 // Claude may be asked up to three times, a minute each at most.
 export const draftIssue = (text) => coordJson(["issue", "draft", text], { timeout: 200000 });
 
-// The user's feedback for a slot ({ text, image: { type, b64 } or null }): Claude drafts it as an issue of the slot's
-// repo, its screenshot kept as the issue's document, and the slot gets a task for it. The issue, with `task`, its T.
-export const sendFeedback = (slot, feedback) => coordJson(["issue", "feedback", slot], { input: JSON.stringify(feedback), timeout: 200000 });
-
 const fields = ({ title, body, repos, type, priority }) => [
   ...(title !== undefined ? ["--title", title] : []),
   ...(body !== undefined ? ["--body", body] : []),

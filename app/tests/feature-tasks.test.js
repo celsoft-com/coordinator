@@ -46,7 +46,7 @@ test("the user's mod keeps any slot's tasks and an agent its own slot's through 
   for (const x of r.results.slice(0, 6)) assert.equal(x.code, 0, x.stderr);
   assert.deepEqual(tasksOf(r.results[4]).items.map((x) => x.id), [3, 2], "its agent moves its own");
   assert.deepEqual(r.plugins.tasks.items.map((x) => [x.id, x.text]), [[2, "Build it"]], "its agent adds its own, and removes it once done");
-  assert.deepEqual([r.results[6].code, r.results[6].stderr.trim()], [2, "An agent changes only its own slot's tasks."]);
+  assert.deepEqual([r.results[6].code, r.results[6].stderr.trim()], [2, "An agent can change a slot's tasks only for its own slot."]);
   assert.deepEqual(r.sent, [1, 2].map((n) => ({ from: { name: "coordinator" }, to: SLOT, message: `Task T${n} was added to your task list.` })), "each task the user adds is told once, by its id; a change, a removal, a refusal and the agent's own tell nothing");
 });
 

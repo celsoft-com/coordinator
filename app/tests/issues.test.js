@@ -6,7 +6,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort, placeOn } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort, fakeClaude } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -123,16 +123,6 @@ test("an issue keeps its type", (t) => {
   assert.equal(json(home, ["issue", "edit", "t7", "--type", "chore"]).type, "chore");
 });
 
-// A stand-in claude on PATH answering each call with the next line of answers.json, its last argument (the prompt)
-// kept in prompt-<n>.
-function fakeClaude(home, answers) {
-  const bin = `${home}/bin`;
-  sh(home, `mkdir -p "${bin}"`);
-  writeFileSync(`${home}/answers.json`, answers.map((a) => JSON.stringify({ structured_output: a })).join("\n") + "\n");
-  writeFileSync(`${bin}/claude`, `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nfor a; do last="$a"; done; printf %s "$last" > "${home}/prompt-$n"\nsed -n "\${n}p" "${home}/answers.json"\n`);
-  chmodSync(`${bin}/claude`, 0o755);
-  return bin;
-}
 const draft = (home, bin, text) => {
   try {
     return { out: JSON.parse(execFileSync("node", [MOD + "/hub/hub-run.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
@@ -554,64 +544,3 @@ test("the hub's API on code that's no longer coord's files answers 503 to comman
   assert.deepEqual(answer.status, [503, 503, 503], "a command, State and Events alike: the mod is never served from older code");
 });
 
-test("the user's feedback for a slot: Claude drafts an issue in its repo, the screenshot its document, and the slot gets a task for it", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  makeRepo(home, "demo");
-  placeOn(home, "demo", "t1");
-  const bin = fakeClaude(home, [
-    { slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 },
-    { slug: "tidy-header", title: "Tidy the header", body: "The header is cramped.\nTests: it isn't.", type: "task", priority: 3 },
-  ]);
-  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
-  const send = (body, slot = "demo@t1") => {
-    try {
-      return { out: JSON.parse(execFileSync("node", [MOD + "/hub/hub-run.js", "issue", "feedback", slot, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, input: JSON.stringify(body), encoding: "utf8" })) };
-    } catch (e) {
-      return { err: e.stderr };
-    }
-  };
-  const r = send({ text: "the save button does nothing", image: { type: "png", b64: png.toString("base64") } });
-  assert.ok(r.out, r.err);
-  assert.deepEqual([r.out.id, r.out.title, r.out.type, r.out.priority, r.out.task], ["demo#save-button-dead", "Save button does nothing", "bug", 2, 1]);
-  assert.ok(readFileSync(`${home}/prompt-1`, "utf8").includes("The work:\nthe save button does nothing"), "drafted from what the user said");
-  const issue = json(home, ["issue", "demo#save-button-dead"]);
-  assert.match(issue.body, /^Clicking Save does nothing\.\nTests: Save saves\.\n\nThe user's screenshot is this issue's document `feedback`/);
-  const files = json(home, ["doc", "files", "feedback", "--issue", "demo#save-button-dead"]);
-  assert.deepEqual(files.files.sort(), ["index.html", "screenshot.png"]);
-  assert.deepEqual(readFileSync(join(files.folder, "screenshot.png")), png, "the screenshot as sent");
-  assert.match(readFileSync(join(files.folder, "index.html"), "utf8"), /the save button does nothing.*<img src="screenshot.png"/s);
-  // An agent on another machine gets them kept there (its steps' writeTree, here this machine's own).
-  const kept = node(home, `const docs = await import(mod + "/hub/docs.js"); const { here } = await import(mod + "/worker/steps.js");
-    const got = docs.filesOn(docs.files("demo#save-button-dead", "feedback"), here);
-    let refused = null; try { here.writeTree({ rel: "../../escape", files: [] }); } catch (e) { refused = e.message; }
-    console.log(JSON.stringify({ folder: got.folder, refused }));`);
-  assert.equal(kept.folder, join(home, ".local/state/coordinator/docs/demo/save-button-dead/feedback/1"));
-  assert.deepEqual(readFileSync(join(kept.folder, "screenshot.png")), png);
-  assert.match(kept.refused, /isn't a document's folder/);
-  // None given: no document, and the next task.
-  const plain = send({ text: "the header is cramped", image: null });
-  assert.deepEqual([plain.out?.id, plain.out?.task], ["demo#tidy-header", 2], plain.err);
-  assert.equal(json(home, ["doc", "ls", "--issue", "demo#tidy-header"]).length, 0);
-  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.tasks.items.map((x) => x.text)));`);
-  assert.deepEqual(tasks, ["Save button does: save-button-dead", "Tidy the header: tidy-header"]);
-  assert.match(send({ text: "x", image: { type: "gif", b64: "" } }).err, /A screenshot is a PNG or a JPEG/);
-  const calls = readFileSync(`${home}/calls`, "utf8");
-  assert.match(send({ text: "x" }, "demo@nowhere").err, /demo@nowhere isn't a slot the hub has/);
-  assert.equal(readFileSync(`${home}/calls`, "utf8"), calls, "refused before Claude is asked, so no issue is left without its task");
-});
-
-test("the task the user's feedback adds to a slot is told to its agent, by its id", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  makeRepo(home, "demo");
-  placeOn(home, "demo", "t1");
-  const bin = fakeClaude(home, [{ slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 }]);
-  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
-    const sent = [];
-    const out = await runHere(["issue", "feedback", "demo@t1", "--json"], { input: JSON.stringify({ text: "the save button does nothing", image: null }), methods: { send: (m) => sent.push(m) } });
-    console.log(JSON.stringify({ out, sent }));`, { PATH: `${bin}:${env(home).PATH}` });
-  assert.equal(r.out.code, 0, r.out.stderr);
-  assert.equal(JSON.parse(r.out.stdout).task, 1);
-  assert.deepEqual(r.sent, [{ from: { name: "coordinator" }, to: "demo@t1", message: "Task T1 was added to your task list." }]);
-});

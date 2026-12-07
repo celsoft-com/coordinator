@@ -1,14 +1,14 @@
-// Feedback: a button in the Slot view opening a popup for filing an issue for the slot to work on, quickly: what's
-// wrong or wanted, and the image on the clipboard as it opens (pasted again to replace it, × to take it out). Send has
-// Claude draft it as an issue of the slot's repo on the hub, the screenshot its document, and adds it to the slot's
-// tasks.
+// Feedback, its UI side (its hub side is hub/feature-feedback.js): a button in the Slot view opening a popup for filing
+// an issue for the slot to work on, quickly: what's wrong or wanted, and the image on the clipboard as it opens (pasted
+// again to replace it, × to take it out). Send has Claude draft it as an issue of the slot's repo on the hub, the
+// screenshot its document, and adds it to the slot's tasks.
 
 import { v_flex, h_flex, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { words, button, textArea, screenshot } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, iconAction } from "./ui.js";
 import { clipboardImage, imageData, forget } from "./clipboard.js";
-import { sendFeedback } from "./hub-issues.js";
+import { featureAction } from "./hub-features.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
@@ -78,7 +78,7 @@ export class FeedbackDialog {
     cx.spawn(async (cx) => {
       try {
         const image = this.shot ? await imageData(this.shot) : null;
-        const issue = await sendFeedback(slot, { text, image });
+        const issue = await featureAction("feedback", slot, "send", { text, image }, { timeout: 200000 });
         post({ title: `Filed ${issue.slug}`, body: `${issue.title}: T${issue.task} on ${slot}.`, level: "info" });
         this.close();
       } catch (e) {

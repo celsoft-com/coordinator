@@ -441,3 +441,14 @@ export const setHub = (home, change) => node(home, `const { setHubSettings } = a
 
 // One of the user's profiles kept on the hub as given (an Event on its log, unchecked, so a broken one can be kept).
 export const keepProfile = (home, name, profile) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "profile.saved", name: ${JSON.stringify(name)}, profile: ${JSON.stringify(profile)} }); console.log("{}");`);
+
+// A stand-in claude on PATH answering each call with the next line of answers.json, its last argument (the prompt)
+// kept in prompt-<n>.
+export function fakeClaude(home, answers) {
+  const bin = `${home}/bin`;
+  sh(home, `mkdir -p "${bin}"`);
+  writeFileSync(`${home}/answers.json`, answers.map((a) => JSON.stringify({ structured_output: a })).join("\n") + "\n");
+  writeFileSync(`${bin}/claude`, `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nfor a; do last="$a"; done; printf %s "$last" > "${home}/prompt-$n"\nsed -n "\${n}p" "${home}/answers.json"\n`);
+  chmodSync(`${bin}/claude`, 0o755);
+  return bin;
+}

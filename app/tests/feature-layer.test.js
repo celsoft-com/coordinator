@@ -70,7 +70,7 @@ test("a Feature added by its own files alone keeps its data on the hub: the user
   assert.deepEqual([empty.code, empty.stderr.trim()], [2, "A note needs its text."], "its own refusal");
   assert.equal(undeclared.code, 2);
   assert.match(undeclared.stderr, /slots\.demo@t1\.plugins\.note\.color, which its schema \(schema\.js\) doesn't declare/, "a field it didn't declare is refused");
-  assert.deepEqual([other.code, other.stderr.trim()], [2, "An agent changes only its own slot's note."]);
+  assert.deepEqual([other.code, other.stderr.trim()], [2, "An agent can change a slot's note only for its own slot."]);
   assert.deepEqual([unknown.code, unknown.stderr.trim()], [2, "There's no Feature nothing."]);
   assert.equal(noSlot.code, 2, "a slot the hub doesn't have is refused");
   assert.match(catalog.stdout, /note/, "its bus type is in the catalog");

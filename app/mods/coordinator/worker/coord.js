@@ -180,9 +180,6 @@ async function call(method, params) {
 const startTurn = (slot) =>
   spawn(process.execPath, [live("hub/hub-run.js"), "land", "--queued"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: slot, HC_TERMINAL_ID: "" } }).unref();
 
-// A task added to a slot by anyone but its own agent is told to its agent, by its id alone.
-const taskAdded = (slot, id) => attempt("send", { from: { name: "coordinator" }, to: slot, message: `Task T${id} was added to your task list.` });
-
 const attempt = async (method, params) => {
   const here = io().methods;
   if (here) {
@@ -255,7 +252,7 @@ function printIssue(i, json) {
 async function issue(args) {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const named = ["new", "draft", "ls", "feedback"].includes(sub);
+  const named = ["new", "draft", "ls"].includes(sub);
   const slug = named ? f.rest[0] : issueRef(f.rest[0]);
   const title = ["block", "unblock"].includes(sub) ? issueRef(f.rest[1]) : f.rest[1];
   try {
@@ -281,13 +278,6 @@ async function issue(args) {
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
     else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
-    } else if (sub === "feedback") {
-      // The user's feedback for a slot (on stdin, JSON: text, and a screenshot or none): an issue drafted in its repo,
-      // the screenshot its document, and a task for it on the slot.
-      if (io().as()) fail("Feedback is the user's: open an issue with open.", 2);
-      const filed = (await import("../hub/feedback.js")).feedback(f.rest[0], JSON.parse(io().input() || "{}"));
-      await taskAdded(f.rest[0], filed.task);
-      printIssue(filed, f.json);
     } else if (sub === "draft") {
       const d = (await import("../hub/draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
@@ -1284,26 +1274,46 @@ else if (command === "send") {
 } else if (command === "feature") {
   // A Feature's data on a slot (shared/features.js) changed by --change, its JSON; the user's for any slot its Feature
   // lets them, an agent's as its Feature's writers say. Anyone but the slot's own agent changing it may be told to that
-  // agent, as the Feature says. Prints the Feature's data after it.
+  // agent, as the Feature says. Prints the Feature's data after it. With --action, one of its hub side's actions
+  // (hub/features.js) run for the slot instead, its input JSON on stdin, printing what it did.
   const f = flags(args);
   const [name, slot = me().slot] = f.rest;
-  if (!name || !slot) fail("coord feature <name> <repo@group> --change <json>", 2);
-  let change;
-  try {
-    change = JSON.parse(f.change ?? "{}");
-  } catch {
-    fail("--change is the change as JSON.", 2);
-  }
-  try {
+  if (!name || !slot) fail("coord feature <name> <repo@group> --change <json> | --action <action>", 2);
+  // A Feature's data changed by `by` (an agent's slot, or null for the user), told to the slot's agent as the Feature
+  // says when anyone else changed it: its data after.
+  const changed = async (feature, change, by) => {
     const { changeFeature } = await import("./records.js");
     const { featureOf } = await import("../shared/features.js");
-    const by = io().as();
-    const { before, after } = changeFeature(slot, name, change, by);
-    const told = by === slot ? null : featureOf(name).tell?.(change, before, after);
+    const { before, after } = changeFeature(slot, feature, change, by);
+    const told = by === slot ? null : featureOf(feature).tell?.(change, before, after);
     if (told) await attempt("send", { from: { name: "coordinator" }, to: slot, message: told });
-    print(JSON.stringify(after, null, 2));
-  } catch (e) {
-    failed(e);
+    return after;
+  };
+  if (f.action) {
+    try {
+      const action = (await import("../hub/features.js")).actionOf(name, f.action);
+      if (!action) fail(`There's no action ${f.action} of the Feature ${name}.`, 2);
+      const { refusedFor } = await import("../shared/features.js");
+      const no = refusedFor(action.writers, io().as(), slot, `run ${name}'s ${f.action}`);
+      if (no) fail(no, 2);
+      // What it changes of the slot's Features' data goes the way --change does, as whoever runs it.
+      const ctx = { change: (feature, change) => changed(feature, change, io().as()) };
+      print(JSON.stringify(await action.run(slot, JSON.parse(io().input() || "{}"), ctx), null, 2));
+    } catch (e) {
+      failed(e);
+    }
+  } else {
+    let change;
+    try {
+      change = JSON.parse(f.change ?? "{}");
+    } catch {
+      fail("--change is the change as JSON.", 2);
+    }
+    try {
+      print(JSON.stringify(await changed(name, change, io().as()), null, 2));
+    } catch (e) {
+      failed(e);
+    }
   }
 } else if (command === "slot") {
   const [sub, ...rest] = args;

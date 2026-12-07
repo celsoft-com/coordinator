@@ -1,6 +1,7 @@
-// The user's feedback for a slot: Claude drafts an issue in the slot's repo from what they said (draft.js, the one way
-// issues are written), the screenshot they gave is kept as the issue's document `feedback`, and the slot gets a task
-// for the issue. Run by Node on the hub, never loaded by the mod.
+// Feedback, its hub side (hub/features.js; its UI side is feature-feedback.js): the user's feedback for a slot, sent:
+// Claude drafts an issue in the slot's repo from what they said (draft.js, the one way issues are written), the
+// screenshot they gave is kept as the issue's document `feedback`, and the slot gets a task for the issue (Tasks).
+// Run by Node on the hub, never loaded by the mod.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,6 @@ import { parseSlot } from "../shared/shared.js";
 import { taskFor } from "../shared/feature-tasks.js";
 import { Refusal } from "../worker/refusal.js";
 import { create } from "../worker/issues.js";
-import { changeFeature } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import { draft } from "./draft.js";
 import { publish } from "./docs.js";
@@ -18,8 +18,9 @@ export const DOC = "feedback";
 const IMAGE = /^(png|jpeg)$/;
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// { text, image: { type: png or jpeg, b64 } or null } from the user for the slot: the issue made, with the task added.
-export function feedback(slot, { text, image = null }) {
+// { text, image: { type: png or jpeg, b64 } or null } from the user for the slot: the issue made, with the task added
+// (and told to the slot's agent, as Tasks tells one the user adds).
+async function send(slot, { text, image = null }, { change }) {
   const at = parseSlot(slot ?? "");
   if (!at) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
   if (!hubLog().state().slots?.[slot]) throw new Refusal(`${slot} isn't a slot the hub has.`, 3);
@@ -38,6 +39,8 @@ export function feedback(slot, { text, image = null }) {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const { after } = changeFeature(slot, "tasks", { text: taskFor(issue) });
+  const after = await change("tasks", { text: taskFor(issue) });
   return { ...issue, task: after.items.at(-1).id };
 }
+
+export default { name: "feedback", actions: { send: { writers: "user", run: send } } };

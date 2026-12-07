@@ -7,7 +7,7 @@
 import { hc } from "./hc.js";
 import { hubLog } from "./hub-log.js";
 import { parseSlot, LABEL } from "../shared/shared.js";
-import { featureOf, refusal } from "../shared/features.js";
+import { featureOf, refusal, refusedFor } from "../shared/features.js";
 
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
 
@@ -54,20 +54,13 @@ export function setBadge(slot, { name, label, tone = "neutral", by }) {
   return readSlot(slot);
 }
 
-// Who may change each Feature's data (shared/features.js), `by` being the slot whose agent asks, or null for the user.
-const WRITERS = {
-  user: (by) => (by ? "Only the user changes a slot's {name}." : null),
-  own: (by, slot) => (by && by !== slot ? "An agent changes only its own slot's {name}." : null),
-  agents: () => null,
-};
-
 // A Feature's data on the slot changed by its own rules (state.js plugin.changed), as `by` asks: { before, after }.
 export function changeFeature(slot, name, change, by = null) {
   const f = featureOf(name);
   if (!f) throw refusal(`There's no Feature ${name}.`);
   if (!parseSlot(slot)) throw refusal(`${slot} isn't a slot: repo@group.`);
-  const no = WRITERS[f.writers](by, slot);
-  if (no) throw refusal(no.replace("{name}", name));
+  const no = refusedFor(f.writers, by, slot, `change a slot's ${name}`);
+  if (no) throw refusal(no);
   const before = readSlot(slot).plugins?.[name] ?? f.empty();
   hubLog().append({ type: "plugin.changed", feature: name, slot, change, by });
   announce();

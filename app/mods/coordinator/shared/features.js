@@ -32,3 +32,10 @@ export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null
 
 // A Feature's refusal: shown as it is, and code 2, as the hub's other refusals.
 export const refusal = (why) => Object.assign(new Error(why), { refused: true, code: 2 });
+
+// Why `by` (the asking slot, or null for the user) may not `what` on `slot` as `writers` allow, or null when it may.
+export function refusedFor(writers, by, slot, what) {
+  if (writers === "user" && by) return `Only the user can ${what}.`;
+  if (writers === "own" && by && by !== slot) return `An agent can ${what} only for its own slot.`;
+  return null;
+}

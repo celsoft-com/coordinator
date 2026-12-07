@@ -51,7 +51,8 @@ export function hubCalls(t, calls, { mod = MOD } = {}) {
 // clicks asked of the hub (args), answered by `answer(args)`. Herdr's fakes are this test process's own (the test runs
 // with app/tests/fakes/register.js).
 let seq = 0;
-export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), record = {}, state = {} } = {}) {
+// `exec`, given, answers every command run through Herdr instead (the hub's and this computer's), and records nothing.
+export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), record = {}, state = {}, exec = null } = {}) {
   const { fake } = await import("herdr");
   const { fakeCx } = await import("gpui-kit");
   const app = scratch();
@@ -60,11 +61,11 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
   Object.assign(fake, {
     appHome: app,
     coordCurrent: ["mini"],
-    exec: async (_sh, argv) => {
+    exec: exec ?? (async (_sh, argv) => {
       const args = argv.slice(3);
       calls.push(args);
       return { code: 0, stdout: JSON.stringify(answer(args)), stderr: "" };
-    },
+    }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },
     spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [],
@@ -81,5 +82,5 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
   await cx.settle();
   // Each Feature's section by its name, for what it keeps (its fields, what's being dragged).
   const section = (name) => view.sections.find((x) => x.name === name)?.section ?? null;
-  return { view, cx, calls, section, theme: (await import("herdr")).theme() };
+  return { view, cx, calls, section, app, theme: (await import("herdr")).theme() };
 }
