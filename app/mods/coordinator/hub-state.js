@@ -61,8 +61,24 @@ function redrawAll() {
     }
   }
 }
+// When a request to the hub first went unanswered past STUCK_MS (one stuck, its connection dead), or null: the copy is
+// marked behind meanwhile, so the panel says so, and the stall is reported once the hub answers again.
+let stalled = null;
+function answered() {
+  if (!stalled) return;
+  const minutes = Math.max(1, Math.round((Date.now() - stalled) / 60_000));
+  reportError("hub State", new Error(`a request to the hub went unanswered for ${minutes} minute${minutes === 1 ? "" : "s"}; the view was behind meanwhile`));
+  stalled = null;
+}
 const ask = (cx, told) => {
   if (asking && Date.now() - asking < STUCK_MS) return;
+  if (asking) {
+    stalled ??= asking;
+    if (held && !held.behind) {
+      held = { ...held, behind: true };
+      redrawAll();
+    }
+  }
   const mine = (asking = Date.now());
   cx.spawn(async () => {
     await followHub(redrawAll).catch(() => null);
@@ -114,6 +130,7 @@ export function followHub(changed, { get = hubGet } = {}) {
   const load = async (key, h) => {
     const r = await timed("State from the hub", () => request("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
+    answered();
     updating = false;
     if (shared(KEPT)) setShared(KEPT, null);
     changed();
@@ -136,8 +153,10 @@ export function followHub(changed, { get = hubGet } = {}) {
       let state = held.state;
       for (const e of events) state = apply(state, e);
       const moved = events.length > 0;
+      const was = held.behind;
       held = { ...held, state, seq: state.seq, at: Date.now(), behind: false };
-      if (moved) changed();
+      answered();
+      if (moved || was) changed();
     } catch (e) {
       // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and, but for
       // the hub out of reach, which the panel already says and the next step retries, said in the hub's error log).
