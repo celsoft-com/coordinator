@@ -1,6 +1,6 @@
 // Repo issues: a button in the Slot view opening a popup of every open issue of the slot's repo, the same for every
-// slot of that repo; a click on one opens it in Issues, and its + adopts it into the slot as a task (a hint of up to
-// three words from its title, then its name).
+// slot of that repo; a click on one opens its details (feature-issue.js), its + adopts it into the slot as a task (a
+// hint of up to three words from its title, then its name), and New issue in its header makes one for the repo.
 
 import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
@@ -9,7 +9,8 @@ import { issuesOf } from "./shared/derive.js";
 import { PRIORITIES } from "./shared/shared.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
-import { showIssues } from "./layout.js";
+import { openIssue } from "./feature-issue.js";
+import { openIssueDialog } from "./issue-dialog.js";
 import { addTask } from "./hub-tasks.js";
 import { post } from "./notices.js";
 
@@ -35,11 +36,14 @@ class RepoIssuesDialog {
         iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task of ${slot}`, () => addTask(slot, taskFor(i)).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
       onClick: () => {
         closeOverlay(overlay);
-        showIssues({ slug: i.slug });
+        openIssue({ repo, slug: i.slug });
       },
     }));
     return dialogFrame(v_flex().id("ri").w_full(), t)
-      .child(sidebarHeader(t, `Issues for ${repo}`, []))
+      .child(sidebarHeader(t, `Issues for ${repo}`, [iconButton(t, "ri-new", "mods/workspace-chrome/plus.svg", `New issue for ${repo}`, () => {
+        closeOverlay(overlay);
+        openIssueDialog({ repos: [repo] });
+      })]))
       .child(v_flex().max_h(MOST - HEADER).child(v_flex().id("ri-list").min_h(0).overflow_y_scrollbar().px(6).pb(6)
         .children(rows.length ? rows : [note(t, `No open issues for ${repo}.`)])));
   }

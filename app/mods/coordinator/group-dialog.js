@@ -10,7 +10,7 @@ import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
 import { groupNameError, branchError, GROUP_COLORS, DEFAULT_GROUP } from "./shared/shared.js";
 import { createGroup, editGroup, addToGroup, dropFromGroup, removeGroup, setLead, answerFollower } from "./hub-groups.js";
-import { showIssues } from "./layout.js";
+import { openIssueOf } from "./feature-issue.js";
 import { words, button, field, link, badge, swatches } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout } from "./ui.js";
 import { post } from "./notices.js";
@@ -181,9 +181,9 @@ export class GroupDialog {
         detail: `${i.slug} · ${i.state}`,
         onClick: () => {
           this.close();
-          showIssues({ slug: i.slug });
+          openIssueOf(i);
         },
-      })) : [note(t, "None yet: start an issue in this group from Issues.")])
+      })) : [note(t, "None yet: start one from a repo's issues in a slot of this group.")])
       .when(own, (el) => el
         .child(label(t, "Put repos in"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))

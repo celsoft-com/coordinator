@@ -8,8 +8,6 @@ import { tabBarButton, bellButton } from "./ui.js";
 import { notices } from "./notices.js";
 import { openNotices } from "./notices-dialog.js";
 
-// The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
-export const SHOW = "coordinator.issue";
 export function findNode(node, id) {
   if (node?.id === id) return node;
   for (const c of node?.children ?? []) {
@@ -18,15 +16,16 @@ export function findNode(node, id) {
   }
   return null;
 }
-// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button: Issues and Repos an
-// icon in the sidebar's header, Machines after the tab bar, and the Slot view none, since it follows the sidebar's
+// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button: Repos an icon in the
+// sidebar's header, Machines after the tab bar, and the Slot view none, since it follows the sidebar's
 // selection (`followSlot`).
 export const PANELS = [
   { id: "slot", title: "Slot", button: false },
-  { id: "issues", title: "Issues", icon: "mods/coordinator/issues.svg", button: "sidebar" },
   { id: "repos", title: "Repos", icon: "mods/coordinator/github.svg", button: "sidebar" },
   { id: "machines", title: "Machines", icon: "frame/settings/server.svg" },
 ];
+// Views Coordinator once had in the side panel: an issue's details are a popup now (feature-issue.js).
+const RETIRED = ["issues"];
 export const panelShown = (id) => {
   const panel = findNode(current(), "panel");
   return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
@@ -40,10 +39,18 @@ export function ensureLayout() {
   if (shared("layout") !== "coordinator") return;
   const panels = shared("workspace.panels") ?? ["files", "changes"];
   const missing = PANELS.map((p) => p.id).filter((id) => !panels.includes(id));
-  if (missing.length) setShared("workspace.panels", [...panels, ...missing]);
+  const kept = panels.filter((id) => !RETIRED.includes(id));
+  if (missing.length || kept.length < panels.length) setShared("workspace.panels", [...kept, ...missing]);
   const tree = JSON.parse(JSON.stringify(current()));
   let changed = false;
   const stack = findNode(tree, "panel-body");
+  // A view Coordinator no longer has, taken out of the side panel it put it in.
+  const ours = (stack?.children ?? []).filter((c) => !(RETIRED.includes(c.id) && c.content?.mod === "coordinator"));
+  if (stack && ours.length < stack.children.length) {
+    stack.children = ours;
+    if (RETIRED.includes(stack.active)) stack.active = ours[0]?.id;
+    changed = true;
+  }
   for (const p of PANELS)
     if (stack && !stack.children?.some((c) => c.id === p.id)) {
       stack.children = [...(stack.children ?? []), { id: p.id, type: "block", content: { mod: "coordinator", props: { view: p.id } } }];
@@ -87,21 +94,6 @@ export function showPanel(id) {
   run("layout.show", { id: "panel" });
 }
 
-// Shows the Issues view, at one issue ({ slug }) when given; without one, toggles it, opening on its list.
-// Each ask told apart from the last, even two in the same millisecond.
-const ask = (what) => setShared(SHOW, { ...what, at: Math.max(Date.now(), (shared(SHOW)?.at ?? 0) + 1) });
-
-export function showIssues(issue) {
-  if (!issue) {
-    if (!panelShown("issues")) ask({ list: true });
-    return showPanel("issues");
-  }
-  ensureLayout();
-  ask(issue);
-  run("layout.select", { stack: "panel-body", child: "issues" });
-  run("layout.show", { id: "panel" });
-}
-
 // Shows the Slot view (it follows the focused space), never toggling it closed.
 export function showSlot() {
   ensureLayout();
@@ -119,9 +111,6 @@ export function followSlot(slot) {
 // Coordinator's Settings, at one section when given.
 export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
-// Opens a view from its button, Issues on its list.
-export const openPanel = (id) => (id === "issues" ? showIssues() : showPanel(id));
-
 // Machines, after Herdr's tab bar, opened and closed like its Files and Changes, then the
 // bell, rightmost, which opens Coordinator's notices.
 export class PanelButtons {
@@ -132,7 +121,7 @@ export class PanelButtons {
 
   render(t) {
     return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
-      .children(PANELS.filter((p) => p.button === undefined).map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => openPanel(p.id))))
+      .children(PANELS.filter((p) => p.button === undefined).map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))))
       .child(bellButton(t, "bell", notices().length, notices().some((n) => n.level === "error"), () => openNotices()));
   }
 }

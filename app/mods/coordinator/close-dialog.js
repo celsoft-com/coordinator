@@ -1,4 +1,4 @@
-// The Close Prompt, opened by closing a slot (the Slot view's Close) or an issue (Issues, its dialog): a checkbox
+// The Close Prompt, opened by closing a slot (the Slot view's Close) or an issue (its popup, its dialog): a checkbox
 // for each thing it can close, the one clicked ticked and the rest not, so nothing more closes unless ticked. A
 // slot's issue is offered when it's the issue's last Open Slot; an issue's Open Slots are offered, each saying
 // what work it hasn't landed. What it lists is close.js's.

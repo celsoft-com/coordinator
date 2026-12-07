@@ -1,4 +1,4 @@
-// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Issues, Repos, Settings), the
+// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Repos, Settings), the
 // console first (stopped or running, started and focused from its row), the Error Watcher's slot, the default group
 // (always, holding every slot not put in another), then every other group of the hub's, empty or not (each heading its slots, in its
 // icon's color, with what it works on and its + for a new slot), and each slot's row (its agent's icon, its repo, the
@@ -27,7 +27,8 @@ import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showIssues, showSlot, followSlot, openSettings, PANELS, panelShown, openPanel } from "./layout.js";
+import { ensureLayout, showSlot, followSlot, openSettings, PANELS, panelShown, showPanel } from "./layout.js";
+import { openIssue, issueOverlay } from "./feature-issue.js";
 import { stageNotices, post } from "./notices.js";
 import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
@@ -110,7 +111,7 @@ export class PanelView {
       const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)
-          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
+          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repos[0] ?? null, slug: i.slug }) } });
       this.plansSeen = new Set(waiting.map(([k]) => k));
     }
     const { next, notes } = stageNotices(this.stages, this.agentStages());
@@ -195,11 +196,11 @@ export class PanelView {
   }
 
   // A repo of a group whose slot isn't started yet: dim; a click opens where it's started, the open issue of the group
-  // it's on in Issues, else Start an agent, preset to the group.
+  // it's on, else Start an agent, preset to the group.
   unstartedRow(t, group, repo, issues) {
     const id = `ns-${group.id}-${repo}`;
     const issue = group.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).find((i) => i?.repos.includes(repo)) ?? null;
-    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? showIssues({ slug: issue.slug }) : openStart(repo, null, group.name)) })
+    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? openIssue({ repo, slug: issue.slug }) : openStart(repo, null, group.name)) })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
       .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
       .child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" }));
@@ -375,7 +376,7 @@ export class PanelView {
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
         h?.online && iconButton(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", () => openGroup()),
-        ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => openPanel(p.id))),
+        ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))

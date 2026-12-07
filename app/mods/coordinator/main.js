@@ -1,5 +1,5 @@
 // Coordinator's mod: one view per place Herdr shows it, chosen by its props: the sidebar panel (the default),
-// the Slot, Issues and Repos views in the side panel, their buttons after the tab bar, and its dialogs.
+// the Slot and Repos views in the side panel, their buttons after the tab bar, and its dialogs.
 
 import { View } from "gpui-kit";
 import { theme, props, shared, nextCommand } from "herdr";
@@ -10,7 +10,6 @@ import { timed } from "./timing.js";
 import { PanelView } from "./panel-view.js";
 import { PanelButtons } from "./layout.js";
 import { IssueDialog } from "./issue-dialog.js";
-import { IssuesView } from "./issues-view.js";
 import { SlotView } from "./slot-view.js";
 import { ReposView } from "./repos-view.js";
 import { MachinesView } from "./machines-view.js";
@@ -27,7 +26,7 @@ import { featureDialogs } from "./features.js";
 
 const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
-const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
+const VIEWS = { slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {
   init(_props, cx) {

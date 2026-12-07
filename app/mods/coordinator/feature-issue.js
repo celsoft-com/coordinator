@@ -1,51 +1,49 @@
-// Issues: the hub's issues, in the side panel beside Files and Changes.
-// A click shows one in place
-// (its description, repos, the group that took it on and each of its slots there), with Start, Edit and Close. An
-// issue's slots are its group's: Start starts one per repo, on the machine picked; with no group yet, Edit picks one.
+// An issue's details, in a popup opened from wherever an issue is named (a repo's issues, a slot's issue, a group,
+// the panel, a notice): what waits on the user (a plan to approve, a follower ask, what blocks it), Start and the
+// repos' actions, its slots in its group, its description, documents, links, what it waits on and its comments, with
+// Edit, Close or Reopen and its place among the open ones in its header. Opened with { repo, slug }: the repo it was
+// named from (an issue's first repo when it has several), since a slug is its repo's alone.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, shared, run } from "herdr";
-import { SHOW } from "./layout.js";
+import { openOverlay, closeOverlay, props, run } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, herdrNow, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, docsOf, actionsOf, approvalOf, groupOf, groupNameOf, shownGroupOf } from "./shared/derive.js";
+import { issueOf, docsOf, actionsOf, approvalOf, groupOf, shownGroupOf } from "./shared/derive.js";
 import { setLead, answerFollower } from "./hub-groups.js";
 import { openGroup } from "./group-dialog.js";
-import { lacks, reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
-import { setupGuide } from "./check-view.js";
+import { openIssueDialog } from "./issue-dialog.js";
+import { reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { runAction } from "./hub-profiles.js";
 import { openClose } from "./close-dialog.js";
-import { words, icon, iconButton, button, link, field, inputField, segmented, badge, surface, typeChip, priorityWords } from "./ui-controls.js";
+import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
 import { PRIORITIES } from "./shared/shared.js";
-import { panelFrame, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
+import { dialogFrame, dialogHeader, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { post } from "./notices.js";
-import { guarded, reportError } from "./errors.js";
-
-
+import { reportError } from "./errors.js";
 
 const MOVES = [["top", "Move to the top of its priority"], ["up", "Move up"], ["down", "Move down"]];
 
-export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
+// The issue `slug` of `repo`, as State has it, or null.
+export const shownIssue = (state, _repo, slug) => (state ? issueOf(state, slug) : null);
 
-// The issues by repo, repos in order and those with none last: [[repo or null, issues]]; one on several repos is
-// under each.
-const byRepo = (issues) => {
-  const groups = new Map();
-  for (const i of issues) for (const r of i.repos.length ? i.repos : [null]) groups.set(r, [...(groups.get(r) ?? []), i]);
-  return [...groups].sort(([a], [b]) => (a === null) - (b === null) || String(a).localeCompare(String(b), undefined, { sensitivity: "base" }));
-};
+// What opens the popup, for openOverlay (a notice's action carries it too).
+export const issueOverlay = ({ repo, slug }) => ({ mod: "coordinator", kind: "dialog", width: 640, height: 0.85, props: { dialog: "issue-show", repo, slug } });
+export const openIssue = (at) => openOverlay(issueOverlay(at));
+// An issue opened from where it was listed: under one of its repos, else its first (read from State when the list
+// didn't carry them).
+export const openIssueOf = (i, repo = null) => openIssue({ repo: repo ?? (i.repos ?? shownIssue(hubState(), null, i.slug)?.repos)?.[0] ?? null, slug: i.slug });
 
-export class IssuesView {
+class IssuePopup {
   constructor(_view, cx) {
-    this.open = null; // the slug of the issue shown
-    this.closed = false;
+    follow(cx);
+    const p = props() ?? {};
+    this.repo = p.repo ?? null;
+    this.slug = p.slug ?? null;
     this.error = null;
     this.busy = null;
-    this.filter = InputState.new({ placeholder: "Filter issues" });
-    this.filter.on("change", (_e, cx) => cx.notify());
     // The issue's own fields: a comment, a link (label, URL), and an issue it waits on; each submits on Enter.
     this.focused = null;
     const input = (id, placeholder, submit) => {
@@ -63,18 +61,22 @@ export class IssuesView {
     this.linkLabel = input("link-label", "Label, such as Ticket", (cx) => this.addLink(cx));
     this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
     this.waitInput = input("wait", "Another issue's name", (cx) => this.waitOn(cx));
-    follow(cx);
+    this.handle = cx.focus_handle();
+    this.handle.focus();
   }
 
-  // The hub's issues as this copy's State has them, or null before it has State.
-  get issues() {
-    return chosenHub() && hubState() ? issuesOf(hubState(), { all: true }) : null;
+  get issue() {
+    return chosenHub() ? shownIssue(hubState(), this.repo, this.slug) : null;
   }
 
-  // The documents of the issue shown, from State.
+  // The documents of the issue, from State.
   get docs() {
-    const i = this.shownIssue();
-    return i && hubState() ? docsOf(hubState(), i.slug) : [];
+    const i = this.issue;
+    return i ? docsOf(hubState(), i.slug) : [];
+  }
+
+  close() {
+    closeOverlay(props().overlay);
   }
 
   act(cx, label, work) {
@@ -87,73 +89,15 @@ export class IssuesView {
         await work();
       } catch (e) {
         this.error = String(e?.message ?? e);
-        reportError("issues view", e);
+        reportError("issue popup", e);
       }
       this.busy = null;
       cx.notify();
     });
   }
 
-  // An issue under one of its repos (`repo`): its other repos named beside its name, and its group.
-  row(t, i, repo = null) {
-    const started = i.state === "held";
-    const id = `iv-${repo ?? ""}-${i.slug}`;
-    const hovered = this.hoveredRow === id;
-    const waits = i.state !== "closed" && (i.plans ?? []).some((p) => !p.approved);
-    const landed = i.slots.filter((x) => x.status === "landed").length;
-    return surface(h_flex().id(id).px(8).py(5).gap(9).items_start(), t, "row", { hover: true })
-      .on_hover((on, cx) => {
-        if (on) this.hoveredRow = id;
-        else if (this.hoveredRow === id) this.hoveredRow = null;
-        cx.notify();
-      })
-      .on_click(guarded(`click issue ${i.slug}`, (_e, cx) => { this.open = i.slug; this.error = null; cx.notify(); }))
-      .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
-      // Its whole title, wrapped; under it, one line that never wraps, so what shows on hover never moves the title.
-      .child(v_flex().flex_1().min_w(0).gap(3)
-        .child(words(t, i.title, { size: "body" }))
-        .child(h_flex().id(`${id}-meta`).gap(6).items_center().min_w(0)
-          .child(typeChip(t, i.type ?? "task"))
-          .child(priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)))
-          .child(words(t, [i.slug, i.group ? `in ${i.group}` : null, (repo ? i.repos.filter((r) => r !== repo) : i.repos).map((r) => `with ${r}`).join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, grow: true, size: "tiny", tone: "dim" }))
-          // Its place among the open ones of its priority, on hover: the order they're started in.
-          .when(hovered && i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${i.slug}-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.slug, w))))))))
-      .when(waits, (el) => el.child(badge(t, "Plan waits", "warning", { tooltip: "A plan waits for your approval" })))
-      .when(!waits && (i.blocked ?? []).length > 0, (el) => el.child(badge(t, "Blocked", "warning", { tooltip: `Waits on ${(i.blocked ?? []).join(", ")}` })))
-      .when(!waits && started, (el) => el.child(badge(t, "Held", "info")))
-      .when(i.state === "closed", (el) => el.child(badge(t, i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral")));
-  }
-
-  list(t) {
-    const q = this.filter.value().trim().toLowerCase();
-    const h = chosenHub();
-    const out = [];
-    if (!h) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
-    else if (this.issues === null) out.push(note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading issues…"));
-    else {
-      const mine = this.issues
-        .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
-        .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-      const missing = lacks(h.machine);
-      // Out of reach or behind, it keeps showing what it last had, saying so.
-      if (!h.online || hubStatus().behind) out.push(note(t, `${machineLabel(h.machine)} isn't answering; these are its issues as last heard.`));
-      else if (hubStatus().updating) out.push(note(t, "Updating the hub to this mod's version; these are its issues as last heard."));
-      if (h.online && missing.length)
-        out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
-          .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
-          .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
-      else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
-      else out.push(...byRepo(mine).flatMap(([repo, issues]) => [panelSection(t, repo ?? "No repo"), ...issues.map((i) => this.row(t, i, repo))]));
-    }
-    return v_flex().flex_1().min_h(0)
-      .child(h_flex().px(10).pt(8).pb(4).gap(8).items_center()
-        .child(inputField(t, "iv-filter", this.filter))
-        .child(link(t, "iv-state", this.closed ? "Open" : "Closed", (_e, cx) => { this.closed = !this.closed; cx.notify(); })))
-      .child(v_flex().id("iv-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(out));
-  }
-
   comment(cx) {
-    const i = this.shownIssue();
+    const i = this.issue;
     const words = this.commentInput.value().trim();
     if (!i || !words) return;
     this.act(cx, "comment", async () => {
@@ -169,7 +113,7 @@ export class IssuesView {
   }
 
   saveEdit(cx) {
-    const i = this.shownIssue();
+    const i = this.issue;
     const words = this.editInput.value().trim();
     const at = this.editing;
     if (!i || !at || !words) return;
@@ -180,7 +124,7 @@ export class IssuesView {
   }
 
   addLink(cx) {
-    const i = this.shownIssue();
+    const i = this.issue;
     const label = this.linkLabel.value().trim();
     const url = this.linkUrl.value().trim();
     if (!i || !label || !url) return;
@@ -193,7 +137,7 @@ export class IssuesView {
   }
 
   waitOn(cx) {
-    const i = this.shownIssue();
+    const i = this.issue;
     const other = this.waitInput.value().trim();
     if (!i || !other) return;
     this.act(cx, "wait", async () => {
@@ -253,7 +197,7 @@ export class IssuesView {
     // Its group as the panel shows it: the default group for a loose one.
     const group = i.group && hubState() ? groupOf(hubState(), shownGroupOf(hubState(), i.group)) : null;
 
-    const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
+    const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().pt(6).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
       .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
@@ -371,36 +315,35 @@ export class IssuesView {
       .child(composer(t, "iv-comment", this.commentInput, this.focused === "comment", this.busy === "comment" ? "Sending…" : "Comment", (cx) => this.comment(cx), { enabled: Boolean(this.commentInput.value().trim()) }));
   }
 
-
-  // An issue asked to be shown (from a slot or a group) or the list (the Issues button), taken as it's drawn: Herdr draws
-  // every view again the moment one is asked, so it shows at once.
-  watch() {
-    const asked = shared(SHOW);
-    if (asked && asked.at !== this.asked) {
-      this.asked = asked.at;
-      this.open = asked.list ? null : asked.slug;
-      this.error = null;
-    }
-  }
-
-  shownIssue() {
-    return this.open ? (this.issues ?? []).find((x) => x.slug === this.open) ?? null : null;
+  // Out of reach, behind or being updated, it keeps showing the issue as last heard, saying so.
+  stale() {
+    const h = chosenHub();
+    if (hubStatus().updating) return "Updating the hub to this mod's version; this is the issue as last heard.";
+    if (h && (!h.online || hubStatus().behind)) return `${machineLabel(h.machine)} isn't answering; this is the issue as last heard.`;
+    return null;
   }
 
   render(t) {
-    this.watch();
-    const i = this.shownIssue();
+    const i = this.issue;
     const state = i && (i.state === "closed" ? [i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral"] : i.state === "held" ? ["Held", "info"] : ["Open", "neutral"]);
-    return panelFrame(t, "issues", i ? i.title : "Issues", i ? this.detail(t, i) : this.list(t), {
-      back: i ? (cx) => { this.open = null; this.error = null; this.adding = null; this.editing = null; cx.notify(); } : null,
-      right: i
-        ? h_flex().gap(10).items_center()
-          .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
-          .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ slug: i.slug })))
-          .child(i.state === "closed"
-            ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.slug)))
-            : link(t, "iv-state", "Close", () => openClose({ slug: i.slug })))
-        : chosenHub() ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
-    });
+    return dialogFrame(v_flex().id("issue-show").track_focus(this.handle).size_full().min_h(0).p(18), t)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, i ? i.title : this.slug ?? "Issue", () => this.close(), i ? h_flex().gap(10).items_center()
+        .when(i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.slug, w))))))
+        .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
+        .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ slug: i.slug })))
+        .child(i.state === "closed"
+          ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.slug)))
+          : link(t, "iv-state", "Close", () => openClose({ slug: i.slug }))) : null))
+      .when(Boolean(i && this.stale()), (el) => el.child(note(t, this.stale())))
+      .child(i ? this.detail(t, i) : note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : hubState() ? `There's no issue ${this.slug} any more.` : "Reading the issue…"));
   }
 }
+
+export default {
+  dialogs: { "issue-show": IssuePopup },
+};

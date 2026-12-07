@@ -5,8 +5,9 @@
 // - `dialogs`: { name: Class } opened with openOverlay's `props.dialog`.
 
 import repoIssues from "./feature-repo-issues.js";
+import issue from "./feature-issue.js";
 
-export const FEATURES = [repoIssues];
+export const FEATURES = [repoIssues, issue];
 
 export const featureDialogs = () => Object.assign({}, ...FEATURES.map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => FEATURES.flatMap((f) => f.slotButtons?.(t, slot) ?? []);

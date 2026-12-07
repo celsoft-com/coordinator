@@ -1,4 +1,4 @@
-// The hub's issues, read through its API: the one way the panel and Issues read them.
+// The hub's issues, read through its API: the one way the panel and an issue's popup read them.
 
 import { checksOf } from "./check.js";
 import { coordJson, hubUrl } from "./install.js";

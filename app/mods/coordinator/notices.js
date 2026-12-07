@@ -2,13 +2,14 @@
 // the bell after the tab bar and its list (notices-dialog.js). This module alone writes them; marking one read
 // clears it.
 
-import { shared, setShared, run } from "herdr";
+import { shared, setShared, run, openOverlay } from "herdr";
 import { reportError } from "./errors.js";
 
 export const NOTICES = "coordinator.notices";
 const MAX = 100;
 
-// The notices, newest first: { at (when, also its id), title, body?, level, action? }.
+// The notices, newest first: { at (when, also its id), title, body?, level, action? }. An action is a Herdr command
+// ({ name, args }) or one of Coordinator's popups ({ overlay }, openOverlay's own).
 export const notices = () => shared(NOTICES) ?? [];
 
 // Tells the user something, as a popup took it: { title, body?, level?, action? }. The oldest past MAX are dropped.
@@ -31,6 +32,7 @@ export function markAllRead() {
 // A notice clicked: its action run, as its popup's click did, and it marked read.
 export function follow(n) {
   if (n.action?.name) run(n.action.name, n.action.args ?? {});
+  if (n.action?.overlay) openOverlay(n.action.overlay);
   markRead(n.at);
 }
 

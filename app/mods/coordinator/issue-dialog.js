@@ -6,7 +6,7 @@ import { hubState, follow } from "./hub-state.js";
 import { issueOf, groupIdOf, groupOf, groupNameOf, shownGroupOf } from "./shared/derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { closeOverlay, props, theme, settings as appSettings } from "herdr";
+import { openOverlay, closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { slugError, groupNameError, titleError, PRIORITIES, PRIORITY, DEFAULT_GROUP } from "./shared/shared.js";
@@ -19,6 +19,9 @@ import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
+
+// Opens it: { slug } an open issue, else a new one ({ repos } preset).
+export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -148,7 +151,7 @@ export class IssueDialog {
     return this.on ?? presetMachine(this.hub, [...this.chosen]);
   }
 
-  // Saved, then closed: it shows in Issues.
+  // Saved, then closed: it shows in its repo's issues.
   async save() {
     await this.write();
     closeOverlay(props().overlay);

@@ -23,7 +23,7 @@ import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge, inputField } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow, taskRow, iconAction } from "./ui.js";
 import { post } from "./notices.js";
-import { showIssues } from "./layout.js";
+import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
 
 const WATCH_MS = 500;
@@ -370,11 +370,11 @@ export class SlotView {
     const plans = this.plans(t, c);
     const ask = this.landAsk(t, c);
     const issue = this.issue;
-    const toIssue = () => showIssues({ slug: issue?.slug });
+    const toIssue = () => openIssue({ repo: c.slot.repo, slug: issue?.slug });
     // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
     const gid = slotGroupOf(hubState(), c.name);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
-      // Its group (opening it), its branch and machine; then the title of the issue it works on, opening it in Issues.
+      // Its group (opening it), its branch and machine; then the title of the issue it works on, opening its details.
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[gid]?.color ?? "dim" }))
         .child(link(t, "slot-group", hubState()?.groups?.[gid]?.name ?? gid, () => openGroup(gid), { tone: "dim", tooltip: "Open its group" }))
