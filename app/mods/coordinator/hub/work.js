@@ -453,11 +453,11 @@ const holds = (state) => COUNTS.map((k) => `${state[k] ?? 0} ${k}`).join(", ");
 
 // The slot closed completely: its space's terminals ended, its agent's included, its worktree removed (forced over what
 // the user was shown), its branch deleted when nothing on it is unlanded (else kept), and the slot taken out of State
-// (groups.js dropSlot). One on no machine is only taken out. Refused when the worktree now holds more than `shown`
-// said, and for the Error Watcher's slot.
+// (groups.js dropSlot). One on no machine (machineOf finds none) is only taken out; one kept for a watched landing PR
+// says so (`waiting`). Refused when the worktree now holds more than `shown` said, and for the Error Watcher's slot.
 export function close(slot, shown, on = null) {
   if (hubLog().state().errorWatch?.slot === slot) throw new Refusal(`${slot} is the Error Watcher's: it isn't closed.`, 4);
-  const machine = readSlot(slot)?.machine ?? on;
+  const machine = machineOf(slot, on);
   let ended = 0;
   let removed = false;
   let branch = null;
@@ -472,9 +472,20 @@ export function close(slot, shown, on = null) {
     readWorktrees(machine);
   }
   // A landing PR still watched keeps the slot, on no machine, until it settles (land.js settle drops it then).
-  if (hubLog().state().landings?.[slot]) writeSlot(slot, { machine: null, closed: new Date().toISOString() });
+  const waiting = hubLog().state().landings?.[slot]?.url ?? null;
+  if (waiting) writeSlot(slot, { machine: null, closed: new Date().toISOString() });
   else groups.dropSlot(slot);
-  return { slot, machine, ended, removed, branch: branch ? "deleted" : "kept" };
+  return { slot, machine, ended, removed, branch: branch ? "deleted" : "kept", ...(waiting ? { waiting } : {}) };
+}
+
+// The machine a slot is on: its record's, else `on` (where the user saw its space), else the machine whose worktrees
+// the hub read hold its worktree (WORKTREE), for a slot State has on no machine.
+function machineOf(slot, on = null) {
+  const machine = readSlot(slot)?.machine ?? on;
+  if (machine) return machine;
+  const p = parseSlot(slot);
+  const at = p && `/${WORKTREE(p.repo, p.group)}`;
+  return Object.entries(hubLog().state().worktrees ?? {}).find(([, ws]) => at && ws.some((w) => w.path.endsWith(at)))?.[0] ?? null;
 }
 
 // A follower closed by its group's lead, as close does, only with nothing on it unlanded: refused for a slot that
@@ -486,12 +497,12 @@ export function closeFollower(slot, lead) {
   const listed = p && (state.groups?.[p.group]?.repos ?? []).includes(p.repo);
   const leads = listed ? state.groups?.[slotGroupOf(state, slot)]?.lead ?? null : null;
   if (!lead || slot === lead || leads !== lead) throw new Refusal(`${slot} isn't a follower of yours: a lead closes only its own group's followers.`, 4);
-  const machine = readSlot(slot)?.machine;
+  const machine = machineOf(slot);
   if (machine) {
     const held = lose(slot, machine);
     if (!held.gone && COUNTS.some((k) => held[k])) throw new Refusal(`${slot}'s worktree holds work not landed (${holds(held)}): land it first, or tell the user, whose Close alone loses it.`, 3);
   }
-  return close(slot, {});
+  return close(slot, {}, machine);
 }
 
 // The slot moved to machine `to`: its space's terminals ended on its machine, its branch pushed so its commits go

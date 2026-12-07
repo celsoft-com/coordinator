@@ -1474,6 +1474,58 @@ test("close_follower: a lead closes its own follower whose work is landed, compl
   assert.ok(!fakeTerminals(home).some((x) => x.labels?.["coord.slot"] === "demo@f1" || String(x.cwd) === path), "its agent ended");
 });
 
+// A landing PR watched for a slot that then lands by push is replaced: an open one is closed with a comment, a merged
+// one recorded no second time, and either way the watch is let go and a closed slot leaves its group.
+for (const state of ["OPEN", "MERGED"]) {
+  test(`a follower's ${state} landing PR replaced by its push landing is let go, so close_follower takes it out of the group`, async (t) => {
+    const home = workHub(t);
+    await ledTeam(home);
+    hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
+    assert.equal(asAgent(home, "api@lead", "start", { slug: "f1", keep: true, machine: "m" }).code, 0);
+    const url = "https://github.com/o/demo/pull/1";
+    node(home, `const { logStore } = await import(mod + "/hub/land.js"); logStore().put("landings", "demo@f1", ${JSON.stringify({ url, machine: "m", checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo", summary: { title: "Work", summary: "s", built: null, challenges: null } })}); console.log("{}");`);
+    const landed = landSlot(home, "demo@f1");
+    assert.equal(landed.method, "push");
+    const closed = asAgent(home, "api@lead", "close_follower", { slot: "demo@f1" });
+    assert.equal(closed.code, 0, closed.stderr);
+    assert.equal(JSON.parse(closed.stdout).waiting, url, "says which PR keeps it");
+    assert.deepEqual(demoSlots(home), ["demo@f1"], "kept while its PR is watched");
+    const bin = join(home, "gh-bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${home}/gh.log"\ncase "$*" in "pr view https://"*) echo '{"state":"${state}","title":"Work","mergeCommit":{"oid":"abcdef1234"}}' ;; "pr close https://"*) ;; *) exit 1 ;; esac\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const r = node(home, `const { Landings, logStore } = await import(mod + "/hub/land.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+      let added = 0;
+      new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, history: { add: () => ++added } }).watch();
+      console.log(JSON.stringify({ landings: hubLog().state().landings ?? {}, added }));`, { PATH: `${bin}:${env(home).PATH}` });
+    assert.deepEqual(r.landings, {}, "the watch let go");
+    assert.equal(r.added, 0, "the push landing isn't recorded again");
+    const closes = readFileSync(join(home, "gh.log"), "utf8").split("\n").filter((x) => x.startsWith("pr close"));
+    assert.deepEqual(closes, state === "OPEN" ? [`pr close ${url} --comment Landed by push as ${landed.commit}, so this PR is closed as replaced.`] : []);
+    assert.deepEqual(demoSlots(home), [], "out of the group");
+    assert.ok(!slotsOf(home).slots.includes("demo@f1"), "out of State");
+  });
+}
+
+test("close_follower closes a slot State has on no machine on the machine whose worktrees hold its worktree", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
+  assert.equal(asAgent(home, "api@lead", "start", { slug: "f1", keep: true, machine: "m" }).code, 0);
+  landSlot(home, "demo@f1");
+  const path = join(home, ".herdr/worktrees/demo/f1");
+  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const { readWorktrees } = await import(mod + "/hub/work.js");
+    writeSlot("demo@f1", { machine: null }); readWorktrees("m"); console.log("{}");`);
+  assert.equal(slotRecord(home, "demo@f1").machine, null);
+  const closed = asAgent(home, "api@lead", "close_follower", { slot: "demo@f1" });
+  assert.equal(closed.code, 0, closed.stderr);
+  const said = JSON.parse(closed.stdout);
+  assert.deepEqual([said.machine, said.removed, said.branch], ["m", true, "deleted"]);
+  assert.ok(!existsSync(path), "its worktree removed");
+  assert.ok(!branches(home).includes("f1"), "its landed branch deleted");
+  assert.deepEqual(demoSlots(home), []);
+});
+
 test("a slot closed while its landing PR is open stays in State, on no machine, until the PR merges, then leaves it", async (t) => {
   const home = workHub(t);
   makeRepo(home, "web", "pr");

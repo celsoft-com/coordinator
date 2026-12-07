@@ -153,6 +153,11 @@ export const here = {
       throw e;
     }
   },
+  // A landing PR its slot's push landing replaced, closed with a comment saying so.
+  closePr({ url, checkout, comment }) {
+    run("gh", ["pr", "close", url, "--comment", comment], checkout);
+    return { closed: url };
+  },
   // The slot's own branch pushed under its own name, landing nothing (refused for the default branch).
   push({ name }) {
     const cwd = worktree(parseSlot(name));

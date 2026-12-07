@@ -380,6 +380,13 @@ export class Landings {
     const at = this.stepsFor(machine);
     const pr = at.pr({ url: l.url, checkout: l.checkout });
     if (!pr) return;
+    // Landed by push since: the PR's work is on its base already, so it's closed as replaced (GitHub never marks
+    // rebased commits merged) and let go, never recorded as a landing again.
+    const pushed = readSlot(name).landing;
+    if (pushed?.method === "push") {
+      if (pr.state === "OPEN") at.closePr({ url: l.url, checkout: l.checkout, comment: `Landed by push as ${pushed.commit}, so this PR is closed as replaced.` });
+      return this.letGo(name);
+    }
     const repo = l.repo ?? name.split("@")[0];
     const settings = at.settings({ repo, checkout: l.checkout, base: l.base, mine: own(repo) }) ?? { post_land: null, during_land: null, during_every: 2 };
     if (pr.state === "MERGED") {
@@ -410,8 +417,12 @@ export class Landings {
       if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
       return;
     }
+    this.letGo(name);
+  }
+
+  // A settled PR no longer watched; a slot closed while it was leaves the list with it.
+  letGo(name) {
     this.store.put("landings", name, undefined);
-    // A slot closed while its PR was watched leaves the list as its PR settles.
     if (readSlot(name).closed) groups.dropSlot(name);
   }
 
