@@ -6,7 +6,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -541,7 +541,7 @@ test("the hub's API: coord hub token makes a token (kept only as a hash), and a 
 test("the hub's API on code that's no longer coord's files answers 503 to commands, State and Events, so the mod waits for the new server", async (t) => {
   const home = scratch(t);
   makeHub(home);
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const port = freePort();
   const e = { ...env(home), COORD_API_PORT: port };
   const answer = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen(() => {}, () => false, () => ({ hubState: () => ({ seq: 0, state: {} }), events: async () => [] }));

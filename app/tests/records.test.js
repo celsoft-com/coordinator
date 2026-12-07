@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, node, makeHub, env, MOD } from "./helpers.js";
+import { scratch, node, makeHub, env, MOD, freePort } from "./helpers.js";
 
 test("properties and badges are set by name, replaced in place, and cleared without a value", (t) => {
   const home = scratch(t);
@@ -86,7 +86,7 @@ test("coord slot task: the mod's request through the hub's API keeps the slot's 
   makeHub(home);
   node(home, `${DEMO} console.log("{}");`);
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t1": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const port = freePort();
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const s = await a.listen(() => {}, () => true, () => ({}));

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readlinkSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, putInGroup, coord, node, sh, env, MOD, setHub, keepProfile } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, putInGroup, coord, node, sh, env, MOD, setHub, keepProfile, freePort } from "./helpers.js";
 
 // Skills installed for Claude as npx skills puts them: in ~/.claude/skills, the source in ~/.agents/.skill-lock.json;
 // they're the group me-my-skills.
@@ -120,7 +120,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and gives tho
   profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
   putInGroup(home, "demo", "t9");
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t9": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const port = freePort();
   const r = node(home, `
     const { remindersFor } = await import(mod + "/worker/start.js");
     const { writeSlot } = await import(mod + "/worker/records.js");

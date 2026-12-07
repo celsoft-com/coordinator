@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort } from "./helpers.js";
 import { chromePath } from "./chrome.js";
 
 function hubWithIssue(t) {
@@ -112,7 +112,7 @@ test("the hub serves an issue's documents live to a browser paired once with a c
   writeFileSync(join(home, "site/css/a.css"), "p{}");
   writeFileSync(join(home, "secret.txt"), "not yours");
   json(home, ["doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"]);
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const port = freePort();
   const r = node(home, `
     const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
     const { newCode, pair } = await import(mod + "/hub/pages.js");

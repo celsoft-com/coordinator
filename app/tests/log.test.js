@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, env, node, MOD } from "./helpers.js";
+import { scratch, makeHub, env, node, MOD, freePort } from "./helpers.js";
 
 const { apply, empty } = await import(join(MOD, "shared/state.js"));
 const { openLog } = await import(join(MOD, "worker/log.js"));
@@ -109,7 +109,7 @@ test("an area already in State isn't brought in again, even by two processes at 
 test("the hub's API serves State and the Events after a number to the user's token only, waiting for the next one", async (t) => {
   const home = scratch(t);
   makeHub(home);
-  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const port = freePort();
   const r = node(home, `
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const { openLog } = await import(mod + "/worker/log.js");
