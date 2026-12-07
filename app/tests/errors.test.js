@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { fake } from "herdr";
+import { fake, realExec } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD } from "./helpers.js";
 
@@ -165,4 +165,34 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   assert.match(seen.version, /^\d+-/);
   const read = coord(home, ["views"]);
   assert.equal(JSON.parse(read.out)[0].hub.machine, "m", "read back on the hub, as the bus's views reads it");
+});
+
+test("Mod sync reports only a bug in its own code to the hub's log: a line to its machine lost is said in its status, and the next tick tries again", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }] }), stderr: "" });
+  // Herdr's exec on another machine, its line cut mid-call: rejected as Herdr rejects it, a plain Error.
+  const rest = fake.exec;
+  fake.exec = async (cmd, args, opts) => {
+    if (opts?.on === "dev") throw new Error("`herdr.exec`: lost the line to dev during the call");
+    return (rest ?? realExec)(cmd, args, opts);
+  };
+  t.after(() => Object.assign(fake, { exec: rest, hc: null, bin: null }));
+  const { Syncer } = await import(join(MOD, "sync.js"));
+  const lost = await new Syncer().tick({ machine: "dev", folder: "~/app/mods" });
+  assert.match(lost.error, /lost the line to dev/, "said in Mod sync's status");
+  // A bug: herdr-core's machines read back as JSON that isn't.
+  fake.hc = async () => ({ code: 0, stdout: "{", stderr: "" });
+  assert.ok((await new Syncer().tick({ machine: "dev", folder: "~/app/mods" })).error);
+  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" ")[0]]), [["mod sync", "Expected"]], "the bug reported; the lost line not");
 });

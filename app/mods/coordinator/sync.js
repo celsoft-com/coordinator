@@ -5,6 +5,7 @@
 import { exec, hc, appHome, shared, setShared, readTextFile } from "herdr";
 import { keepState } from "./hub-state.js";
 import { reportError } from "./errors.js";
+import { isBug } from "./shared/errors.js";
 
 export const STATUS = "coordinator.sync";
 
@@ -54,7 +55,9 @@ export class Syncer {
       this.publish({ from, at: changed ? Date.now() : was?.at ?? null, error: null, mods });
     } catch (e) {
       this.publish({ from, at: was?.at ?? null, error: String(e?.message ?? e), mods });
-      reportError("mod sync", e);
+      // Its status says why it failed, and the next tick tries again; only a bug in our own code goes to the hub's
+      // log, never a line to the machine lost, a refusal or a failed rsync.
+      if (isBug(e)) reportError("mod sync", e);
     } finally {
       this.busy = false;
     }
