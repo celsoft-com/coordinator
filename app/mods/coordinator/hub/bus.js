@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
+import { FEATURES } from "../shared/features.js";
 import { hubState } from "../worker/hub-log.js";
 import { compactTool } from "../worker/port.js";
 
@@ -294,6 +295,12 @@ export const TYPES = {
   },
 };
 
+// Each Feature's bus type (shared/features.js): its body the change, made to the asking slot's own data.
+for (const f of FEATURES.filter((f) => f.bus)) {
+  const { type, about, body, required } = f.bus;
+  TYPES[type] = { about, body, required, args: (b, me) => ["feature", f.name, me, "--change", JSON.stringify(b ?? {})] };
+}
+
 // Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
 // only at its start.
 const catalogType = (user) => ({
@@ -306,6 +313,7 @@ TYPES.catalog = catalogType(false);
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
+  feature: "each Feature's own bus type, made from it (shared/features.js)",
   "issue feedback": "the user's Feedback in a Slot view", inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
   "group follower-answer": "the user's answer", "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
   "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
@@ -483,6 +491,8 @@ export const SHORT = {
   views: "what the user's mods last saw",
   catalog: "every type in full as it is now, or one's",
 };
+
+for (const f of FEATURES.filter((f) => f.bus)) SHORT[f.bus.type] = f.bus.short;
 
 // The tools' descriptions, short: each type on one line, its full description from `catalog`.
 export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. Send catalog for any type's full description before you first use it.");

@@ -1281,6 +1281,30 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     failed(e);
   }
+} else if (command === "feature") {
+  // A Feature's data on a slot (shared/features.js) changed by --change, its JSON; the user's for any slot its Feature
+  // lets them, an agent's as its Feature's writers say. Anyone but the slot's own agent changing it may be told to that
+  // agent, as the Feature says. Prints the Feature's data after it.
+  const f = flags(args);
+  const [name, slot = me().slot] = f.rest;
+  if (!name || !slot) fail("coord feature <name> <repo@group> --change <json>", 2);
+  let change;
+  try {
+    change = JSON.parse(f.change ?? "{}");
+  } catch {
+    fail("--change is the change as JSON.", 2);
+  }
+  try {
+    const { changeFeature } = await import("./records.js");
+    const { featureOf } = await import("../shared/features.js");
+    const by = io().as();
+    const { before, after } = changeFeature(slot, name, change, by);
+    const told = by === slot ? null : featureOf(name).tell?.(change, before, after);
+    if (told) await attempt("send", { from: { name: "coordinator" }, to: slot, message: told });
+    print(JSON.stringify(after, null, 2));
+  } catch (e) {
+    failed(e);
+  }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
   const onOwn = ["property", "badge", "take", "task"].includes(sub);

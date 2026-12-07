@@ -10,6 +10,7 @@
 // below. Pure: loaded by Node on the hub and by the mod.
 
 import { DEFAULT_GROUP } from "./shared.js";
+import { FEATURES } from "./features.js";
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
 export const SCHEMA = 3;
@@ -174,6 +175,8 @@ export const DATA = [
   "agents.*.address", "agents.*.status",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
+  // Each Feature's data on a slot, as it declares it (shared/features.js).
+  ...FEATURES.flatMap((f) => f.fields.map((p) => `slots.*.plugins.${f.name}.${p}`)),
 ];
 
 const steps = (p) => p.split(".");

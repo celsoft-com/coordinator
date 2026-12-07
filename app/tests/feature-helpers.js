@@ -1,0 +1,80 @@
+// What a Feature's own tests run (CLAUDE.md, Features as plugins): its data changed on a real hub, as the user's mod
+// and an agent's bus do, and its section of the Slot view drawn under Herdr's fakes. `mod` is the mod folder to run
+// (this checkout's by default; a copy, for a Feature added to one).
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { scratch, makeHub, env, freePort, MOD, API, fakeHubApi } from "./helpers.js";
+
+// The slot every Feature test works on, and its agent's token on the bus.
+export const SLOT = "demo@t1";
+const TOKEN = "agent-token";
+
+// A hub holding the repo demo, its slot demo@t1 placed on branch t1 as the hub places every slot, with demo@t1's agent
+// known by its token; then each call run in order against its API, in one process: ["user", args] as the user's mod
+// asks (coord args), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
+// agent. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
+// Features' data in State) }.
+export function hubCalls(t, calls, { mod = MOD } = {}) {
+  const home = scratch(t);
+  makeHub(home);
+  const run = (code) => execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(mod)}; ${code}`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop();
+  const port = freePort();
+  run(`(await import(mod + "/worker/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
+    const { placeSlot } = await import(mod + "/hub/work.js");
+    if (placeSlot("demo", "default", "t1") !== ${JSON.stringify(SLOT)}) throw new Error("demo@t1 wasn't placed");`);
+  const hash = execFileSync("sh", ["-c", `printf ${TOKEN} | shasum -a 256 | cut -d' ' -f1`], { encoding: "utf8" }).trim();
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ [SLOT]: hash }));
+  return JSON.parse(run(`
+    const { execFileSync } = await import("node:child_process");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const sent = [];
+    const s = await a.listen(() => {}, () => true, () => ({ send: (m) => sent.push(m) }));
+    const post = (path, token, body) => fetch(made.url + path, { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then((r) => r.json());
+    const as = (slot, args) => {
+      try {
+        return { code: 0, stdout: execFileSync(process.execPath, [mod + "/hub/hub-run.js", ...args], { env: { ...process.env, COORD_AS_SLOT: slot }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }), stderr: "" };
+      } catch (e) {
+        return { code: e.status, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+      }
+    };
+    const results = [];
+    for (const [kind, ...c] of ${JSON.stringify(calls)})
+      results.push(kind === "user" ? await post("/coord", made.token, { args: c[0] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : as(c[0], c[1]));
+    s.forEach((x) => x.close());
+    const plugins = (await import(mod + "/worker/hub-log.js")).hubLog().state().slots?.[${JSON.stringify(SLOT)}]?.plugins ?? {};
+    console.log(JSON.stringify({ results, sent, plugins }));`));
+}
+
+// The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State, after its copy of the hub's
+// State is caught up; `calls`, the coord commands its clicks asked of the hub (args), answered by `answer(args)`.
+// Herdr's fakes are this test process's own (the test runs with app/tests/fakes/register.js).
+let seq = 0;
+export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}) } = {}) {
+  const { fake } = await import("herdr");
+  const { fakeCx } = await import("gpui-kit");
+  const app = scratch();
+  execFileSync("ln", ["-s", join(mod, ".."), join(app, "mods")]);
+  const calls = [];
+  Object.assign(fake, {
+    appHome: app,
+    coordCurrent: ["mini"],
+    exec: async (_sh, argv) => {
+      const args = argv.slice(3);
+      calls.push(args);
+      return { code: 0, stdout: JSON.stringify(answer(args)), stderr: "" };
+    },
+    machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
+    shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },
+    spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [],
+    hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins } }, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"] },
+    hubEvents: [],
+  });
+  fakeHubApi(fake, mod);
+  await (await import(join(mod, "hub-state.js"))).followHub(() => {});
+  // Picked in the sidebar, as a slot with no space here is.
+  (await import(join(mod, "slots.js"))).pick(SLOT);
+  const { SlotView } = await import(join(mod, "slot-view.js"));
+  const cx = fakeCx();
+  return { view: new SlotView(null, cx), cx, calls, theme: (await import("herdr")).theme() };
+}

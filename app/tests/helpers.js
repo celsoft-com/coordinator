@@ -236,8 +236,8 @@ export const API = (machine) => ({ url: `http://${machine}.hub.test`, token: "te
 // A test's State as a hub serves it: its groups made from its slots and issues, then the default group made and the
 // loose slots' groups folded into it, then its issues split per repo (as every hub's log does once, on opening), when
 // the test wrote it without them.
-async function grouped(state) {
-  const { apply } = await import(join(MOD, "shared/state.js"));
+async function grouped(state, mod = MOD) {
+  const { apply } = await import(join(mod, "shared/state.js"));
   let s = { ...state, seq: 0 };
   if (!(state.imported ?? []).includes("groups")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.made" });
   if (!(state.imported ?? []).includes("default-group")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.defaulted" });
@@ -245,7 +245,8 @@ async function grouped(state) {
   return { ...s, seq: state.seq };
 }
 
-export function fakeHubApi(fake) {
+// `mod`: the mod folder whose code answers (this checkout's by default).
+export function fakeHubApi(fake, mod = MOD) {
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     // The hub's State and Events, as the test gives them: fake.hubState (State) and fake.hubEvents (after it).
@@ -256,7 +257,7 @@ export function fakeHubApi(fake) {
       const after = Number(read[3]);
       const events = (fake.hubEvents ?? []).filter((e) => e.seq > after);
       const gone = after < fake.hubState.seq && events[0]?.seq !== after + 1;
-      const body = read[2] === "state" ? { seq: fake.hubState.seq, state: await grouped(fake.hubState) } : { events: gone ? null : events };
+      const body = read[2] === "state" ? { seq: fake.hubState.seq, state: await grouped(fake.hubState, mod) } : { events: gone ? null : events };
       return { ok: true, status: 200, json: async () => body };
     }
     const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
@@ -267,7 +268,7 @@ export function fakeHubApi(fake) {
     // has its stand-ins in a scratch folder of their own.
     const on = m[1] === "local" ? null : m[1];
     const home = fake.homes[on ?? ""] ?? (fake.standInHome ??= scratch());
-    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub/hub-run.js"), ...args], { on, input, env: env(home) });
+    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(mod, "hub/hub-run.js"), ...args], { on, input, env: env(home) });
     return { ok: true, status: 200, json: async () => r };
   };
 }

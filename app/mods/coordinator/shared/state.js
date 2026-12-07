@@ -5,6 +5,7 @@
 
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
+import { featureOf, refusal } from "./features.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -259,6 +260,21 @@ const EVENTS = {
       return set({ ...tasks, items });
     }
     return set({ ...tasks, items: tasks.items.map((x) => (x.id === id ? { ...x, ...(words !== undefined ? { text: words } : {}), ...(done !== undefined ? { done: Boolean(done) } : {}), at } : x)) });
+  },
+  // A Feature's data on a slot changed by its own rules (shared/features.js): refused as the hub appends it when the
+  // Feature refuses, and nothing changed otherwise; a Feature this code doesn't have means it's older than the hub's.
+  "plugin.changed": (s, { feature, slot, change, at }, { strict }) => {
+    const f = featureOf(feature);
+    if (!f) throw Object.assign(new Error(`There's no Feature ${feature} in this code: it's older than the Hub's.`), { unknown: true });
+    const record = slotOf(s, slot);
+    let data;
+    try {
+      data = f.change(record.plugins?.[feature] ?? f.empty(), change ?? {}, { at, refuse: (why) => { throw refusal(why); } });
+    } catch (e) {
+      if (!e.refused || strict) throw e;
+      return s;
+    }
+    return withSlot(s, slot, { ...record, slot, updated: at, plugins: { ...(record.plugins ?? {}), [feature]: data } });
   },
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),

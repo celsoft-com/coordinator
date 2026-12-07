@@ -13,7 +13,7 @@ import { slotRecordOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "
 import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
-import { slotButtons } from "./features.js";
+import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
@@ -41,6 +41,8 @@ export class SlotView {
     this.draft.on("change", (_e, cx) => cx.notify());
     this.focusedDraft = false;
     this.secrets = new SecretsEditor("slot-secrets");
+    // Each Feature's section, made once for this view so it keeps its own fields (features.js).
+    this.sections = slotSections(cx);
     this.draft.on("focus", (_e, cx) => { this.focusedDraft = true; cx.notify(); });
     this.draft.on("blur", (_e, cx) => { this.focusedDraft = false; cx.notify(); });
     // The task list's box adding a task, and the one box editing a task in place (`editing`: its slot and id).
@@ -444,6 +446,8 @@ export class SlotView {
       .child(panelSection(t, "Tasks", this.tasksButtons(t, c)))
       .child(v_flex().id("slot-tasks").w_full().on_mouse_up("left", (_e, cx) => this.release(cx)).children(this.tasks(t, c)))
       .child(h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedTask })))
+      // The Features' sections, each drawn from its data on the slot (features.js).
+      .children(this.sections.flatMap(({ name, section }) => section.render(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, data: r.plugins?.[name] ?? null })))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(Boolean(behind), (el) => el.child(behind))
