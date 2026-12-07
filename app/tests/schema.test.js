@@ -20,6 +20,7 @@ const full = () => ({
   profiles: { mine: { on_for: ["*"] } },
   skills: [{ kind: "npx", source: "me/skills" }],
   skillsStatus: { "me/skills": { box: { state: "ok" }, far: { state: "ok" } } },
+  groupOrder: ["other", "fix"],
   groups: {
     fix: { repos: ["api", "web"], lead: "api@fix", created: "t", follower_requests: [] },
     other: { repos: ["api"], lead: "api@other", created: "t", follower_requests: [{ repo: "web", by: "api@other", at: "t", issue: "fix" }] },
@@ -119,6 +120,8 @@ test("a slot moved into another group: its record names the group, which it lead
   assert.equal(s.groups.fix.lead, "api@other", "it may lead the group it's in");
   s = next(s, { type: "group.saved", name: "fix", group: null });
   assert.equal(s.slots["api@other"].group, undefined, "its group gone: back in its own");
+  assert.deepEqual(s.groupOrder, ["other"], "and out of the groups' order");
+  assert.throws(() => next(full(), { type: "groups.ordered", order: ["nope"] }), /nope isn't a group \(groupOrder\.0\)/);
   assert.throws(() => next(full(), { type: "slot.set", slot: "api@other", fields: { group: "nope" }, at: "t" }), /nope isn't a group \(slots\.api@other\.group\)/);
 });
 

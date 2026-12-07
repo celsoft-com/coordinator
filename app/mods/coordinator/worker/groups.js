@@ -116,6 +116,18 @@ function edit_(ref, { name = null, color } = {}) {
 }
 export const edit = atomic(edit_);
 
+// The group moved to just before `before` in the order the panel shows groups (at the end with none), as the user
+// dragged it; every group's place is kept, so the order holds as groups come and go.
+function reorder_(ref, before = null) {
+  const id = show(ref).id;
+  const next = before ? show(before).id : null;
+  const order = groupsOf(hubLog().state()).map((g) => g.id).filter((g) => g !== id);
+  order.splice(next ? order.indexOf(next) : order.length, 0, id);
+  hubLog().append({ type: "groups.ordered", order });
+  return order;
+}
+export const reorder = atomic(reorder_);
+
 // A repo put in the group, its slot's branch given (else the group's id); one already in it keeps its slot, its
 // branch changed only while it hasn't started.
 function addRepo_(ref, repo, { branch = null } = {}) {

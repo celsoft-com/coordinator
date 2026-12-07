@@ -340,6 +340,9 @@ async function group(args) {
     } else if (sub === "edit") {
       // Renamed (--name) or its icon's color changed (--color, a color's key, or none); its id and slots stay.
       printGroup(groups.edit(name, { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.color !== undefined ? { color: f.color === "none" ? null : f.color } : {}) }), f.json);
+    } else if (sub === "order") {
+      const order = groups.reorder(name, repo ?? null);
+      print(f.json ? JSON.stringify({ order }) : order.join(", "));
     } else if (sub === "add") printGroup(groups.addRepo(name, repo, { branch: f.branch ?? null }), f.json);
     else if (sub === "drop") {
       printGroup(groups.removeRepo(name, repo), f.json);

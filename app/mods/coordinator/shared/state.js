@@ -99,6 +99,8 @@ const EVENTS = {
     else groups[name] = group;
     return { ...s, groups };
   },
+  // The order the user put the groups in, by id; a group not named comes after.
+  "groups.ordered": (s, { order }) => ({ ...s, groupOrder: order }),
   // An issue as kept (its record and body; its state worked out from its slots isn't kept), saved whole.
   "issue.saved": (s, { slug, issue }) => ({ ...s, issues: { ...(s.issues ?? {}), [slug]: issue } }),
   // A document's record on an issue (its title, publisher and versions; its pages are files, not State).

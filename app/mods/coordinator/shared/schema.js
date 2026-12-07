@@ -90,6 +90,8 @@ export const REFERENCES = [
   // Groups: an issue taken on by one; the group the user moved a slot to (gone, it's back in its own).
   { at: "issues.*.group", to: "group" },
   { at: "slots.*.group", to: "group" },
+  // The order the user dragged the groups into.
+  { at: "groupOrder.[]", to: "group" },
   // Slots (one of a group's repos, in that group).
   { at: "groups.*.lead", to: "groupSlot" },
   { at: "slots.@", to: "slot" },

@@ -43,6 +43,24 @@ test("the user makes and names a group, puts repos in it each on a branch of its
   assert.match(coord(home, ["group", "rm", "default"]).err, /default group: it always exists/);
 });
 
+test("the user drags a group before another: the order is kept by id, the default group first until moved, a removed group out of it", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  for (const n of ["alpha", "beta", "gamma"]) coord(home, ["group", "new", n]);
+  const ids = () => json(home, ["group", "ls", "--all"]).map((x) => x.id);
+  assert.deepEqual(ids(), ["default", "alpha", "beta", "gamma"]);
+  assert.deepEqual(json(home, ["group", "order", "gamma", "alpha"]).order, ["default", "gamma", "alpha", "beta"]);
+  assert.deepEqual(ids(), ["default", "gamma", "alpha", "beta"]);
+  json(home, ["group", "order", "default"]);
+  assert.deepEqual(ids(), ["gamma", "alpha", "beta", "default"], "to the end with none named");
+  coord(home, ["group", "new", "delta"]);
+  assert.deepEqual(ids(), ["gamma", "alpha", "beta", "default", "delta"], "a new group after the ordered ones");
+  coord(home, ["group", "rm", "alpha"]);
+  assert.deepEqual(ids(), ["gamma", "beta", "default", "delta"]);
+  assert.match(coord(home, ["group", "order", "nope"]).err, /nope/);
+});
+
 test("a group's name is only what the user calls it: renamed and recolored, its id, slots, branches and worktrees stay, and it answers to either", (t) => {
   const home = scratch(t);
   makeHub(home);

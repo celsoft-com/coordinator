@@ -1420,6 +1420,33 @@ test("every group the user made shows in the panel, empty or not: one with no sl
   await cx.settle();
 });
 
+test("groups are drawn in State's order, the default group first until moved; a heading dragged onto another's asks the hub to put it before that one", async (t) => {
+  const g = (name) => ({ name, repos: [], lead: null, created: "t", follower_requests: [] });
+  await hubSlot({ groups: { default: g("Default"), alpha: g("Alpha"), beta: g("Beta") }, groupOrder: ["beta", "default"], imported: ["groups", "default-group"] });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const view = new Coordinator();
+  fake.props = {};
+  const cx = fakeCx();
+  view.init({}, cx);
+  const order = (tree) => ["gr-beta", "gr-default", "gr-alpha"].map((id) => textOf(tree).indexOf(textOf(find(tree, id))));
+  const at = order(view.render(cx));
+  assert.ok(at[0] < at[1] && at[1] < at[2], "Beta, Default, then Alpha (not in the order, after)");
+  find(view.render(cx), "gr-alpha").handlers.on_mouse_down_left();
+  find(view.render(cx), "gr-beta").handlers.on_mouse_move(null, cx);
+  find(view.render(cx), "gr-beta").handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group order alpha beta")), "Alpha put before Beta");
+  // A click on its own heading (pressed and released there) only folds it.
+  find(view.render(cx), "gr-beta").handlers.on_mouse_down_left();
+  find(view.render(cx), "gr-beta").handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.equal(calls.filter((c) => c.includes("group order")).length, 1);
+});
+
 test("a running slot moves into another group from the sidebar: dragged onto its heading, or from its row's right-click list or its Slot view's Move to group; it shows there with its agent still running", async (t) => {
   t.after(() => { fake.props = {}; });
   const SLOT = { machine: "mini", properties: [], badges: [] };

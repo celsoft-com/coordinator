@@ -80,8 +80,11 @@ export function groupsOf(state, { live = false } = {}) {
 }
 
 function groupsWorkedOut(state, live) {
+  // In the order the user dragged them into (State's groupOrder), the rest after: the default group first, then by name.
+  const at = new Map((state.groupOrder ?? []).map((id, n) => [id, n]));
+  const place = (g) => at.get(g.id) ?? Infinity;
   return Object.keys(state.groups ?? {}).map((id) => groupOf(state, id))
-    .sort((a, b) => (b.id === DEFAULT_GROUP) - (a.id === DEFAULT_GROUP) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id))
+    .sort((a, b) => place(a) - place(b) || (b.id === DEFAULT_GROUP) - (a.id === DEFAULT_GROUP) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id))
     .filter((g) => !live || g.slots.some((s) => s.status !== "not started") || g.issues.some((i) => i.state === "open"));
 }
 

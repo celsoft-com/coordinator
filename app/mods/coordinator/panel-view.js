@@ -18,7 +18,7 @@ import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
-import { shownGroups, moveSlotTo } from "./hub-groups.js";
+import { shownGroups, moveSlotTo, orderGroup } from "./hub-groups.js";
 import { openMoveGroup } from "./move-group-dialog.js";
 import { upkeep } from "./upkeep.js";
 import { herdrNow, agentMachines, selected, pick, dropMovedPick } from "./slots.js";
@@ -274,10 +274,19 @@ export class PanelView {
     cx.notify();
   }
 
+  // A group's heading dragged onto another's: it goes just before that one in the panel's order.
+  pressGroup(id) {
+    this.pressed = { group: id };
+    this.over = null;
+  }
+
   drop(id, cx) {
-    const slot = this.pressed;
+    const pressed = this.pressed;
     this.release(cx);
-    if (slot && id && slotGroupOf(hubState() ?? {}, slot) !== id) moveSlotTo(slot, id);
+    if (!pressed || !id) return;
+    if (pressed.group) {
+      if (pressed.group !== id) orderGroup(pressed.group, id);
+    } else if (slotGroupOf(hubState() ?? {}, pressed) !== id) moveSlotTo(pressed, id);
   }
 
   release(cx) {
@@ -294,8 +303,8 @@ export class PanelView {
     cx?.notify();
   }
 
-  // The panel's list under the hub: the default group always, first, heading its started slots (its loose groups'),
-  // then every other group in the hub's State, at work or not (one with nothing in it shows its heading and its +), each heading its started
+  // The panel's list under the hub: every group in the order the user dragged their headings into (the default group
+  // first until moved), the default group heading its started slots (its loose groups'), every other group in the hub's State, at work or not (one with nothing in it shows its heading and its +), each heading its started
   // slots and its repos not started yet (none while it's folded; its heading's click folds and unfolds it, its gear
   // opens its settings, its + makes a slot in it); then the spaces in this app's Herdr that aren't the hub's slots,
   // under Other.
@@ -309,8 +318,7 @@ export class PanelView {
     const hubSlots = new Set(all.flatMap((g) => started(g).map((x) => x.slot)));
     // The Error Watcher's group has its row below the console's (watcherRow), never here; loose groups show in the
     // default group (shownGroups).
-    const groups = shownGroups(state).filter((g) => g.id !== DEFAULT_GROUP);
-    const home = all.find((g) => g.id === DEFAULT_GROUP);
+    const groups = shownGroups(state);
     // This app's spaces that aren't the hub's slots, on the machines agents run on (the console has its own row).
     const own = consoleSpace(now).space?.id;
     const others = now.spaces
@@ -330,18 +338,17 @@ export class PanelView {
         h.online && iconButton(t, `gr-new-${g.id}`, "mods/workspace-chrome/plus.svg", `New slot in ${g.name}`, () => openNewSlot(g.id)),
         iconButton(t, `gr-settings-${g.id}`, "mods/coordinator/gear.svg", `${g.name}'s settings`, () => openGroup(g.id)),
       ], { color: g.color, folded: this.folded.has(g.id), dropping: Boolean(this.pressed) && this.over === g.id })
+        .on_mouse_down("left", () => this.pressGroup(g.id))
         .on_mouse_move((_e, cx) => this.dragOver(g.id, cx))
         .on_mouse_up("left", (_e, cx) => this.drop(g.id, cx));
     };
-    if (home) {
-      rows.push(header(home));
-      if (!this.folded.has(home.id)) for (const x of started(home)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: home }));
-    }
+    // Every group in the order the user dragged them into (the default group first until moved).
     for (const g of groups) {
       rows.push(header(g));
       if (this.folded.has(g.id)) continue;
       for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
       // A slot with a record (moved in, or started once) is its own row, its branch telling it from others of its repo.
+      if (g.id === DEFAULT_GROUP) continue;
       for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(state.slots?.[y.slot] ? this.hubSlotRow(t, { h, x: y, local: now.slots.get(y.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, y.repo, issues));
     }
     if (others.length) {
