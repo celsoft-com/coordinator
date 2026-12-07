@@ -106,10 +106,15 @@ export const toggle = (t, id, on, onClick, enabled = true) =>
     .when(on, (el) => el.justify_end())
     .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
 
-// A box ticked or not: filled with the accent and Herdr's settings check when ticked, outlined when not.
-export const checkbox = (t, id, on) =>
+// A box ticked or not: filled with the accent and Herdr's settings check when ticked, outlined when not; given
+// `onClick`, clicking it alone ticks it.
+export const checkbox = (t, id, on, onClick = null) =>
   div().id(id).w(CHECK.box).h(CHECK.box).flex_none().flex().items_center().justify_center().rounded(RADIUS.check).border_1()
     .border_color(on ? t.accent : t.border).bg(on ? t.accent : t.background)
+    .when(Boolean(onClick), (el) => el.cursor_pointer().on_click(guarded(`click ${id}`, (_e, cx) => {
+      cx.stop_propagation();
+      onClick(cx);
+    })))
     .when(on, (el) => el.child(svg("frame/settings/check.svg").size(CHECK.icon).text_color(t.accent_foreground)));
 
 // One of a few choices, as Settings' Appearance: [[value, label], ...]. Only as wide as its choices.

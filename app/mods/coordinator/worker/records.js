@@ -46,6 +46,14 @@ export function setProperty(slot, { name, value, link, by }) {
   return readSlot(slot);
 }
 
+// The user's own task list for the slot changed (state.js slot.task): a task added with its text (no id), or the
+// task with that id given new text or done, or removed. Says the slot's tasks after it.
+export function setTask(slot, { id, text, done, remove }) {
+  hubLog().append({ type: "slot.task", slot, ...(id != null ? { id } : {}), ...(text !== undefined ? { text } : {}), ...(done !== undefined ? { done } : {}), ...(remove ? { remove: true } : {}) });
+  announce();
+  return readSlot(slot).tasks ?? { next: 1, items: [] };
+}
+
 // A badge by name (never shown), with its label and tone, replaced in place; no label clears it.
 export function setBadge(slot, { name, label, tone = "neutral", by }) {
   hubLog().append({ type: "slot.badge", slot, name, label: label || null, tone, by: by ?? null });

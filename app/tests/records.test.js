@@ -1,7 +1,10 @@
 // Slot records: stage, landing, properties and badges kept per slot on its machine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scratch, node, MOD } from "./helpers.js";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { scratch, node, makeHub, env, MOD } from "./helpers.js";
 
 test("properties and badges are set by name, replaced in place, and cleared without a value", (t) => {
   const home = scratch(t);
@@ -35,4 +38,89 @@ test("a slot shows its landing's stage when that's newer than its agent's own, e
   assert.deepEqual(keptStage({ stage: { name: "building", text: "x", at: "1" }, landing: { state: "pr", at: "2" } }), { name: "pr", text: "" });
   assert.deepEqual(keptStage({ stage: { name: "fixing_review", text: "y", at: "3" }, landing: { state: "pr", at: "2" } }), { name: "fixing_review", text: "y" });
   assert.deepEqual(keptStage({ landing: { state: "closed", at: "2" } }), { name: "", text: "" });
+});
+
+// A hub whose list has org/demo and whose group t1 holds it, so demo@t1 is a slot State can name.
+const DEMO = `
+    const log = (await import(mod + "/worker/hub-log.js")).hubLog();
+    log.append({ type: "repos.set", repos: ["org/demo"] });
+    log.append({ type: "group.saved", name: "t1", group: { repos: ["demo"], lead: null, created: "t", follower_requests: [] } });`;
+
+test("a slot's task list: ids start at 1 and only go up, never reused after a removal; text and done change; empty text and unknown ids are refused, writing nothing", (t) => {
+  const home = scratch(t);
+  const r = node(home, `${DEMO}
+    const r = await import(mod + "/worker/records.js");
+    const refused = (f) => { const seq = log.state().seq; try { f(); return null; } catch (e) { return { message: e.message, code: e.code, wrote: log.state().seq !== seq }; } };
+    r.setTask("demo@t1", { text: "Write the test" });
+    r.setTask("demo@t1", { text: "  Build it  " });
+    r.setTask("demo@t1", { text: "Ship it" });
+    r.setTask("demo@t1", { id: 3, remove: true });
+    const after = r.setTask("demo@t1", { text: "Ship it, again" });
+    r.setTask("demo@t1", { id: 1, text: "Write the tests" });
+    r.setTask("demo@t1", { id: 2, done: true });
+    const out = {
+      after,
+      emptyAdd: refused(() => r.setTask("demo@t1", { text: "   " })),
+      noText: refused(() => r.setTask("demo@t1", {})),
+      emptyEdit: refused(() => r.setTask("demo@t1", { id: 1, text: "" })),
+      unknown: refused(() => r.setTask("demo@t1", { id: 3, done: true })),
+      notSlot: refused(() => r.setTask("nope@t1", { text: "x" })),
+    };
+    const { apply } = await import(mod + "/shared/state.js");
+    const s = log.state();
+    out.replayed = apply(s, { type: "slot.task", slot: "demo@t1", id: 99, done: true, seq: s.seq + 1, at: "t", schema: 99 }).slots["demo@t1"].tasks;
+    out.tasks = r.readSlot("demo@t1").tasks;
+    console.log(JSON.stringify(out));`);
+  assert.deepEqual(r.after.items.map((x) => x.id), [1, 2, 4], "T3 removed, and the next is T4, not T3 again");
+  assert.deepEqual(r.tasks.next, 5);
+  assert.deepEqual(r.tasks.items.map((x) => [x.id, x.text, x.done]), [[1, "Write the tests", false], [2, "Build it", true], [4, "Ship it, again", false]]);
+  assert.ok(r.tasks.items.every((x) => typeof x.at === "string"));
+  for (const k of ["emptyAdd", "noText", "emptyEdit"]) assert.deepEqual(r[k], { message: "A task needs its text.", code: 2, wrote: false }, k);
+  assert.deepEqual(r.unknown, { message: "demo@t1 has no task T3.", code: 2, wrote: false });
+  assert.ok(r.notSlot && !r.notSlot.wrote, "a slot State can't name is refused by the schema");
+  assert.deepEqual(r.replayed, r.tasks, "applied off the hub (not strict), an Event that couldn't be appended changes nothing");
+});
+
+test("coord slot task is the user's alone: the mod's request through the hub's API keeps the slot's tasks; an agent's bus has no type for it and the console's none either", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  node(home, `${DEMO} console.log("{}");`);
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t1": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const s = await a.listen(() => {}, () => true, () => ({}));
+    const user = (args) => fetch(made.url + "/coord", { method: "POST", headers: { authorization: "Bearer " + made.token }, body: JSON.stringify({ args }) }).then((r) => r.json());
+    const bus = (type, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
+    const out = {};
+    out.add = await user(["slot", "task", "demo@t1", "--text", "Write the test", "--json"]);
+    out.add2 = await user(["slot", "task", "demo@t1", "--text", "--looks like a flag", "--json"]);
+    out.done = await user(["slot", "task", "demo@t1", "--id", "1", "--done", "yes", "--json"]);
+    out.edit = await user(["slot", "task", "demo@t1", "--id", "2", "--text", "Build it", "--json"]);
+    out.remove = await user(["slot", "task", "demo@t1", "--id", "1", "--remove", "--json"]);
+    out.unknown = await user(["slot", "task", "demo@t1", "--id", "7", "--done", "no", "--json"]);
+    out.empty = await user(["slot", "task", "demo@t1", "--text", " ", "--json"]);
+    out.agent = await bus("task", { text: "mine" });
+    out.quick = a.quick(["slot", "task"]);
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  for (const k of ["add", "add2", "done", "edit", "remove"]) assert.equal(r[k].code, 0, `${k}: ${r[k].stderr}`);
+  assert.ok(r.quick, "answered inside the hub's server");
+  assert.deepEqual(JSON.parse(r.add.stdout).items.map((x) => [x.id, x.text, x.done]), [[1, "Write the test", false]]);
+  assert.deepEqual(JSON.parse(r.done.stdout).items.map((x) => [x.id, x.done]), [[1, true], [2, false]]);
+  assert.deepEqual(JSON.parse(r.remove.stdout), { next: 3, items: [{ id: 2, text: "Build it", done: false, at: JSON.parse(r.edit.stdout).items[1].at }] });
+  assert.deepEqual([r.unknown.code, r.unknown.stderr.trim()], [2, "demo@t1 has no task T7."]);
+  assert.deepEqual([r.empty.code, r.empty.stderr.trim()], [2, "A task needs its text."]);
+  assert.notEqual(r.agent.code, 0, "no bus type for an agent's tasks");
+  const state = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].tasks));`);
+  assert.deepEqual(state.items.map((x) => x.text), ["Build it"], "kept in the hub's State");
+  const { TYPES, USER_TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
+  const reaches = (types) => Object.values(types).some((x) => {
+    if (!x.args) return false;
+    const body = Object.fromEntries(Object.keys(x.body ?? {}).map((k) => [k, "x"]));
+    const args = x.args(body, "demo@t1", "t1", "/tmp/f");
+    return args[0] === "slot" && args[1] === "task";
+  });
+  assert.ok(!reaches(TYPES) && !reaches(USER_TYPES), "neither an agent's nor the console's bus runs it");
+  assert.equal(OFF_BUS["slot task"], "the user's own task list");
 });

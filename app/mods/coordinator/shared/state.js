@@ -185,6 +185,23 @@ const EVENTS = {
   "slot.property": (s, { slot, name, value, link, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, properties: named(slotOf(s, slot).properties, "name", name, value ? { name, value, ...(link ? { link } : {}), by: by ?? null, at } : null) }),
   // A slot's badge by name: replaced in place, or taken out with no label.
   "slot.badge": (s, { slot, name, label, tone, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, badges: named(slotOf(s, slot).badges, "name", name, label ? { name, label, tone, by: by ?? null, at } : null) }),
+  // The user's own task list for a slot: no id adds a task with the text, its id the slot's next (the first 1, none
+  // given twice); with an id, that task's text or done changed, or it removed. Empty text or an id the slot doesn't
+  // have is refused as the hub appends it, and changes nothing otherwise.
+  "slot.task": (s, { slot, id, text, done, remove, at }, { strict }) => {
+    const tasks = slotOf(s, slot).tasks ?? { next: 1, items: [] };
+    const refuse = (why) => {
+      if (strict) throw Object.assign(new Error(why), { refused: true, code: 2 });
+      return s;
+    };
+    const words = typeof text === "string" ? text.trim() : undefined;
+    if ((id == null || words !== undefined) && !words) return refuse("A task needs its text.");
+    const set = (next) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, tasks: next });
+    if (id == null) return set({ next: tasks.next + 1, items: [...tasks.items, { id: tasks.next, text: words, done: false, at }] });
+    if (!tasks.items.some((x) => x.id === id)) return refuse(`${slot} has no task T${id}.`);
+    if (remove) return set({ ...tasks, items: tasks.items.filter((x) => x.id !== id) });
+    return set({ ...tasks, items: tasks.items.map((x) => (x.id === id ? { ...x, ...(words !== undefined ? { text: words } : {}), ...(done !== undefined ? { done: Boolean(done) } : {}), at } : x)) });
+  },
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),
   // A message sent; one for a slot with no agent is also kept for its next agent (pending, by when it was sent).
@@ -224,7 +241,7 @@ export function apply(state, event, { strict = false } = {}) {
   // exactly as the hub applied it then, since what it named may have come only later in the log. An area's old files
   // come in as they were too (areas come one at a time). The next Event under the schema puts right what's missing.
   const held = event.schema >= SCHEMA && event.type !== "area.imported";
-  const next = held ? enforce(change(state, event), state, { strict }) : change(state, event);
+  const next = held ? enforce(change(state, event, { strict }), state, { strict }) : change(state, event, { strict });
   if (strict && held) {
     const had = new Set(undeclared(state));
     const added = undeclared(next).filter((p) => !had.has(p));

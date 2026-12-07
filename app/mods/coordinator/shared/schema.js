@@ -121,6 +121,8 @@ export const DATA = [
   "messages.**",
   "pending.*.[]", "seen.*",
   "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
+  // The user's own task list for the slot: the next id to give, and each task (its id, text, whether done, when changed).
+  "slots.*.tasks.next", "slots.*.tasks.items.[].id", "slots.*.tasks.items.[].text", "slots.*.tasks.items.[].done", "slots.*.tasks.items.[].at",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
   "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash",
