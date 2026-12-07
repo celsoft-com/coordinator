@@ -1418,6 +1418,23 @@ test("a lead starts a follower kept or one-off: a Kept Follower stays as it land
   assert.equal(slotRecord(home, "demo@team").keep, null);
 });
 
+test("a lead hands each ready task to a slot of its own: two issues of one repo started back to back, no slot named, run in parallel", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  for (const slug of ["p1", "p2"]) hubRun(home, "issue", "new", slug, `Task ${slug}`, "--repos", "demo");
+  // The repo's first in the group is demo@team; the next, while it's busy, a slot of its own.
+  const slotsFor = { p1: "demo@team", p2: "demo@p2" };
+  for (const [slug, slot] of Object.entries(slotsFor)) {
+    const r = asAgent(home, "api@team", "start", { slug, machine: "m" });
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`^${slot}: started on m`));
+  }
+  assert.deepEqual(demoSlots(home), ["demo@team", "demo@p2"]);
+  const running = (slot) => fakeTerminals(home).some((x) => x.labels?.["coord.slot"] === slot);
+  assert.ok(running("demo@team") && running("demo@p2"), "both followers' agents run at once");
+  assert.deepEqual(["demo@team", "demo@p2"].map((s) => slotRecord(home, s).issue), ["demo#p1", "demo#p2"]);
+});
+
 test("close_follower: a lead closes its own follower whose work is landed, completely; refused for a slot that isn't its follower, and for one holding work not landed", async (t) => {
   const home = workHub(t);
   await ledTeam(home);
