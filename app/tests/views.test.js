@@ -1515,36 +1515,6 @@ test("the Slot view says when nothing selected is a slot", () => {
   assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /Select a slot in the sidebar/);
 });
 
-test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {
-  const issues = [{ slug: "t3", title: "Led", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t3", status: "working", lead: true, machine: "box" }], follower_requests: [{ repo: "web", by: "demo@t3" }], body: "" }];
-  useIssues(issues);
-  const kept = { spaces: fake.spaces, agents: fake.agents };
-  fake.spaces = [{ id: "sb", machine: "box", folder: "/u/.herdr/worktrees/demo/t3", tabs: [] }];
-  fake.agents = [{ address: "box/t1", space: "sb", pane: "p1", status: "working" }];
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    calls.push(a);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    return { code: 0, stdout: JSON.stringify(a.includes("follower-answer") ? issues[0] : issues), stderr: "" };
-  };
-  const cx = fakeCx();
-  const view = issuePopup(null, cx, "demo");
-  await cx.settle();
-  view.slug = "t3";
-  await cx.settle();
-  const tree = view.render(theme);
-  const text = textOf(tree);
-  assert.ok(text.includes("demo@t3 asks to bring web into t3, following its lead.") && text.includes("Approve") && text.includes("Decline"));
-  assert.ok(text.includes("working · t3 · box"), "each slot says its branch and machine");
-  find(tree, "iv-follow-no-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("group follower-answer t3 web no")));
-  fake.exec = null;
-  Object.assign(fake, kept);
-});
-
 test("a slot of the repo Mod sync syncs from presets Mod sync's machine, as the hub has it, and a warning shows while another is picked: in an issue's popup, the issue dialog and the +", async (t) => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));
@@ -1629,96 +1599,6 @@ test("a slot of the repo Mod sync syncs from presets Mod sync's machine, as the 
   fake.props = { dialog: "start", mode: "start", repo: "org/coordinator" };
   const one = textOf(new StartDialog(null, fakeCx()).render(theme));
   assert.ok(!one.includes("Runs on") && one.includes(WARN), one);
-});
-
-test("an issue's popup: a slot started whose agent isn't running is stopped, and Start brings it back on its own machine", async (t) => {
-  const kept = { spaces: fake.spaces, agents: fake.agents };
-  t.after(() => Object.assign(fake, { ...kept, exec: null }));
-  const issues = [{ slug: "t7", title: "Seven", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t7", status: "stopped", machine: "box" }], body: "" }];
-  useIssues(issues, {}, { hub: { machines: ["box", "mini"] }, repos: ["org/demo"] });
-  const checks = fake.shared["coordinator.checks"];
-  t.after(() => { fake.shared["coordinator.checks"] = checks; });
-  fake.shared["coordinator.checks"] = { ...(checks ?? {}), box: { problems: [], at: Date.now() } };
-  fake.spaces = [];
-  fake.agents = [];
-  const calls = [];
-  fake.exec = async (_cmd, args, opts) => {
-    const a = args.join(" ");
-    calls.push([opts?.on ?? null, a]);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    if (a.includes(" repos --json")) return { code: 0, stdout: JSON.stringify({ repos: ["org/demo"] }), stderr: "" };
-    if (a.includes('echo "$d/repos"')) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
-    if (a.includes("worktree add -q")) return { code: 0, stdout: "/u/.herdr/worktrees/demo/t7\n", stderr: "" };
-    return { code: 0, stdout: "{}", stderr: "" };
-  };
-  const current = fake.coordCurrent;
-  t.after(() => { fake.coordCurrent = current; });
-  fake.coordCurrent = [...(current ?? []), "box"];
-  fake.runs = [];
-  const cx = fakeCx();
-  const view = issuePopup(null, cx, "demo");
-  await cx.settle();
-  view.slug = "t7";
-  const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("stopped · t7 · box"), "its agent closed: stopped, its branch, on its machine");
-  assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
-  find(tree, "iv-start").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some(([, a]) => a.includes("issue start demo#t7 --on box")), view.error?.message ?? "started by the hub on box");
-  assert.ok(!fake.runs.some(([n]) => n === "space.new"), "the hub opens its space, never the mod");
-  // Its agent running, as the hub read it from herdr-core (not this app's Herdr, which shows no space for it).
-  hubEvent({ type: "agents.read", agents: { "demo@t7": { machine: "box", address: "box/t1", status: "working" } } });
-  await stepHub();
-  const running = view.render(theme);
-  assert.ok(textOf(running).includes("working · t7 · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
-});
-
-test("an issue's popup shows its slots, leash, plans and documents", async () => {
-  // t1 in demo and in other, each repo's own issue: demo's popup shows demo's slots alone.
-  const issues = [
-    { slug: "t1", title: "Two repos", state: "held", type: "feature", leash: "gated", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "stopped", lead: true }, { repo: "other", slot: "other@t1", status: "not started" }],
-      plans: [{ name: "Phase 1", target: "plan", doc: true, approved: null }], body: "Do it." },
-    { slug: "t2", title: "Later", state: "open", repos: [], slots: [], body: "" },
-  ];
-  const docs = [{ name: "plan", title: "The plan", versions: [{ n: 2 }] }];
-  useIssues(issues, { t1: { plan: { title: "The plan", versions: [{ n: 2 }] } } });
-  // A slot of demo that landed for it before.
-  fake.hubState.slots["demo@old"] = { machine: "mini", properties: [], badges: [], issue: "t1", landing: { state: "landed", note: "abc123", at: "t" } };
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    calls.push(a);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: JSON.stringify(docs), stderr: "" };
-    if (args.includes("plan")) return { code: 0, stdout: JSON.stringify({ name: "Phase 1", approved: { version: 2 } }), stderr: "" };
-    return { code: 0, stdout: JSON.stringify(issues), stderr: "" };
-  };
-  const cx = fakeCx();
-  const view = issuePopup("t1", cx, "demo");
-  await cx.settle();
-  const tree = view.render(theme);
-  const detail = textOf(tree);
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start demo@t1", "demo@t1 works on it, in the group", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead"]) assert.ok(detail.includes(want), want);
-  assert.ok(!detail.includes("other@t1"), "other's t1 is other's own issue");
-  find(tree, "iv-lead-demo@t1").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("group lead t1 none")), calls.join("\n"));
-  find(tree, "iv-plan-approve-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("plan approve Phase 1 --issue demo#t1")));
-  assert.ok(!detail.includes("plan · version 2"), "a plan's document is listed once, as the plan");
-  fake.spaces = [{ id: "sp9", machine: "mini", folder: "/u/.herdr/worktrees/demo/t1" }];
-  fake.runs = [];
-  find(view.render(theme), "iv-slot-demo@t1").handlers.on_click(null, cx);
-  assert.deepEqual(fake.runs.at(-1), ["space.select", { id: "sp9" }]);
-  // A slot running on a machine other than the hub's: its space there.
-  fake.spaces = [{ id: "sp10", machine: "laptop", folder: "/u/.herdr/worktrees/demo/t1" }];
-  find(view.render(theme), "iv-slot-demo@t1").handlers.on_click(null, cx);
-  assert.deepEqual(fake.runs.at(-1), ["space.select", { id: "sp10" }]);
-  find(view.render(theme), "iv-leash").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("issue leash demo#t1 free")));
 });
 
 test("Settings, Hub probes the machines for the hub as it opens only while no hub is reached; nothing is probed on a timer", async () => {
@@ -2420,74 +2300,6 @@ test("the Slot view's Close and an issue's Close open the Close Prompt; Reopen r
   assert.equal(fake.closed.at(-1), "o1", "the issue's own dialog gives way to it");
 });
 
-test("an issue's comments, links, what it waits on, and its order are shown and changed from its view", async () => {
-  const issue = { slug: "t3", title: "Third", state: "open", repos: ["coordinator"], slots: [], body: "",
-    blocked_by: ["first"], blocked: ["first"], links: [{ label: "Ticket", url: "https://x.example.com/9" }], comments: [{ by: "the user", at: "2026-11-12T00:00:00Z", text: "go slow" }] };
-  useIssues([issue]);
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    calls.push(a);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    if (args.includes("ls")) return { code: 0, stdout: JSON.stringify([issue]), stderr: "" };
-    return { code: 0, stdout: JSON.stringify(issue), stderr: "" };
-  };
-  const cx = fakeCx();
-  const view = issuePopup("t3", cx);
-  await cx.settle();
-  // Its order among the open ones, in its header.
-  find(view.render(theme), "iv-move-top").handlers.on_click(null, cx);
-  await cx.settle();
-  const text = textOf(view.render(theme));
-  for (const want of ["Waits on first: it starts once that has landed.", "Waits on", "not landed yet", "Links", "Ticket", "https://x.example.com/9", "Comments", "You", "go slow"]) assert.ok(text.includes(want), want);
-  view.commentInput.set_value("now faster");
-  find(view.render(theme), "iv-comment").handlers.on_click(null, cx);
-  await cx.settle();
-  find(view.render(theme), "iv-wait-new").handlers.on_click(null, cx);
-  view.waitInput.set_value("second");
-  find(view.render(theme), "iv-wait").handlers.on_click(null, cx);
-  await cx.settle();
-  find(view.render(theme), "iv-link-new").handlers.on_click(null, cx);
-  view.linkLabel.set_value("Spec");
-  view.linkUrl.set_value("https://x.example.com/spec");
-  find(view.render(theme), "iv-link-add").handlers.on_click(null, cx);
-  await cx.settle();
-  for (const want of ["issue comment coordinator#t3 now faster", "issue block coordinator#t3 second", "issue link coordinator#t3 Spec https://x.example.com/spec", "issue move coordinator#t3 top"]) assert.ok(calls.some((c) => c.includes(want)), want);
-});
-
-test("an issue's comment is edited or removed from its view, on hover, and an edited one says so", async () => {
-  const issue = { slug: "t3", title: "Third", state: "open", repos: ["coordinator"], slots: [], body: "",
-    comments: [{ by: "the user", at: "2026-11-12T00:00:00.000Z", text: "go wide" }, { by: "api@t3", at: "2026-11-12T01:00:00.000Z", edited: "2026-11-12T02:00:00.000Z", text: "on it" }] };
-  useIssues([issue]);
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    calls.push(a);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    return { code: 0, stdout: JSON.stringify(issue), stderr: "" };
-  };
-  const cx = fakeCx();
-  const view = issuePopup(null, cx);
-  view.slug = "t3";
-  await cx.settle();
-  const text = textOf(view.render(theme));
-  assert.ok(text.includes("edited") && text.includes("on it"));
-  assert.equal(find(view.render(theme), "iv-comment-0-edit"), null, "nothing to change until hovered");
-  find(view.render(theme), "iv-comment-0").handlers.on_hover(true, cx);
-  find(view.render(theme), "iv-comment-0-edit").handlers.on_click(null, cx);
-  assert.equal(view.editInput.value(), "go wide");
-  view.editInput.set_value("go narrow");
-  find(view.render(theme), "iv-comment-0-save").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.equal(view.editing, null);
-  find(view.render(theme), "iv-comment-1").handlers.on_hover(true, cx);
-  find(view.render(theme), "iv-comment-1-remove").handlers.on_click(null, cx);
-  await cx.settle();
-  for (const want of ["issue comment coordinator#t3 --at 2026-11-12T00:00:00.000Z go narrow", "issue comment coordinator#t3 --at 2026-11-12T01:00:00.000Z --remove"]) assert.ok(calls.some((c) => c.includes(want)), want);
-});
-
 test("Settings, GitHub: who acts for each org on the hub, opened and set there", async () => {
   const calls = [];
   fake.exec = async (_cmd, args) => {
@@ -2701,37 +2513,6 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   find(dialog.render(theme), "st-profile-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("profiles save release") && c.includes("agent_started")));
-});
-
-test("an issue's actions, from the profiles on for its repos, give its slots the action's task", async () => {
-  const issue = { slug: "t5", title: "Fifth", state: "held", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t5", status: "working" }], body: "" };
-  // The user's profile on for every repo gives Review; the repo's own, read by the hub, gives Release; another
-  // repo's gives nothing here.
-  useIssues([issue], {}, {
-    repos: ["org/demo", "org/other"],
-    profiles: { mine: { on_for: ["*"], actions: [{ label: "Review", task: "Review the work." }] }, theirs: { on_for: ["org/other"], actions: [{ label: "Elsewhere", task: "x" }] } },
-    repoOwn: { "org/demo": { settings: {}, profiles: [{ name: "team", on_for: ["*"], actions: [{ label: "Release", task: "Cut a release." }] }], error: null } },
-  });
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    const a = args.join(" ");
-    calls.push(a);
-    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    if (args.includes("send")) return { code: 0, stdout: JSON.stringify({ state: "delivered", at: "x" }), stderr: "" };
-    return { code: 0, stdout: JSON.stringify([issue]), stderr: "" };
-  };
-  const cx = fakeCx();
-  const view = issuePopup(null, cx, "demo");
-  await cx.settle();
-  view.slug = "t5";
-  await cx.settle();
-  const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("Release") && textOf(tree).includes("Review"), "the repo's own first, then the user's");
-  assert.ok(!textOf(tree).includes("Elsewhere"), "only profiles on for its repos");
-  find(tree, "iv-action-1").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("send demo@t5 Review: Review the work.")));
 });
 
 test("a plan newly waiting for the user is told once, never one waiting when the app started", async () => {

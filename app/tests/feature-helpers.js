@@ -69,7 +69,7 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },
     spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [], closed: [],
-    hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins, ...record } }, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"], ...state },
+    hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"], ...state, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins, ...record }, ...state.slots } },
     hubEvents: [],
   });
   fakeHubApi(fake, mod);
@@ -90,5 +90,29 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
     p.init({}, cx);
     return p;
   };
-  return { view, cx, calls, section, popup, fake, app, theme: (await import("herdr")).theme() };
+  // An Event the hub appends, and this copy of the mod caught up with it.
+  const event = async (e) => {
+    fake.hubEvents.push({ at: "t", ...e, seq: (fake.hubEvents.at(-1)?.seq ?? fake.hubState.seq) + 1 });
+    await (await import(join(mod, "hub-state.js"))).followHub(() => {});
+  };
+  return { view, cx, calls, section, popup, event, fake, app, theme: (await import("herdr")).theme() };
+}
+
+// State's slots, agents and issues for issues written as a view lists them: each issue's `slots` ({ repo, status,
+// machine, lead, landed }) its started slots (`repo@<slug>`), a working one's agent running, its lead the lead's repo.
+// What a view works out (blocked) is left out.
+export function issuesState(issues) {
+  const slots = {};
+  const agents = {};
+  const kept = {};
+  for (const { slug, slots: ss = [], state, blocked: _derived, ...meta } of issues) {
+    for (const x of ss.filter((x) => x.status !== "not started")) {
+      const machine = x.machine ?? "mini";
+      slots[`${x.repo}@${slug}`] = { machine, properties: [], badges: [], issue: slug, ...(x.status === "landed" ? { landing: { state: "landed", note: x.landed?.note ?? null, at: "t" } } : {}) };
+      if (x.status === "working") agents[`${x.repo}@${slug}`] = { machine, address: `${machine}/t2`, status: "working" };
+    }
+    const lead = ss.find((x) => x.lead)?.repo;
+    kept[slug] = { ...meta, ...(lead ? { lead } : {}), ...(state === "closed" ? { state: "closed" } : {}), body: meta.body ?? "" };
+  }
+  return { slots, agents, issues: kept };
 }
