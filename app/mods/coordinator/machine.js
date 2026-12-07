@@ -12,7 +12,8 @@ import { hubState } from "./hub-state.js";
 // localhost, and so is the hub's own computer by its State name while the hub is this computer.
 export const machineKey = (machine) => machine ?? "";
 export const sameMachine = (a, b) => (a ?? null) === (b ?? null);
-export const machineLabel = (machine) => (!machine || (hub() && !hub().machine && machine === hubState()?.hub?.self) ? "localhost" : machine);
+// `h`: the hub, when the caller has read it already.
+export const machineLabel = (machine, h = hub()) => (!machine || (h && !h.machine && machine === hubState()?.hub?.self) ? "localhost" : machine);
 const shells = new Map();
 
 // Prints the shell, then its PATH as the last line (whatever startup files print comes between and is dropped).

@@ -3,12 +3,12 @@
 // the hub's API over MCP's HTTP transport with the token this computer already has, so no token is ever kept where
 // agents run. Its Claude has no built-in tools and no MCP server but the bus.
 
-import { appHome, run, spaces, agents, readTextFile } from "herdr";
+import { appHome, run, readTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { hub as chosenHub, settings } from "./store.js";
 import { hubUrl } from "./install.js";
 import { machineKey, sh } from "./machine.js";
-import { placeOf } from "./slots.js";
+import { herdrNow } from "./slots.js";
 
 export const folder = () => `${appHome()}/coordinator/console`;
 
@@ -53,10 +53,10 @@ async function prepare() {
 }
 
 // Its space on this computer and the Claude in it, as Herdr has them now; either may be missing.
-export function consoleSpace() {
+export function consoleSpace(now = herdrNow()) {
   const dir = folder();
-  const space = spaces().find((s) => !s.machine && (placeOf(s) ?? "").replace(/\/$/, "") === dir) ?? null;
-  return { space, agent: (space && agents().find((a) => a.space === space.id)) ?? null };
+  const space = now.spaces.find(({ s, place }) => !s.machine && (place ?? "").replace(/\/$/, "") === dir)?.s ?? null;
+  return { space, agent: (space && now.agents.find((a) => a.space === space.id)) ?? null };
 }
 
 // The console shown: its Claude focused when it runs, else started (carrying on its last conversation) in its space

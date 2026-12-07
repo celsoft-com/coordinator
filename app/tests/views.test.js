@@ -80,6 +80,41 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.ok(find(view.render(cx), "start-ns-herdr-mod-api"), "Start on hover");
 });
 
+// Herdr gives a draw 50 ms of QuickJS and copies its whole list into the mod on each call of spaces(), panes() or
+// agents(): read again for each row, a busy app's panel ran past it, and Herdr showed its last draw that worked.
+test("a panel draw reads Herdr's spaces, panes and agents once each, however many slots it shows, and still finds each slot's space", async () => {
+  const N = 30;
+  const name = (n) => `coordinator@g${n}`;
+  await hubSlot({
+    slots: Object.fromEntries(Array.from({ length: N }, (_, n) => [name(n), { machine: "mini", properties: [], badges: [] }])),
+    agents: Object.fromEntries(Array.from({ length: N }, (_, n) => [name(n), { machine: "mini", address: `mini/t${n}`, status: "working" }])),
+    groups: Object.fromEntries(Array.from({ length: N }, (_, n) => [`g${n}`, { repos: ["coordinator"] }])),
+    issues: {},
+  });
+  fake.spaces = Array.from({ length: N }, (_, n) => ({ id: `sp${n}`, folder: "", machine: "mini", name: `g${n}`, status: "working", tabs: [{ id: `tab${n}` }] }));
+  fake.panes = Array.from({ length: N }, (_, n) => ({ id: `p${n}`, tab: `tab${n}`, cwd: `/Users/u/.herdr/worktrees/coordinator/g${n}` }));
+  fake.agents = Array.from({ length: N }, (_, n) => ({ address: `mini/t${n}`, space: `sp${n}`, pane: `p${n}`, status: "working", program: null }));
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  view.render(cx);
+  const reads = {};
+  const kept = {};
+  for (const k of ["spaces", "panes", "agents", "shared"]) {
+    kept[k] = fake[k];
+    Object.defineProperty(fake, k, { configurable: true, get: () => ((reads[k] = (reads[k] ?? 0) + 1), kept[k]), set: (v) => (kept[k] = v) });
+  }
+  try {
+    const tree = view.render(cx);
+    assert.deepEqual({ spaces: reads.spaces, panes: reads.panes, agents: reads.agents }, { spaces: 1, panes: 1, agents: 1 });
+    assert.ok(reads.shared <= 10, `shared notes read ${reads.shared} times`);
+    find(tree, `hs-${name(17)}`).handlers.on_click(null, cx);
+    assert.deepEqual(fake.runs.find(([n]) => n === "pane.focus"), ["pane.focus", { pane: "p17" }], "a row still focuses its own slot's agent");
+  } finally {
+    for (const k of Object.keys(kept)) Object.defineProperty(fake, k, { configurable: true, writable: true, enumerable: true, value: kept[k] });
+  }
+});
+
 test("a one-slot group is one row naming its group and repo; it nests under its heading once it has more than one row, and goes back as one drops", async () => {
   const HEADING = "gr-herdr-mod";
   const SLOT = { machine: "mini", properties: [], badges: [] };

@@ -7,7 +7,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, terminals, run, focused } from "herdr";
+import { terminals, run, focused } from "herdr";
 import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
@@ -16,7 +16,7 @@ import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { upkeep } from "./upkeep.js";
-import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
+import { resume, startIssue, herdrNow, agentMachines } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
@@ -112,17 +112,8 @@ export class PanelView {
   agentStages() {
     const state = hubState();
     if (!state) return [];
-    const local = agents();
-    return Object.entries(state.agents ?? {}).map(([slot, a]) => ({ address: a.address, slot, stage: state.slots?.[slot]?.stage?.name ?? null, pane: this.localOf(slot, local)?.agent?.pane ?? null }));
-  }
-
-  // A hub slot's space and agent in this app's Herdr, when it shows them (to focus): { space, agent } or null.
-  localOf(name, local = agents()) {
-    const space = spaces().find((s) => {
-      const slot = slotOfSpace(s);
-      return slot && `${slot.repo}@${slot.group}` === name;
-    });
-    return space ? { space, agent: local.find((a) => a.space === space.id) ?? null } : null;
+    const { slots } = herdrNow();
+    return Object.entries(state.agents ?? {}).map(([slot, a]) => ({ address: a.address, slot, stage: state.slots?.[slot]?.stage?.name ?? null, pane: slots.get(slot)?.agent?.pane ?? null }));
   }
 
   // A hub kept working (upkeep.js), one at a time each.
@@ -157,7 +148,7 @@ export class PanelView {
 
   // A space in this app's Herdr that isn't one of the hub's slots (under Other): focused on a click; Take it on and Zed
   // on hover.
-  otherRow(t, { s, a, repo }, labels) {
+  otherRow(t, { s, a, repo, place }, labels) {
     const l = a ? labels.get(a.address) ?? {} : {};
     const hovered = this.hovered === s.id;
     const second = l[LABEL.message];
@@ -176,14 +167,14 @@ export class PanelView {
         .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
         .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
       // Taken on as a slot from here: its dialog says whether it can be, and why not.
-      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
+      .when(hovered && Boolean(place), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
         cx.stop_propagation();
         openTakeOn({ space: s.id });
       })))
-      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
+      .when(hovered && Boolean(place), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
         cx.stop_propagation();
         const cwd = s.active ? focused()?.cwd : null;
-        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || placeOf(s)));
+        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || place));
       })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
   }
@@ -191,8 +182,8 @@ export class PanelView {
   // The console, first in the list whether or not it runs: stopped, a placeholder that starts it (its space and its
   // Claude, carrying its last conversation on); running, focused on a click and shut down from here (its Claude and
   // space closed), back to the placeholder.
-  consoleRow(t) {
-    const { space, agent } = consoleSpace();
+  consoleRow(t, now) {
+    const { space, agent } = consoleSpace(now);
     const hovered = this.hovered === "console";
     const start = () => act("Couldn't start the console", () => openConsole());
     return surface(h_flex().id("console").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(space?.active), hover: true })
@@ -274,7 +265,7 @@ export class PanelView {
           : words(t, x.repo, { size: "body", truncate: true, tone }))
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(flat), (el) => el.child(words(t, x.repo, { truncate: true, size: "tiny", tone: "muted" })))
-          .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine), { truncate: true, size: "tiny", tone: "dim" })))))
+          .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))))
       .when(hovered && resumable, (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, group: x.group }));
@@ -288,9 +279,8 @@ export class PanelView {
   // The panel's list under the hub: its groups at work from the hub's State (a slot started or an open issue), each
   // heading its started slots and its repos not started yet, or a group of one slot that slot's row alone; then the
   // spaces in this app's Herdr that aren't the hub's slots, under Other.
-  hubRows(t, h, labels) {
+  hubRows(t, h, labels, now) {
     const state = hubState() ?? {};
-    const local = agents();
     const issues = new Map(this.issues.map((i) => [i.slug, i]));
     const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
@@ -298,14 +288,11 @@ export class PanelView {
     const startedOf = (g) => g.slots.filter((x) => x.status !== "not started").map((x) => ({ ...x, group: g.name }));
     const hubSlots = new Set(groups.flatMap((g) => startedOf(g).map((x) => x.slot)));
     // This app's spaces that aren't the hub's slots, on the machines agents run on (the console has its own row).
-    const own = consoleSpace().space?.id;
-    const others = spaces()
-      .filter((s) => s.id !== own && (on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine)))
-      .filter((s) => {
-        const slot = slotOfSpace(s);
-        return !slot || !hubSlots.has(`${slot.repo}@${slot.group}`);
-      })
-      .map((s) => ({ s, a: local.find((a) => a.space === s.id), repo: s.name }))
+    const own = consoleSpace(now).space?.id;
+    const others = now.spaces
+      .filter(({ s }) => s.id !== own && (on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine)))
+      .filter(({ slot }) => !slot || !hubSlots.has(slot))
+      .map(({ s, place }) => ({ s, place, a: now.agents.find((a) => a.space === s.id), repo: s.name }))
       .sort((x, y) => x.repo.localeCompare(y.repo));
     const rows = [];
     // No State yet: nothing to tell its slots from other spaces by, so neither is listed until it comes.
@@ -317,14 +304,14 @@ export class PanelView {
       const open = g.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).filter(Boolean);
       const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       if (started.length === 1 && unstarted.length === 0) {
-        rows.push(this.hubSlotRow(t, { h, x: started[0], local: this.localOf(started[0].slot, local), inbox, flat: { waits } }));
+        rows.push(this.hubSlotRow(t, { h, x: started[0], local: now.slots.get(started[0].slot) ?? null, inbox, flat: { waits } }));
         continue;
       }
       const working = open.map((i) => i.title);
       rows.push(groupHeader(t, `gr-${g.name}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, () => openGroup(g.name), [
         waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.name}`, tooltip: "A plan waits for your approval: open its issue" }),
       ]));
-      for (const x of started) rows.push(this.hubSlotRow(t, { h, x, local: this.localOf(x.slot, local), inbox }));
+      for (const x of started) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox }));
       for (const y of unstarted) rows.push(this.unstartedRow(t, h, g, y.repo, issues));
     }
     if (others.length) {
@@ -337,7 +324,8 @@ export class PanelView {
   render(t) {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const h = hub();
-    const rows = h ? this.hubRows(t, h, labels) : [];
+    const now = herdrNow();
+    const rows = h ? this.hubRows(t, h, labels, now) : [];
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
@@ -346,6 +334,6 @@ export class PanelView {
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
-      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t)).children(rows));
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t, now)).children(rows));
   }
 }

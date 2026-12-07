@@ -5,11 +5,11 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, shared, spaces, agents, run } from "herdr";
+import { openOverlay, shared, run } from "herdr";
 import { SHOW } from "./layout.js";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
-import { startIssue, slotOfSpace, agentMachines, presetMachine, offSync } from "./slots.js";
+import { startIssue, herdrNow, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, docsOf, actionsOf, approvalOf, groupOf } from "./shared/derive.js";
 import { setLead, answerFollower } from "./hub-groups.js";
@@ -210,11 +210,10 @@ export class IssuesView {
 
   // The slot's space, on whichever machine it runs, when this app shows it: a click on its row goes to its agent.
   goTo(i, repo) {
-    const space = spaces().find((s) => slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.group === i.group);
-    if (!space) return false;
-    const a = agents().find((x) => x.space === space.id);
-    if (a) run("pane.focus", { pane: a.pane });
-    else run("space.select", { id: space.id });
+    const local = herdrNow().slots.get(`${repo}@${i.group}`);
+    if (!local) return false;
+    if (local.agent) run("pane.focus", { pane: local.agent.pane });
+    else run("space.select", { id: local.space.id });
     return true;
   }
 

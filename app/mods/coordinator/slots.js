@@ -3,7 +3,7 @@
 // launch file) and opens or closes its space in the user's Herdr itself; the mod only asks, and reads Herdr's spaces
 // to draw them.
 
-import { panes } from "herdr";
+import { panes, spaces, agents } from "herdr";
 import { modSyncMachine } from "./shared/derive.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
@@ -17,6 +17,22 @@ export function placeOf(space, ps = panes()) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
 }
 export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
+
+// What this app's Herdr shows now, each read once: Herdr copies the whole list into the mod on every call, and a draw
+// that reads it again for each row runs past the 50 ms Herdr gives it. Each space with its place and slot name
+// (repo@group, or null), and each slot's { space, agent }.
+export function herdrNow() {
+  const ps = panes();
+  const as = agents();
+  const ss = spaces().map((s) => {
+    const place = placeOf(s, ps);
+    const slot = slotOf(place);
+    return { s, place, slot: slot ? `${slot.repo}@${slot.group}` : null };
+  });
+  const slots = new Map();
+  for (const { s, slot } of ss) if (slot && !slots.has(slot)) slots.set(slot, { space: s, agent: as.find((a) => a.space === s.id) ?? null });
+  return { spaces: ss, agents: as, slots };
+}
 
 // The hub's settings as its State has them, else as the hub last said (before this copy has State).
 const settingsOf = (hub) => ({ ...(hub ?? {}), ...(hubState()?.hub ?? {}) });

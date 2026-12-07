@@ -160,7 +160,7 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   const [seen] = JSON.parse(readFileSync(views, "utf8"));
   assert.equal(seen.state, null);
   assert.deepEqual(seen.hub, { machine: "m", online: true });
-  assert.deepEqual(seen.spaces.map((x) => x.slot), [{ repo: "coordinator", group: "herdr-mod" }]);
+  assert.deepEqual(seen.spaces.map((x) => x.slot), ["coordinator@herdr-mod"]);
   assert.deepEqual(seen.agents, [{ space: "sp1", status: "working", program: null }]);
   assert.match(seen.version, /^\d+-/);
   const read = coord(home, ["views"]);

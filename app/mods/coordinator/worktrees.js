@@ -3,9 +3,8 @@
 // hub reads each machine's worktrees into its State (`worktrees`, by machine, so a machine switched off or a repo
 // taken off the list takes its worktrees with it) and does every action there; the mod only asks.
 
-import { spaces } from "herdr";
 import { sameMachine } from "./machine.js";
-import { placeOf, agentMachines } from "./slots.js";
+import { herdrNow, agentMachines } from "./slots.js";
 import { groupError } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
@@ -18,7 +17,7 @@ export const readWorktrees = () => coordJson(["worktrees", "read"], { timeout: 1
 export function looseWorktrees(hub, repos, state = hubState()) {
   const kept = state?.worktrees ?? {};
   const listed = new Set(repos ?? []);
-  const open = spaces().map((s) => [s.machine ?? null, (placeOf(s) ?? "").replace(/\/$/, "")]);
+  const open = herdrNow().spaces.map(({ s, place }) => [s.machine ?? null, (place ?? "").replace(/\/$/, "")]);
   return agentMachines(hub).flatMap((m) => (kept[m] ?? []).map((w) => ({ machine: m, ...w })))
     .filter((w) => listed.has(w.repo) && !open.some(([m, f]) => sameMachine(m, w.machine) && f === w.path));
 }
