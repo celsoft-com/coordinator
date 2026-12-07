@@ -13,7 +13,6 @@ import { IssueDialog } from "./issue-dialog.js";
 import { SlotView } from "./slot-view.js";
 import { ReposView } from "./repos-view.js";
 import { MachinesView } from "./machines-view.js";
-import { CloseDialog } from "./close-dialog.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { CheckDialog } from "./check-view.js";
 import { RepoDialog, AddRepoDialog } from "./repo-dialog.js";
@@ -25,7 +24,7 @@ import { reportError, marked, interrupted } from "./errors.js";
 import { featureDialogs } from "./features.js";
 
 const SYNC_MS = 2000;
-const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
+const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
 const VIEWS = { slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {

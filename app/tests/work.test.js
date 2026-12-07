@@ -12,7 +12,7 @@ import { fake, realExec } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node, loseProgram, placeOn } from "./helpers.js";
 
 const slots = await import(join(MOD, "slots.js"));
-const close = await import(join(MOD, "close.js"));
+const close = await import(join(MOD, "feature-close.js"));
 
 beforeEach(() => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [], bin: null });

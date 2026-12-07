@@ -17,7 +17,7 @@ import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
 import { reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { runAction } from "./hub-profiles.js";
-import { openClose } from "./close-dialog.js";
+import { openClose } from "./feature-close.js";
 import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
 import { PRIORITIES, parseIssue, issueId } from "./shared/shared.js";
 import { dialogFrame, dialogHeader, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";

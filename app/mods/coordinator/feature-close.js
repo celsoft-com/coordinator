@@ -1,22 +1,71 @@
-// The Close Prompt, opened by closing a slot (the Slot view's Close) or an issue (its popup, its dialog): a checkbox
-// for each thing it can close, the one clicked ticked and the rest not, so nothing more closes unless ticked. A
-// slot's issue is offered when it's the issue's last Open Slot; an issue's Open Slots are offered, each saying
-// what work it hasn't landed. What it lists is close.js's.
+// The Close Prompt, a Feature (features.js): opened by closing a slot (the Slot view's Close, its button here) or an
+// issue (its popup, its dialog): a checkbox for each thing it can close, the one clicked ticked and the rest not, so
+// nothing more closes unless ticked. A slot's issue is offered when it's the issue's last Open Slot; an issue's Open
+// Slots are offered, each saying what work it hasn't landed. Closing a slot is the hub removing it (its space's
+// terminals ended, its worktree deleted, its branch with it once landed, the slot out of State); closing an issue is
+// the hub's.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props } from "herdr";
+import { closeOverlay, openOverlay, props, spaces, panes } from "herdr";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf } from "./shared/derive.js";
+import { issueOf, slotRecordOf } from "./shared/derive.js";
 import { machineLabel } from "./machine.js";
-import { slotState, placeOf } from "./slots.js";
-import { closeChoices, closeTicked } from "./close.js";
+import { slotState, placeOf, slotOfSpace, removeSlot } from "./slots.js";
+import { closeIssue } from "./hub-issues.js";
 import { words, button } from "./ui-controls.js";
-import { tilde, dialogFrame, dialogHeader, intro, checkRow, note } from "./ui.js";
+import { tilde, dialogFrame, dialogHeader, intro, checkRow, note, iconAction } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
-// Opens the Close Prompt for a slot's space ({ space }: its id) or an issue ({ slug }).
+// An issue's Open Slots: each of its repos' slots the hub has started and not closed (on a machine in its State:
+// working, stopped, or landed with its worktree still there), with its space in this app's Herdr when it's open here.
+export function openSlotsOf(issue, ss = spaces(), ps = panes()) {
+  const spaceOf = (name) => ss.find((space) => {
+    const slot = slotOfSpace(space, ps);
+    return slot && `${slot.repo}@${slot.group}` === name;
+  }) ?? null;
+  return issue.slots.filter((x) => x.machine && x.status !== "not started").map((x) => ({ name: x.slot, space: spaceOf(x.slot), machine: x.machine ?? null }));
+}
+
+// What the Close Prompt lists, from `from` ({ space } for a slot's, { slug } for an issue): `slots` ({ name, space,
+// machine }) and `issue` ({ slug, title }, or null) to tick, `clicked` (what the user clicked: a slot's name, or
+// "issue"), and `keeps` ({ slug, open }) when a slot's issue isn't offered because others are still open.
+export function closeChoices(state, from, ss = spaces(), ps = panes()) {
+  if (from.slug) {
+    const issue = issueOf(state, from.slug);
+    if (!issue) return { slots: [], issue: null, clicked: null, keeps: null };
+    return { slots: openSlotsOf(issue, ss, ps), issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: "issue", keeps: null };
+  }
+  const space = ss.find((s) => s.id === from.space);
+  const slot = space ? slotOfSpace(space, ps) : null;
+  if (!slot) return { slots: [], issue: null, clicked: null, keeps: null };
+  const mine = { name: `${slot.repo}@${slot.group}`, space, machine: space.machine ?? null };
+  // The issue it works on now (its record's).
+  const slug = state.slots?.[mine.name]?.issue;
+  const issue = slug ? issueOf(state, slug) : null;
+  if (!issue || issue.state === "closed" || !issue.slots.some((x) => x.slot === mine.name)) return { slots: [mine], issue: null, clicked: mine.name, keeps: null };
+  const others = openSlotsOf(issue, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
+  return others.length
+    ? { slots: [mine], issue: null, clicked: mine.name, keeps: { slug: issue.slug, open: others } }
+    : { slots: [mine], issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: mine.name, keeps: null };
+}
+
+// Closes what's ticked (`ticked`: slots' names, and "issue"), each slot with what its worktree was found to hold
+// (`states`, by name), slots first, then the issue on the hub. Says what it closed.
+export async function closeTicked(choices, ticked, states) {
+  const closed = [];
+  for (const s of choices.slots.filter((s) => ticked.has(s.name))) {
+    await removeSlot(s.name, s.machine, states[s.name]);
+    closed.push(s.name);
+  }
+  if (choices.issue && ticked.has("issue")) {
+    await closeIssue(choices.issue.id ?? choices.issue.slug);
+    closed.push(`issue ${choices.issue.slug}`);
+  }
+  return closed;
+}
+
 export const openClose = (from) => openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 440, props: { dialog: "close", ...from } });
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -147,3 +196,10 @@ export class CloseDialog {
         .child(button(t, "cl-close", this.busy ? "Closing…" : "Close", (cx) => this.run(cx), { size: "dialog", kind: "primary", disabled: !this.ready() || this.busy }))));
   }
 }
+
+export default {
+  name: "close",
+  dialogs: { close: CloseDialog },
+  // Close, for a slot with its space open here; never the Error Watcher's.
+  slotButtons: (t, slot) => (slot.space && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: slot.space.id }))] : []),
+};

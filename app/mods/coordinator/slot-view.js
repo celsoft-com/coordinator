@@ -10,7 +10,6 @@ import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
-import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
 import { slotButtons, slotSections } from "./features.js";
@@ -312,8 +311,7 @@ export class SlotView {
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons, icons named by their tooltips: Resume (an agent started on its machine), Restart its agent (its
       // conversation carried on as the slot's agent, on the latest code, bus and profiles), Zed on its machine (where its
-      // focused terminal is, else its worktree), Move to group (the groups to move it into), and Close (the Close
-      // Prompt), each where it applies.
+      // focused terminal is, else its worktree) and Move to group (the groups to move it into), each where it applies.
       .child(h_flex().pt(8).gap(6).items_center()
         .when(resumable, (el) => el.child(iconAction(t, "slot-resume", "mods/coordinator/resume.svg", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
         .when(Boolean(a), (el) => el.child(iconAction(t, "slot-restart", "mods/coordinator/restart.svg", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
@@ -322,9 +320,8 @@ export class SlotView {
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
         .when(!watcher, (el) => el.child(iconAction(t, "slot-move-group", "mods/coordinator/take.svg", "Move to group", () => openMoveGroup(c.name))))
-        .when(Boolean(c.space) && !watcher, (el) => el.child(iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: c.space.id }))))
-        // What the features plugged into the mod add (features.js).
-        .children(slotButtons(t, { name: c.name, repo: c.slot.repo, group: c.slot.group })))
+        // What the features plugged into the mod add (features.js): Close (the Close Prompt) first.
+        .children(slotButtons(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, space: c.space ?? null })))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.

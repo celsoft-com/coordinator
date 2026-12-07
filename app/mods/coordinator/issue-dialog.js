@@ -13,7 +13,7 @@ import { slugError, groupNameError, titleError, PRIORITIES, PRIORITY, DEFAULT_GR
 import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine, offSync } from "./slots.js";
 import { repoName } from "./repos.js";
-import { openClose } from "./close-dialog.js";
+import { openClose } from "./feature-close.js";
 import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
