@@ -587,15 +587,15 @@ test("the Slot view follows the sidebar's selection: each slot selected opens in
   fake.focused = { space: "sp2" };
   const { SlotView } = await import(join(MOD, "slot-view.js"));
   assert.equal(new SlotView(null, fakeCx()).current().name, "api@herdr-mod");
-  // The tab bar: Issues, Repos and Machines, no Slot.
+  // The tab bar: Machines, no Slot, Issues or Repos.
   await cx.settle();
   fake.props = { view: "issues-button" };
   const bar = new Coordinator();
   const barCx = fakeCx();
   bar.init({}, barCx);
   const buttons = bar.render(barCx);
-  assert.ok(find(buttons, "panel-issues") && find(buttons, "panel-repos") && find(buttons, "panel-machines"));
-  assert.ok(!find(buttons, "panel-slot"), "no Slot button");
+  assert.ok(find(buttons, "panel-machines"));
+  for (const id of ["panel-slot", "panel-issues", "panel-repos"]) assert.ok(!find(buttons, id), `no ${id} in the tab bar`);
   fake.props = {};
 });
 
@@ -1220,6 +1220,37 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   assert.ok(calls.some((c) => c.includes("hub pair")), "the code made by the hub, through its API");
   fake.exec = answer;
   fake.props = {};
+});
+
+test("Issues and Repos are icons alone in the sidebar's header, beside its gear, each opening its view; the tab bar has neither", async () => {
+  await hubSlot();
+  fake.shared.layout = "coordinator";
+  fake.props = {};
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const header = view.render(cx).kids[0].kids[1];
+  const ids = header.kids.map((k) => k._id);
+  assert.deepEqual(ids.slice(-3), ["co-issues", "co-repos", "co-settings"], "beside the gear");
+  for (const [id, title] of [["co-issues", "Issues"], ["co-repos", "Repos"]]) {
+    const b = find(header, id);
+    assert.equal(textOf(b).trim(), "", `${title} has no label`);
+    assert.equal(b.tooltip, title, `${title} is its tooltip`);
+    fake.runs = [];
+    b.handlers.on_click(null, cx);
+    assert.ok(fake.runs.some(([n, a]) => n === "layout.select" && a.child === id.slice(3)), `${title} opens its view`);
+    assert.ok(fake.runs.some(([n, a]) => n === "layout.show" && a.id === "panel"));
+  }
+  await cx.settle();
+  fake.props = { view: "issues-button" };
+  const bar = new Coordinator();
+  const barCx = fakeCx();
+  bar.init({}, barCx);
+  const buttons = bar.render(barCx);
+  assert.ok(!find(buttons, "panel-issues") && !find(buttons, "panel-repos"), "neither in the tab bar");
+  assert.ok(find(buttons, "panel-machines"));
+  fake.props = {};
+  delete fake.shared.layout;
 });
 
 test("the Slot view says when nothing selected is a slot", () => {

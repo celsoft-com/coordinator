@@ -1,5 +1,5 @@
-// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Settings), the
-// console first (stopped or running, started and shut down from its row), the Error Watcher's slot, the default group
+// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Issues, Repos, Settings), the
+// console first (stopped or running, started and focused from its row), the Error Watcher's slot, the default group
 // (always, holding every slot not put in another), then the hub's other groups at work (each heading its slots, in its
 // icon's color, with what it works on and its + for a new slot), and each slot's row (its agent's icon, its repo, the
 // machine it runs on and its worktree's branch, Lead when it leads, stage and status; Resume, and Lead or No lead, on
@@ -25,14 +25,14 @@ import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showIssues, showSlot, followSlot, openSettings } from "./layout.js";
+import { ensureLayout, showIssues, showSlot, followSlot, openSettings, PANELS, panelShown, openPanel } from "./layout.js";
 import { stageNotices, post } from "./notices.js";
 import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, groupHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph } from "./ui.js";
 import { guarded } from "./errors.js";
 
 // Landing's own stages, shown as a badge.
@@ -341,6 +341,7 @@ export class PanelView {
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
         h?.online && iconButton(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", () => openGroup()),
+        ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => openPanel(p.id))),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))

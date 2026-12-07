@@ -145,6 +145,8 @@ export const groupLabel = (t, s) => h_flex().px(8).mt(6).h(ROW.slot).flex_none()
 
 // A button after Herdr's tab bar, as its Files and Changes: highlighted while its view shows.
 export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, title, () => onClick(), { kind: "quiet", icon: path, selected: on });
+// The same with its icon alone, its title the tooltip, as the sidebar header's.
+export const tabBarIcon = (t, id, path, title, on, onClick) => button(t, id, "", () => onClick(), { kind: "quiet", icon: path, selected: on, tooltip: title });
 
 // The bell after the tab bar, as its buttons: how many notices wait, on it, red while one is an error.
 export const bellButton = (t, id, count, error, onClick) =>
