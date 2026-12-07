@@ -45,7 +45,7 @@ function secretsOf(full) {
 }
 
 // The reminders the slot's profiles give its agent (the user's, and the repo's own from its default branch where the
-// hub has a clone), each text and pace once (reminders.js), which the hub's server sends.
+// hub has a clone), each text and pace once (reminders.js), which the hub gives with the agent's bus answers as they come due.
 export const remindersFor = (repo, full) => gather(givenFor(repo, full).reminders);
 
 // What the slot's profiles give its agent, combined as its start combines them: the user's, and the repo's own from

@@ -28,8 +28,7 @@ import { startSignIn } from "../worker/accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "../worker/records.js";
-import { step, said } from "../worker/reminders.js";
-import { turnTracker } from "./turns.js";
+import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf, LABEL as WATCHER } from "./watcher.js";
 import { createInterface } from "node:readline";
 
@@ -127,14 +126,6 @@ export function recordCode(log, code = versionFile(ROOT)) {
 // hub's server acts on its own machine alone, never another's agents.
 export const ownTerminal = (t) => !String(t.address ?? "").includes("/");
 
-const readJson = (file) => {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
 
 // On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
 const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
@@ -169,14 +160,10 @@ const REMIND_MS = 10_000;
 // How soon after herdr-core reports a change the slots' agents are read again, and how often they're read anyway.
 const AGENTS_SOON_MS = 300;
 const AGENTS_MS = 10_000;
-// Every agent's turns as they end and begin, from herdr-core's live events, followed again should they stop.
-const tracker = turnTracker();
+// herdr-core's live events, each reading the slots' agents again soon, followed again should they stop.
 function followTurns(changed = () => {}) {
   const child = spawn(HC, ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    tracker.line(line);
-    changed();
-  });
+  createInterface({ input: child.stdout }).on("line", () => changed());
   child.on("exit", () => setTimeout(() => followTurns(changed), 5000).unref?.());
 }
 
@@ -245,16 +232,9 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
   };
   return { read, soon };
 }
-const reminding = new Set();
-export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), state = STATE, turns = tracker) {
-  const FILE = join(state, "reminding.json");
-  const counts = () => readJson(FILE) ?? {};
-  const keep = (slot, c) => {
-    const all = counts();
-    all[slot] = c;
-    mkdirSync(state, { recursive: true });
-    writeFileSync(FILE, `${JSON.stringify(all, null, 2)}\n`);
-  };
+// Each agent's turns counted from herdr-core's listing, and the reminders due kept for its slot (reminders.js), given
+// with the answer to its next bus call (api.js).
+export function remindAll(list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), file = REMINDING) {
   list((out) => {
     if (!out) return;
     let terminals;
@@ -266,18 +246,9 @@ export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "u
     for (const a of inSlots(terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)))) {
       const rec = readSlot(a.slot);
       if (!rec.reminders?.length) continue;
-      const was = counts()[a.slot] ?? null;
-      const c = step(was, a, rec.reminders, (turn) => turns.startedAtOnce(a.address, turn));
-      if (JSON.stringify(c) !== JSON.stringify(was)) keep(a.slot, c);
-      if (!c.due.length || a.status !== "working" || reminding.has(a.slot)) continue;
-      const r = c.due[0];
-      reminding.add(a.slot);
-      mail.remind({ to: a.slot, address: a.address, text: said(r) }, (sent) => {
-        reminding.delete(a.slot);
-        const now = counts()[a.slot];
-        // Typed in during this turn: should it start the next one itself, that turn isn't counted.
-        if (sent && now) keep(a.slot, { ...now, due: now.due.filter((d) => d.text !== r.text), typedIn: a.turn });
-      });
+      const was = countOf(file, a.slot);
+      const c = step(was, a, rec.reminders);
+      if (JSON.stringify(c) !== JSON.stringify(was)) keep(file, a.slot, c);
     }
   });
 }
@@ -506,6 +477,6 @@ export function serve(path) {
   setInterval(keeper.read, AGENTS_MS);
   keeper.read();
   followTurns(keeper.soon);
-  setInterval(() => remindAll(mail), REMIND_MS);
+  setInterval(() => remindAll(), REMIND_MS);
   watch();
 }

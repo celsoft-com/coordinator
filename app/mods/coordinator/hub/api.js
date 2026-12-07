@@ -17,6 +17,7 @@ import { hubLog } from "../worker/hub-log.js";
 import { Refusal } from "../worker/refusal.js";
 import { slotOfToken } from "../worker/start.js";
 import { handle as ask, handleUser, AGENT_TOOL, USER_TOOL } from "./bus.js";
+import { takeDue, REMINDING } from "../worker/reminders.js";
 import { mcpAnswer } from "../worker/port.js";
 import * as pages from "./pages.js";
 import { live } from "../worker/install-code.js";
@@ -282,7 +283,10 @@ export async function listen(log = () => {}, current = () => true, methods = () 
       if (agent) {
         // The Port's own ask, as its agent starts: the types its tool is described with.
         if (call.type === "tool") return reply(200, { code: 0, stdout: JSON.stringify(AGENT_TOOL()), stderr: "" });
-        return reply(200, await ask(agent, call.type, call.body, (args, env) => answer(args, undefined, env.COORD_AS_SLOT, methods())));
+        const r = await ask(agent, call.type, call.body, (args, env) => answer(args, undefined, env.COORD_AS_SLOT, methods()));
+        // The reminders due for its slot, given with this answer (never typed into its terminal).
+        const due = takeDue(REMINDING, agent);
+        return reply(200, due.length ? { ...r, stdout: [String(r.stdout ?? "").trim(), ...due].filter(Boolean).join("\n\n") } : r);
       }
       if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return reply(400, { error: "args is a list of strings" });
       reply(200, await answer(call.args, call.input, null, methods()));

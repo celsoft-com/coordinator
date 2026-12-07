@@ -167,7 +167,7 @@ async function here() {
   });
 
   const events = follow();
-  await check("hc events --json: the snapshot", "server.js followTurns, turns.js", async () => {
+  await check("hc events --json: the snapshot", "server.js followTurns", async () => {
     const snap = await events.waitFor((j) => Array.isArray(j.terminals));
     if (!snap) return ["no snapshot line with terminals"];
     const mine = snap.terminals.find((x) => x.address === t);
@@ -182,24 +182,24 @@ async function here() {
     return shape(g, { status: { state: "string" }, status_ms: "number" }).concat(g.status?.state === "working" ? [] : ["the text never reached the program"]);
   });
 
-  await check("hc events --json: a status event", "turns.js", async () => {
+  await check("hc events --json: a status event", "server.js followTurns", async () => {
     const e = await events.waitFor((j) => j.method === "event" && j.params?.type === "status");
     return e ? shape(e.params, { terminal: "string", type: "string", data: { status: { state: "string" } } }) : ["no status event as the program reported working"];
   });
 
-  await check("hc send --if working (working)", "messages.js sendArgs: reminders join a working turn", async () => {
+  await check("hc send --if working (working)", "messages.js sendArgs", async () => {
     const r = hc(["send", "--if", "working", t, "state=working"]);
     return r.code === 0 ? [] : [`refused while working: ${(r.err || r.out).trim()}`];
   });
 
-  await check("hc events --json: a turn event, as working ends", "turns.js, reminders.js", async () => {
+  await check("hc events --json: a turn event, as working ends", "server.js followTurns", async () => {
     hc(["send", t, "state=done"]);
     const e = await events.waitFor((j) => j.method === "event" && j.params?.type === "turn");
     if (!e) return ["no turn event as the program left working"];
     return [...shape(e.params, { terminal: "string", data: { turn: "number", state: "string" } }), ...(e.params.data.turn === 1 ? [] : [`turn is ${e.params.data.turn}, not 1 after its first working ended`])];
   });
 
-  await check("hc (no command): turn and status", "server.js inSlots, reminders.js", () => {
+  await check("hc (no command): turn and status", "server.js inSlots, remindAll", () => {
     const mine = listed(t);
     return [...(mine?.turn === 1 ? [] : [`turn is ${mine?.turn}, not 1`]), ...(mine?.status?.state === "done" ? [] : [`status is ${JSON.stringify(mine?.status)}, not done`])];
   });

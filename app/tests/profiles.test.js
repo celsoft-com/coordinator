@@ -112,64 +112,47 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   assert.deepEqual(log, ["--continue", "--setting-sources"]);
 });
 
-test("reminders: the hub counts each agent's turns from herdr-core and sends those due, from the user, only while it works, so a reminder never counts as a turn", (t) => {
+test("reminders: the hub counts each agent's turns from herdr-core and gives those due with the agent's next bus answer, once, never typed into its terminal", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   profile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }, { every: 15, text: "Check the plan." }] });
   profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
   putInGroup(home, "demo", "t9");
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t9": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const port = String(20000 + Math.floor(Math.random() * 20000));
   const r = node(home, `
     const { remindersFor } = await import(mod + "/worker/start.js");
     const { writeSlot } = await import(mod + "/worker/records.js");
     const { remindAll } = await import(mod + "/hub/server.js");
-    const { messages } = await import(mod + "/hub/messages.js");
-    const { turnTracker } = await import(mod + "/hub/turns.js");
-    const tracker = turnTracker();
-    const state = process.env.HOME + "/st";
+    const { countOf, REMINDING } = await import(mod + "/worker/reminders.js");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
+    const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
     const rs = remindersFor("demo", "org/demo");
     writeSlot("demo@t9", { reminders: rs });
-    // Its terminal as hc lists it: labelled with its slot by its start, its turn as herdr-core counts.
-    let term = { address: "t5", cwd: process.env.HOME, labels: { "coord.slot": "demo@t9" }, status: { state: "working" }, turn: 3 };
-    const typed = [];
-    const hc = (...a) => {
-      if (a[1] === "--if" && term.status.state !== a[2]) throw new Error("t5 is idle, not working");
-      typed.push(a.join(" "));
-      when.push(term.turn);
-    };
-    const when = [];
-    const mail = messages({ log: (await import(mod + "/worker/log.js")).openLog(state + "/log"), agents: () => [], hc });
-    const at = (turn, state_) => {
-      term = { ...term, turn, status: { state: state_ } };
-      remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state, tracker);
-    };
-    const n = () => typed.length;
+    // Its terminal as hc lists it, labelled with its slot by its start, its turn as herdr-core counts.
+    const at = (turn, state) => remindAll((done) => done(JSON.stringify({ terminals: [{ address: "t5", cwd: process.env.HOME, labels: { "coord.slot": "demo@t9" }, status: { state }, turn }] })));
+    const due = () => (countOf(REMINDING, "demo@t9")?.due ?? []).map((d) => d.text);
     at(3, "working");
     for (let x = 4; x <= 12; x++) at(x, "working");
-    const nine = n();
+    const nine = due();
     at(13, "idle");
-    const whileIdle = n();
-    at(14, "working");
-    const tenth = n();
-    // Typed in while it works, the reminder joins that turn: herdr-core's count stays, and nothing more is due.
-    at(14, "working");
-    at(14, "working");
-    const absorbed = n();
-    // Typed in at the very end of the turn working under 14, it started the next itself (working under 15) the
-    // moment 14 ended, as herdr-core's events show: that turn isn't counted as it ends.
-    const event = (type, data) => JSON.stringify({ jsonrpc: "2.0", method: "event", params: { data, seq: 1, terminal: "t5", type } });
-    tracker.line(JSON.stringify({ channel: null, seq: 0, terminals: [{ address: "t5", turn: 14, status: { app: "claude-code", state: "working" }, status_ms: 1000 }] }), 1000);
-    tracker.line(event("status", { records: {}, reported: true, status: { app: "claude-code", state: "done" } }), 2000);
-    tracker.line(event("turn", { state: "done", turn: 15 }), 2000);
-    tracker.line(event("status", { records: {}, reported: true, status: { app: "claude-code", state: "working" } }), 2200);
-    for (let x = 15; x <= 24; x++) at(x, "working");
-    console.log(JSON.stringify({ rs, nine, whileIdle, tenth, absorbed, typed, when, log: mail.log({ slot: "demo@t9" }) }));`);
+    const tenth = due();
+    const first = await bus({ type: "catalog", body: { type: "read" } });
+    const second = await bus({ type: "catalog", body: { type: "read" } });
+    for (let x = 14; x <= 18; x++) at(x, "working");
+    const fifteenth = due();
+    const third = await bus({ type: "catalog", body: { type: "read" } });
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify({ rs, nine, tenth, fifteenth, first, second, third }));`, { COORD_API_PORT: port });
   assert.deepEqual(r.rs, [{ every: 10, text: "Be succinct.", profiles: ["all"] }, { every: 15, text: "Check the plan.", profiles: ["all", "test"] }], "the same reminder from two profiles once");
-  assert.deepEqual([r.nine, r.whileIdle, r.tenth, r.absorbed], [0, 0, 1, 1], "due at its 10th turn, held while idle, sent once it works; a reminder never counts as a turn");
-  assert.equal(r.typed[0], "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct.");
-  assert.deepEqual(r.typed.slice(1), ["send --if working t5 From the user: Reminder (your all, test profiles, every 15 turns): Check the plan.", "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct."], "15 turns, then 20, the turn the reminder started not among them");
-  assert.deepEqual(r.when, [14, 19, 24], "each at the turn its count reached, one later for the uncounted turn");
-  assert.deepEqual(r.log, [], "never recorded among the slot's messages");
+  assert.deepEqual([r.nine, r.tenth], [[], ["Be succinct."]], "due at its 10th turn, whether it works or not");
+  assert.equal(r.first.code, 0, r.first.stderr);
+  assert.ok(r.first.stdout.endsWith("\n\nFrom the user: Reminder (your all profile, every 10 turns): Be succinct."), r.first.stdout);
+  assert.doesNotMatch(r.second.stdout, /Reminder/, "given once");
+  assert.deepEqual(r.fifteenth, ["Check the plan."]);
+  assert.match(r.third.stdout, /From the user: Reminder \(your all, test profiles, every 15 turns\): Check the plan\.$/);
+  assert.ok(!existsSync(join(home, "hc.log")) || !readFileSync(join(home, "hc.log"), "utf8").includes("Reminder"), "never typed into its terminal");
 });
 
 test("an agent's start has no hook of Coordinator's, and coord remind, still run by older agents' hooks, quietly succeeds", (t) => {
@@ -261,41 +244,3 @@ test("on a machine that isn't the hub, an agent starts from the launch file alon
   assert.ok(!existsSync(join(home, ".local/state/coordinator/hub")), "no hub here");
 });
 
-test("a turn that begins the moment the one before ends was started by a queued message; one a person starts later wasn't", async () => {
-  const { turnTracker } = await import(join(MOD, "hub/turns.js"));
-  const t = turnTracker();
-  // Lines as hc events --json gives them: a snapshot, then events; herdr-core's turn goes up as working ends.
-  const event = (type, data, ms) => t.line(JSON.stringify({ jsonrpc: "2.0", method: "event", params: { data, seq: ms, terminal: "t5", type } }), ms);
-  const status = (state, ms) => event("status", { records: {}, reported: true, status: { app: "claude-code", state } }, ms);
-  t.line(JSON.stringify({ channel: null, seq: 0, terminals: [{ address: "t5", turn: 3, status: { app: "claude-code", state: "working" }, status_ms: 0 }] }), 0);
-  status("done", 1000);
-  event("turn", { state: "done", turn: 4 }, 1000);
-  status("working", 1300);
-  status("working", 1400);
-  status("idle", 5000);
-  event("turn", { state: "idle", turn: 5 }, 5000);
-  t.line(JSON.stringify({ jsonrpc: "2.0", method: "heartbeat", params: { seq: 9 } }), 6000);
-  status("working", 9000);
-  assert.equal(t.startedAtOnce("t5", 3), false, "working as the snapshot was taken");
-  assert.equal(t.startedAtOnce("t5", 4), true, "at once after turn 3 ended");
-  assert.equal(t.startedAtOnce("t5", 5), false, "a person's reply, seconds later");
-});
-
-test("the turn a reminder starts isn't counted, even when the hub looks between the turn it joined ending and that one starting", async () => {
-  const { step } = await import(join(MOD, "worker/reminders.js"));
-  const reminders = [{ every: 100, text: "x", profiles: [] }];
-  let atOnce = false;
-  const at = (c, turn) => step(c, { address: "t5", turn }, reminders, (n) => atOnce && n === 15);
-  let c = at(null, 14);
-  c = { ...c, typedIn: 14 };
-  // The turn working under 14 ended (herdr-core counts 15); the reminder hasn't started the next yet.
-  c = at(c, 15);
-  assert.equal(c.turns, 1, "the turn the reminder joined counts");
-  // It started the next at once, which then ended (16): not counted; the one after (17) is.
-  atOnce = true;
-  c = at(c, 16);
-  assert.equal(c.turns, 1);
-  c = at(c, 17);
-  assert.equal(c.turns, 2);
-  assert.equal(c.typedIn, null);
-});
