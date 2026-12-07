@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readlinkSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, putInGroup, coord, node, sh, env, MOD, setHub, keepProfile, freePort } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD, setHub, keepProfile, freePort, placeOn } from "./helpers.js";
 
 // Skills installed for Claude as npx skills puts them: in ~/.claude/skills, the source in ~/.agents/.skill-lock.json;
 // they're the group me-my-skills.
@@ -128,7 +128,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and gives tho
   makeRepo(home, "demo");
   profile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }, { every: 15, text: "Check the plan." }] });
   profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
-  putInGroup(home, "demo", "t9");
+  placeOn(home, "demo", "t9");
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t9": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   const port = freePort();
   const r = node(home, `

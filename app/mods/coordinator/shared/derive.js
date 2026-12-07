@@ -155,6 +155,11 @@ export function groupNameTaken(state, name, except = null) {
 // The id a new group named `name` gets in this State.
 export const newGroupId = (state, name) => groupIdFor(name, new Set(Object.keys(state.groups ?? {})));
 
+// The address id a new slot of `repo` on `branch` gets, as every slot is placed (groups.js place): its branch's id, the
+// loose group of that id shared by other repos' slots on that branch, numbered only when a group the user made has it
+// or it holds a slot of `repo` already.
+export const placeId = (state, repo, branch) => groupIdFor(branch, new Set(Object.entries(state.groups ?? {}).filter(([, g]) => !g.loose || (g.repos ?? []).includes(repo)).map(([id]) => id)));
+
 const landedIssue = (state, id) => {
   const p = parseIssue(id);
   const i = p ? state.issues?.[p.repo]?.[p.slug] : null;

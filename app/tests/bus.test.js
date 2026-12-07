@@ -5,7 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { scratch, makeHub, env, node, MOD, freePort } from "./helpers.js";
+import { scratch, makeHub, env, node, MOD, freePort, placeOn } from "./helpers.js";
 
 test("a request runs as the asking slot alone, typed: wrong types and bodies refused before anything runs", async (t) => {
   const home = scratch(t);
@@ -48,7 +48,7 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
     s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, listed, seven, again, bad }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.mine.code, 0, r.mine.stderr);
   const mine = JSON.parse(r.mine.stdout);
-  assert.deepEqual([mine.track ?? mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
+  assert.deepEqual([mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
   assert.equal(mine.priority, 3, "opened without a priority, it's Medium");
   const theirs = JSON.parse(r.theirs.stdout);
   assert.deepEqual([theirs.id, theirs.type, theirs.priority], ["api#fix-login", "bug", 1], "one issue in each repo named");
@@ -246,7 +246,7 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
   // Its slot in a group, working on it.
-  execFileSync("node", [join(MOD, "hub/hub-run.js"), "group", "new", "fix-login", "--repos", "coordinator"], { env: env(home) });
+  placeOn(home, "coordinator", "fix-login");
   node(home, `const i = await import(mod + "/worker/issues.js"); i.workOn("coordinator@fix-login", "fix-login"); console.log("{}");`);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); a.newToken(); const s = await a.listen();
@@ -302,6 +302,10 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
   const { USER_TYPES } = await import(join(MOD, "hub/bus.js"));
   for (const x of Object.keys(USER_TYPES)) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
+  // A group holds slots, never repos or a branch: nothing puts a repo in one or gives it a branch.
+  assert.ok(!("group_add" in USER_TYPES) && !("group_drop" in USER_TYPES), "no group_add or group_drop");
+  assert.deepEqual(Object.keys(USER_TYPES.group_new.body), ["group"]);
+  assert.match(tool.description, /^- group_new\(group\): make and name a group$/m);
   assert.match(tool.description, /^- start\(slug, slot\?, group\?, branch\?, machine\?, task\?, keep\?\): start an issue in a slot of its repo/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
@@ -377,7 +381,7 @@ test("the console and Create issue draft an issue the same way: one description 
   makeHub(home);
   const bin = join(home, "bin");
   mkdirSync(bin, { recursive: true });
-  const answer = JSON.stringify({ structured_output: { track: "login-broken", title: "Fix the login page", body: "Login fails.\nTests: login works.", type: "bug", priority: 1 } });
+  const answer = JSON.stringify({ structured_output: { slug: "login-broken", title: "Fix the login page", body: "Login fails.\nTests: login works.", type: "bug", priority: 1 } });
   writeFileSync(join(bin, "claude"), `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nfor a; do last="$a"; done; printf %s "$last" > "${home}/prompt-$n"\nprintf '%s\\n' '${answer}'\n`);
   chmodSync(join(bin, "claude"), 0o755);
   const withClaude = { ...env(home), PATH: `${bin}:${env(home).PATH}` };

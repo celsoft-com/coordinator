@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { scratch, makeHub, hubHome, makeRepo, setHub, env, node, coord, renewCert, MOD } from "./helpers.js";
+import { scratch, makeHub, hubHome, makeRepo, setHub, env, node, coord, renewCert, MOD, placeOn } from "./helpers.js";
 
 const HUB = (home) => join(home, ".local/state/coordinator/hub");
 const freePort = () => new Promise((done) => {
@@ -100,7 +100,7 @@ test("when the hub's address moves, it's recorded, paired browsers are forgotten
   const home = hubHome(t);
   makeRepo(home, "demo");
   setHub(home, { self: "hub", machines: ["hub"] });
-  coord(home, ["group", "new", "t1", "--repos", "demo"]);
+  placeOn(home, "demo", "t1");
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
     hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "hub", address: "t5", status: "working" } } });
     console.log("{}");`);

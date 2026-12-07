@@ -72,7 +72,7 @@ function madeGroups(s, at) {
 }
 
 // The default group made, and the groups that are loose slots folded into it: each with one repo, no lead and no
-// asks, named for an issue it took on (as the tracks before groups were, and take-on named them), never the Error
+// asks, named for an issue it took on (as the one-slot groups from before groups were, and take-on named them), never the Error
 // Watcher's. Each stays a group of its own, marked loose, so its slots keep their addresses, branches, worktrees,
 // machines and issues; only the panel shows them under the default group.
 function defaultGroup(s, at) {

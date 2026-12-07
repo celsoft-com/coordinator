@@ -10,7 +10,7 @@ import { groupNameError, slugError, branchError, DEFAULT_GROUP } from "./shared/
 import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
 import { createIssue } from "./hub-issues.js";
 import { createGroup, newSlot } from "./hub-groups.js";
-import { issueOf, groupIdOf, groupOf, newGroupId } from "./shared/derive.js";
+import { issueOf, groupIdOf, groupOf, newGroupId, placeId } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
@@ -54,7 +54,7 @@ export class StartDialog {
     this.error = null;
     this.busy = false;
     // Its group, issue and branch, typed (each new or one there is); a worktree taken on goes into the group typed.
-    this.group = InputState.new({ value: (this.mode === "slot" ? null : p.group) ?? (this.mode === "adopt" ? p.worktree?.branch ?? "" : ""), placeholder: this.mode === "adopt" ? "group name" : "the default group" });
+    this.group = InputState.new({ value: (this.mode === "slot" ? null : p.group) ?? "", placeholder: "the default group" });
     this.issue = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
     this.branch = InputState.new({ value: "", placeholder: this.mode === "slot" ? "fix/login" : "its issue's name" });
     for (const [id, input] of [["group", this.group], ["issue", this.issue], ["branch", this.branch]]) {
@@ -70,8 +70,6 @@ export class StartDialog {
     // A space's folder, read with git on its machine (false: not in a git repo); what deleting a worktree would lose.
     if (this.space) cx.spawn(async (cx) => {
       this.worktree = (await whatIs(this.space.machine ?? null, placeOf(this.space)).catch(() => null)) ?? false;
-      // Its group named for its branch until the user names another.
-      if (this.worktree?.branch && !this.group.value().trim()) this.group.set_value(this.worktree.branch);
       cx.notify();
     });
     if (this.mode === "delete") cx.spawn(async (cx) => {
@@ -132,7 +130,8 @@ export class StartDialog {
     if (!g) return "Reading the group…";
     const repo = this.repo ? short(this.repo) : null;
     const branch = this.branch.value().trim();
-    return `A new slot${repo ? ` of ${repo}` : ""} in ${g.name}${branch ? `, its worktree on the branch ${branch}` : ""}, its agent started with no issue yet.`;
+    const id = repo && branch ? placeId(state, repo, branch) : null;
+    return `A new slot${repo ? ` of ${repo}` : ""} in ${g.name}${id ? `, ${repo}@${id}, its worktree ~/.herdr/worktrees/${repo}/${id}` : ""}${branch ? ` on the branch ${branch}` : ""}, its agent started with no issue yet.`;
   }
 
   // An agent on the repo, as its slot in the group typed (made when it's new, the repo put in it), working on the issue
@@ -150,7 +149,7 @@ export class StartDialog {
     // The group typed, by its id or its name (made when there's none); none typed, the default group, a loose group of
     // the issue's own made as it starts.
     let id = group ? groupIdOf(state, group) : null;
-    if (group && !id) id = (await createGroup(group, { repos: [], branches: {} })).id;
+    if (group && !id) id = (await createGroup(group)).id;
     // The repo's issue by that name, made when it has none.
     if (!state.issues?.[repo]?.[slug]) await createIssue(slug, { title: (task.split("\n")[0] || slug).slice(0, 120), body: task, repos: [repo] });
     return startIssue(this.hub?.development ?? "~/Development", { id: `${repo}#${slug}` }, { on: this.machineOn(), task, group: id, branch });
@@ -200,10 +199,10 @@ export class StartDialog {
     if (this.refusal) return this.refusal;
     const name = short(w.repo);
     const state = hubState() ?? {};
-    const group = this.group.value().trim() || w.branch;
+    const group = this.group.value().trim() || DEFAULT_GROUP;
     const named = groupIdOf(state, group);
-    // Into the default group: a loose group of its own, named for its branch.
-    const id = named && named !== DEFAULT_GROUP ? named : newGroupId(state, named ? w.branch : group);
+    // Placed as every slot is, by its branch; a new group is made first, so its id isn't the slot's.
+    const id = placeId(named ? state : { ...state, groups: { ...state.groups, [newGroupId(state, group)]: {} } }, name, w.branch);
     return `${w.path} on ${machineLabel(w.machine)} becomes ${name}@${id}, on its branch ${w.branch}, in ${named ? `the group ${groupOf(state, named).name}` : `a new group, ${group}`}. It moves to ~/.herdr/worktrees/${name}/${id} and opens as its space, with no agent until you Resume it.`;
   }
 

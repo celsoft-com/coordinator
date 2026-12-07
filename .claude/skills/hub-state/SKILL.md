@@ -27,7 +27,7 @@ Ask: if the thing it names went away, would this value be wrong? Then it's a ref
 `{ at, to, remove?, observed? }`:
 
 1. **`to`:** the kind of target, a key of `TARGETS`: `machine`, `repo` (short name), `repoFull` (org/repo),
-   `issue`, `slot` (repo@track of a listed repo), `profile`, `install`, `login`, `issueRepo` (one of the same issue's
+   `issue`, `slot` (repo@group of a listed repo), `profile`, `install`, `login`, `issueRepo` (one of the same issue's
    repos). Store each kind in one form; `repoAny` exists only for records from before that rule.
 2. **What goes when the target goes:** by default the reference itself (a field cleared, a list item or map key taken
    out). Give `remove` (a prefix of `at`) when what holds it means nothing without it: a landing without its slot, a

@@ -151,23 +151,24 @@ export function makeRepo(home, name, land = "push") {
   return checkout;
 }
 
-// The repo put in the group (made first when there's none), as the user does in its Group dialog.
-export const putInGroup = (home, repo, group, branch = null) => node(home, `const g = await import(mod + "/worker/groups.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
-  if (hubLog().state().groups?.[${JSON.stringify(group)}]) g.addRepo(${JSON.stringify(group)}, ${JSON.stringify(repo)}, { branch: ${JSON.stringify(branch)} });
-  else g.create({ name: ${JSON.stringify(group)}, repos: [${JSON.stringify(repo)}], branches: ${JSON.stringify(branch ? { [repo]: branch } : {})} });
-  console.log("{}");`);
+// A slot of `repo` placed on `branch` as the hub places every slot (groups.js place: its address repo@<the branch's
+// id>), working in `group` (made when there's none) when one is named. Its address.
+export const placeOn = (home, repo, branch, group = null) => node(home, `const { placeSlot } = await import(mod + "/hub/work.js"); const g = await import(mod + "/worker/groups.js");
+  const ref = ${JSON.stringify(group ?? "default")}; if (!g.idOf(ref)) g.create({ name: ref });
+  console.log(JSON.stringify({ slot: placeSlot(${JSON.stringify(repo)}, ref, ${JSON.stringify(branch)}) }));`).slot;
 
-// The slot repo@group's worktree where Herdr puts it, on branch `branch` (else the group's name).
-export function startSlot(home, repo, group, branch = group) {
-  const path = join(home, ".herdr/worktrees", repo, group);
+// A slot of `repo` on `branch` (working in `group` when one is named), its worktree where Herdr puts it. Its worktree.
+export function startSlot(home, repo, branch, group = null) {
+  const hub = existsSync(join(home, ".local/state/coordinator/hub"));
+  const slot = hub ? placeOn(home, repo, branch, group) : `${repo}@${branch}`;
+  const path = join(home, ".herdr/worktrees", repo, slot.split("@")[1]);
   sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${branch} "${path}"`);
-  // On a hub, started as the hub starts a slot: put in its group (the repo's issue named as the group worked on by
-  // the slot, as `issue start` does), prepared on a machine (here, its own), recorded on its slot.
-  if (existsSync(join(home, ".local/state/coordinator/hub"))) {
-    putInGroup(home, repo, group, branch);
+  // On a hub, started as the hub starts a slot: the repo's issue named for its branch worked on by the slot, as
+  // `issue start` does, prepared on a machine (here, its own), recorded on its slot.
+  if (hub) {
     node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const h = await import(mod + "/worker/hub-settings.js");
       const issues = await import(mod + "/worker/issues.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
-      const slot = ${JSON.stringify(`${repo}@${group}`)}, repo = ${JSON.stringify(repo)}, name = ${JSON.stringify(group)};
+      const slot = ${JSON.stringify(slot)}, repo = ${JSON.stringify(repo)}, name = ${JSON.stringify(branch)};
       if (hubLog().state().issues?.[repo]?.[name]) issues.workOn(slot, repo + "#" + name);
       if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
       writeSlot(slot, { machine: h.hubSettings().self }); console.log("{}");`);
@@ -200,7 +201,7 @@ export function node(home, code, more = {}) {
 // nothing started. Its address.
 export function onIssue(home, repo, slug, group, branch = slug) {
   return node(home, `const { placeSlot } = await import(mod + "/hub/work.js"); const i = await import(mod + "/worker/issues.js"); const g = await import(mod + "/worker/groups.js");
-    const ref = ${JSON.stringify(group)}; if (!g.idOf(ref)) g.create({ name: ref, repos: [] });
+    const ref = ${JSON.stringify(group)}; if (!g.idOf(ref)) g.create({ name: ref });
     const slot = placeSlot(${JSON.stringify(repo)}, ref, ${JSON.stringify(branch)}); i.workOn(slot, ${JSON.stringify(`${repo}#${slug}`)}); console.log(JSON.stringify({ slot }));`).slot;
 }
 

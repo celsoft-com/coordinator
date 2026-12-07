@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseSlot } from "../shared/shared.js";
+import { parseSlot, slotGroupOf } from "../shared/shared.js";
 import { hubState } from "../worker/hub-log.js";
 import { compactTool } from "../worker/port.js";
 
@@ -18,7 +18,8 @@ const list = (description) => ({ type: ["string", "array"], items: { type: "stri
 
 // Each type: when to use it, its body (JSON schema), and the coord command it runs for the slot (`me`: repo@group,
 // `issue`: the issue it works on now, or ""). A file the command needs is written here first (`file`).
-const groupOf = (me) => parseSlot(me ?? "")?.group;
+// The group the slot works in (its record's, else its address's; the default group for a loose one).
+const groupOf = (me) => slotGroupOf(hubState(), me ?? "");
 export const TYPES = {
   message: {
     about: "A message to another slot (repo@group) or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator.",
@@ -343,10 +344,10 @@ export const USER_TYPES = {
   group: asUser("group", ["group"]),
   groups: TYPES.groups,
   group_new: {
-    about: "A group made and named by the user (its name only what the user calls it; its id, in its slots' addresses, made from it and never changed), with its repos, each repo's slot on a branch of its own (branches: repo=branch, else the group's id).",
-    body: { group: str("its name"), repos: list("its repos, comma-separated or a list (optional)"), branches: list("repo=branch for any repo whose branch isn't the group's id, comma-separated or a list (optional)") },
+    about: "A group made and named by the user (its name only what the user calls it; its id made from it and never changed), holding no slots yet: start puts one in it (its group), and move_to_group moves one in.",
+    body: { group: str("its name") },
     required: ["group"],
-    args: (b) => ["group", "new", b.group, ...(b.repos ? ["--repos", b.repos] : []), ...(b.branches ? ["--branches", b.branches] : []), "--json"],
+    args: (b) => ["group", "new", b.group, "--json"],
   },
   group_edit: {
     about: "A group renamed, its icon's color changed (ansi6 cyan, ansi3 yellow, ansi4 blue, ansi5 magenta, ansi2 green, ansi1 red, or none) or its icon (house, code, rocket, wrench, server, globe, flask, book, bot, zap, star, leaf, heart, or none for people), as the user asks; its id, and so its slots' addresses, branches and worktrees, stay.",
@@ -361,18 +362,6 @@ export const USER_TYPES = {
     args: (b) => ["group", "order", b.group, ...(b.before ? [b.before] : []), "--json"],
   },
   move_to_group: TYPES.move_to_group,
-  group_add: {
-    about: "A repo put in a group, its slot on the branch given (else the group's name); for a repo already in it, its branch changed while its slot hasn't started.",
-    body: { group: str("the group"), repo: str("the repo"), branch: str("its slot's branch (optional)") },
-    required: ["group", "repo"],
-    args: (b) => ["group", "add", b.group, b.repo, ...(b.branch ? ["--branch", b.branch] : []), "--json"],
-  },
-  group_drop: {
-    about: "A repo taken out of a group, its slot with it; refused while its slot is on a machine (close_slot first, only when the user says so).",
-    body: { group: str("the group"), repo: str("the repo") },
-    required: ["group", "repo"],
-    args: (b) => ["group", "drop", b.group, b.repo, "--json"],
-  },
   group_rm: {
     about: "A group removed, only when the user says so: its slots go with it, and its issues are no longer taken on; refused while any of its slots is on a machine.",
     body: { group: str("the group") },
@@ -518,12 +507,10 @@ export const USER_SHORT = {
   draft: "draft an issue from what it's about",
   group: "one group as it stands now",
   groups: "the groups at work (all: every one)",
-  group_new: "make and name a group, with its repos",
+  group_new: "make and name a group",
   group_edit: "rename a group or change its color or icon",
   group_order: "move a group in the panel's order",
   move_to_group: "move a slot into another group, running or not",
-  group_add: "put a repo in a group, on a branch",
-  group_drop: "take a repo out of a group",
   group_rm: "remove a group, only when the user says so",
   start: "start an issue in a slot of its repo, its agent opening with the task",
   close_slot: "close a slot (agent, space, worktree), only when the user says so",

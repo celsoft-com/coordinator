@@ -230,8 +230,7 @@ export async function pass(place, { seen = {}, joined = {}, send, start, clear: 
 // The Watcher's group and slot made, and recorded in State, so the mod lists it below the Console. Says the place.
 export function ready(place) {
   const s = state();
-  if (!s.groups?.[GROUP]) groups.create({ name: GROUP, id: GROUP, repos: [place.repo] });
-  else if (!s.groups[GROUP].repos.includes(place.repo)) groups.addRepo(GROUP, place.repo, { branch: GROUP });
+  if (!s.groups?.[GROUP]?.repos.includes(place.repo)) groups.watcherSlot(GROUP, place.repo);
   if (state().errorWatch?.slot !== place.slot) set({ slot: place.slot });
   return place;
 }

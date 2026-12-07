@@ -22,18 +22,19 @@ export function looseWorktrees(hub, repos, state = hubState()) {
     .filter((w) => listed.has(w.repo) && !open.some(([m, f]) => sameMachine(m, w.machine) && f === w.path));
 }
 
-// What can't be taken on into `group` (default: one named for its branch), said why; null when it can.
-export function takeOnRefusal(w, group = w.branch) {
+// What can't be taken on into `group` (none: the default group), said why; null when it can.
+export function takeOnRefusal(w, group = null) {
   if (!w.branch) return `${w.path} has no branch checked out (a detached HEAD): check one out there first.`;
-  return groupNameError(group || w.branch);
+  return group ? groupNameError(group) : null;
 }
 
-// A worktree taken on by the hub as its repo's slot in `group` (made when there's none), on the branch it's on (moved
-// into the slot layout, its space opened with no agent until Resume). Its slot.
-export async function takeOn(w, group = w.branch) {
+// A worktree taken on by the hub as a slot of its repo on the branch it's on, placed as every slot is (its address and
+// folder named for its branch), working in `group` (made when there's none; none: the default group). Moved into the
+// slot layout, its space opened with no agent until Resume. Its slot.
+export async function takeOn(w, group = null) {
   const refused = takeOnRefusal(w, group);
   if (refused) throw new Error(refused);
-  return (await coordJson(["worktree", "take", w.path, "--on", w.machine ?? "", "--group", group || w.branch], { timeout: 120000 })).slot;
+  return (await coordJson(["worktree", "take", w.path, "--on", w.machine ?? "", ...(group ? ["--group", group] : [])], { timeout: 120000 })).slot;
 }
 
 // What deleting a worktree would lose, read by the hub: { gone } or { dirty, unpushed, main, path }.

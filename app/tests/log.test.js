@@ -204,7 +204,7 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     const log = hubLog();
     repoList.add("org/api");
     setHubSettings({ machines: ["box"] });
-    (await import(mod + "/worker/groups.js")).create({ name: "fix", repos: ["api"] });
+    (await import(mod + "/worker/groups.js")).place("api", "fix");
     const m = messages({ log, agents: () => [], hc: () => "" });
     m.send({ from: { slot: "api@fix" }, to: "user", message: "hi" });
     m.markSeen({ slot: "api@fix" });

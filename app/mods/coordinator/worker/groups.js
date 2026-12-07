@@ -1,13 +1,14 @@
-// Groups: how the user organizes agents. The user makes and names each group, puts repos in it (each repo's place in
-// it a slot, repo@<its id>, its worktree on a branch of its own), and makes one of its slots its lead, the rest
-// following it. A group's id is made from its first name and never changes; its name and its icon's color are only
-// what the user sees, changed at any time. Every command takes a group by its id or its name. A group takes on issues, one or more, each of its slots working on one at a time. Kept in the hub's
-// State (changed only by Events on its log); read and written only by coord on the hub, for agents and the mod alike.
-// Run by Node, never loaded by the mod.
+// Groups: how the user organizes agents. The user makes and names each group and makes one of its slots its lead, the
+// rest following it; a group holds slots, never repos or a branch. Every new slot is placed one way (`place`): its
+// address and worktree named for its branch, whatever group it works in, which its record keeps. A group's id is made
+// from its first name and never changes; its name and its icon's color are only what the user sees, changed at any
+// time. Every command takes a group by its id or its name. Kept in the hub's State (changed only by Events on its log);
+// read and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
 import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "../shared/shared.js";
-import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, shownGroupOf } from "../shared/derive.js";
+import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, placeId, shownGroupOf } from "../shared/derive.js";
+export { placeId };
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog, hubState } from "./hub-log.js";
@@ -75,10 +76,8 @@ function notDefault(g, what) {
   if (g.id === DEFAULT_GROUP) throw new Refusal(`${g.name} is the default group: ${what}`, 4);
 }
 
-// A group made and named, with its repos (each slot's branch from `branches`, else the group's id). Its id is made from
-// its name (`id`: the one a caller worked out first, as a worktree taken on moves into its folder before). `loose`: a
-// slot of the default group, a group of its own only for its slots' addresses.
-function create_({ name, id = null, repos = [], branches = {}, loose = false, color = null, icon = null }) {
+// A group made and named, holding no slots yet (`id`: the one a caller worked out first). Its id is made from its name.
+function create_({ name, id = null, color = null, icon = null }) {
   hub();
   name = name?.trim() ?? "";
   nameOk(name);
@@ -88,14 +87,7 @@ function create_({ name, id = null, repos = [], branches = {}, loose = false, co
   if (kept(id)) throw new Refusal(`There's a group ${id} already.`, 4);
   if (color !== null && !(color in GROUP_COLORS)) throw new Refusal(colorWords, 2);
   if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
-  const names = [...new Set(repos.map((r) => r.trim()).filter(Boolean))];
-  names.forEach(repoOk);
-  for (const repo of names) if (branches[repo]) {
-    const bad = branchError(branches[repo]);
-    if (bad) throw new Refusal(bad, 2);
-  }
-  save(id, { name, repos: names, lead: null, created: now(), follower_requests: [], ...(loose ? { loose: true } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
-  for (const repo of names) branchFor(slotName(repo, id), branches[repo] || id);
+  save(id, { name, repos: [], lead: null, created: now(), follower_requests: [], ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
   return show(id);
 }
 export const create = atomic(create_);
@@ -136,32 +128,36 @@ function reorder_(ref, before = null) {
 }
 export const reorder = atomic(reorder_);
 
-// A repo put in the group, its slot's branch given (else the group's id); one already in it keeps its slot, its
-// branch changed only while it hasn't started.
-function addRepo_(ref, repo, { branch = null } = {}) {
-  const g = show(ref);
-  notDefault(g, "a slot comes into it as its issue starts there, or as a worktree is taken on into it.");
+// A new slot of `repo` on `branch`, placed the one way every slot is: its address repo@<its branch's id>, a loose group
+// of the default group's (one only for addresses, shared by other repos' slots on that branch), its worktree
+// ~/.herdr/worktrees/<repo>/<that id>. The id is numbered only when a group the user made has it or it holds a slot of
+// `repo` already. `id`: the address a caller worked out first (placeId), as a worktree taken on moves into its folder
+// before. Its address; it works in the default group until moved.
+function place_(repo, branch, id = placeId(hubLog().state(), repo, branch)) {
+  hub();
   repoOk(repo);
-  const slot = slotName(repo, g.id);
-  if (!g.repos.includes(repo)) save(g.id, { ...kept(g.id), repos: [...g.repos, repo], follower_requests: (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo) });
-  const started = Boolean(readSlot(slot).machine);
-  if (branch && started && readSlot(slot).branch !== branch) throw new Refusal(`${slot} has started: its agent switches branches in its worktree itself.`, 4);
-  if (!started) branchFor(slot, branch || readSlot(slot).branch || g.id);
-  return show(g.id);
+  const wrong = branchError(branch);
+  if (wrong) throw new Refusal(wrong, 2);
+  const g = kept(id);
+  if (g && (!g.loose || (g.repos ?? []).includes(repo))) throw new Refusal(`${slotName(repo, id)} is taken: place it on another branch.`, 4);
+  save(id, g ? { ...g, repos: [...g.repos, repo] } : { name: branch, repos: [repo], lead: null, created: now(), follower_requests: [], loose: true });
+  branchFor(slotName(repo, id), branch);
+  return slotName(repo, id);
 }
-export const addRepo = atomic(addRepo_);
+export const place = atomic(place_);
 
-// A repo taken out of the group, its slot with it: refused while its slot is on a machine (close it first).
-function removeRepo_(ref, repo) {
-  const g = show(ref);
-  notDefault(g, "its slots go as they're closed.");
-  if (!g.repos.includes(repo)) return g;
-  const slot = slotName(repo, g.id);
-  if (readSlot(slot).machine) throw new Refusal(`${slot} is on ${readSlot(slot).machine}: close it first, then take ${repo} out of ${g.name}.`, 4);
-  save(g.id, { ...kept(g.id), repos: g.repos.filter((r) => r !== repo) });
-  return show(g.id);
+// The Error Watcher's standing slot, <repo>@<its group>, on the branch named for its group: its group made, or the repo
+// put in it.
+function watcherSlot_(id, repo) {
+  hub();
+  repoOk(repo);
+  const g = kept(id);
+  if (!g) save(id, { name: id, repos: [repo], lead: null, created: now(), follower_requests: [] });
+  else if (!g.repos.includes(repo)) save(id, { ...g, repos: [...g.repos, repo] });
+  if (!readSlot(slotName(repo, id)).machine) branchFor(slotName(repo, id), id);
+  return slotName(repo, id);
 }
-export const removeRepo = atomic(removeRepo_);
+export const watcherSlot = atomic(watcherSlot_);
 
 // A closed slot taken out of State: a loose group's with its loose group, any other by taking its repo out of the group
 // of its address. The schema takes out its record and everything naming it. Nothing on a machine is touched.
@@ -228,7 +224,7 @@ export const setLead = atomic(setLead_);
 function requestFollower_(ref, repo, by) {
   const g = show(ref);
   if (!g.lead || by !== g.lead) throw new Refusal(`Only ${g.name}'s lead asks for followers${g.lead ? `: ${g.lead}` : ", and it has none"}.`, 4);
-  if (g.repos.includes(repo)) throw new Refusal(`${repo} is in ${g.name} already.`, 4);
+  if (g.slots.some((x) => x.repo === repo)) throw new Refusal(`${repo} is in ${g.name} already.`, 4);
   repoOk(repo);
   const issue = readSlot(by).issue ?? null;
   const requests = (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo);
@@ -237,14 +233,18 @@ function requestFollower_(ref, repo, by) {
 }
 export const requestFollower = atomic(requestFollower_);
 
-// The user's answer to the lead's ask (no: the ask dropped); yes, or the user's own at once (no ask): the repo put in
-// the group. Says { group, issue }: the group after, and the issue the lead asked for it on (null for none).
+// The user's answer to the lead's ask (no: the ask dropped); yes, or the user's own at once (no ask): a slot of the repo
+// placed on its lead's branch (place) and moved into the group. Says { group, issue, slot }: the group after, the issue
+// the lead asked for it on (null for none), and the new slot's address.
 function answerFollower_(ref, repo, { yes = true } = {}) {
   const g = show(ref);
   const asked = (g.follower_requests ?? []).find((r) => r.repo === repo) ?? null;
   if (!yes) return { group: save(g.id, { ...kept(g.id), follower_requests: (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo) }), issue: null };
   if (!g.lead) throw new Refusal(`${g.name} has no lead to follow: make one of its slots lead first.`, 4);
-  return { group: addRepo_(g.id, repo), issue: asked?.issue ?? null };
+  save(g.id, { ...kept(g.id), follower_requests: (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo) });
+  const slot = place_(repo, readSlot(g.lead).branch ?? parseSlot(g.lead).group);
+  if (g.id !== DEFAULT_GROUP) moveSlot_(slot, g.id);
+  return { group: show(g.id), issue: asked?.issue ?? null, slot };
 }
 export const answerFollower = atomic(answerFollower_);
 
@@ -259,7 +259,7 @@ export function leadBrief(id, repo) {
   const followers = g.slots.filter((s) => s.slot !== g.lead).map((s) => s.slot);
   if (g.lead === me)
     return [
-      `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} Every lead follows the same three guidelines:`,
+      `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` its slot its task (the user's approval tells you its address).`} Every lead follows the same three guidelines:`,
       `- Leaders decide. Make the calls your followers would otherwise wait on: which slot and machine, one-off or kept, whether a plan holds, how to unstick a follower that stopped to wait. Ask the user only what only the user can decide.`,
       `- Leaders move their followers forward, proactively. You're the group's task tracker, never a worker: don't build, fix or plan a task yourself. Keep the group's work as tasks on your task list (\`task\`). For each task that's ready, \`open\` an issue for it when it has none and hand it to a slot with \`start\`, naming no slot: it gets a new one-off follower of its own (closed as it lands for good), or the repo's free Kept Follower (one you started with keep true, which stays as it lands, for a repo with a steady kind of work); which a task gets is yours to decide. Start every ready task at once, so as many slots work in parallel as there are tasks ready; the hub holds a start while memory is short and runs it once it's clear. Never leave a follower sitting unattended: when one is blocked, waiting on you or gone quiet, act on it at once. Keep a task on your list for every follower of the group that's pending or working, naming the issue it works on (a hint of up to three words, then its slug, such as \`Fix the login: login-fix\`), so your list always shows what your followers are doing.`,
       `- Leaders keep things clean. When a follower's work is done, its slot goes completely, worktree and all: take its task off as that follower lands or is closed, then start the next ready task, or close a Kept Follower you have no more work for with \`close_follower\`, so a repo never has more than one follower sitting idle in the group. Remove each task once it's done, and \`open\` an issue for a problem you find rather than leave it lying. An issue closes once each of its slots has landed for it.`,

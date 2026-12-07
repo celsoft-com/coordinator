@@ -44,7 +44,7 @@ test("a group and an issue are worked out once per State, and again after each E
   assert.equal(issueOf(state, "app#i3").title, "Renamed");
 });
 
-// The default group made once on every hub: the one-slot groups the tracks before groups became (named for their
+// The default group made once on every hub: the one-slot groups made before the default group (named for their
 // issue, no lead, no asks) fold into it, each kept as a loose group so its slot's address, branch, worktree, machine
 // and issue stay; a group the user made, one of several repos or with a lead, and the Error Watcher's stay as they are.
 test("the default group is made once, the loose slots folded into it with nothing they hold changed; the rest stay", () => {

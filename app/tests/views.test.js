@@ -144,7 +144,7 @@ test("a panel draw reads Herdr's spaces, panes and agents once each, however man
 test("the default group heads the list below the console, holding every loose slot; other groups follow, each in its icon's color with its + for a new slot; a group's lead is made in its settings and crowned in gold on its slot's icon", async () => {
   const SLOT = { machine: "mini", properties: [], badges: [] };
   const { followHub } = await import(join(MOD, "hub-state.js"));
-  // One slot, its group named for its issue as the tracks were: folded into the default group.
+  // One slot, its group named for its issue as the old one-slot groups were: folded into the default group.
   await hubSlot({ slots: { "coordinator@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" } } });
   const view = new Coordinator();
   const cx = fakeCx();
@@ -276,12 +276,15 @@ test("a group made from the header's +, named and colored; an open group renamed
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("group edit team --icon leaf")), calls.join("\n"));
   assert.ok(find(d.render(theme), "gd-remove"), "a group the user made can go");
+  tree = d.render(theme);
+  assert.ok(!find(tree, "gd-repos") && !find(tree, "gd-add") && !textOf(tree).includes("Put repos in") && !textOf(tree).includes("Their branch"), "a group holds slots, never repos or a branch");
+  assert.ok(textOf(tree).includes("1 slot, led by web@team"), textOf(tree));
   // The default group: renamed and recolored only.
   fake.props = { dialog: "group", id: "default" };
   d = new GroupDialog(null, fakeCx());
   tree = d.render(theme);
   assert.equal(d.nameInput.value(), "Default");
-  assert.ok(find(tree, "gd-color-ansi6") && !find(tree, "gd-remove") && !textOf(tree).includes("Put repos in"), "no Remove, no repos to put in");
+  assert.ok(find(tree, "gd-color-ansi6") && !find(tree, "gd-remove"), "no Remove");
   // A group's +: a repo picked and its branch named, started on the one machine.
   fake.props = { dialog: "start", mode: "slot", group: "team" };
   cx = fakeCx();
@@ -292,7 +295,7 @@ test("a group made from the header's +, named and colored; an open group renamed
   s.branch.set_value("bad..branch");
   assert.ok(find(s.render(theme), "sd-go") && textOf(s.render(theme)).includes("A branch is letters"));
   s.branch.set_value("web-work");
-  assert.ok(textOf(s.render(theme)).includes("A new slot of web in Web team, its worktree on the branch web-work"));
+  assert.ok(textOf(s.render(theme)).includes("A new slot of web in Web team, web@web-work, its worktree ~/.herdr/worktrees/web/web-work on the branch web-work"), textOf(s.render(theme)));
   find(s.render(theme), "sd-go").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("slot new web --group team --branch web-work --on mini")), calls.join("\n"));
@@ -626,7 +629,7 @@ test("no slot row in the panel shows a status chip or word: not a stage, a faile
   await cx.settle();
 });
 
-test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
+test("clicking a slot in the panel focuses its agent and opens its Slot view", async () => {
   await hubSlot();
   const view = new Coordinator();
   const cx = fakeCx();
@@ -2418,7 +2421,7 @@ async function closePrompt(from, { spaces = [SPACE], held = {} } = {}) {
   };
   return { dialog, calls, click, text: () => textOf(dialog.render(theme)), has: (id) => Boolean(find(dialog.render(theme), id)) };
 }
-// The slots the hub was asked to close (its space's terminals ended, its worktree removed), as repo/track.
+// The slots the hub was asked to close (its space's terminals ended, its worktree removed), as repo/group.
 const removed = (calls) => calls.filter((c) => c.includes(" slot close ")).map((c) => c.match(/ slot close (\S+)@(\S+)/).slice(1).join("/"));
 const issueClosed = (calls) => calls.some((c) => c.includes("issue close coordinator#herdr-mod"));
 
@@ -3056,7 +3059,10 @@ test("Repos lists each repo's worktrees with no space under it; Take it on and D
     assert.ok(!textOf(view.render(theme)).includes("box · not a slot"), "a machine switched off takes its worktrees with it");
     fake.props = { dialog: "start", mode: "adopt", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
     let d = new StartDialog(null, fakeCx());
-    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, on its branch spike, in a new group, spike\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
+    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, on its branch spike, in the group Default\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
+    // Into a group named: placed the same way, its address and folder named for its branch, never the group.
+    d.group.set_value("Team");
+    assert.match(textOf(d.render(theme)), /becomes demo@spike, on its branch spike, in a new group, Team\. It moves to ~\/\.herdr\/worktrees\/demo\/spike /);
     fake.spaces = [{ id: "sp-main", machine: "box", folder: "/u/Development/repos/org/demo" }];
     fake.props = { dialog: "start", mode: "adopt", space: "sp-main" };
     const dcx = fakeCx();

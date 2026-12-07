@@ -6,7 +6,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort, placeOn } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -558,7 +558,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
-  coord(home, ["group", "new", "t1", "--repos", "demo"]);
+  placeOn(home, "demo", "t1");
   const bin = fakeClaude(home, [
     { slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 },
     { slug: "tidy-header", title: "Tidy the header", body: "The header is cramped.\nTests: it isn't.", type: "task", priority: 3 },
@@ -605,7 +605,7 @@ test("the task the user's feedback adds to a slot is told to its agent, by its i
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
-  coord(home, ["group", "new", "t1", "--repos", "demo"]);
+  placeOn(home, "demo", "t1");
   const bin = fakeClaude(home, [{ slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 }]);
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];

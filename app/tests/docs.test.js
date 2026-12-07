@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort, placeOn } from "./helpers.js";
 import { chromePath } from "./chrome.js";
 
 function hubWithIssue(t) {
@@ -13,7 +13,7 @@ function hubWithIssue(t) {
   makeHub(home);
   coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
-  coord(home, ["group", "new", "fix-login", "--repos", "demo"]);
+  placeOn(home, "demo", "fix-login");
   node(home, `(await import(mod + "/worker/issues.js")).workOn("demo@fix-login", "demo#fix-login"); console.log("{}");`);
   return home;
 }

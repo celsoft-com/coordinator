@@ -354,8 +354,7 @@ async function group(args) {
       if (g.json) return print(JSON.stringify(found, null, 2));
       for (const x of found) print(`${x.id}\t${x.name}\t${x.lead ?? "no lead"}\t${x.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
     } else if (sub === "new") {
-      const branches = Object.fromEntries((split(f.branches) ?? []).map((b) => b.split("=")).filter((p) => p.length === 2));
-      printGroup(groups.create({ name, repos: split(f.repos) ?? [], branches, color: f.color && f.color !== "none" ? f.color : null, icon: f.icon && f.icon !== "none" ? f.icon : null }), f.json);
+      printGroup(groups.create({ name, color: f.color && f.color !== "none" ? f.color : null, icon: f.icon && f.icon !== "none" ? f.icon : null }), f.json);
     } else if (sub === "edit") {
       // Renamed (--name), its icon's color changed (--color, a color's key, or none) or its icon (--icon, an icon's
       // key, or none); its id and slots stay.
@@ -363,9 +362,6 @@ async function group(args) {
     } else if (sub === "order") {
       const order = groups.reorder(name, repo ?? null);
       print(f.json ? JSON.stringify({ order }) : order.join(", "));
-    } else if (sub === "add") printGroup(groups.addRepo(name, repo, { branch: f.branch ?? null }), f.json);
-    else if (sub === "drop") {
-      printGroup(groups.removeRepo(name, repo), f.json);
     } else if (sub === "rm") {
       const gone = groups.remove(name);
       print(f.json ? JSON.stringify(gone) : `Removed ${gone.name}.`);
@@ -399,13 +395,13 @@ async function group(args) {
         const r = groups.answerFollower(name, repo, { yes });
         g = r.group;
         const on = r.issue ?? (g.lead ? hubLog().state().slots?.[g.lead]?.issue : null);
-        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${slotName(repo, g.id)} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${g.name}.` });
+        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${r.slot} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${g.name}.` });
         g = groups.show(g.id);
       }
       printGroup(g, f.json);
     } else {
       const g = flags(args);
-      const named = g.rest[0] ?? (me().slot ? parseSlot(me().slot).group : null);
+      const named = g.rest[0] ?? (me().slot ? slotGroupOf(hubLog().state(), me().slot) : null);
       if (!named) fail(USAGE, 2);
       printGroup(groups.show(named), g.json);
     }
