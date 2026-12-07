@@ -180,6 +180,9 @@ async function call(method, params) {
 const startTurn = (slot) =>
   spawn(process.execPath, [live("hub/hub-run.js"), "land", "--queued"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: slot, HC_TERMINAL_ID: "" } }).unref();
 
+// A task added to a slot by anyone but its own agent is told to its agent, by its id alone.
+const taskAdded = (slot, id) => attempt("send", { from: { name: "coordinator" }, to: slot, message: `Task T${id} was added to your task list.` });
+
 const attempt = async (method, params) => {
   const here = io().methods;
   if (here) {
@@ -282,7 +285,9 @@ async function issue(args) {
       // The user's feedback for a slot (on stdin, JSON: text, and a screenshot or none): an issue drafted in its repo,
       // the screenshot its document, and a task for it on the slot.
       if (io().as()) fail("Feedback is the user's: open an issue with open.", 2);
-      printIssue((await import("../hub/feedback.js")).feedback(f.rest[0], JSON.parse(io().input() || "{}")), f.json);
+      const filed = (await import("../hub/feedback.js")).feedback(f.rest[0], JSON.parse(io().input() || "{}"));
+      await taskAdded(f.rest[0], filed.task);
+      printIssue(filed, f.json);
     } else if (sub === "draft") {
       const d = (await import("../hub/draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
@@ -1298,8 +1303,7 @@ else if (command === "send") {
     try {
       const { setTask } = await import("./records.js");
       const tasks = setTask(target, { id, text: f.text, remove: Boolean(f.remove), to });
-      // A task added by anyone but the slot's own agent is told to its agent, by its id alone.
-      if (id === undefined && io().as() !== target) await attempt("send", { from: { name: "coordinator" }, to: target, message: `Task T${tasks.next - 1} was added to your task list.` });
+      if (id === undefined && io().as() !== target) await taskAdded(target, tasks.next - 1);
       if (f.json) print(JSON.stringify(tasks, null, 2));
       else print(tasks.items.map((x) => `T${x.id} ${x.text}`).join("\n") || `${target}: no tasks`);
     } catch (e) {

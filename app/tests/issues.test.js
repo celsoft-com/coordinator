@@ -600,3 +600,18 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   assert.match(send({ text: "x" }, "demo@nowhere").err, /demo@nowhere isn't a slot the hub has/);
   assert.equal(readFileSync(`${home}/calls`, "utf8"), calls, "refused before Claude is asked, so no issue is left without its task");
 });
+
+test("the task the user's feedback adds to a slot is told to its agent, by its id", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["group", "new", "t1", "--repos", "demo"]);
+  const bin = fakeClaude(home, [{ slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 }]);
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const out = await runHere(["issue", "feedback", "demo@t1", "--json"], { input: JSON.stringify({ text: "the save button does nothing", image: null }), methods: { send: (m) => sent.push(m) } });
+    console.log(JSON.stringify({ out, sent }));`, { PATH: `${bin}:${env(home).PATH}` });
+  assert.equal(r.out.code, 0, r.out.stderr);
+  assert.equal(JSON.parse(r.out.stdout).task, 1);
+  assert.deepEqual(r.sent, [{ from: { name: "coordinator" }, to: "demo@t1", message: "Task T1 was added to your task list." }]);
+});
