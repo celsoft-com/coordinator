@@ -142,36 +142,34 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   const second = pass(home);
   assert.equal(second.code, 0, second.stderr);
   const s = state(home);
-  const slugs = Object.keys(s.issues).filter((k) => k.startsWith("error-")).sort();
+  const slugs = Object.keys(s.issues.coordinator).filter((k) => k.startsWith("error-")).sort();
   assert.deepEqual(slugs, ["error-box00001", "error-hub00001", `error-${modKey}`].sort(), "one issue per error, the repeat none");
-  const hub = s.issues["error-hub00001"];
+  const hub = s.issues.coordinator["error-hub00001"];
   assert.equal(hub.title, "Error in agents: hub broke");
   assert.equal(hub.type, "bug");
   assert.equal(hub.priority, 2);
   assert.equal(hub.leash, "free");
-  assert.equal(hub.group, "error-watch");
-  assert.deepEqual(hub.repos, ["coordinator"]);
   assert.ok(hub.body.includes(`hub on m (version 9-abc), in agents, first seen ${T(1)}:`));
   assert.match(hub.body, /Error key: `hub00001`/);
   assert.match(hub.body, /\nTests: /);
-  assert.match(s.issues["error-box00001"].body, /coord on box/);
-  assert.match(s.issues[`error-${modKey}`].body, /mod on the user's computer/);
+  assert.match(s.issues.coordinator["error-box00001"].body, /coord on box/);
+  assert.match(s.issues.coordinator[`error-${modKey}`].body, /mod on the user's computer/);
   // The oldest (the mod's) handed to the slot's agent: none ran, so a fresh one started in the slot's space with it.
-  assert.equal(s.errorWatch.current, `error-${modKey}`);
+  assert.equal(s.errorWatch.current, `coordinator#error-${modKey}`);
   assert.equal(s.errorWatch.queue.length, 2);
-  assert.equal(slotRecord(home, SLOT).issue, `error-${modKey}`);
+  assert.equal(slotRecord(home, SLOT).issue, `coordinator#error-${modKey}`);
   const agent = fakeTerminals(home).find((x) => !x.labels["coord.watcher"]);
   assert.equal(agent.argv.join(" "), AGENT, "a fresh conversation, not the last one carried on");
   assert.equal(agent.labels["herdr.space"], fakeTerminals(home)[0].labels["herdr.space"], "a second tab of the Watcher's space");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/coordinator/error-watch/launch.json"), "utf8"));
-  assert.match(JSON.stringify(launch), new RegExp(`A new error from Coordinator's error logs is yours: error-${modKey}`));
-  assert.match(second.stdout, new RegExp(`error-${modKey} handed to coordinator@error-watch, started fresh; 2 more waiting`));
+  assert.match(JSON.stringify(launch), new RegExp(`A new error from Coordinator's error logs is yours: coordinator#error-${modKey}`));
+  assert.match(second.stdout, new RegExp(`coordinator#error-${modKey} handed to coordinator@error-watch, started fresh; 2 more waiting`));
   // The same errors again, and nothing new: nothing opened or handed.
   write(join(home, LOG), line(T(5), "hub", "hub00001", "hub broke again"));
   const third = pass(home);
   assert.equal(third.code, 0, third.stderr);
   assert.deepEqual(state(home).errorWatch.since.m, T(5), "read, and found a repeat");
-  assert.equal(Object.keys(state(home).issues).filter((k) => k.startsWith("error-")).length, 3);
+  assert.equal(Object.keys(state(home).issues.coordinator).filter((k) => k.startsWith("error-")).length, 3);
   assert.deepEqual(third.sent, []);
   // An error an open issue already names (by its key) is commented there instead.
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.create({ slug: "flaky-land", title: "Landing flakes", body: "Seen as error key nam00001.", repos: ["coordinator"] }); console.log("{}");`);
@@ -179,14 +177,14 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   const named = pass(home);
   assert.equal(named.code, 0, named.stderr);
   const after = state(home);
-  assert.ok(!after.issues["error-nam00001"], "no issue of its own");
-  assert.match(named.stdout, /nam00001: already on flaky-land, commented there/);
-  assert.equal(after.issues["flaky-land"].comments.at(-1).text, `Logged again: hub on m (version 9-abc), in coord land, at ${T(6)}, error key \`nam00001\`: land flaked`);
-  assert.equal(after.issues["flaky-land"].comments.at(-1).by, "the error watcher");
-  assert.equal(after.errorWatch.errors.nam00001.issue, "flaky-land");
+  assert.ok(!after.issues.coordinator["error-nam00001"], "no issue of its own");
+  assert.match(named.stdout, /nam00001: already on coordinator#flaky-land, commented there/);
+  assert.equal(after.issues.coordinator["flaky-land"].comments.at(-1).text, `Logged again: hub on m (version 9-abc), in coord land, at ${T(6)}, error key \`nam00001\`: land flaked`);
+  assert.equal(after.issues.coordinator["flaky-land"].comments.at(-1).by, "the error watcher");
+  assert.equal(after.errorWatch.errors.nam00001.issue, "coordinator#flaky-land");
   write(join(home, LOG), line(T(7), "hub", "nam00001", "land flaked"));
   pass(home);
-  assert.equal(state(home).issues["flaky-land"].comments.length, 1, "commented once per error");
+  assert.equal(state(home).issues.coordinator["flaky-land"].comments.length, 1, "commented once per error");
 });
 
 test("the agent's next error waits until it's done with this one, then its conversation is cleared before it's handed; an error seen again after its fix closed opens a new issue", (t) => {
@@ -195,17 +193,17 @@ test("the agent's next error waits until it's done with this one, then its conve
   pass(home);
   write(join(home, LOG), line(T(1), "hub", "aaaa0001", "first"), line(T(2), "hub", "bbbb0002", "second"));
   pass(home);
-  assert.equal(state(home).errorWatch.current, "error-aaaa0001");
+  assert.equal(state(home).errorWatch.current, "coordinator#error-aaaa0001");
   const agent = fakeTerminals(home).find((x) => !x.labels["coord.watcher"]).address;
   // Its agent runs, at work on the first: the second waits.
   terminal(home, agent, { status: "working" });
   append(home, { type: "agents.read", agents: { [SLOT]: { machine: "m", address: agent, status: "working" } } });
   const waiting = pass(home);
   assert.deepEqual(waiting.sent, []);
-  assert.match(waiting.stdout, /coordinator@error-watch works on error-aaaa0001/);
+  assert.match(waiting.stdout, /coordinator@error-watch works on coordinator#error-aaaa0001/);
   // It says it's done but still works: cleared only once its turn ends.
   node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot(${JSON.stringify(SLOT)}, { stage: { name: "done", text: null, at: new Date().toISOString() } }); console.log("{}");`);
-  assert.match(pass(home).stdout, /done with error-aaaa0001; clearing it once its turn ends/);
+  assert.match(pass(home).stdout, /done with coordinator#error-aaaa0001; clearing it once its turn ends/);
   assert.deepEqual(fakeTerminals(home).find((x) => x.address === agent).typed ?? [], []);
   // Its turn over: /clear typed in, then the second handed to it as a message from the coordinator.
   terminal(home, agent, { status: "done" });
@@ -214,25 +212,25 @@ test("the agent's next error waits until it's done with this one, then its conve
   assert.deepEqual(fakeTerminals(home).find((x) => x.address === agent).typed, ["/clear"]);
   assert.equal(handed.sent.length, 1);
   assert.equal(handed.sent[0].to, SLOT);
-  assert.equal(handed.sent[0].about, "error-bbbb0002");
+  assert.equal(handed.sent[0].about, "coordinator#error-bbbb0002");
   assert.match(handed.sent[0].message, /error-bbbb0002, Error in agents: second/);
   assert.match(handed.sent[0].message, /set your stage to `done`/);
   const s = state(home);
-  assert.equal(s.errorWatch.current, "error-bbbb0002");
+  assert.equal(s.errorWatch.current, "coordinator#error-bbbb0002");
   assert.deepEqual(s.errorWatch.queue, []);
-  assert.equal(slotRecord(home, SLOT).issue, "error-bbbb0002");
+  assert.equal(slotRecord(home, SLOT).issue, "coordinator#error-bbbb0002");
   // The stage from before doesn't count for the new one.
   assert.deepEqual(pass(home).sent, []);
-  assert.equal(state(home).errorWatch.current, "error-bbbb0002");
+  assert.equal(state(home).errorWatch.current, "coordinator#error-bbbb0002");
   // The first's fix landed (its issue closed); the same error logged after that is new again.
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.close("error-aaaa0001", { how: "landed" }); console.log("{}");`);
   write(join(home, LOG), line(T(10), "hub", "aaaa0001", "first"));
   pass(home);
-  const again = state(home).issues["error-aaaa0001-2"];
+  const again = state(home).issues.coordinator["error-aaaa0001-2"];
   assert.ok(again, "a new issue for it");
   assert.match(again.body, /Seen again after error-aaaa0001 closed/);
-  assert.deepEqual(state(home).errorWatch.queue, ["error-aaaa0001-2"]);
-  assert.equal(state(home).errorWatch.errors.aaaa0001.issue, "error-aaaa0001-2");
+  assert.deepEqual(state(home).errorWatch.queue, ["coordinator#error-aaaa0001-2"]);
+  assert.equal(state(home).errorWatch.errors.aaaa0001.issue, "coordinator#error-aaaa0001-2");
 });
 
 test("each machine's stats say when its errors.log last changed, kept in State only as it changes, so the Watcher reads a log only after", (t) => {

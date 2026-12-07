@@ -152,7 +152,8 @@ test("opening a document opens it live on the hub, newest or a version, asking f
   machine.forgetPath("m");
   execFileSync("sh", ["-c", `mkdir -p "${home}/.local/state/coordinator/hub" "${home}/site/css" && echo '<p>plan</p>' > "${home}/site/index.html" && echo 'p{}' > "${home}/site/css/a.css"`]);
   const coordJs = join(MOD, "hub/hub-run.js");
-  execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login"], { env: env(home) });
+  execFileSync("node", [coordJs, "repos", "add", "org/demo"], { env: env(home) });
+  execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login", "--repos", "demo"], { env: env(home) });
   execFileSync("node", [coordJs, "doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"], { env: env(home) });
   // The mod installs coord on the hub from its own folder: this checkout's.
   execFileSync("sh", ["-c", `mkdir -p "${app}/mods" && ln -s "${MOD}" "${app}/mods/coordinator"`]);

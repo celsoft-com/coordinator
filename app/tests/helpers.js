@@ -161,26 +161,20 @@ export const putInGroup = (home, repo, group, branch = null) => node(home, `cons
 export function startSlot(home, repo, group, branch = group) {
   const path = join(home, ".herdr/worktrees", repo, group);
   sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${branch} "${path}"`);
-  // On a hub, started as the hub starts a slot: put in its group (an issue named as the group, with the repo on it,
-  // taken on by it first, as `issue start --group` does, and worked on by the slot), prepared on a machine (here,
-  // its own), recorded on its slot.
+  // On a hub, started as the hub starts a slot: put in its group (the repo's issue named as the group worked on by
+  // the slot, as `issue start` does), prepared on a machine (here, its own), recorded on its slot.
   if (existsSync(join(home, ".local/state/coordinator/hub"))) {
     putInGroup(home, repo, group, branch);
     node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); const h = await import(mod + "/worker/hub-settings.js");
       const issues = await import(mod + "/worker/issues.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
-      const slot = ${JSON.stringify(`${repo}@${group}`)}, name = ${JSON.stringify(group)}, issue = hubLog().state().issues?.[name];
-      if (issue?.repos?.includes(${JSON.stringify(repo)}) && (issue.group ?? name) === name) {
-        if (!issue.group) issues.takeOn(name, name);
-        issues.workOn(slot, name);
-      }
+      const slot = ${JSON.stringify(`${repo}@${group}`)}, repo = ${JSON.stringify(repo)}, name = ${JSON.stringify(group)};
+      if (hubLog().state().issues?.[repo]?.[name]) issues.workOn(slot, repo + "#" + name);
       if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
       writeSlot(slot, { machine: h.hubSettings().self }); console.log("{}");`);
   }
   return path;
 }
 
-// The issue taken on by the group (its repos put in it), as the user does from Issues.
-export const takeOn = (home, slug, group) => json(home, ["issue", "take-on", slug, group]);
 
 // coord as an agent or the mod runs it: { code, out, err }.
 export function coord(home, args, cwd, input) {
@@ -199,16 +193,26 @@ export function node(home, code, more = {}) {
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
 }
 
+// A slot of `repo` put on its issue `slug` in `group` as `issue start` places it (the group made when missing),
+// nothing started. Its address.
+export function onIssue(home, repo, slug, group, branch = slug) {
+  return node(home, `const { placeSlot } = await import(mod + "/hub/work.js"); const i = await import(mod + "/worker/issues.js"); const g = await import(mod + "/worker/groups.js");
+    const ref = ${JSON.stringify(group)}; if (!g.idOf(ref)) g.create({ name: ref, repos: [] });
+    const slot = placeSlot(${JSON.stringify(repo)}, ref, ${JSON.stringify(branch)}); i.workOn(slot, ${JSON.stringify(`${repo}#${slug}`)}); console.log(JSON.stringify({ slot }));`).slot;
+}
+
 // A stand-in for hubs' APIs (http://<machine>.hub.test): each call is answered by the fake Herdr's exec on that
 // machine, as a coord command run there, so a test's answers serve hubs reached through the API too.
 export const API = (machine) => ({ url: `http://${machine}.hub.test`, token: "test-token" });
 // A test's State as a hub serves it: its groups made from its slots and issues, then the default group made and the
-// loose slots' groups folded into it (as every hub's log does once, on opening), when the test wrote it without them.
+// loose slots' groups folded into it, then its issues split per repo (as every hub's log does once, on opening), when
+// the test wrote it without them.
 async function grouped(state) {
   const { apply } = await import(join(MOD, "shared/state.js"));
   let s = { ...state, seq: 0 };
   if (!(state.imported ?? []).includes("groups")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.made" });
   if (!(state.imported ?? []).includes("default-group")) s = apply(s, { seq: s.seq + 1, at: "t", type: "groups.defaulted" });
+  if (!(state.imported ?? []).includes("issues-per-repo")) s = apply(s, { seq: s.seq + 1, at: "t", type: "issues.split" });
   return { ...s, seq: state.seq };
 }
 

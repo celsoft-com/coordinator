@@ -12,14 +12,14 @@
 import { DEFAULT_GROUP } from "./shared.js";
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 
 const short = (r) => r.split("/").pop();
 
 // Each kind of target, as a refusal says it.
 const NAMED = {
   machine: "a machine agents run on", repo: "a repo on the hub's list", repoFull: "a repo on the hub's list", repoAny: "a repo on the hub's list",
-  issue: "an issue", slot: "a slot of a group (one of its repos)", slotOrNone: "a slot of a group (one of its repos)", group: "a group",
+  issue: "an issue (repo#name)", issueIn: "an issue of its repo", slot: "a slot of a group (one of its repos)", slotOrNone: "a slot of a group (one of its repos)", group: "a group",
   groupSlot: "one of the group's own slots",
   profile: "a profile", install: "a skill install on the hub's list", login: "a GitHub account signed in on the hub",
 };
@@ -30,7 +30,13 @@ const TARGETS = {
   repo: (s, v) => (s.repos ?? []).some((r) => short(r) === v),
   repoFull: (s, v) => (s.repos ?? []).includes(v),
   repoAny: (s, v) => (s.repos ?? []).some((r) => r === v || short(r) === v),
-  issue: (s, v) => v in (s.issues ?? {}),
+  // An issue's id, repo#slug: one in that repo's list.
+  issue: (s, v) => {
+    const m = typeof v === "string" && v.match(/^([^#@\s]+)#([^#@\s]+)$/);
+    return Boolean(m && s.issues?.[m[1]]?.[m[2]]);
+  },
+  // An issue by its name in the repo of the path it's under (docs.<repo>.<slug>).
+  issueIn: (s, v, at) => Boolean(s.issues?.[at[1]]?.[v]),
   // repo@group: a repo on the hub's list that's one of the group's.
   slot: (s, v) => {
     if (typeof v !== "string" || !/^[^@]+@[^@]+$/.test(v)) return false;
@@ -65,8 +71,9 @@ export const REFERENCES = [
   { at: "stats.@", to: "machine", observed: true },
   { at: "errorWatch.since.@", to: "machine" },
   { at: "agents.*.machine", to: "machine", remove: "agents.*", observed: true },
-  // Repos (the hub's list).
-  { at: "issues.*.repos.[]", to: "repo" },
+  // Repos (the hub's list): each one's issues and their documents go with it.
+  { at: "issues.@", to: "repo" },
+  { at: "docs.@", to: "repo" },
   // The Error Watcher: its slot, and the issues it opened or found for each error and handed to its agent.
   { at: "errorWatch.slot", to: "slot" },
   { at: "errorWatch.errors.*.issue", to: "issue", remove: "errorWatch.errors.*" },
@@ -82,13 +89,12 @@ export const REFERENCES = [
   { at: "worktrees.*.[].repo", to: "repoFull", remove: "worktrees.*.[]", observed: true },
   { at: "throttle.machines.*.away.[].start.repos.[]", to: "repo", remove: "throttle.machines.*.away.[]", observed: true },
   // Issues.
-  { at: "issues.*.blocked_by.[]", to: "issue" },
-  { at: "docs.@", to: "issue" },
+  { at: "issues.*.*.blocked_by.[]", to: "issue" },
+  { at: "docs.*.@", to: "issueIn" },
   { at: "throttle.machines.*.away.[].start.issue", to: "issue", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "slots.*.issue", to: "issue" },
   { at: "groups.*.follower_requests.[].issue", to: "issue" },
-  // Groups: an issue taken on by one; the group the user moved a slot to (gone, it's back in its own).
-  { at: "issues.*.group", to: "group" },
+  // Groups: the group the user moved a slot to (gone, it's back in its own).
   { at: "slots.*.group", to: "group" },
   // The order the user dragged the groups into.
   { at: "groupOrder.[]", to: "group" },
@@ -126,8 +132,9 @@ export const DATA = [
   // The user's own task list for the slot: the next id to give, and each task (its id, text, whether done, when changed).
   "slots.*.tasks.next", "slots.*.tasks.items.[].id", "slots.*.tasks.items.[].text", "slots.*.tasks.items.[].done", "slots.*.tasks.items.[].at",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
-  "issues.*.title", "issues.*.type", "issues.*.body", "issues.*.links.**", "issues.*.comments.**", "issues.*.plans.**", "issues.*.created", "issues.*.updated",
-  "issues.*.state", "issues.*.closed.**", "issues.*.order", "issues.*.priority", "issues.*.leash",
+  // Each repo's issues, by name (issues.<repo>.<slug>); an issue's id elsewhere is repo#slug.
+  "issues.*.*.title", "issues.*.*.type", "issues.*.*.body", "issues.*.*.links.**", "issues.*.*.comments.**", "issues.*.*.plans.**", "issues.*.*.created", "issues.*.*.updated",
+  "issues.*.*.state", "issues.*.*.closed.**", "issues.*.*.order", "issues.*.*.priority", "issues.*.*.leash",
   "groups.*.created", "groups.*.follower_requests.[].at", "groups.*.name", "groups.*.color", "groups.*.loose",
   "docs.*.**", "changes.*.**",
   "hub.machines.[]", "hub.self", "hub.development", "hub.throttle", "hub.orgs.*.name", "hub.orgs.*.email", "hub.orgs.*.ssh",

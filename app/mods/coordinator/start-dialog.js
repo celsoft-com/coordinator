@@ -8,8 +8,8 @@ import { closeOverlay, openOverlay, props, theme, spaces, agents, settings as ap
 import { hub as chosenHub } from "./store.js";
 import { groupNameError, slugError, branchError, DEFAULT_GROUP } from "./shared/shared.js";
 import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
-import { createIssue, editIssue } from "./hub-issues.js";
-import { createGroup, addToGroup, newSlot } from "./hub-groups.js";
+import { createIssue } from "./hub-issues.js";
+import { createGroup, newSlot } from "./hub-groups.js";
 import { issueOf, groupIdOf, groupOf, newGroupId } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
@@ -150,14 +150,10 @@ export class StartDialog {
     // The group typed, by its id or its name (made when there's none); none typed, the default group, a loose group of
     // the issue's own made as it starts.
     let id = group ? groupIdOf(state, group) : null;
-    if (group && !id) id = (await createGroup(group, { repos: [repo], branches: { [repo]: branch } })).id;
-    else if (id && id !== DEFAULT_GROUP && !(state.groups[id].repos ?? []).includes(repo)) await addToGroup(id, repo, branch);
-    const kept = state.issues?.[slug];
-    if (!kept) await createIssue(slug, { title: (task.split("\n")[0] || slug).slice(0, 120), body: task, repos: [repo] });
-    else if (!(kept.repos ?? []).includes(repo)) await editIssue(slug, { repos: [...(kept.repos ?? []), repo] });
-    const issue = issueOf(hubState() ?? {}, slug) ?? { slug, repos: [repo] };
-    const said = await startIssue(this.hub?.development ?? "~/Development", { ...issue, slug, repos: [repo] }, { on: this.machineOn(), task, group: id, branch });
-    return `${repo}: ${said}`;
+    if (group && !id) id = (await createGroup(group, { repos: [], branches: {} })).id;
+    // The repo's issue by that name, made when it has none.
+    if (!state.issues?.[repo]?.[slug]) await createIssue(slug, { title: (task.split("\n")[0] || slug).slice(0, 120), body: task, repos: [repo] });
+    return startIssue(this.hub?.development ?? "~/Development", { id: `${repo}#${slug}` }, { on: this.machineOn(), task, group: id, branch });
   }
 
   // What the group, issue and branch typed mean: the group's repos or that it's new; the issue's title or that it's
@@ -169,11 +165,11 @@ export class StartDialog {
     const repo = this.repo ? short(this.repo) : null;
     const id = group && !groupNameError(group) ? groupIdOf(state, group) : null;
     const g = id ? groupOf(state, id) : null;
-    const i = slug && !slugError(slug) ? state.issues?.[slug] : null;
+    const i = slug && !slugError(slug) && repo ? issueOf(state, `${repo}#${slug}`) : null;
     const kept = repo && g && id !== DEFAULT_GROUP ? state.slots?.[`${repo}@${id}`]?.branch : null;
     return [
       !group ? "In the default group." : groupNameError(group) ? null : g ? `Group ${g.name}${id === DEFAULT_GROUP ? "" : `: ${g.repos.join(", ") || "no repos yet"}`}.` : `A new group, ${group}.`,
-      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${i.group && i.group !== id && !state.groups?.[i.group]?.loose ? `, taken on by ${groupOf(state, i.group)?.name ?? i.group}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
+      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${i.owner ? `, worked on by ${i.owner}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
       kept ? `Its slot is on ${kept} already.` : null,
     ].filter(Boolean).join(" ");
   }

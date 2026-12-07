@@ -4,7 +4,7 @@
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
-import { DEFAULT_GROUP } from "./shared.js";
+import { DEFAULT_GROUP, parseSlot } from "./shared.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -83,6 +83,45 @@ function defaultGroup(s, at) {
   return { ...s, groups };
 }
 
+// Issues stored as one list per repo (issues.<repo>.<slug>, docs.<repo>.<slug>), from the hub-wide list before it
+// (issues.<slug> naming its repos and the group that took it on): one issue per repo it named, each keeping a copy of
+// its history and documents. Every reference to an issue becomes its id, repo#slug: the copy in the repo of what
+// refers to it (a slot's repo, the Error Watcher's), else in its first repo. A group no longer holds an issue. One with
+// no repo left (each taken off the hub's list) has no list to be in, and goes, as a repo's issues now go with it.
+// Whether State's issues are still the hub-wide list of before (issues.<slug>, each with its title), not yet split.
+export const flatIssues = (s) => Object.values(s.issues ?? {}).some((v) => typeof v?.title === "string");
+
+export function splitIssues(s) {
+  const flat = s.issues ?? {};
+  const reposOf = (slug) => flat[slug]?.repos ?? [];
+  const idIn = (slug, repo) => (typeof slug === "string" && reposOf(slug).length ? `${reposOf(slug).includes(repo) ? repo : reposOf(slug)[0]}#${slug}` : slug);
+  const issues = {};
+  const docs = {};
+  for (const [slug, i] of Object.entries(flat)) {
+    const { repos: _r, group: _g, ...kept } = i;
+    for (const repo of reposOf(slug)) {
+      (issues[repo] ??= {})[slug] = { ...kept, ...(kept.blocked_by ? { blocked_by: kept.blocked_by.map((d) => idIn(d, repo)) } : {}) };
+      if (s.docs?.[slug]) (docs[repo] ??= {})[slug] = s.docs[slug];
+    }
+  }
+  const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => {
+    const repo = parseSlot(k)?.repo;
+    return [k, { ...r, ...("issue" in r ? { issue: idIn(r.issue, repo) } : {}), ...(r.landing?.issue ? { landing: { ...r.landing, issue: idIn(r.landing.issue, repo) } } : {}) }];
+  }));
+  const w = s.errorWatch;
+  const wRepo = parseSlot(w?.slot ?? "")?.repo;
+  const errorWatch = w && {
+    ...w,
+    ...(w.errors ? { errors: Object.fromEntries(Object.entries(w.errors).map(([k, e]) => [k, { ...e, ...(e.issue ? { issue: idIn(e.issue, wRepo) } : {}) }])) } : {}),
+    ...(w.queue ? { queue: w.queue.map((x) => idIn(x, wRepo)) } : {}),
+    ...(w.current ? { current: idIn(w.current, wRepo) } : {}),
+  };
+  const groups = Object.fromEntries(Object.entries(s.groups ?? {}).map(([id, g]) => [id, { ...g, follower_requests: (g.follower_requests ?? []).map((r) => ({ ...r, ...(r.issue ? { issue: idIn(r.issue, null) } : {}) })) }]));
+  const machines = s.throttle?.machines;
+  const throttle = machines ? { ...s.throttle, machines: Object.fromEntries(Object.entries(machines).map(([m, t]) => [m, { ...t, away: (t.away ?? []).map((a) => (a.start?.issue ? { ...a, start: { ...a.start, issue: idIn(a.start.issue, a.start.repos?.[0]) } } : a)) }])) } : s.throttle;
+  return { ...s, issues, docs, slots, groups, ...(w ? { errorWatch } : {}), ...(s.throttle ? { throttle } : {}) };
+}
+
 // What each kind of Event does to State.
 const EVENTS = {
   // An area's files from before the log, brought in once: a second import of the same area changes nothing.
@@ -101,10 +140,19 @@ const EVENTS = {
   },
   // The order the user put the groups in, by id; a group not named comes after.
   "groups.ordered": (s, { order }) => ({ ...s, groupOrder: order }),
-  // An issue as kept (its record and body; its state worked out from its slots isn't kept), saved whole.
-  "issue.saved": (s, { slug, issue }) => ({ ...s, issues: { ...(s.issues ?? {}), [slug]: issue } }),
-  // A document's record on an issue (its title, publisher and versions; its pages are files, not State).
-  "doc.saved": (s, { slug, name, doc }) => ({ ...s, docs: { ...(s.docs ?? {}), [slug]: { ...(s.docs?.[slug] ?? {}), [name]: doc } } }),
+  // Issues stored as one list per repo, once (splitIssues).
+  "issues.split": (s) => (importedOf(s).includes("issues-per-repo") ? s : { ...(flatIssues(s) ? splitIssues(s) : s), imported: [...importedOf(s), "issues-per-repo"] }),
+  // An issue as kept (its record and body; its state worked out from its slots isn't kept), saved whole in its repo's
+  // list. One from before issues were per repo (no `repo`) was saved in the hub-wide list.
+  // (Older code still running after the split saves nothing: its hub-wide shape would corrupt the per-repo lists.)
+  "issue.saved": (s, { repo, slug, issue }) => (repo === undefined
+    ? (importedOf(s).includes("issues-per-repo") ? s : { ...s, issues: { ...(s.issues ?? {}), [slug]: issue } })
+    : { ...s, issues: { ...(s.issues ?? {}), [repo]: { ...(s.issues?.[repo] ?? {}), [slug]: issue } } }),
+  // A document's record on an issue (its title, publisher and versions; its pages are files, not State), kept by the
+  // issue's repo and name (by its name alone before issues were per repo).
+  "doc.saved": (s, { repo, slug, name, doc }) => (repo === undefined
+    ? importedOf(s).includes("issues-per-repo") ? s : { ...s, docs: { ...(s.docs ?? {}), [slug]: { ...(s.docs?.[slug] ?? {}), [name]: doc } } }
+    : { ...s, docs: { ...(s.docs ?? {}), [repo]: { ...(s.docs?.[repo] ?? {}), [slug]: { ...(s.docs?.[repo]?.[slug] ?? {}), [name]: doc } } } }),
   // A Change Summary: a landing that reached a repo's default branch, numbered after the repo's last.
   "change.added": (s, { repo, change }) => ({ ...s, changes: { ...(s.changes ?? {}), [repo]: [...(s.changes?.[repo] ?? []), change] } }),
   // Some of the hub's settings changed; a null takes one out.
@@ -242,7 +290,9 @@ export function apply(state, event, { strict = false } = {}) {
   // Held to the schema only an Event the hub appended under it (`schema`, set as it appends): one from before replays
   // exactly as the hub applied it then, since what it named may have come only later in the log. An area's old files
   // come in as they were too (areas come one at a time). The next Event under the schema puts right what's missing.
-  const held = event.schema >= SCHEMA && event.type !== "area.imported";
+  // Issues still in the hub-wide list of before (until issues.split) are a shape this schema doesn't hold: Events on
+  // them (the migrations before the split) apply as they did, never held, so the schema can't take what it doesn't know.
+  const held = event.schema >= SCHEMA && event.type !== "area.imported" && (event.type === "issues.split" || !flatIssues(state));
   const next = held ? enforce(change(state, event, { strict }), state, { strict }) : change(state, event, { strict });
   if (strict && held) {
     const had = new Set(undeclared(state));

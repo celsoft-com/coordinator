@@ -26,8 +26,6 @@ export const removeGroup = (name) => coordJson(["group", "rm", name]);
 export const setLead = (name, slot) => coordJson(["group", "lead", name, slot ?? "none"]);
 // The user's answer to the lead's ask to bring a repo in (yes adds it, following the lead).
 export const answerFollower = (name, repo, yes) => coordJson(["group", "follower-answer", name, repo, yes ? "yes" : "no"]);
-// An issue taken on by a group: its repos put in the group (a new slot's branch the issue's name, or `branch`).
-export const takeOnIssue = (slug, name, branch = null) => coordJson(["issue", "take-on", slug, name, ...(branch ? ["--branch", branch] : [])]);
 
 // A group moved to just before another in the panel (null: the end), as the user dragged it.
 export const orderGroup = (id, before) => coordJson(["group", "order", id, ...(before ? [before] : [])]).catch((e) => post({ title: `Couldn't move ${id}`, body: String(e?.message ?? e), level: "error" }));

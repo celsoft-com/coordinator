@@ -9,15 +9,15 @@ const { apply } = await import(join(MOD, "shared/state.js"));
 // Herdr interrupts a draw that runs too long, showing the last one that worked: views ask for the issues many times a
 // draw (each unstarted repo's row, each part of an issue's detail), so they're worked out once per State.
 test("the issues are worked out once per State, and again after each Event", () => {
-  const issue = (title) => ({ title, repos: ["app"], created: "2026-12-01T00:00:00Z", updated: "2026-12-01T00:00:00Z", priority: 2 });
-  let state = { seq: 1, issues: Object.fromEntries(Array.from({ length: 100 }, (_, n) => [`i${n}`, issue(`Issue ${n}`)])) };
+  const issue = (title) => ({ title, created: "2026-12-01T00:00:00Z", updated: "2026-12-01T00:00:00Z", priority: 2 });
+  let state = { seq: 1, issues: { app: Object.fromEntries(Array.from({ length: 100 }, (_, n) => [`i${n}`, issue(`Issue ${n}`)])) } };
   const first = issuesOf(state, { all: true });
   assert.equal(issuesOf(state, { all: true }), first);
   assert.equal(first.length, 100);
   assert.notEqual(issuesOf(state), first);
   assert.equal(issuesOf(state), issuesOf(state));
 
-  state = apply(state, { seq: 2, type: "issue.saved", slug: "new", issue: issue("New") });
+  state = apply(state, { seq: 2, type: "issue.saved", repo: "app", slug: "new", issue: issue("New") });
   const after = issuesOf(state, { all: true });
   assert.notEqual(after, first);
   assert.equal(after.length, 101);
@@ -52,4 +52,13 @@ test("the default group is made once, the loose slots folded into it with nothin
   assert.deepEqual(groupsOf(after).map((g) => g.id), ["default", "both", "error-watch", "fix-a", "fix-b", "led", "mine"], "the default group first, the rest by name");
   assert.equal(groupNameOf(after, "fix-a"), "Default", "a loose slot shows under the default group");
   assert.equal(apply(after, { seq: 3, at: "later", type: "groups.defaulted" }).groups.default.created, "now", "made once");
+});
+
+test("a slot's messages leave out the reminders a hub recorded before it stopped recording them", async () => {
+  const { messagesOf } = await import(join(MOD, "shared/derive.js"));
+  const state = { messages: [
+    { at: "a", from: { slot: null }, to: "demo@t1", message: "Reminder (your all profile, every 10 turns): Be succinct.", state: "delivered", reminder: true },
+    { at: "b", from: { slot: null }, to: "demo@t1", message: "Hello", state: "delivered" },
+  ] };
+  assert.deepEqual(messagesOf(state, { slot: "demo@t1" }).map((m) => m.message), ["Hello"]);
 });

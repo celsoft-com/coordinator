@@ -108,10 +108,10 @@ export class PanelView {
       const asked = hubState().pairingAsked ?? null;
       if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
       this.askedSeen = asked;
-      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
+      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.name}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)
-          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repos[0] ?? null, slug: i.slug }) } });
+          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repo, slug: i.slug }) } });
       this.plansSeen = new Set(waiting.map(([k]) => k));
     }
     const { next, notes } = stageNotices(this.stages, this.agentStages());
@@ -199,7 +199,7 @@ export class PanelView {
   // it's on, else Start an agent, preset to the group.
   unstartedRow(t, group, repo, issues) {
     const id = `ns-${group.id}-${repo}`;
-    const issue = group.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).find((i) => i?.repos.includes(repo)) ?? null;
+    const issue = group.issues.filter((i) => i.state !== "closed").map((i) => issues.get(i.id)).find((i) => i?.repo === repo) ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? openIssue({ repo, slug: issue.slug }) : openStart(repo, null, group.name)) })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
       .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
@@ -310,7 +310,7 @@ export class PanelView {
   // under Other.
   hubRows(t, h, labels, now) {
     const state = hubState() ?? {};
-    const issues = new Map(this.issues.map((i) => [i.slug, i]));
+    const issues = new Map(this.issues.map((i) => [i.id, i]));
     const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const all = groupsOf(state);
@@ -330,7 +330,7 @@ export class PanelView {
     // No State yet: nothing to tell its slots from other spaces by, so neither is listed until it comes.
     if (!hubState() && h.online) return [note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading the hub…")];
     const header = (g) => {
-      const open = g.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).filter(Boolean);
+      const open = g.issues.filter((i) => i.state !== "closed").map((i) => issues.get(i.id)).filter(Boolean);
       const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       const working = g.id === DEFAULT_GROUP ? [] : open.map((i) => i.title);
       return groupHeader(t, `gr-${g.id}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, (cx) => this.fold(g.id, cx), [

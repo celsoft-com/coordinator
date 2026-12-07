@@ -125,14 +125,14 @@ export class RepoDialog {
   // What taking it off the list would take with it, and the choices.
   removalPrompt(t) {
     const found = this.removal;
-    const issues = Object.entries(hubState()?.issues ?? {}).filter(([, i]) => (i.repos ?? []).includes(this.name)).map(([slug]) => slug);
+    const issues = Object.keys(hubState()?.issues?.[this.name] ?? {});
     const landed = (hubState()?.changes?.[this.name] ?? []).length;
     const work = found.slots.length + found.worktrees.length > 0;
     const cancel = button(t, "rd-remove-cancel", "Cancel", (cx) => { this.removal = null; cx.notify(); });
     return decision(t, "rd-removal", {
       title: `Take ${this.name} off the hub's list?`,
       lines: [
-        issues.length ? `It comes off ${issues.length > 1 ? "issues" : "issue"} ${issues.join(", ")}, with its slots there.` : null,
+        issues.length ? `Its ${issues.length > 1 ? `${issues.length} issues go` : "issue goes"} with it: ${issues.join(", ")}.` : null,
         landed ? `Its ${landed} landed change${landed > 1 ? "s go" : " goes"} from Coordinator's history (the commits stay on GitHub).` : null,
         ...worktreeLines(found),
       ].filter(Boolean),

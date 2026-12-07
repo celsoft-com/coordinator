@@ -1,11 +1,11 @@
 // The hub's log, as every hub process opens it (log.js): each area's files from before the log brought in once,
 // the first time a process finds the area isn't in State, and groups made once from the slots and issues before them. Run by Node on the hub, never loaded by the mod.
 
-import { existsSync } from "node:fs";
+import { cpSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { openLog } from "./log.js";
-import { importedOf, empty } from "../shared/state.js";
+import { importedOf, empty, splitIssues } from "../shared/state.js";
 import { IMPORTS } from "./imports.js";
 
 const opened = new Map();
@@ -19,6 +19,17 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
     if (!importedOf(log.state()).includes("groups")) log.append({ type: "groups.made" });
     // The default group made once, the loose slots folded into it.
     if (!importedOf(log.state()).includes("default-group")) log.append({ type: "groups.defaulted" });
+    // Issues stored as one list per repo, once; each document's files copied first to its issue's repo's folder
+    // (hub/docs/<repo>/<name>/<doc>), so the split never names a document whose files aren't there.
+    if (!importedOf(log.state()).includes("issues-per-repo")) {
+      const hub = join(dirname(dir), "hub");
+      for (const [repo, list] of Object.entries(splitIssues(log.state()).docs ?? {}))
+        for (const slug of Object.keys(list ?? {})) {
+          const from = join(hub, "issues", slug, "docs");
+          if (existsSync(from)) cpSync(from, join(hub, "docs", repo, slug), { recursive: true });
+        }
+      log.append({ type: "issues.split" });
+    }
     opened.set(dir, log);
   }
   return opened.get(dir);

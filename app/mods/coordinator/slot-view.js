@@ -106,7 +106,7 @@ export class SlotView {
 
   // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
   plans(t, c) {
-    const slug = this.issue?.slug;
+    const slug = this.issue?.id;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
     const open = (p) => (p.doc ? () => openDoc(slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
     const approve = (p) => (cx) => {

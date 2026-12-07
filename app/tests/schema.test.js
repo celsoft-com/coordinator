@@ -23,18 +23,18 @@ const full = () => ({
   groupOrder: ["other", "fix"],
   groups: {
     fix: { repos: ["api", "web"], lead: "api@fix", created: "t", follower_requests: [] },
-    other: { repos: ["api"], lead: "api@other", created: "t", follower_requests: [{ repo: "web", by: "api@other", at: "t", issue: "fix" }] },
+    other: { repos: ["api"], lead: "api@other", created: "t", follower_requests: [{ repo: "web", by: "api@other", at: "t", issue: "api#fix" }] },
   },
   issues: {
-    fix: { title: "Fix", repos: ["api", "web"], group: "fix", blocked_by: ["base"] },
-    base: { title: "Base", repos: ["web"] },
+    api: { fix: { title: "Fix", blocked_by: ["web#base"] } },
+    web: { fix: { title: "Fix" }, base: { title: "Base" } },
   },
-  docs: { fix: { plan: { title: "Plan" } } },
+  docs: { api: { fix: { plan: { title: "Plan" } } } },
   changes: { api: [{ n: 1, title: "x" }], web: [{ n: 1, title: "y" }] },
   repoSettings: { api: { land: "pr" }, web: { land: "push" } },
   slots: {
-    "api@fix": { slot: "api@fix", machine: "box", branch: "fix", issue: "fix", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
-    "web@fix": { slot: "web@fix", machine: "far", branch: "web-fix", issue: "fix" },
+    "api@fix": { slot: "api@fix", machine: "box", branch: "fix", issue: "api#fix", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
+    "web@fix": { slot: "web@fix", machine: "far", branch: "web-fix", issue: "web#fix" },
   },
   pending: { "api@fix": ["t"], "web@fix": ["t"] },
   seen: { "api@fix": "t", "": "t" },
@@ -54,9 +54,9 @@ const full = () => ({
   errorWatch: {
     slot: "web@fix",
     since: { hub: "t", box: "0", far: "t" },
-    errors: { k1: { issue: "fix", first: "t", place: "hub", source: "agents", machine: "hub" }, k2: { issue: "base", first: "t", place: "mod", source: "panel", machine: null } },
-    queue: ["base", "fix"],
-    current: "fix",
+    errors: { k1: { issue: "web#fix", first: "t", place: "hub", source: "agents", machine: "hub" }, k2: { issue: "web#base", first: "t", place: "mod", source: "panel", machine: null } },
+    queue: ["web#base", "web#fix"],
+    current: "web#fix",
     handed: "t",
   },
 });
@@ -72,8 +72,9 @@ test("the State of every kind used here names only what's there, and declares ev
 
 test("a repo off the hub's list takes everything naming it: from issues and groups (their lead and requests), its slots and their messages and landings, its settings and history", () => {
   const s = next(full(), { type: "repos.set", repos: ["org/api"] });
-  assert.deepEqual(s.issues.fix.repos, ["api"]);
-  assert.deepEqual(s.issues.base.repos, []);
+  assert.deepEqual(Object.keys(s.issues), ["api"], "its issues go with it");
+  assert.deepEqual(s.issues.api.fix.blocked_by, [], "and what waited on them stops waiting");
+  assert.deepEqual(Object.keys(s.docs), ["api"]);
   assert.deepEqual(s.groups.fix.repos, ["api"]);
   assert.equal(s.groups.fix.lead, "api@fix", "its lead was another repo's slot");
   assert.deepEqual(s.groups.other.follower_requests, []);
@@ -130,10 +131,10 @@ test("the Error Watcher's record: its slot goes with its repo, an error's sighti
   assert.equal(s.errorWatch.slot, undefined, "its slot, off the list with its repo");
   s = next(full(), { type: "machine.removed", machine: "far" });
   assert.deepEqual(Object.keys(s.errorWatch.since), ["hub", "box"]);
-  const gone = { ...full(), issues: { fix: full().issues.fix } };
+  const gone = { ...full(), issues: { ...full().issues, web: { fix: full().issues.web.fix } } };
   const put = next(gone, { type: "errorWatch.set", change: { handed: "t2" } });
   assert.deepEqual(Object.keys(put.errorWatch.errors), ["k1"], "a sighting whose issue went");
-  assert.deepEqual(put.errorWatch.queue, ["fix"]);
+  assert.deepEqual(put.errorWatch.queue, ["web#fix"]);
   assert.throws(() => next(full(), { type: "errorWatch.set", change: { current: "nothing" } }), /an issue/);
   assert.throws(() => next(full(), { type: "errorWatch.set", change: { slot: "api@nowhere" } }), /a slot of a group/);
   assert.throws(() => next(full(), { type: "errorWatch.set", change: { seen: "t" } }), /declare|undeclared|schema/i);
@@ -180,14 +181,15 @@ test("each machine's worktrees and setup check as the hub read them: a repo off 
 test("as the hub appends: a new reference to what isn't there is refused (what's read from the world is dropped), and so is a field the schema doesn't declare", () => {
   const refused = (event, why) => assert.throws(() => next(full(), event), why);
   refused({ type: "slot.set", slot: "api@fix", fields: { machine: "gone" }, at: "t" }, /gone isn't a machine agents run on \(slots\.api@fix\.machine\)/);
-  refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["nope"] } }, /nope isn't a repo on the hub's list \(issues\.new\.repos\.0\)/);
+  refused({ type: "issue.saved", repo: "nope", slug: "new", issue: { title: "New" } }, /nope isn't a repo on the hub's list \(issues\.nope\)/);
   refused({ type: "watch.put", kind: "queues", key: "nope", value: { turn: null, waiting: [] } }, /nope isn't a repo on the hub's list \(queues\.nope\)/);
   refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: { slot: "nope@fix", since: "t", step: "landing", pid: 1, land: {} }, waiting: [] } }, /nope@fix isn't a slot of a group \(one of its repos\) \(queues\.api\.turn\.slot\)/);
   refused({ type: "watch.put", kind: "queues", key: "api", value: { turn: null, waiting: [], extra: 1 } }, /queues\.api\.extra/);
   refused({ type: "message.sent", message: { at: "t", from: { slot: null }, to: "nope@fix", message: "hi", state: "queued" } }, /nope@fix isn't a slot of a group/);
   refused({ type: "slot.set", slot: "web@other", fields: { machine: "box" }, at: "t" }, /web@other isn't a slot of a group \(one of its repos\) \(slots\.web@other\)/);
-  refused({ type: "issue.saved", slug: "new", issue: { title: "New", repos: ["api"], group: "nope" } }, /nope isn't a group \(issues\.new\.group\)/);
-  refused({ type: "slot.set", slot: "api@fix", fields: { issue: "nope" }, at: "t" }, /nope isn't an issue \(slots\.api@fix\.issue\)/);
+  refused({ type: "issue.saved", repo: "api", slug: "new", issue: { title: "New", group: "fix" } }, /issues\.api\.new\.group/);
+  refused({ type: "slot.set", slot: "api@fix", fields: { issue: "web#nope" }, at: "t" }, /web#nope isn't an issue \(repo#name\) \(slots\.api@fix\.issue\)/);
+  refused({ type: "slot.set", slot: "api@fix", fields: { issue: "fix" }, at: "t" }, /fix isn't an issue \(repo#name\)/);
   refused({ type: "hub.settings", change: { orgs: { org: { login: "stranger" } } } }, /stranger isn't a GitHub account signed in on the hub/);
   refused({ type: "group.saved", name: "fix", group: { ...full().groups.fix, lead: "api@other" } }, /api@other isn't one of the group's own slots \(groups\.fix\.lead\)/);
   refused({ type: "slot.set", slot: "api@fix", fields: { colour: "red" }, at: "t" }, /State would hold slots\.api@fix\.colour, which its schema \(schema\.js\) doesn't declare/);
@@ -239,8 +241,9 @@ test("Events from before the schema replay exactly as the hub applied them: an i
   const log = openLog(dir);
   // The groups made from what was there (as hubLog does once), so the slot is still one.
   log.append({ type: "groups.made" });
+  log.append({ type: "issues.split" });
   log.append({ type: "message.seen", slot: "api@fix", at: "t5" });
-  assert.deepEqual(log.state().issues.fix.repos, ["api"]);
+  assert.deepEqual(log.state().issues.api.fix.title, "Fix");
   assert.equal(log.state().slots["api@fix"].machine, "box");
   assert.ok(log.after(4)[0].schema, "marked as appended under the schema");
   assert.deepEqual(openLog(dir).state(), log.state(), "replayed the same");
@@ -285,7 +288,7 @@ test("groups made once from the slots and issues of before them: every slot and 
     slots: { "api@fix": { slot: "api@fix", machine: "box" }, "web@fix": { slot: "web@fix" }, "db@done": { slot: "db@done" } },
     pending: { "web@fix": ["t"] },
   };
-  const s = next(old, { type: "groups.made" });
+  const s = apply(old, { type: "groups.made", seq: 2, at: "t1", schema: 2 });
   assert.deepEqual(s.groups.fix, { repos: ["api", "web"], lead: "api@fix", created: "c", follower_requests: [{ repo: "db", by: "api@fix", at: "t", issue: "fix" }] });
   assert.deepEqual(s.groups.done.repos, ["db"], "a closed issue's slot keeps its group");
   assert.deepEqual(s.groups.spike.repos, ["web"], "an open issue not started gets its group");
@@ -294,7 +297,43 @@ test("groups made once from the slots and issues of before them: every slot and 
   assert.equal(s.issues.fix.group, "fix");
   assert.ok(!("lead" in s.issues.fix) && !("follower_requests" in s.issues.fix), "lead and asks are the group's now");
   assert.deepEqual(s.pending, old.pending);
+  assert.deepEqual(apply(s, { type: "groups.made", seq: 3, at: "t2", schema: 2 }).groups, s.groups, "made once");
+  // Then split per repo, as the log does next: nothing dangles, nothing undeclared.
+  const split = next(s, { type: "issues.split" });
+  assert.deepEqual(dangling(split), []);
+  assert.deepEqual(undeclared(split), []);
+});
+
+test("issues split once into one list per repo: an issue on several repos becomes one in each, its history and documents with each; every reference to it names the copy in its own repo", () => {
+  const old = {
+    ...empty(), seq: 1, repos: ["org/api", "org/web"], hub: { machines: ["box"] },
+    groups: { fix: { repos: ["api", "web"], lead: "api@fix", created: "c", follower_requests: [{ repo: "web", by: "api@fix", at: "t", issue: "fix" }] }, "error-watch": { repos: ["web"], created: "c", follower_requests: [] } },
+    issues: {
+      fix: { title: "Fix", repos: ["api", "web"], group: "fix", comments: [{ by: "the user", at: "t", text: "go" }], blocked_by: ["base"] },
+      base: { title: "Base", repos: ["web"], group: "fix", state: "closed", closed: { at: "t", how: "landed" } },
+      "error-x": { title: "Error", repos: ["web"], group: "error-watch" },
+      orphan: { title: "Old", repos: [] },
+    },
+    docs: { fix: { plan: { title: "Plan", versions: [{ n: 1 }] } } },
+    slots: { "api@fix": { slot: "api@fix", machine: "box", issue: "fix", landing: { state: "landed", issue: "fix" } }, "web@fix": { slot: "web@fix", issue: "fix" }, "web@error-watch": { slot: "web@error-watch", issue: "error-x" } },
+    errorWatch: { slot: "web@error-watch", errors: { k: { issue: "error-x", first: "t" } }, queue: ["error-x"], current: "error-x" },
+  };
+  const s = next(old, { type: "issues.split" });
+  assert.deepEqual(Object.keys(s.issues).sort(), ["api", "web"], "one with no repo left goes");
+  assert.deepEqual(Object.keys(s.issues.api), ["fix"]);
+  assert.deepEqual(Object.keys(s.issues.web).sort(), ["base", "error-x", "fix"]);
+  for (const r of ["api", "web"]) {
+    assert.deepEqual(s.issues[r].fix.comments, [{ by: "the user", at: "t", text: "go" }], `${r}'s copy keeps its history`);
+    assert.ok(!("repos" in s.issues[r].fix) && !("group" in s.issues[r].fix));
+  }
+  assert.deepEqual(s.issues.api.fix.blocked_by, ["web#base"], "what it waits on, in the repo that has it");
+  assert.deepEqual(s.docs, { api: { fix: old.docs.fix }, web: { fix: old.docs.fix } });
+  assert.equal(s.slots["api@fix"].issue, "api#fix");
+  assert.equal(s.slots["api@fix"].landing.issue, "api#fix");
+  assert.equal(s.slots["web@fix"].issue, "web#fix");
+  assert.equal(s.groups.fix.follower_requests[0].issue, "api#fix", "an ask, the lead's repo's copy");
+  assert.deepEqual([s.errorWatch.errors.k.issue, s.errorWatch.queue, s.errorWatch.current], ["web#error-x", ["web#error-x"], "web#error-x"]);
   assert.deepEqual(dangling(s), []);
   assert.deepEqual(undeclared(s), []);
-  assert.deepEqual(next(s, { type: "groups.made" }).groups, s.groups, "made once");
+  assert.deepEqual(next(s, { type: "issues.split" }).issues, s.issues, "split once");
 });

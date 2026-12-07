@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
+import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
 import { homeOf, live, liveVersion, ROOT } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
@@ -20,6 +20,7 @@ import * as issues from "./issues.js";
 import * as groups from "./groups.js";
 import { SOCKET, STATE } from "./issues.js";
 import { hubLog } from "./hub-log.js";
+import { issueRefOf } from "../shared/derive.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { Refusal } from "./refusal.js";
@@ -205,6 +206,13 @@ const issueOfMe = () => {
   return slot ? hubLog().state().slots?.[slot]?.issue ?? null : null;
 };
 
+// An issue `ref` names, as the slot running this means it: a bare name is its own repo's issue by that name when there's
+// one, else as the hub resolves it (repo#name, or the one repo that has it).
+const issueRef = (ref) => {
+  const repo = parseSlot(me().slot ?? "")?.repo;
+  return (ref && repo && issueRefOf(hubLog().state(), ref, repo)) || ref;
+};
+
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.
@@ -230,27 +238,29 @@ const split = (text) => (text === undefined ? undefined : text.split(",").map((r
 function printIssue(i, json) {
   if (json) return print(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
-  print(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${PRIORITIES[i.priority] ?? i.priority} · ${i.leash ?? "gated"}`);
+  print(`${i.id}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${PRIORITIES[i.priority] ?? i.priority} · ${i.leash ?? "gated"}`);
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  print(i.group ? `  taken on by the group ${i.group}` : "  no group has taken it on yet");
+  print(i.owner ? `  ${i.owner} works on it, in the group ${i.group}` : "  no slot works on it now");
   for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.on ? ` (working on ${s.on})` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
-  if (!i.slots.length) print("  no repos yet");
+  if (!i.slots.length) print("  no slot has worked on it yet");
   print(`\n${i.body.trim() || "(no description)"}`);
 }
 
 async function issue(args) {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const [slug, title] = f.rest;
+  const named = ["new", "draft", "ls"].includes(sub);
+  const slug = named ? f.rest[0] : issueRef(f.rest[0]);
+  const title = ["block", "unblock"].includes(sub) ? issueRef(f.rest[1]) : f.rest[1];
   try {
     if (sub === "ls") {
       const g = flags(args);
       const found = issues.list({ all: Boolean(g.all) });
       if (g.json) return print(JSON.stringify(found, null, 2));
-      for (const i of found) print(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+      for (const i of found) print(`${i.id}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.slot}: ${s.status}`).join(", ")}`);
     } else if (sub === "link") {
       printIssue(issues.link(slug, { label: title, url: f.rest[2] ?? f.url, by: me().slot ?? "the user", remove: Boolean(f.remove) }), f.json);
     } else if (sub === "comment") {
@@ -258,15 +268,14 @@ async function issue(args) {
       const by = me().slot ?? "the user";
       const text = f.rest.slice(1).join(" ");
       const { issue, was } = issues.comment(slug, { text, by, at: f.at, remove: Boolean(f.remove) });
-      const told = !was ? `Comment on ${slug}: ${text}` : f.remove ? `The user removed their comment on ${slug}: ${was.text}` : `The user edited their comment on ${slug}: ${text}`;
+      const told = !was ? `Comment on ${issue.id}: ${text}` : f.remove ? `The user removed their comment on ${issue.id}: ${was.text}` : `The user edited their comment on ${issue.id}: ${text}`;
       if (!me().slot && (!was || was.by === "the user"))
         for (const x of issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status)))
-          await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: told });
+          await attempt("send", { from: { name: "the user" }, to: x.slot, about: issue.id, message: told });
       printIssue(issue, f.json);
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
-    else if (sub === "take-on") printIssue(issues.takeOn(slug, title, { branch: f.branch ?? null }), f.json);
     else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
@@ -278,32 +287,28 @@ async function issue(args) {
       printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) }), f.json);
     }
     else if (sub === "start") {
-      // An agent in each of its repos' slots in its group (--group takes it on first, else the default group when none
-      // has; --repos, else all) on the
-      // machine picked (--on, else the preset), each space opened in the user's Herdr by the hub; --task: the user's
-      // first task, on stdin.
+      // The issue started in a slot of its repo (--slot; else the one on it already; else a new one in --group, the
+      // default group when none, on --branch, else its name), on the machine picked (--on, else the preset); --task:
+      // the user's first task, on stdin, given as a message when that slot's agent already runs.
       const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
-      // No group named, and none has it: the default group takes it on.
-      if (f.group || !issues.show(slug).group) issues.takeOn(slug, f.group || null, { branch: f.branch ?? null });
-      const group = issues.show(slug).group;
-      // A slot whose agent already runs is given the task as a message instead, and works on this issue now.
-      const running = task ? (split(f.repos) ?? issues.show(slug).repos).filter((r) => hubLog().state().agents?.[slotName(r, group)]) : [];
-      for (const r of running) {
-        issues.workOn(slotName(r, group), slug);
-        await call("send", { from: { name: "the user" }, to: slotName(r, group), about: slug, message: task });
-      }
-      const rest = (split(f.repos) ?? issues.show(slug).repos).filter((r) => !running.includes(r));
-      const said = [...running.map((r) => `${r}: running, given the task as a message`), ...(rest.length || !running.length ? [await work.startIssue(slug, { on: f.on || null, task, repos: rest, admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } })] : [])].join(", ");
+      const i = issues.show(slug);
+      const at = f.slot || i.slots.find((x) => x.status !== "landed")?.slot || null;
+      let said;
+      if (task && at && hubLog().state().agents?.[at]) {
+        issues.workOn(at, i.id);
+        await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
+        said = `${at}: running, given the task as a message`;
+      } else said = await work.startIssue(i.id, { slot: f.slot || null, group: f.group || (me().slot ? slotGroupOf(hubLog().state(), me().slot) : null), branch: f.branch || null, on: f.on || null, task, admitted: Boolean(f.admitted), kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {
       const g = flags(args);
-      const named = g.rest[0] ?? issueOfMe();
-      if (!named) fail(USAGE, 2);
-      printIssue(issues.show(named), g.json);
+      const which = issueRef(g.rest[0]) ?? issueOfMe();
+      if (!which) fail(USAGE, 2);
+      printIssue(issues.show(which), g.json);
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
@@ -379,10 +384,6 @@ async function group(args) {
         const r = groups.answerFollower(name, repo, { yes });
         g = r.group;
         const on = r.issue ?? (g.lead ? hubLog().state().slots?.[g.lead]?.issue : null);
-        if (yes && on) {
-          const i = issues.show(on);
-          if (i.group === g.id && !i.repos.includes(repo)) issues.update(on, { repos: [...i.repos, repo] });
-        }
         if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${slotName(repo, g.id)} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${g.name}.` });
         g = groups.show(g.id);
       }
@@ -438,7 +439,7 @@ async function errors(args) {
       once: Boolean(f.once),
       print: (line) => print(`${stamp()} ${line}`),
       send: (p) => call("send", p),
-      start: async (slug, task) => work.startIssue(slug, { task, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false }, anew: true }),
+      start: async (slug, task, slot) => work.startIssue(slug, { slot, task, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false }, anew: true }),
       report: (e) => logError(e, "coord errors watch"),
     });
   }
@@ -657,7 +658,7 @@ else if (command === "send") {
   const docs = await import("../hub/docs.js");
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const slug = f.issue ?? issueOfMe();
+  const slug = issueRef(f.issue) ?? issueOfMe();
   if (!slug) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   try {
     if (sub === "publish") {
@@ -698,7 +699,7 @@ else if (command === "send") {
   const docs = await import("../hub/docs.js");
   const approving = args[0] === "approve" || args[0] === "approved";
   const f = flags(approving ? args.slice(1) : args);
-  const slug = f.issue ?? issueOfMe();
+  const slug = issueRef(f.issue) ?? issueOfMe();
   if (!slug && f.rest[0]) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {

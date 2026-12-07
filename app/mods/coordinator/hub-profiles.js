@@ -29,9 +29,10 @@ export const TEMPLATE = {
   reminders: [{ every: 15, text: "Check your work still matches the plan, and tell the user if it's drifted." }],
 };
 
-// An action pressed on an issue: its repos' slots started where they aren't, then each given the action's task
-// (kept for an agent still starting, which begins with it).
+// An action pressed on an issue: the slot working on it given the action's task, or, with none, one started on it
+// opening with the task.
 export async function runAction(development, issue, action) {
-  if (issue.slots.some((s) => s.status === "not started")) await startIssue(development, { ...issue, repos: issue.slots.filter((s) => s.status === "not started").map((s) => s.repo) });
-  for (const s of issue.slots.filter((s) => s.status !== "landed")) await sendToSlot(s.slot, `${action.label}: ${action.task}`);
+  const task = `${action.label}: ${action.task}`;
+  if (issue.owner) await sendToSlot(issue.owner, task);
+  else await startIssue(development, issue, { task });
 }

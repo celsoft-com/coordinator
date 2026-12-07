@@ -1,19 +1,19 @@
-// Issues: the hub's own tracker, the record of each piece of work, named by its slug (unique on its hub). An issue
-// spans repos and is taken on by a group (groups.js): each of its repos is that group's slot, repo@group, with its own
-// status on it: not started, working, stopped, or landed for it, read from its slot record (records.js). The issue
-// is open until a slot starts on it, held while its slots work or wait on each other, and closed once each slot has
-// landed for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read and written only by
-// coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
+// Issues: the hub's own tracker, the record of each piece of work. Each repo has its own list of issues, each named by
+// its slug, unique in that repo; elsewhere an issue is named by its id, repo#slug (a bare slug names the one issue by
+// it in the repo given, else in any repo when only one has it). A slot of its repo works on it (its record's `issue`,
+// records.js) and owns it while it does; the issue keeps its history (plans, documents, comments, landings) whoever
+// worked on it, and any slot of its repo can take it up after. Open until a slot works on it, held while one does,
+// closed once that slot lands for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read
+// and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { slugError, titleError, priorityError, PRIORITY, slotName, DEFAULT_GROUP } from "../shared/shared.js";
+import { slugError, titleError, priorityError, PRIORITY, parseIssue, issueId, parseSlot } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
-import { issueOf, issuesOf, groupNameOf } from "../shared/derive.js";
-import * as groups from "./groups.js";
+import { issueOf, issuesOf, issueRefOf } from "../shared/derive.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 // Where coord keeps its state on a machine, and the hub's server's socket there.
@@ -26,15 +26,25 @@ function hub() {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
 }
 
-function slugOk(slug) {
-  if (!/^[A-Za-z0-9._-]+$/.test(slug ?? "")) throw new Refusal(slugError(slug ?? "") ?? `${slug} isn't an issue's name.`, 2);
+// The issue's id that `ref` names (repo#slug, or a slug in `repo`, else in the one repo that has it), refused when
+// none or several do.
+export function idOf(ref, repo = null) {
+  if (!ref) throw new Refusal("Name the issue: repo#name, or its name.", 2);
+  if (!parseIssue(ref) && !/^[A-Za-z0-9._-]+$/.test(ref)) throw new Refusal(slugError(ref) ?? `${ref} isn't an issue's name.`, 2);
+  const id = issueRefOf(hubLog().state(), ref, parseIssue(ref) ? null : repo);
+  if (id) return id;
+  if (!parseIssue(ref) && !repo) {
+    const many = Object.keys(hubLog().state().issues ?? {}).filter((r) => hubLog().state().issues[r]?.[ref]);
+    if (many.length > 1) throw new Refusal(`${many.length} repos have an issue ${ref} (${many.map((r) => issueId(r, ref)).join(", ")}): name one as repo#${ref}.`, 2);
+  }
+  throw new Refusal(`No issue ${ref}${repo && !parseIssue(ref) ? ` in ${repo}` : ""}. \`coord issue ls\` lists them.`, 3);
 }
 
 const now = () => new Date().toISOString();
 
 
-// The issue as the hub's State keeps it, viewed; null when there's none.
-const read = (slug) => issueOf(hubLog().state(), slug);
+// The issue as the hub's State keeps it, viewed, by its id; null when there's none.
+const read = (id) => issueOf(hubLog().state(), id);
 
 // An issue's change, read and saved with no other process's change between: the work runs holding the log's lock.
 const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
@@ -43,21 +53,14 @@ const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
 // reopening change whether it's closed: any other save keeps what State has as it saves, so an edit made while
 // its last slot lands never reopens it.
 function save(issue, { changesState = false } = {}) {
-  const { slug, body, slots, state, record, blocked, lead, ...meta } = issue;
+  const { id: _id, repo, slug, body, slots, state, record, blocked, lead, owner, group, repos: _repos, ...meta } = issue;
   let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
-  const was = hubLog().state().issues?.[slug];
+  const was = hubLog().state().issues?.[repo]?.[slug];
   if (!changesState && was) kept = { state: was.state === "closed" ? "closed" : "open", closed: was.closed ?? null };
-  hubLog().append({ type: "issue.saved", slug, issue: { ...meta, ...kept, updated: now(), body: body ?? "" } });
+  hubLog().append({ type: "issue.saved", repo, slug, issue: { ...meta, ...kept, updated: now(), body: body ?? "" } });
   announce();
-  const saved = read(slug);
+  const saved = read(issueId(repo, slug));
   return { ...saved, blocked: blockers(saved) };
-}
-
-function repos(list) {
-  const out = [...new Set((list ?? []).map((r) => r.trim()).filter(Boolean))];
-  const bad = out.find((r) => !REPO.test(r));
-  if (bad) throw new Refusal(`${bad} isn't a repo name (the folder under repos/<org>/).`, 2);
-  return out;
 }
 
 // Open and held issues (all: closed ones too), held first, then newest.
@@ -66,99 +69,87 @@ export function list({ all = false } = {}) {
   return issuesOf(hubLog().state(), { all });
 }
 
-export function show(slug) {
+// The issue `ref` names (idOf; `repo` for a bare slug), refused when there's none.
+export function show(ref, repo = null) {
   hub();
-  slugOk(slug);
-  const issue = read(slug);
-  if (!issue) throw new Refusal(`No issue ${slug}. \`coord issue ls\` lists them.`, 3);
+  const issue = read(idOf(ref, repo));
   return { ...issue, blocked: blockers(issue) };
 }
 
+// A new issue in each repo given (its own list; the same name in each), the first answered. Refused for a name one of
+// those repos has already, or a repo not on the hub's list.
 function create_({ slug, title, body = "", repos: names = [], type = "task", priority = PRIORITY }) {
   hub();
   const wrong = slugError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`) ?? priorityError(priority);
   if (wrong) throw new Refusal(wrong, 2);
-  if (read(slug)) throw new Refusal(`There's an issue ${slug} already.`, 4);
-  return save({ slug, title: title.trim(), type, priority, repos: repos(names), links: [], created: now(), body, state: "open" });
+  const list = [...new Set((names ?? []).map((r) => r.trim()).filter(Boolean))];
+  if (!list.length) throw new Refusal("Name its repo: an issue is one repo's.", 2);
+  const listed = (hubLog().state().repos ?? []).map((r) => r.split("/").pop());
+  const bad = list.find((r) => !REPO.test(r) || !listed.includes(r));
+  if (bad) throw new Refusal(`${bad} isn't on the hub's list of repos: add it in Repos.`, 2);
+  const taken = list.find((r) => hubLog().state().issues?.[r]?.[slug]);
+  if (taken) throw new Refusal(`${taken} has an issue ${slug} already.`, 4);
+  const made = list.map((repo) => save({ repo, slug, title: title.trim(), type, priority, links: [], created: now(), body, state: "open" }));
+  return made[0];
 }
 export const create = atomic(create_);
 
-// Changes what's given: title, body, type, priority (a new one goes last among its open issues), repos (the whole
-// list; a slot already working or landed stays on it).
-function update_(slug, change) {
-  const issue = show(slug);
+// Changes what's given: title, body, type, priority (a new one goes last among its open issues). An issue stays in
+// its repo's list.
+function update_(ref, change) {
+  const issue = show(ref);
   const wrong = (change.title !== undefined ? titleError(change.title) : null) ?? (change.type !== undefined && !TYPES.includes(change.type) ? `A type is ${TYPES.join(", ")}.` : null) ?? (change.priority !== undefined ? priorityError(change.priority) : null);
   if (wrong) throw new Refusal(wrong, 2);
-  let names = issue.repos;
-  if (change.repos !== undefined) {
-    names = repos(change.repos);
-    const kept = issue.slots.filter((s) => s.status !== "not started" && !names.includes(s.repo)).map((s) => s.repo);
-    if (kept.length) throw new Refusal(`${kept.map((r) => slotName(r, issue.group)).join(", ")} ${kept.length > 1 ? "have" : "has"} started or landed on it, so ${kept.length > 1 ? "they stay" : "it stays"} on the issue.`, 4);
-  }
-  // A repo new to an issue its group took on comes into the group too.
-  if (issue.group) for (const repo of names.filter((r) => !issue.repos.includes(r))) groups.addRepo(issue.group, repo, { branch: slug });
+  if (change.repos !== undefined && (change.repos.length !== 1 || change.repos[0] !== issue.repo)) throw new Refusal(`${issue.id} is ${issue.repo}'s issue: open another in each other repo it needs.`, 4);
   return save({
     ...issue,
     ...(change.title !== undefined ? { title: change.title.trim() } : {}),
     ...(change.body !== undefined ? { body: change.body } : {}),
     ...(change.type !== undefined ? { type: change.type } : {}),
     ...(change.priority !== undefined && change.priority !== issue.priority ? { priority: change.priority, order: null } : {}),
-    repos: names
   });
 }
 export const update = atomic(update_);
 
 // Closed by hand (or, with how "landed", once every slot has landed).
-function close_(slug, { how = "closed", note = null } = {}) {
-  const issue = show(slug);
+function close_(ref, { how = "closed", note = null } = {}) {
+  const issue = show(ref);
   if (issue.state === "closed") return issue;
   return save({ ...issue, state: "closed", closed: { at: now(), how, note } }, { changesState: true });
 }
 export const close = atomic(close_);
 
-function reopen_(slug) {
-  const issue = show(slug);
+function reopen_(ref) {
+  const issue = show(ref);
   if (issue.state !== "closed") return issue;
   return save({ ...issue, state: "open", closed: null }, { changesState: true });
 }
 export const reopen = atomic(reopen_);
 
-// After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes once each of its
-// slots has landed for it. Nothing when the slot works on no open issue of its group. Says the issue as it stands after.
-function settleLanding_(slot, slug = readSlot(slot).issue) {
-  if (!slug || !existsSync(HUB)) return null;
-  const issue = read(slug);
-  if (!issue || !issue.slots.some((s) => s.slot === slot) || issue.state === "closed") return null;
-  if (issue.slots.every((s) => s.status === "landed")) return close(slug, { how: "landed", note: issue.slots.map((s) => `${s.repo}: ${s.landed.note ?? "landed"}`).join("; ") });
+// After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes, landed by it.
+// Nothing when the slot works on no open issue. Says the issue as it stands after.
+function settleLanding_(slot, id = readSlot(slot).issue) {
+  if (!id || !existsSync(HUB)) return null;
+  const issue = read(id);
+  const mine = issue?.slots.find((s) => s.slot === slot);
+  if (!issue || !mine || issue.state === "closed") return null;
+  if (mine.status === "landed") return close(issue.id, { how: "landed", note: `${slot}: ${mine.landed?.note ?? "landed"}` });
   return issue;
 }
 export const settleLanding = atomic(settleLanding_);
 
-// Every issue's name on this hub.
-export const takenNames = () => new Set(Object.keys(hubLog().state().issues ?? {}));
+// Every issue's name on this hub, in any repo.
+export const takenNames = () => new Set(Object.values(hubLog().state().issues ?? {}).flatMap((list) => Object.keys(list ?? {})));
 
-// The issue taken on by the group `ref` names, by its id or its name (made, named so, when none does; none, or the
-// default group: a loose group of its own, named for it, in the default group): its repos put in the group (a new slot's
-// branch the issue's name, or `branch`), each slot's issue this one as it starts (start). Refused once the issue has
-// started under another group.
-function takeOn_(slug, ref = null, { branch = null } = {}) {
-  const issue = show(slug);
-  const named = ref ? groups.idOf(ref) : DEFAULT_GROUP;
-  // Into the default group: a loose group of the issue's own (the one it's in already, when that's loose).
-  const loose = named === DEFAULT_GROUP;
-  const id = loose && hubLog().state().groups?.[issue.group]?.loose ? issue.group : named;
-  if (issue.group && issue.group !== id && issue.slots.some((s) => s.status !== "not started"))
-    throw new Refusal(`${slug} has started in the group ${groupNameOf(hubLog().state(), issue.group)}: it stays there.`, 4);
-  const g = id && id !== DEFAULT_GROUP ? groups.show(id) : groups.create({ name: loose ? slug : ref, loose });
-  for (const repo of issue.repos) if (!g.repos.includes(repo)) groups.addRepo(g.id, repo, { branch: branch || slug });
-  if (issue.group !== g.id) save({ ...issue, group: g.id });
-  return show(slug);
-}
-export const takeOn = atomic(takeOn_);
-
-// The slot's issue: the one it works on now, set as it starts on one.
-export function workOn(slot, slug) {
-  if (readSlot(slot).issue !== slug) writeSlot(slot, { issue: slug });
+// The slot's issue: the one it works on now (an issue of its repo, by its id or name), set as it starts on one. It owns
+// the issue while it does: refused while another slot of the repo on a machine works on it.
+export function workOn(slot, ref) {
+  const id = idOf(ref, parseSlot(slot)?.repo);
+  if (parseIssue(id).repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id).repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
+  const other = read(id).slots.find((s) => s.slot !== slot && ["working", "stopped", "failed"].includes(s.status));
+  if (other) throw new Refusal(`${other.slot} works on ${id} now; it's one slot's at a time.`, 4);
+  if (readSlot(slot).issue !== id) writeSlot(slot, { issue: id });
+  return id;
 }
 
 // When work on the issue last landed (its slots' landings), or null.
@@ -168,31 +159,31 @@ export function landedAt(issue) {
 }
 
 // The issue's plans, replaced (docs.js keeps their rules).
-function setPlans_(slug, plans) {
-  return save({ ...show(slug), plans });
+function setPlans_(ref, plans) {
+  return save({ ...show(ref), plans });
 }
 export const setPlans = atomic(setPlans_);
 
 // Gated (its agents ask before building and before landing) or free.
 export const LEASHES = ["gated", "free"];
-function setLeash_(slug, leash) {
+function setLeash_(ref, leash) {
   if (!LEASHES.includes(leash)) throw new Refusal(`A leash is ${LEASHES.join(" or ")}.`, 2);
-  return save({ ...show(slug), leash });
+  return save({ ...show(ref), leash });
 }
 export const setLeash = atomic(setLeash_);
 
 // What a slot's agent starting afresh is given to do: its repo's part of the issue it works on, with what the issue
 // is about (left out when it's the user's first task, given apart); "" when it works on none of its repo's.
-export function workBrief(slug, repo, task = "") {
-  const issue = read(slug);
-  if (!issue || !(issue.repos ?? []).includes(repo)) return "";
+export function workBrief(id, repo, task = "") {
+  const issue = id ? read(id) : null;
+  if (!issue || issue.repo !== repo) return "";
   const body = (issue.body ?? "").trim();
-  return [`Work on ${repo}'s part of the issue ${slug}: ${issue.title}.`, body && body !== task.trim() ? body : ""].filter(Boolean).join("\n\n");
+  return [`Work on the issue ${issue.slug} (${issue.id}): ${issue.title}.`, body && body !== task.trim() ? body : ""].filter(Boolean).join("\n\n");
 }
 
 // Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.
-function link_(slug, { label, url, by, remove = false }) {
-  const issue = show(slug);
+function link_(ref, { label, url, by, remove = false }) {
+  const issue = show(ref);
   if (!/^https?:\/\//.test(url ?? "")) throw new Refusal("A link is an http(s) URL.", 2);
   const links = (issue.links ?? []).filter((l) => l.url !== url);
   if (!remove) {
@@ -206,8 +197,9 @@ export const link = atomic(link_);
 // A comment on the issue, by a slot or the user, named by when it was made (`at`, unique on its issue). Given `at`,
 // that comment is edited (`text`, marked `edited`) or taken off (`remove`), only by its author or the user. Answers
 // the issue and the comment as it was before (`was`, null for a new one).
-function comment_(slug, { text, by, at, remove = false }) {
-  const issue = show(slug);
+function comment_(ref, { text, by, at, remove = false }) {
+  const issue = show(ref);
+  const slug = issue.id;
   const comments = issue.comments ?? [];
   if (!remove && !text?.trim()) throw new Refusal("Say something.", 2);
   if (at === undefined) {
@@ -232,10 +224,13 @@ export function blockers(issue) {
   return (issue.blocked_by ?? []).filter((d) => !landed(read(d)));
 }
 
-// The issue depends on another on this hub, refused when that would never be met or would make a cycle.
-function block_(slug, on) {
-  const issue = show(slug);
-  const other = show(on);
+// The issue depends on another on this hub (a bare name: one in the same repo first), refused when that would never
+// be met or would make a cycle.
+function block_(ref, onRef) {
+  const issue = show(ref);
+  const slug = issue.id;
+  const other = show(onRef, issue.repo);
+  const on = other.id;
   if (on === slug) throw new Refusal("An issue can't wait on itself.", 4);
   if (other.state === "closed" && !landed(other)) throw new Refusal(`${on} was closed without landing: ${slug} would wait forever.`, 4);
   const waitsOn = (from, seen = new Set()) => {
@@ -249,21 +244,23 @@ function block_(slug, on) {
 }
 export const block = atomic(block_);
 
-function unblock_(slug, on) {
-  const issue = show(slug);
-  return save({ ...issue, blocked_by: (issue.blocked_by ?? []).filter((d) => d !== on) });
+function unblock_(ref, onRef) {
+  const issue = show(ref);
+  const on = parseIssue(onRef) ? onRef : issueId(issue.repo, onRef);
+  return save({ ...issue, blocked_by: (issue.blocked_by ?? []).filter((d) => d !== on && d !== onRef) });
 }
 export const unblock = atomic(unblock_);
 
-// Open issues' order among those of the same priority: top, up or down one; new ones go last.
-function move_(slug, where) {
-  const issue = show(slug);
+// Open issues' order among those of its repo with the same priority: top, up or down one; new ones go last.
+function move_(ref, where) {
+  const issue = show(ref);
+  const slug = issue.id;
   if (issue.state !== "open") throw new Refusal("Only open issues are ordered.", 4);
-  const open = list().filter((i) => i.state === "open" && i.priority === issue.priority);
-  const at = open.findIndex((i) => i.slug === slug);
+  const open = list().filter((i) => i.repo === issue.repo && i.state === "open" && i.priority === issue.priority);
+  const at = open.findIndex((i) => i.id === slug);
   const to = where === "top" ? 0 : where === "up" ? Math.max(0, at - 1) : where === "down" ? Math.min(open.length - 1, at + 1) : null;
   if (to === null) throw new Refusal("Move it top, up or down.", 2);
-  const order = open.map((i) => i.slug);
+  const order = open.map((i) => i.id);
   order.splice(at, 1);
   order.splice(to, 0, slug);
   order.forEach((s, n) => {
@@ -275,6 +272,6 @@ function move_(slug, where) {
 export const move = atomic(move_);
 
 // Issues on this hub waiting on this one that it was the last thing they waited on: ready now it has landed.
-export function readied(slug) {
-  return list().filter((i) => (i.blocked_by ?? []).includes(slug) && i.blocked.length === 0).map((i) => i.slug);
+export function readied(id) {
+  return list().filter((i) => (i.blocked_by ?? []).includes(id) && i.blocked.length === 0).map((i) => i.id);
 }

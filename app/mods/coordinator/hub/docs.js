@@ -2,24 +2,31 @@
 // index.html) an agent publishes into its issue under a name, kept in numbered versions: a publish replaces the
 // newest until work on the issue lands after it, then adds the next, so each version is the page as one landing
 // left it. A plan is a document (or any link) recorded on the issue, approved by the user; approval records the
-// version it was given to. Folder: issues/<slug>/docs/<name>/: doc.json and one folder per version.
+// version it was given to. Folder: docs/<repo>/<issue>/<name>/: one folder per version.
 // Run by Node, never loaded by the mod.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { HUB, show, landedAt, setPlans } from "../worker/issues.js";
+import { parseIssue } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import { announce } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_BYTES = 64 * 1024 * 1024;
-const folder = (slug, name) => join(HUB, "issues", slug, "docs", name);
+// An issue's documents' folder: by its repo and name.
+const root = (id) => {
+  const { repo, slug } = parseIssue(id);
+  return join(HUB, "docs", repo, slug);
+};
+const folder = (id, name) => join(root(id), name);
 const now = () => new Date().toISOString();
 
 // A document's record, as the hub's State keeps it.
-function readDoc(slug, name) {
-  const d = hubLog().state().docs?.[slug]?.[name];
+function readDoc(id, name) {
+  const p = parseIssue(id);
+  const d = p ? hubLog().state().docs?.[p.repo]?.[p.slug]?.[name] : null;
   return d ? { ...d, name } : null;
 }
 
@@ -32,8 +39,9 @@ function size(path) {
 // Publishes path (an .html file, or a folder with index.html) as the issue's document `name`; says its version.
 // Its record is read and saved holding the log's lock, so two publishes never take the same version.
 export const publish = (args) => hubLog().locked(() => publish_(args));
-function publish_({ slug, name, path, title, by }) {
-  const issue = show(slug);
+function publish_({ slug: ref, name, path, title, by }) {
+  const issue = show(ref);
+  const slug = issue.id;
   if (!NAME.test(name ?? "")) throw new Refusal("A document's name is lowercase letters, digits and single dashes, like plan or design-notes.", 2);
   if (!path || !existsSync(path)) throw new Refusal(`There's nothing at ${path}.`, 2);
   const isDir = statSync(path).isDirectory();
@@ -55,24 +63,24 @@ function publish_({ slug, name, path, title, by }) {
   const version = { n, at: now(), by };
   doc.versions = [...doc.versions.filter((v) => v.n !== n), version];
   if (title) doc.title = title;
-  hubLog().append({ type: "doc.saved", slug, name, doc: { ...doc, name: undefined } });
+  hubLog().append({ type: "doc.saved", repo: issue.repo, slug: issue.slug, name, doc: { ...doc, name: undefined } });
   announce();
   return { slug, name, title: doc.title, version: n, folder: into };
 }
 
 // The issue's documents, each with its versions and the folder of its newest.
-export function list(slug) {
-  show(slug);
-  const root = join(HUB, "issues", slug, "docs");
-  if (!existsSync(root)) return [];
-  return readdirSync(root)
+export function list(ref) {
+  const slug = show(ref).id;
+  if (!existsSync(root(slug))) return [];
+  return readdirSync(root(slug))
     .map((name) => readDoc(slug, name))
     .filter(Boolean)
     .map((d) => ({ ...d, folder: join(folder(slug, d.name), String(d.versions.at(-1)?.n ?? 1)) }));
 }
 
 // One version's files (paths relative to its folder), for copying to the user's computer.
-export function files(slug, name, n) {
+export function files(ref, name, n) {
+  const slug = show(ref).id;
   const doc = readDoc(slug, name);
   if (!doc) throw new Refusal(`No document ${name} on ${slug}.`, 3);
   const v = n ?? doc.versions.at(-1)?.n;
@@ -90,8 +98,9 @@ export function files(slug, name, n) {
 }
 
 // Records a plan on the issue: a document of it (by name) or a link; a known one renamed when named.
-export function recordPlan({ slug, target, name = "Plan", by }) {
-  const issue = show(slug);
+export function recordPlan({ slug: ref, target, name = "Plan", by }) {
+  const issue = show(ref);
+  const slug = issue.id;
   const isDoc = !/^https?:\/\//.test(target);
   if (isDoc && !readDoc(slug, target)) throw new Refusal(`No document ${target} on ${slug}: publish it with coord doc publish first, or give a link.`, 3);
   const plans = [...(issue.plans ?? [])];
@@ -107,8 +116,9 @@ export function recordPlan({ slug, target, name = "Plan", by }) {
 // session (session: { by, words }, the slot recording it and what the user said) is the same record noting both,
 // only for a plan that slot recorded, and for a document only with the version the user read (seen: { n }).
 export const approvePlan = (args) => hubLog().locked(() => approvePlan_(args));
-function approvePlan_({ slug, plan, seen, session }) {
-  const issue = show(slug);
+function approvePlan_({ slug: ref, plan, seen, session }) {
+  const issue = show(ref);
+  const slug = issue.id;
   const plans = [...(issue.plans ?? [])];
   const at = plans.findIndex((p) => p.target === plan || p.name === plan);
   if (at < 0) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);

@@ -13,7 +13,8 @@ function hubWithIssue(t) {
   makeHub(home);
   coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
-  coord(home, ["issue", "take-on", "fix-login", "fix-login"]);
+  coord(home, ["group", "new", "fix-login", "--repos", "demo"]);
+  node(home, `(await import(mod + "/worker/issues.js")).workOn("demo@fix-login", "demo#fix-login"); console.log("{}");`);
   return home;
 }
 const page = (home, name, html) => {
@@ -98,7 +99,7 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
     const files = (await runHere(["doc", "files", "the-plan", "--issue", "t9"], { methods: {} })).stdout;
     console.log(JSON.stringify({ out, both, files: JSON.parse(files) }));`);
   assert.equal(r.out.code, 0, r.out.stderr);
-  assert.match(r.out.stdout, /Published the-plan on t9, version 1/);
+  assert.match(r.out.stdout, /Published the-plan on demo#t9, version 1/);
   assert.match(r.both.stderr, /needs one of html or path/);
   assert.deepEqual(r.files.files.map((f) => f.path ?? f).sort(), ["index.html", "plan.json", "screens/a.png"]);
 });

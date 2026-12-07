@@ -63,7 +63,7 @@ test("catalog on the bus, as a slot and as the user: every type's full descripti
   assert.match(r.one.stdout, /^- land: /);
   assert.equal(r.none.code, 2);
   assert.match(r.none.stderr, /There's no type nope; there are message, /);
-  assert.match(r.user.stdout, /^- start: Starts an issue's slots/);
+  assert.match(r.user.stdout, /^- start: Starts an issue \(yours by its name, or repo#name\) in a slot of its repo/);
   assert.match(r.tool, /- catalog\(type\?\): every type in full/);
   assert.ok(r.tool.length < 4096);
 });

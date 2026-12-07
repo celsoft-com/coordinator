@@ -15,7 +15,7 @@ import { readSlot } from "../worker/records.js";
 import { HC } from "../worker/hc.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
-import { modSyncOf, issueOf, issuesOf } from "../shared/derive.js";
+import { modSyncOf, issueOf, repoIssuesOf } from "../shared/derive.js";
 import { slotName } from "../shared/shared.js";
 
 export const GROUP = "error-watch";
@@ -78,11 +78,11 @@ const titleOf = (l) => {
 };
 
 // An open issue naming the key in its body or comments, if any.
-const naming = (s, key) => issuesOf(s).find((i) => i.state !== "closed" && [i.body, ...(i.comments ?? []).map((c) => c.text)].some((t) => String(t ?? "").includes(key)));
+const naming = (s, key, repo) => repoIssuesOf(s, repo).find((i) => i.state !== "closed" && [i.body, ...(i.comments ?? []).map((c) => c.text)].some((t) => String(t ?? "").includes(key)));
 
-const freeSlug = (s, base) => {
+const freeSlug = (s, base, repo) => {
   let slug = base;
-  for (let n = 2; s.issues?.[slug]; n++) slug = `${base}-${n}`;
+  for (let n = 2; s.issues?.[repo]?.[slug]; n++) slug = `${base}-${n}`;
   return slug;
 };
 
@@ -100,20 +100,19 @@ export function triage(lines, { repo }) {
     if (was && was.state !== "closed") continue;
     if (was && !(l.at > (was.closed?.at ?? ""))) continue;
     const record = (issue) => set({ errors: { ...(state().errorWatch?.errors ?? {}), [key]: { issue, first: l.at, place: l.place, source: l.source, machine: l.machine ?? null } } });
-    const on = was ? null : naming(s, key);
+    const on = was ? null : naming(s, key, repo);
     if (on) {
-      issues.comment(on.slug, { text: occurrence(l), by: BY });
-      record(on.slug);
-      said.push(`${key}: already on ${on.slug}, commented there`);
+      issues.comment(on.id, { text: occurrence(l), by: BY });
+      record(on.id);
+      said.push(`${key}: already on ${on.id}, commented there`);
       continue;
     }
-    const slug = freeSlug(s, `error-${key}`);
-    issues.create({ slug, title: titleOf(l), body: bodyOf(l, was?.slug), repos: [repo], type: "bug", priority: 2 });
-    issues.setLeash(slug, "free");
-    issues.takeOn(slug, GROUP, { branch: GROUP });
-    record(slug);
-    set({ queue: [...(state().errorWatch?.queue ?? []), slug] });
-    said.push(`${key}: opened ${slug}${was ? ` (seen again after ${was.slug} closed)` : ""}, ${titleOf(l)}`);
+    const slug = freeSlug(s, `error-${key}`, repo);
+    const id = issues.create({ slug, title: titleOf(l), body: bodyOf(l, was?.slug), repos: [repo], type: "bug", priority: 2 }).id;
+    issues.setLeash(id, "free");
+    record(id);
+    set({ queue: [...(state().errorWatch?.queue ?? []), id] });
+    said.push(`${key}: opened ${id}${was ? ` (seen again after ${was.id} closed)` : ""}, ${titleOf(l)}`);
   }
   return said;
 }
@@ -175,7 +174,7 @@ export async function handOff({ slot }, { send, start, clear: clearIt = clear })
   const task = taskFor(next, issueOf(s, next).title);
   issues.workOn(slot, next);
   if (agent) await send({ from: { name: "coordinator" }, to: slot, about: next, message: task });
-  else await start(next, task);
+  else await start(next, task, slot);
   set({ current: next, handed: new Date().toISOString(), queue: rest });
   return [`${next} handed to ${slot}${agent ? "" : ", started fresh"}${rest.length ? `; ${rest.length} more waiting` : ""}`];
 }

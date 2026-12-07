@@ -2,46 +2,62 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
-import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot } from "./shared.js";
+import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot, parseIssue, issueId, slotGroupOf } from "./shared.js";
 
 export const USER = "user";
 
 // A slot's record: its machine, stage, landing, properties and badges ({} parts when there's none).
 export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, properties: [], badges: [], ...(state.slots?.[slot] ?? {}) });
 
-// A slot's status on issue `slug`: landed once it landed for it; for the issue it works on now (its record's issue),
-// working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it on a
-// machine, which its record names) with no agent running, or failed when its last start ended before Claude came up
-// there; else not started (working on another issue, named as `on`).
-function slotOn(state, slot, slug) {
+// A slot's status on issue `id` (repo#slug): landed once it landed for it; for the issue it works on now (its record's
+// issue), working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it
+// on a machine, which its record names) with no agent running, or failed when its last start ended before Claude came
+// up there; else not started.
+function slotOn(state, slot, id) {
   const r = slotRecordOf(state, slot);
-  const mine = (r.issue ?? slug) === slug;
-  const landed = r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue ?? slug) === slug ? r.landing : null;
+  const mine = r.issue === id;
+  const landed = r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue) === id ? r.landing : null;
   const failed = !landed && mine && r.machine && r.failed ? r.failed : null;
   const status = landed ? "landed" : !mine ? "not started" : state.agents?.[slot] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
-  return { r, landed, failed, status, on: !mine && !landed ? r.issue : null };
+  return { r, landed, failed, status };
 }
 
-// The issue as it stands, or null: the group that took it on, and each repo's slot in that group with its status
-// (slotOn) and the state they give it. An issue no group has taken on has no slots yet.
-export function issueOf(state, slug) {
-  const kept = state.issues?.[slug];
-  if (!kept) return null;
+// The issue as it stands, or null, by its id (repo#slug; a bare name when only one repo has an issue by it): its repo
+// and name, the slots of its repo working on it or landed for it (at most one owns it at a time: the one working on it
+// now), its owner's group and that group's lead, and the state they give it.
+export function issueOf(state, ref) {
+  const id = issueRefOf(state, ref);
+  const p = parseIssue(id);
+  const kept = p ? state.issues?.[p.repo]?.[p.slug] : null;
+  if (!kept || typeof kept !== "object" || !("title" in kept)) return null;
   const { body = "", ...meta } = kept;
-  const group = meta.group ? state.groups?.[meta.group] ?? null : null;
-  // Its lead: its group's, or the default group's for a loose one.
-  const lead = group ? state.groups[shownGroupOf(state, meta.group)]?.lead ?? null : null;
-  const slots = (meta.repos ?? []).map((repo) => {
-    if (!group) return { repo, slot: null, status: "not started" };
-    const slot = `${repo}@${meta.group}`;
-    const { r, landed, failed, status, on } = slotOn(state, slot, slug);
-    return { repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(lead === slot ? { lead: true } : {}), ...(on ? { on } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) };
+  const slots = Object.keys(state.slots ?? {}).filter((k) => parseSlot(k)?.repo === p.repo).flatMap((slot) => {
+    const { r, landed, failed, status } = slotOn(state, slot, id);
+    if (status === "not started" && !(r.issue === id)) return [];
+    return [{ repo: p.repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) }];
   });
-  // Held from its first slot's start until it closes; open while none has started.
-  const st = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  const issue = { slug, title: meta.title, repos: meta.repos ?? [], group: null, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, lead, state: st, slots, body };
+  const owner = slots.find((x) => ["working", "stopped", "failed"].includes(x.status))?.slot ?? null;
+  const group = owner ? slotGroupOf(state, owner) : null;
+  const lead = group ? state.groups?.[shownGroupOf(state, group)]?.lead ?? null : null;
+  for (const x of slots) if (x.slot === lead) x.lead = true;
+  // Held while a slot owns it until it closes; open otherwise.
+  const st = meta.state === "closed" ? "closed" : owner ? "held" : "open";
+  const issue = { slug: p.slug, title: meta.title, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, id, repo: p.repo, repos: [p.repo], group, owner, lead, state: st, slots, body };
   return { ...issue, blocked: (meta.blocked_by ?? []).filter((d) => !landedIssue(state, d)) };
 }
+
+// An issue's id from what names it: its id (repo#slug), or a bare name, which is the one issue by that name in `repo`
+// when given, else the one issue by it in any repo; null when there's none, or several and no repo to choose.
+export function issueRefOf(state, ref, repo = null) {
+  if (!ref) return null;
+  if (parseIssue(ref)) return ref;
+  if (repo) return state.issues?.[repo]?.[ref] ? issueId(repo, ref) : null;
+  const found = Object.keys(state.issues ?? {}).filter((r) => state.issues[r]?.[ref]);
+  return found.length === 1 ? issueId(found[0], ref) : null;
+}
+
+// Every issue's id, repo by repo.
+const issueIds = (state) => Object.entries(state.issues ?? {}).flatMap(([repo, list]) => Object.keys(list ?? {}).map((slug) => issueId(repo, slug)));
 
 // A group as it stands, or null: its id (in its slots' addresses, never changed), its name (only what the user calls
 // it; a group made before groups had names is called by its id), its icon's color (a GROUP_COLORS key, or null),
@@ -64,9 +80,10 @@ export function groupOf(state, id) {
     const status = state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started";
     return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
   });
-  const mine = new Set(parts);
-  const issues = Object.entries(state.issues ?? {}).filter(([, i]) => mine.has(i.group)).map(([slug, i]) => ({ slug, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
-    .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.slug.localeCompare(b.slug));
+  // The issues its slots work on now.
+  const issues = [...new Set(slots.map((x) => x.issue).filter(Boolean))].map((ref) => issueOf(state, ref)).filter(Boolean)
+    .map((i) => ({ id: i.id, slug: i.slug, repo: i.repo, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
+    .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.id.localeCompare(b.id));
   return { id, name: g.name ?? id, color: g.color ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
 }
 
@@ -113,8 +130,9 @@ export function groupNameTaken(state, name, except = null) {
 // The id a new group named `name` gets in this State.
 export const newGroupId = (state, name) => groupIdFor(name, new Set(Object.keys(state.groups ?? {})));
 
-const landedIssue = (state, slug) => {
-  const i = state.issues?.[slug];
+const landedIssue = (state, id) => {
+  const p = parseIssue(id);
+  const i = p ? state.issues?.[p.repo]?.[p.slug] : null;
   return i?.state === "closed" && i.closed?.how === "landed";
 };
 
@@ -128,12 +146,15 @@ export function issuesOf(state, { all = false } = {}) {
   return issuesKept.get(state)[all];
 }
 
-function issuesWorkedOut(state, all) {
+// One repo's issues, its own list, in the same order (all: closed ones too).
+export const repoIssuesOf = (state, repo, { all = false } = {}) => issuesWorkedOut(state, all, Object.keys(state.issues?.[repo] ?? {}).map((slug) => issueId(repo, slug)));
+
+function issuesWorkedOut(state, all, ids = issueIds(state)) {
   const rank = { held: 0, open: 1, closed: 2 };
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
   const newest = (a, b) => (b.updated ?? "").localeCompare(a.updated ?? "");
-  return Object.keys(state.issues ?? {})
-    .map((slug) => issueOf(state, slug))
+  return ids
+    .map((id) => issueOf(state, id))
     .filter((i) => i && (all || i.state !== "closed"))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || (a.state === "closed" ? newest(a, b) : a.priority - b.priority || rank[a.state] - rank[b.state] || (a.state === "open" ? byOrder(a, b) : newest(a, b))));
 }
@@ -141,7 +162,8 @@ function issuesWorkedOut(state, all) {
 // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since been
 // given (no longer waiting) says so: "given".
 export function messagesOf(state, { limit = 20, slot = null } = {}) {
-  const all = state.messages ?? [];
+  // Reminders a hub recorded before it stopped recording them aren't shown.
+  const all = (state.messages ?? []).filter((m) => !m.reminder);
   const waits = (m) => (state.pending?.[m.to] ?? []).includes(m.at);
   return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit).map((m) => (m.state === "queued" && !waits(m) ? { ...m, state: "given" } : m));
 }
@@ -163,7 +185,10 @@ export function inboxOf(state) {
 }
 
 // An issue's documents: each record with its name.
-export const docsOf = (state, slug) => Object.entries(state.docs?.[slug] ?? {}).map(([name, d]) => ({ name, ...d }));
+export const docsOf = (state, ref) => {
+  const p = parseIssue(issueRefOf(state, ref));
+  return p ? Object.entries(state.docs?.[p.repo]?.[p.slug] ?? {}).map(([name, d]) => ({ name, ...d })) : [];
+};
 
 // Where a slot stands in its repo's Landing Queue: { step } while it holds the Turn, { place, behind } while it
 // waits, else null.

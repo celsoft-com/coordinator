@@ -254,9 +254,8 @@ export class Landings {
     try {
       const i = issues.settleLanding(name, issue);
       if (!i) return null;
-      // With a lead: its followers are told when it lands, and it's told as each of them does.
-      if (i.state === "closed") for (const ready of issues.readied(i.slug)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.slug} last.`);
-      return i.state === "closed" ? `${i.slug} is closed: each of its slots has landed for it.` : `${i.slug} waits on ${i.slots.filter((s) => s.status !== "landed").map((s) => s.slot).join(", ")}.`;
+      if (i.state === "closed") for (const ready of issues.readied(i.id)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.id} last.`);
+      return i.state === "closed" ? `${i.id} is closed: ${name} landed it.` : null;
     } catch (e) {
       return `(the issue wasn't updated: ${e.message})`;
     }

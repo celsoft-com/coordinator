@@ -118,16 +118,11 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   }
 
   // A reminder from the user to a slot's agent (at `address`), typed in only while it works, so it joins the turn
-  // it's in and never starts one; recorded once it's in. done(true) then, done(false) when it wasn't working.
+  // it's in and never starts one; never recorded, being of no use among a slot's messages. done(true) once it's in,
+  // done(false) when it wasn't working.
   function remind({ to, address, text }, done) {
-    const m = { at: new Date().toISOString(), from: { slot: null, address: null }, to, about: null, message: text, address, state: "delivered", reminder: true };
-    deliver(address, signed(m), () => done(false), {
-      only: "working",
-      sent: () => {
-        log.append({ type: "message.sent", message: m });
-        done(true);
-      },
-    });
+    const m = { from: { slot: null, address: null }, to, message: text };
+    deliver(address, signed(m), () => done(false), { only: "working", sent: () => done(true) });
   }
 
   // The messages kept for a slot's next agent.

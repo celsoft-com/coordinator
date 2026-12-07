@@ -169,7 +169,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
   assert.equal(r.typed[0], "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct.");
   assert.deepEqual(r.typed.slice(1), ["send --if working t5 From the user: Reminder (your all, test profiles, every 15 turns): Check the plan.", "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct."], "15 turns, then 20, the turn the reminder started not among them");
   assert.deepEqual(r.when, [14, 19, 24], "each at the turn its count reached, one later for the uncounted turn");
-  assert.equal(r.log.filter((m) => m.reminder).length, 3, "each recorded in the slot's messages");
+  assert.deepEqual(r.log, [], "never recorded among the slot's messages");
 });
 
 test("an agent's start has no hook of Coordinator's, and coord remind, still run by older agents' hooks, quietly succeeds", (t) => {

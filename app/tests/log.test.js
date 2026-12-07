@@ -81,7 +81,7 @@ test("each area's files from before the log come in once: what waited still wait
     const dir = process.env.HOME + "/state/log";
     const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
-    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles, group: log.state().groups.fix, issue: log.state().issues.fix };
+    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.api.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles, group: log.state().groups.fix, issue: log.state().issues.api.fix };
     m.take({ slot: "api@fix" });
     const { openLog } = await import(mod + "/worker/log.js");
     const again = openLog(dir);
@@ -93,10 +93,10 @@ test("each area's files from before the log come in once: what waited still wait
   assert.equal(r.before.doc.title, "Plan", "a document's record came in");
   assert.deepEqual(r.before.hub, { development: "~/Dev", machines: ["box"] }, "the hub's settings came in");
   assert.deepEqual([r.before.repos, r.before.repoSettings, r.before.profiles], [["org/api"], { api: { land: "push" } }, { all: { on_for: ["*"] } }], "the repos, the user's settings for them, and the user's profiles came in");
-  assert.deepEqual([r.before.group.repos, r.before.group.lead, r.before.issue.group], [["api"], "api@fix", "fix"], "then its group made from its slots and issue, the issue's lead its");
+  assert.deepEqual([r.before.group.repos, r.before.group.lead, r.before.issue.title], [["api"], "api@fix", "Fix"], "then its group made from its slots and issue, the issue's lead its, and the issue kept in its repo's list");
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
-  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group"]);
+  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group", "issues-per-repo"]);
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 
@@ -165,7 +165,8 @@ test("areas on the log write no files of their own: State changes only by Events
 test("an issue changed by several processes at once keeps every change: each reads and saves holding the log's lock", async (t) => {
   const home = scratch(t);
   makeHub(home);
-  node(home, `const i = await import(mod + "/worker/issues.js"); i.create({ slug: "busy", title: "Busy" }); console.log("{}");`);
+  node(home, `(await import(mod + "/worker/repo-list.js")).add("org/demo"); console.log("{}");`);
+  node(home, `const i = await import(mod + "/worker/issues.js"); i.create({ slug: "busy", title: "Busy", repos: ["demo"] }); console.log("{}");`);
   const commenter = (n) =>
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", `const i = await import(${JSON.stringify(join(MOD, "worker/issues.js"))});

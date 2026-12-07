@@ -175,7 +175,7 @@ export class GroupDialog {
         ],
       })) : [note(t, "No repos yet: put some in below.")])
       .child(label(t, "Issues"))
-      .children(g.issues.length ? g.issues.map((i) => panelRow(t, `gd-issue-${i.slug}`, {
+      .children(g.issues.length ? g.issues.map((i) => panelRow(t, `gd-issue-${i.id}`, {
         glyph: slotGlyph(t, i.state === "closed" ? "landed" : "stopped"),
         name: i.title,
         detail: `${i.slug} · ${i.state}`,

@@ -24,7 +24,7 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
   if (from.slug) {
     const issue = issueOf(state, from.slug);
     if (!issue) return { slots: [], issue: null, clicked: null, keeps: null };
-    return { slots: openSlotsOf(issue, ss, ps), issue: { slug: issue.slug, title: issue.title }, clicked: "issue", keeps: null };
+    return { slots: openSlotsOf(issue, ss, ps), issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: "issue", keeps: null };
   }
   const space = ss.find((s) => s.id === from.space);
   const slot = space ? slotOfSpace(space, ps) : null;
@@ -37,7 +37,7 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
   const others = openSlotsOf(issue, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
   return others.length
     ? { slots: [mine], issue: null, clicked: mine.name, keeps: { slug: issue.slug, open: others } }
-    : { slots: [mine], issue: { slug: issue.slug, title: issue.title }, clicked: mine.name, keeps: null };
+    : { slots: [mine], issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: mine.name, keeps: null };
 }
 
 // Closes what's ticked (`ticked`: slots' names, and "issue"), each slot with what its worktree was found to hold
@@ -49,7 +49,7 @@ export async function closeTicked(choices, ticked, states) {
     closed.push(s.name);
   }
   if (choices.issue && ticked.has("issue")) {
-    await closeIssue(choices.issue.slug);
+    await closeIssue(choices.issue.id ?? choices.issue.slug);
     closed.push(`issue ${choices.issue.slug}`);
   }
   return closed;

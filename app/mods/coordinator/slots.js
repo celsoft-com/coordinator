@@ -103,11 +103,11 @@ export const slotState = (name, machine) => coordJson(["slot", "lose", name, "--
 export const removeSlot = (name, machine, shown) =>
   coordJson(["slot", "close", name, "--on", machine ?? "", "--shown", JSON.stringify(shown)], { timeout: 600000 });
 
-// An agent in each of an issue's repos' slots in its group (`group`: taken on by that one first; `branch`: a new slot's
-// branch), on machine `on` (picked by the user, kept as the hub's last pick; else the preset), started by the hub once
-// it has checked the machine is ready; says what happened in each.
-export async function startIssue(_development, issue, { on: picked = null, task = "", group = null, branch = null } = {}) {
+// An issue started in a slot of its repo (`slot`; else the one on it already; else a new one in `group` on `branch`),
+// on machine `on` (picked by the user, kept as the hub's last pick; else the preset), started by the hub once it has
+// checked the machine is ready; says what happened.
+export async function startIssue(_development, issue, { on: picked = null, task = "", group = null, branch = null, slot = null } = {}) {
   const on = picked ?? presetMachine(hubState()?.hub);
-  const { said } = await coordJson(["issue", "start", issue.slug, ...(group ? ["--group", group] : []), ...(branch ? ["--branch", branch] : []), ...(on ? ["--on", on] : []), ...(issue.repos?.length ? ["--repos", issue.repos.join(",")] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
+  const { said } = await coordJson(["issue", "start", issue.id ?? issue.slug, ...(slot ? ["--slot", slot] : []), ...(group ? ["--group", group] : []), ...(branch ? ["--branch", branch] : []), ...(on ? ["--on", on] : []), ...(task ? ["--task"] : [])], { timeout: 600000, ...(task ? { input: task } : {}) });
   return said;
 }

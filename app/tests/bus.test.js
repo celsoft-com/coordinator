@@ -51,14 +51,14 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   assert.deepEqual([mine.track ?? mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
   assert.equal(mine.priority, 3, "opened without a priority, it's Medium");
   const theirs = JSON.parse(r.theirs.stdout);
-  assert.deepEqual([theirs.repos, theirs.type, theirs.priority], [["api", "web"], "bug", 1]);
+  assert.deepEqual([theirs.id, theirs.type, theirs.priority], ["api#fix-login", "bug", 1], "one issue in each repo named");
   assert.equal(r.listed.code, 0, r.listed.stderr);
-  assert.deepEqual(JSON.parse(r.listed.stdout).repos, ["api", "web"], "repos as a list, as an issue's answer gives them");
+  assert.equal(JSON.parse(r.listed.stdout).id, "api#listed", "repos as a list, as text");
   assert.match(r.seven.stderr, /A priority is 1 Urgent, 2 High, 3 Medium, 4 Low\./);
-  assert.match(r.again.stderr, /There's an issue hub-one-loop already/);
+  assert.match(r.again.stderr, /coordinator has an issue hub-one-loop already/);
   assert.notEqual(r.bad.code, 0);
   const listed = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
-  assert.ok(JSON.stringify(listed).includes("hub-one-loop"), "on the hub's list, for the user to start");
+  assert.ok(["coordinator#hub-one-loop", "api#fix-login", "web#fix-login", "web#listed"].every((x) => JSON.stringify(listed).includes(x)), "on the hub's list, for the user to start");
 });
 
 test("the hub's API answers an agent only by its own token, as its slot; the user's token isn't an agent's", async (t) => {
@@ -184,6 +184,7 @@ test("a request on the bus reaches its slot's agent's terminal: its stage and me
 test("coord does only system work: a hub command run as coord is refused, pointing an agent to its bus tool; the hub runs them itself", (t) => {
   const home = scratch(t);
   makeHub(home);
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
   let refused;
   try {
     execFileSync("node", [join(MOD, "worker/coord.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -193,7 +194,7 @@ test("coord does only system work: a hub command run as coord is refused, pointi
   assert.equal(refused?.status, 2, "refused");
   assert.match(refused.stderr, /coord issue new isn't a coord command: coord does only a machine's system work\. Agents: use your bus tool, send\(type, body\)/);
   assert.equal(execFileSync("node", [join(MOD, "worker/coord.js"), "remind"], { env: env(home), encoding: "utf8" }), "", "system work runs");
-  assert.match(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8" }), /t1: A thing/, "the hub's own process runs any command");
+  assert.match(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "A thing", "--repos", "demo"], { env: env(home), encoding: "utf8" }), /demo#t1: A thing/, "the hub's own process runs any command");
 });
 
 // Every command coord.js dispatches, as "command" or "command sub", read from its source.
@@ -242,8 +243,8 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@fix-login": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
-  // Its slot in the group that took the issue on, working on it.
-  execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "take-on", "fix-login", "fix-login"], { env: env(home) });
+  // Its slot in a group, working on it.
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "group", "new", "fix-login", "--repos", "coordinator"], { env: env(home) });
   node(home, `const i = await import(mod + "/worker/issues.js"); i.workOn("coordinator@fix-login", "fix-login"); console.log("{}");`);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const a = await import(mod + "/hub/api.js"); a.newToken(); const s = await a.listen();
@@ -299,7 +300,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
   const { USER_TYPES } = await import(join(MOD, "hub/bus.js"));
   for (const x of Object.keys(USER_TYPES)) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
-  assert.match(tool.description, /^- start\(slug, group\?, branch\?, repos\?, machine\?, task\?\): start an issue's slots in its group/m);
+  assert.match(tool.description, /^- start\(slug, slot\?, group\?, branch\?, machine\?, task\?\): start an issue in a slot of its repo/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
   assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);
@@ -325,7 +326,8 @@ test("the console's newer types run through /mcp, and its repos are text or a li
     out.moveSlot = await call("move_slot", { slot: "demo@nowhere", to: "box" });
     out.text = await call("open", { slug: "as-text", title: "As text", repos: "demo" });
     out.list1 = await call("open", { slug: "as-list", title: "As a list", repos: ["demo"] });
-    out.edit = await call("edit", { slug: "as-list", repos: ["demo", "api"] });
+    out.edit = await call("edit", { slug: "as-list", repos: ["demo"] });
+    out.other = await call("edit", { slug: "as-list", repos: ["demo", "api"] });
     out.bad = await call("open", { slug: "bad-list", title: "Bad", repos: [1] });
     s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.list.inputSchema.properties.type.enum, undefined);
@@ -338,7 +340,8 @@ test("the console's newer types run through /mcp, and its repos are text or a li
   assert.equal(r.list1.isError, false, r.list1.text);
   assert.deepEqual(JSON.parse(r.list1.text).repos, ["demo"], "a list opens the same issue as text");
   assert.equal(r.edit.isError, false, r.edit.text);
-  assert.deepEqual(JSON.parse(r.edit.text).repos, ["demo", "api"]);
+  assert.deepEqual(JSON.parse(r.edit.text).repos, ["demo"]);
+  assert.match(r.other.text, /demo#as-list is demo's issue: open another in each other repo it needs\./, "an issue stays in its repo");
   assert.equal(r.bad.isError, true);
   assert.match(r.bad.text, /repos is text or a list of text/);
 });

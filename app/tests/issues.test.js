@@ -6,7 +6,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, takeOn, coord, json, node, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -18,43 +18,48 @@ test("a machine that isn't a hub refuses issues", (t) => {
   assert.match(r.err, /isn't a hub/);
 });
 
-test("an issue's slots go from not started to working to landed, and it closes when all have landed", (t) => {
+test("an issue is one repo's: made in each repo named, owned by the slot working on it, closed when it lands", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   makeRepo(home, "other");
-  assert.equal(coord(home, ["issue", "new", "t1", "Two repos", "--repos", "demo,other"]).code, 0);
-  let i = json(home, ["issue", "t1"]);
-  assert.equal(i.state, "open");
-  assert.deepEqual(i.slots.map((s) => [s.slot, s.status]), [[null, "not started"], [null, "not started"]], "no group has taken it on: no slots yet");
-  i = takeOn(home, "t1", "t1");
-  assert.equal(i.group, "t1");
-  assert.deepEqual(i.slots.map((s) => [s.slot, s.status, s.branch]), [["demo@t1", "not started", "t1"], ["other@t1", "not started", "t1"]]);
-
+  assert.equal(json(home, ["issue", "new", "t1", "Two repos", "--repos", "demo,other"]).id, "demo#t1");
+  assert.deepEqual(json(home, ["issue", "ls"]).map((i) => i.id).sort(), ["demo#t1", "other#t1"], "one in each repo's own list");
+  assert.match(coord(home, ["issue", "t1"]).err, /2 repos have an issue t1 \(demo#t1, other#t1\): name one as repo#t1/);
+  let i = json(home, ["issue", "demo#t1"]);
+  assert.deepEqual([i.state, i.owner, i.slots], ["open", null, []], "no slot has worked on it");
   const demo = startSlot(home, "demo", "t1");
-  assert.equal(json(home, ["issue", "t1"]).state, "held");
-
+  i = json(home, ["issue", "t1"], demo);
+  assert.deepEqual([i.id, i.state, i.owner, i.slots.map((s) => [s.slot, s.status])], ["demo#t1", "held", "demo@t1", [["demo@t1", "stopped"]]], "a bare name, the slot's own repo's");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const first = land(home, demo);
-  assert.equal(first.method, "push");
-  assert.match(first.issue, /t1 waits on other@t1/);
-  i = json(home, ["issue", "t1"]);
-  assert.equal(i.state, "held");
-  assert.equal(i.slots[0].status, "landed");
-  assert.equal(i.slots[0].landed.note, first.commit);
+  assert.match(first.issue, /demo#t1 is closed: demo@t1 landed it/);
+  i = json(home, ["issue", "demo#t1"]);
+  assert.deepEqual([i.state, i.closed.how, i.slots[0].status, i.slots[0].landed.note], ["closed", "landed", "landed", first.commit]);
+  assert.equal(json(home, ["issue", "other#t1"]).state, "open", "the other repo's is its own");
+  assert.match(coord(home, ["issue", "edit", "other#t1", "--repos", "demo"]).err, /other#t1 is other's issue/);
+  assert.deepEqual(json(home, ["issue", "ls"]).map((i) => i.id), ["other#t1"]);
+  assert.equal(json(home, ["issue", "ls", "--all"]).length, 2);
+});
 
-  const refused = coord(home, ["issue", "edit", "t1", "--repos", "other"]);
-  assert.equal(refused.code, 4);
-  assert.match(refused.err, /demo@t1 has started or landed/);
-
-  const other = startSlot(home, "other", "t1");
-  sh(home, "git commit -q --allow-empty -m work", other);
-  assert.match(land(home, other).issue, /t1 is closed: each of its slots has landed for it/);
-  i = json(home, ["issue", "t1"]);
-  assert.equal(i.state, "closed");
-  assert.equal(i.closed.how, "landed");
-  assert.deepEqual(json(home, ["issue", "ls"]), []);
-  assert.equal(json(home, ["issue", "ls", "--all"]).length, 1);
+test("a slot owns its issue while it's on a machine; gone, it leaves the issue for another slot, which carries its history on", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t2", "Handed on", "--repos", "demo"]);
+  startSlot(home, "demo", "t2");
+  json(home, ["issue", "comment", "demo#t2", "where it stands"]);
+  startSlot(home, "demo", "next");
+  const take = () => node(home, `const issues = await import(mod + "/worker/issues.js");
+    try { console.log(JSON.stringify(issues.workOn("demo@next", "t2"))); } catch (e) { console.log(JSON.stringify(e.message)); }`);
+  assert.match(take(), /demo@t2 works on demo#t2 now; it's one slot's at a time/);
+  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot("demo@t2", { machine: null }); console.log("{}");`);
+  assert.equal(json(home, ["issue", "demo#t2"]).state, "open", "its slot gone: unowned");
+  assert.equal(take(), "demo#t2");
+  const i = json(home, ["issue", "demo#t2"]);
+  assert.deepEqual([i.state, i.owner, i.comments.map((c) => c.text)], ["held", "demo@next", ["where it stands"]]);
+  assert.match(node(home, `const issues = await import(mod + "/worker/issues.js");
+    try { issues.workOn("other@x", "demo#t2"); } catch (e) { console.log(JSON.stringify(e.message)); }`), /isn't a slot|demo's issue/);
 });
 
 test("a piece of the work (--more) doesn't count as the slot landing", (t) => {
@@ -65,13 +70,14 @@ test("a piece of the work (--more) doesn't count as the slot landing", (t) => {
   const demo = startSlot(home, "demo", "t2");
   sh(home, "git commit -q --allow-empty -m piece", demo);
   assert.equal(land(home, demo, true).issue, null);
-  assert.equal(json(home, ["issue", "t2"]).slots[0].status, "stopped", "not landed: started, with no agent running here");
+  assert.equal(json(home, ["issue", "demo#t2"]).slots[0].status, "stopped", "not landed: started, with no agent running here");
 });
 
 test("an issue closes and reopens by hand", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "t3", "By hand"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t3", "By hand", "--repos", "demo"]);
   assert.equal(json(home, ["issue", "close", "t3", "--note", "not needed"]).closed.note, "not needed");
   assert.equal(json(home, ["issue", "reopen", "t3"]).state, "open");
 });
@@ -79,11 +85,12 @@ test("an issue closes and reopens by hand", (t) => {
 test("refusals name what's wrong", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "t4", "Once"]);
-  assert.match(coord(home, ["issue", "new", "t4", "Twice"]).err, /already/);
-  assert.match(coord(home, ["issue", "new", "Bad_Slug", "x"]).err, /lowercase letters, digits and single dashes/);
-  assert.match(coord(home, ["issue", "new", "t5", ""]).err, /Give it a title/);
-  assert.match(coord(home, ["issue", "new", "t5", "x", "--type", "epic"]).err, /A type is bug, feature, task, chore/);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t4", "Once", "--repos", "demo"]);
+  assert.match(coord(home, ["issue", "new", "t4", "Twice", "--repos", "demo"]).err, /already/);
+  assert.match(coord(home, ["issue", "new", "Bad_Slug", "x", "--repos", "demo"]).err, /lowercase letters, digits and single dashes/);
+  assert.match(coord(home, ["issue", "new", "t5", "", "--repos", "demo"]).err, /Give it a title/);
+  assert.match(coord(home, ["issue", "new", "t5", "x", "--repos", "demo", "--type", "epic"]).err, /A type is bug, feature, task, chore/);
   assert.match(coord(home, ["issue", "nope"]).err, /No issue nope/);
 });
 
@@ -93,7 +100,7 @@ test("inside a slot's worktree, coord issue shows the issue it works on", (t) =>
   makeRepo(home, "demo");
   coord(home, ["issue", "new", "t6", "Mine", "--repos", "demo"]);
   const demo = startSlot(home, "demo", "t6");
-  assert.match(coord(home, ["issue"], demo).out, /^t6: Mine, held/);
+  assert.match(coord(home, ["issue"], demo).out, /^demo#t6: Mine, held/);
 });
 
 test("a new issue's name, a group's name and a title follow one rule, worded the same for the dialog and coord", async () => {
@@ -111,7 +118,8 @@ test("a new issue's name, a group's name and a title follow one rule, worded the
 test("an issue keeps its type", (t) => {
   const home = scratch(t);
   makeHub(home);
-  assert.equal(json(home, ["issue", "new", "t7", "Typed", "--type", "bug"]).type, "bug");
+  makeRepo(home, "demo");
+  assert.equal(json(home, ["issue", "new", "t7", "Typed", "--repos", "demo", "--type", "bug"]).type, "bug");
   assert.equal(json(home, ["issue", "edit", "t7", "--type", "chore"]).type, "chore");
 });
 
@@ -154,8 +162,9 @@ test("every draft carries a priority and a body: Medium and the description as g
 test("a taken or badly formed name is asked for again, then numbered", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "debug-hello", "Taken"]);
-  coord(home, ["issue", "new", "hello-fix", "Taken too"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "debug-hello", "Taken", "--repos", "demo"]);
+  coord(home, ["issue", "new", "hello-fix", "Taken too", "--repos", "demo"]);
   const bin = fakeClaude(home, [
     { slug: "debug-hello", title: "x", type: "bug" },
     { slug: "Hello_Fix", title: "x", type: "bug" },
@@ -235,13 +244,14 @@ test("a push that fails takes the slot's stage off Landing", (t) => {
 test("an edit made while the issue closes never reopens it", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "t10", "Racing"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t10", "Racing", "--repos", "demo"]);
   const r = node(home, `
     const issues = await import(mod + "/worker/issues.js");
     const stale = issues.show("t10");
     issues.close("t10", { how: "landed", note: "abc" });
     const { hubLog } = await import(mod + "/worker/hub-log.js");
-    const before = hubLog().state().issues.t10.state;
+    const before = hubLog().state().issues.demo.t10.state;
     issues.update("t10", { title: "Renamed" });
     console.log(JSON.stringify({ before, after: issues.show("t10") }));`);
   assert.equal(r.before, "closed");
@@ -336,7 +346,8 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
 test("links: added with a label, one per URL, removed by URL", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "a", "A"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
   json(home, ["issue", "link", "a", "Ticket", "https://x.example.com/1"]);
   assert.deepEqual(json(home, ["issue", "link", "a", "Ticket again", "https://x.example.com/1"]).links.map((l) => l.label), ["Ticket again"]);
   assert.deepEqual(json(home, ["issue", "link", "a", "-", "https://x.example.com/1", "--remove"]).links, []);
@@ -346,7 +357,8 @@ test("links: added with a label, one per URL, removed by URL", (t) => {
 test("comments are kept in order, by who wrote them", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "a", "A"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
   json(home, ["issue", "comment", "a", "first"]);
   const i = json(home, ["issue", "comment", "a", "second", "thought"]);
   assert.deepEqual(i.comments.map((c) => [c.by, c.text]), [["the user", "first"], ["the user", "second thought"]]);
@@ -355,7 +367,8 @@ test("comments are kept in order, by who wrote them", (t) => {
 test("a comment is edited, marked edited, or removed by when it was made; an unknown one is refused", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "a", "A"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
   json(home, ["issue", "comment", "a", "first"]);
   const [first, second] = json(home, ["issue", "comment", "a", "second"]).comments;
   const edited = json(home, ["issue", "comment", "a", "--at", first.at, "first,", "narrower"]).comments;
@@ -371,7 +384,8 @@ test("a comment is edited, marked edited, or removed by when it was made; an unk
 test("two comments made in the same millisecond are each named apart", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "a", "A"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
   const r = node(home, `
     const issues = await import(mod + "/worker/issues.js");
     const now = Date.now; Date.now = () => 1700000000000;
@@ -390,18 +404,18 @@ test("an agent changes only its own comments; the user changes any", (t) => {
   coord(home, ["issue", "new", "a", "A", "--repos", "demo,other"]);
   const demo = startSlot(home, "demo", "a");
   const other = startSlot(home, "other", "a");
-  const [mine] = json(home, ["issue", "comment", "a", "demo's"], demo).comments;
-  const users = json(home, ["issue", "comment", "a", "the user's"]).comments[1];
+  const [mine] = json(home, ["issue", "comment", "demo#a", "demo's"], demo).comments;
+  const users = json(home, ["issue", "comment", "demo#a", "the user's"]).comments[1];
   for (const [c, words] of [[mine, "demo@a"], [users, "the user"]])
     for (const args of [["--at", c.at, "changed"], ["--at", c.at, "--remove"]]) {
-      const r = coord(home, ["issue", "comment", "a", ...args], other);
+      const r = coord(home, ["issue", "comment", "demo#a", ...args], other);
       assert.equal(r.code, 4);
       assert.match(r.err, new RegExp(`Only ${words} or the user can change that comment`));
     }
-  assert.deepEqual(json(home, ["issue", "a"]).comments.map((c) => [c.by, c.text, Boolean(c.edited)]), [["demo@a", "demo's", false], ["the user", "the user's", false]]);
-  assert.equal(json(home, ["issue", "comment", "a", "--at", mine.at, "demo's, again"], demo).comments[0].text, "demo's, again");
-  assert.equal(json(home, ["issue", "comment", "a", "--at", mine.at, "the user's word"]).comments[0].text, "the user's word");
-  assert.deepEqual(json(home, ["issue", "comment", "a", "--at", mine.at, "--remove"]).comments.map((c) => c.by), ["the user"]);
+  assert.deepEqual(json(home, ["issue", "demo#a"]).comments.map((c) => [c.by, c.text, Boolean(c.edited)]), [["demo@a", "demo's", false], ["the user", "the user's", false]]);
+  assert.equal(json(home, ["issue", "comment", "demo#a", "--at", mine.at, "demo's, again"], demo).comments[0].text, "demo's, again");
+  assert.equal(json(home, ["issue", "comment", "demo#a", "--at", mine.at, "the user's word"]).comments[0].text, "the user's word");
+  assert.deepEqual(json(home, ["issue", "comment", "demo#a", "--at", mine.at, "--remove"]).comments.map((c) => c.by), ["the user"]);
 });
 
 test("the user's edit or removal of their comment is told to the issue's started slots; an agent's isn't", (t) => {
@@ -419,14 +433,15 @@ test("the user's edit or removal of their comment is told to the issue's started
     for (const argv of [["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "go", "narrow"], ["issue", "comment", "a", "--at", ${JSON.stringify(agents.at)}, "noted, fixed"], ["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "--remove"]])
       if ((await run(argv)).code) throw new Error(argv.join(" "));
     console.log(JSON.stringify(sent.map((m) => [m.to, m.message])));`);
-  assert.deepEqual(r, [["demo@a", "The user edited their comment on a: go narrow"], ["demo@a", "The user removed their comment on a: go narrow"]]);
+  assert.deepEqual(r, [["demo@a", "The user edited their comment on demo#a: go narrow"], ["demo@a", "The user removed their comment on demo#a: go narrow"]]);
 });
 
 test("an issue waits on others until they've landed; cycles, itself and dead ends are refused", (t) => {
   const home = scratch(t);
   makeHub(home);
-  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase()]);
-  assert.deepEqual(json(home, ["issue", "block", "a", "b"]).blocked, ["b"]);
+  makeRepo(home, "demo");
+  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase(), "--repos", "demo"]);
+  assert.deepEqual(json(home, ["issue", "block", "a", "b"]).blocked, ["demo#b"], "a bare name: the same repo's");
   json(home, ["issue", "block", "b", "c"]);
   assert.match(coord(home, ["issue", "block", "c", "a"]).err, /would be a cycle/);
   assert.match(coord(home, ["issue", "block", "a", "a"]).err, /itself/);
@@ -440,7 +455,8 @@ test("an issue waits on others until they've landed; cycles, itself and dead end
 test("open issues keep an order: top, up and down", (t) => {
   const home = scratch(t);
   makeHub(home);
-  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase()]);
+  makeRepo(home, "demo");
+  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase(), "--repos", "demo"]);
   const order = () => json(home, ["issue", "ls"]).map((i) => i.slug);
   assert.deepEqual(order(), ["a", "b", "c"]);
   json(home, ["issue", "move", "c", "top"]);
@@ -454,12 +470,13 @@ test("open issues keep an order: top, up and down", (t) => {
 test("issues sort by priority, Urgent first, each priority keeping the order move sets among its own", (t) => {
   const home = scratch(t);
   makeHub(home);
-  coord(home, ["issue", "new", "m1", "M1"]);
-  coord(home, ["issue", "new", "low", "Low", "--priority", "4"]);
-  coord(home, ["issue", "new", "m2", "M2", "--priority", "3"]);
-  coord(home, ["issue", "new", "urgent", "Urgent", "--priority", "1"]);
-  coord(home, ["issue", "new", "m3", "M3"]);
-  coord(home, ["issue", "new", "high", "High", "--priority", "2"]);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "m1", "M1", "--repos", "demo"]);
+  coord(home, ["issue", "new", "low", "Low", "--repos", "demo", "--priority", "4"]);
+  coord(home, ["issue", "new", "m2", "M2", "--repos", "demo", "--priority", "3"]);
+  coord(home, ["issue", "new", "urgent", "Urgent", "--repos", "demo", "--priority", "1"]);
+  coord(home, ["issue", "new", "m3", "M3", "--repos", "demo"]);
+  coord(home, ["issue", "new", "high", "High", "--repos", "demo", "--priority", "2"]);
   const order = () => json(home, ["issue", "ls"]).map((i) => i.slug);
   assert.equal(json(home, ["issue", "m1"]).priority, 3, "opened without a priority, it's Medium");
   assert.deepEqual(order(), ["urgent", "high", "m1", "m2", "m3", "low"]);
@@ -473,7 +490,7 @@ test("issues sort by priority, Urgent first, each priority keeping the order mov
   assert.deepEqual(order(), ["urgent", "m3", "high", "m2", "m1", "low"], "a new priority puts it last among that priority's");
   assert.deepEqual(order().slice(3, 5), ["m2", "m1"], "Medium keeps its order without it");
   assert.match(coord(home, ["issue", "edit", "m2", "--priority", "5"]).err, /A priority is 1 Urgent, 2 High, 3 Medium, 4 Low\./);
-  assert.match(coord(home, ["issue", "new", "x", "X", "--priority", "high"]).err, /A priority is/);
+  assert.match(coord(home, ["issue", "new", "x", "X", "--repos", "demo", "--priority", "high"]).err, /A priority is/);
 });
 
 test("when the last thing an issue waited on lands, the user is told it's ready", (t) => {
@@ -481,7 +498,7 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
   makeHub(home);
   makeRepo(home, "demo");
   coord(home, ["issue", "new", "first", "First", "--repos", "demo"]);
-  coord(home, ["issue", "new", "then", "Then"]);
+  coord(home, ["issue", "new", "then", "Then", "--repos", "demo"]);
   json(home, ["issue", "block", "then", "first"]);
   const demo = startSlot(home, "demo", "first");
   sh(home, "git commit -q --allow-empty -m work", demo);
@@ -490,7 +507,7 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
     const told = [];
     new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(demo)} });
     console.log(JSON.stringify(told));`);
-  assert.deepEqual(out, ["user: then is ready: everything it waited on has landed, first last."]);
+  assert.deepEqual(out, ["user: demo#then is ready: everything it waited on has landed, demo#first last."]);
 });
 
 test("the hub's API: coord hub token makes a token (kept only as a hash), and a call with it runs a coord command; without it, or with the old one, refused", async (t) => {
