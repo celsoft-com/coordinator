@@ -230,7 +230,7 @@ export class PanelView {
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))
           .when(Boolean(x.branch), (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
-      .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
+      .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you, in the bell; cleared as its Slot view opens" })))
       .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
   }
 

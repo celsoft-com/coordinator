@@ -1,15 +1,15 @@
 // Slot: the sidebar's selected slot (`slots.js` `selected`), in the side panel beside Files and Changes: its
-// group, the issue it works on, its branch, repo, machine, agent and stage; its messages (the user's marked seen while it shows) with a box to
-// message its agent; the user's own task list for it; its landing; and the properties and badges anyone set on it.
+// group, the issue it works on, its branch, repo, machine, agent and stage; a box to message its agent (its messages to the
+// user marked seen while it shows, since the bell shows them); the user's own task list for it; its landing; and the properties and badges anyone set on it.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, agents, terminals } from "herdr";
-import { LABEL, sender, ordinal, slotGroupOf } from "./shared/shared.js";
+import { LABEL, ordinal, slotGroupOf } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
+import { slotRecordOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
@@ -21,7 +21,7 @@ import { addTask, changeTask, removeTask, moveTask } from "./hub-tasks.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge, inputField } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow, taskRow, iconAction } from "./ui.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, taskRow, iconAction } from "./ui.js";
 import { post } from "./notices.js";
 import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
@@ -60,14 +60,10 @@ export class SlotView {
   }
 
   // What the hub's State says of the focused slot (this copy's own, kept current from the hub's Events): its record,
-  // its last messages and its issue; null before this copy has State.
+  // and its issue; null before this copy has State.
   get record() {
     const c = this.current();
     return c && hubState() ? slotRecordOf(hubState(), c.name) : null;
-  }
-  get messages() {
-    const c = this.current();
-    return c && hubState() ? messagesOf(hubState(), { slot: c.name, limit: 30 }) : null;
   }
   get issue() {
     const c = this.current();
@@ -319,15 +315,6 @@ export class SlotView {
       .child(button(t, "slot-tasks-all", "Work all", (cx) => this.tell(cx, c, `Work through every task in your task list, top to bottom, starting with T${top.id}: ${top.text}. Remove each once it's done, and carry on until the list is empty.`), { kind: "quiet", disabled: this.sending, tooltip: "Tell its agent to work through every task" }));
   }
 
-  messageRow(t, m, mine) {
-    const out = m.from?.slot === mine;
-    const who = out ? `To ${m.to === "user" ? "you" : m.to}` : `From ${sender(m.from) === "the user" ? "you" : sender(m.from)}`;
-    return messageRow(t, who + (m.about ? ` · about ${m.about}` : ""), time(m.at), m.message, {
-      strong: m.to === "user",
-      extra: m.state === "queued" ? badge(t, "Waiting", "warning", { tooltip: "Kept for its next agent" }) : m.state === "held" ? badge(t, "Held", "warning", { tooltip: "Its agent takes it once the prompt it's on closes" }) : null,
-    });
-  }
-
   // Its agent asked to land (its Landing Ask): what it would land, and Land, which has the hub land that commit.
   landAsk(t, c) {
     const a = this.record?.ask;
@@ -459,8 +446,6 @@ export class SlotView {
       .when(Boolean(behind), (el) => el.child(behind))
       .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
         .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))
-      .child(panelSection(t, "Messages"))
-      .children(this.messages === null ? [note(t, "Reading messages…")] : this.messages.length ? this.messages.map((m) => this.messageRow(t, m, c.name)) : [note(t, a ? "None yet. Yours are typed into its agent." : "None yet. Yours are kept for its next agent, which starts to read them.")])
       .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); })))
       .when(Boolean(this.showSecrets), (el) => el.child(this.secrets.render(t, { heading: false })))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
