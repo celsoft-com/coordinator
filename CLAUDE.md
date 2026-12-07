@@ -34,6 +34,18 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 7. **Herdr's way.** Terminals, spaces, agent status and delivery come from Herdr and herdr-core, not our own.
 8. **Tested as it runs.** Every change has a test that runs it the real way.
 9. **Herdr's look.** UI copies Herdr's own mods, built in layers: measures, controls, pieces, views.
+10. **A core, and features plugged into it.** The hub is the core: it keeps the stored data, ships deltas, carries messages and runs the bus, and offers general building blocks on the model (repos, groups, slots, issues). A feature is a plugin built on those blocks and touches no core code (Features as plugins, below).
+
+## Features as plugins (the direction)
+
+The rough design, evolved as we go, never a big migration. Older features stay as they are and move over only when work touches them anyway; the two ways coexist meanwhile.
+
+- **The core** (State, Events, replication, messaging, the bus, the UI's controls and pieces) holds registries that plugins add to, and doesn't change when a feature is added.
+- **A plugin** is one place holding everything of one feature, declaring what it needs: the data it keeps and on which kind of record (lists or fields, kept under its own name, such as `slots.*.plugins.<name>`), who may write it (the user only, or agents too), where it shows in the UI (such as a section of the Slot view), whether agents get a bus type for it, and, once a feature needs them, hooks on the core's events.
+- **The core guarantees correctness:** a plugin's data is checked by the schema generically and changed through one generic Event set and command, so no plugin can corrupt State or needs its own Event, appender, command or bus type. Plugins ship inside the mod's one version.
+- **Every new feature is a plugin.** When the core lacks a general block the feature needs, build that block first, once, for every feature after it, then the feature on it; never a block for one feature's unique type. Only the new code needs new tests.
+- **Start small.** Build only the parts of the plugin system a feature actually needs, when it needs them. The first feature built this way also builds the registry and generic data path.
+- **Always refactoring toward it.** Each change leaves the code a little closer to this design (tenets 13 and 14): what's in the way is simplified, and what's been learned is written here.
 
 ## The Herdr app rebuild (`app/`)
 
