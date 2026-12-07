@@ -66,7 +66,7 @@ test("a group's name is only what the user calls it: renamed and recolored, its 
   assert.equal(r.sent, "queued");
 });
 
-test("the default group: an issue taken on into it is a loose group of its own, two of one repo side by side; any of its slots leads, each told as its lead changes", (t) => {
+test("the default group: an issue taken on into it is a loose group of its own, two of one repo side by side; any of its slots leads, told as it gains or loses the lead", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -91,20 +91,20 @@ test("the default group: an issue taken on into it is a loose group of its own, 
   let r = lead("demo@fix-b");
   assert.equal(r.group.lead, "demo@fix-b", r.err);
   assert.match(r.told["demo@fix-b"], /^You lead the group Default: its other slots follow you \(demo@fix-a\)/);
-  assert.match(r.told["demo@fix-a"], /^demo@fix-b leads the group Default: you follow it/);
+  assert.equal(r.told["demo@fix-a"], undefined, "a follower isn't told; it reads its group when it needs to");
   assert.equal(json(home, ["issue", "fix-a"]).lead, "demo@fix-b", "a loose slot follows the default group's lead");
   r = lead("demo@fix-a");
-  assert.match(r.told["demo@fix-b"], /^demo@fix-a leads the group Default: you follow it/, "the lead before follows the new one");
+  assert.match(r.told["demo@fix-b"], /^You no longer lead the group Default\./, "the lead before told it leads no more");
   assert.match(r.told["demo@fix-a"], /^You lead the group Default/);
   let g = json(home, ["group", "lead", "fix-a", "demo@fix-a"]);
   assert.equal(g.id, "default", "a loose group's lead is the default group's");
   assert.equal(g.lead, "demo@fix-a");
   r = lead("none");
   assert.equal(r.group.lead, null);
-  assert.match(r.told["demo@fix-a"], /^No one leads Default now/);
+  assert.deepEqual(r.told, { "demo@fix-a": "You no longer lead the group Default." }, "only the lead before told");
 });
 
-test("the user moves a slot into another group, running: its address, branch, worktree, machine, agent and issue stay; the group it led has no lead, its new lead is told, it follows; the console's bus does the same", (t) => {
+test("the user moves a slot into another group, running: its address, branch, worktree, machine, agent and issue stay; the group it led has no lead and it's told it leads no more, no one else told; the console's bus and agents do the same", (t) => {
   const home = scratch(t);
   makeHub(home);
   for (const r of ["demo", "api", "web"]) makeRepo(home, r);
@@ -135,8 +135,7 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.deepEqual([after.branch, after.machine, after.issue], [before.branch, before.machine, before.issue], "its branch, machine and issue stay");
   assert.equal(after.group, "beta");
   assert.equal(sh(home, "git branch --show-current", path).trim(), "fix", "its worktree as it was");
-  assert.match(r.told["demo@alpha"], /^The user moved you into the group Beta \(from Alpha\).*web@beta leads the group Beta: you follow it/s, "its agent told its new group");
-  assert.match(r.told["web@beta"], /demo@alpha is in Beta now and follows you/, "its new lead told");
+  assert.deepEqual(r.told, { "demo@alpha": "You no longer lead the group Alpha: you're in Beta now." }, "only told it leads no more; Beta's lead isn't told");
   assert.equal(json(home, ["issue", "fix"]).slots[0].slot, "demo@alpha", "still its issue's slot");
   // Refused where it is already; Alpha can't go while its moved slot runs.
   assert.match(move(["group", "move", "demo@alpha", "beta"]).err, /in Beta already/);
@@ -161,13 +160,12 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]), [["demo@alpha", "working"], ["api@alpha", "not started"]], "back in Alpha, running");
   assert.equal(slotRecord(home, "demo@alpha").group, null, "in its own group, nothing kept");
   assert.equal(r.group.lead, null);
-  assert.match(r.told["web@beta"], /demo@alpha is out of Beta now: it no longer follows you/, "the lead it left told");
-  assert.match(r.told["demo@alpha"], /No one leads Alpha/);
-  // An agent moves a slot too, a lead gathering a follower: its agent told who moved it.
+  assert.deepEqual(r.told, {}, "no one told: it led neither group");
+  // An agent moves a slot too, a lead gathering a follower.
   r = move(["group", "move", "demo@alpha", "beta", "--json"], "web@beta");
   assert.equal(r.code, 0, r.err);
   assert.ok(r.group.slots.some((s) => s.slot === "demo@alpha"), "in Beta, moved by web@beta");
-  assert.match(r.told["demo@alpha"], /^web@beta moved you into the group Beta \(from Alpha\)/);
+  assert.deepEqual(r.told, {});
 });
 
 test("a group takes on more than one issue; each slot works on one at a time, and lands for it", (t) => {
@@ -238,7 +236,7 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.ok(!json(home, ["issue", "t9"]).slots.some((s) => s.lead));
 });
 
-test("followers: only the lead's agent asks for one, kept for the user; the user's yes brings the repo in on the lead's issue, a no drops the ask; a landing tells the lead or its followers", (t) => {
+test("followers: only the lead's agent asks for one, kept for the user; the user's yes brings the repo in on the lead's issue, a no drops the ask", (t) => {
   const home = scratch(t);
   makeHub(home);
   for (const r of ["demo", "api", "web"]) coord(home, ["repos", "add", `org/${r}`]);
@@ -260,17 +258,9 @@ test("followers: only the lead's agent asks for one, kept for the user; the user
   const yes = json(home, ["group", "follower-answer", "team", "web", "yes"]);
   assert.deepEqual([yes.repos, yes.follower_requests], [["demo", "api", "web"], []]);
   assert.deepEqual(json(home, ["issue", "t8"]).repos, ["demo", "api", "web"], "on the issue the lead asked for it on");
-  const news = node(home, `
-    const issues = await import(mod + "/worker/issues.js");
-    const { landingNews } = await import(mod + "/worker/groups.js");
-    const i = issues.show("t8");
-    console.log(JSON.stringify({ lead: landingNews(i, "demo@team"), follower: landingNews(i, "api@team") }));`);
-  assert.deepEqual(news.lead.map((n) => n.to), ["api@team", "web@team"], "the lead landing tells each follower");
-  assert.match(news.lead[0].message, /your lead\) has landed; t8 closes once you and its other slots have/);
-  assert.deepEqual(news.follower.map((n) => n.to), ["demo@team"], "a follower landing tells the lead");
 });
 
-test("a profile's words for the lead events reach its slots: a lead set and cleared, a follower added and taken out", (t) => {
+test("a profile's words for the lead events reach the slot made lead or no longer leading, and the lead as a follower is added", (t) => {
   const home = scratch(t);
   makeHub(home);
   for (const r of ["demo", "api", "web"]) makeRepo(home, r);
@@ -285,11 +275,11 @@ test("a profile's words for the lead events reach its slots: a lead set and clea
     console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);
   const given = run(["group", "lead", "t7", "demo"]);
   assert.equal(given.code, 0, given.err);
-  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true], ["api@t7", true]]);
+  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true]], "only the slot made lead told");
   const added = run(["group", "follower", "t7", "web"]);
   assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
   const removed = run(["group", "drop", "t7", "web"]);
-  assert.match(removed.sent.find((m) => m.to === "demo@t7").message, /web@t7 is out of t7 now: it no longer follows you\.\n\nDrop its part from the plan\.$/);
+  assert.deepEqual(removed.sent, [], "a repo taken out tells no one");
   const cleared = run(["group", "lead", "t7", "none"]);
-  assert.ok(cleared.sent.every((m) => /No one leads t7 now.*Carry on as peers\.$/s.test(m.message)) && cleared.sent.length === 2);
+  assert.deepEqual(cleared.sent.map((m) => [m.to, m.message]), [["demo@t7", "You no longer lead the group t7.\n\nCarry on as peers."]]);
 });

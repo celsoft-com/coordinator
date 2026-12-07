@@ -187,8 +187,9 @@ function setLead_(ref, who) {
     if (!found.length) throw new Refusal(`${who} isn't a slot of ${g.name}; its slots are ${g.slots.map((x) => x.slot).join(", ") || "none yet"}.`, 2);
     lead = found[0].slot;
   }
+  const was = kept(g.id).lead ?? null;
   save(g.id, { ...kept(g.id), lead });
-  return show(g.id);
+  return { group: show(g.id), was };
 }
 export const setLead = atomic(setLead_);
 
@@ -226,19 +227,8 @@ export function leadBrief(id, repo) {
   if (!g?.lead) return "";
   const followers = g.slots.filter((s) => s.slot !== g.lead).map((s) => s.slot);
   if (g.lead === me)
-    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} An issue closes once each of its slots has landed for it; you're told as each follower lands, and they're told when you have.`;
+    return `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group, ask with \`follower\` (the user approves; its slot then starts on your machine, on the issue you work on, led by you), then \`message\` <repo>@${g.id} its task.`} An issue closes once each of its slots has landed for it. Nothing tells you as slots join, leave or land: read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`;
   return `${g.lead} leads the group ${g.name}: you follow it. Take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
-}
-
-// Who a landing on an issue tells, when the issue's group has a lead and the issue isn't closed: the lead landing
-// tells each of the issue's other slots not landed yet; a follower landing tells the lead. [{ to: slot, message }].
-export function landingNews(issue, slot) {
-  const lead = issue?.lead;
-  if (!lead || issue.state === "closed" || !issue.slots.some((s) => s.slot === lead)) return [];
-  const waiting = issue.slots.filter((s) => s.status !== "landed" && s.slot !== lead);
-  if (slot === lead) return waiting.map((s) => ({ to: s.slot, message: `${lead} (your lead) has landed; ${issue.slug} closes once you and its other slots have.` }));
-  const left = issue.slots.filter((s) => s.status !== "landed").map((s) => s.slot);
-  return [{ to: lead, message: `${slot} has landed.${left.length ? ` ${issue.slug} still waits on ${left.join(", ")}.` : ""}` }];
 }
 
 // The group a slot is in, by its address.

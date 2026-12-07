@@ -342,30 +342,25 @@ async function group(args) {
       printGroup(groups.edit(name, { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.color !== undefined ? { color: f.color === "none" ? null : f.color } : {}) }), f.json);
     } else if (sub === "add") printGroup(groups.addRepo(name, repo, { branch: f.branch ?? null }), f.json);
     else if (sub === "drop") {
-      const g = groups.removeRepo(name, repo);
-      if (g.lead) await attempt("send", { from: user, to: g.lead, message: `${slotName(repo, g.id)} is out of ${g.name} now: it no longer follows you.${handlersFor(g.lead, "follower_removed")}` });
-      printGroup(g, f.json);
+      printGroup(groups.removeRepo(name, repo), f.json);
     } else if (sub === "rm") {
       const gone = groups.remove(name);
       print(f.json ? JSON.stringify(gone) : `Removed ${gone.name}.`);
     } else if (sub === "move") {
-      // A slot (`name`) moved into the group `repo` names, by the user or an agent: its agent told its new group; the group it
-      // left told it has no lead when it led it, else that group's lead told it no longer follows; its new lead told it
-      // follows now.
-      const by = io().as();
+      // A slot (`name`) moved into the group `repo` names, by the user or an agent. Only a slot that led the group it left
+      // is told (it leads no more); the rest read `group` when they need to, and its next start's brief names it.
       const r = groups.moveSlot(name, repo);
-      const p = parseSlot(r.slot);
-      await attempt("send", { from: by ?? user, to: r.slot, message: `${by ?? "The user"} moved you into the group ${r.to.name} (from ${r.from.name}); your slot, branch, worktree, machine and issue stay as they were. ${groups.leadBrief(p.group, p.repo) || `No one leads ${r.to.name}: work with its other slots as peers.`}` });
-      if (r.led) {
-        for (const s of startedOf(r.from)) await attempt("send", { from: user, to: s.slot, message: `${r.slot} left ${r.from.name}, which it led: no one leads ${r.from.name} now, so work with its other slots as peers.${handlersFor(s.slot, "lead_cleared")}` });
-      } else if (r.from.lead) await attempt("send", { from: user, to: r.from.lead, message: `${r.slot} is out of ${r.from.name} now: it no longer follows you.${handlersFor(r.from.lead, "follower_removed")}` });
-      if (r.to.lead && r.to.lead !== r.slot) await attempt("send", { from: user, to: r.to.lead, message: `${r.slot} is in ${r.to.name} now and follows you: give it its task with message.${handlersFor(r.to.lead, "follower_added")}` });
+      if (r.led) await attempt("send", { from: user, to: r.slot, message: `You no longer lead the group ${r.from.name}: you're in ${r.to.name} now.${handlersFor(r.slot, "lead_cleared")}` });
       printGroup(r.to, f.json);
     } else if (sub === "lead") {
-      // The lead, or none; each started slot is told what changed.
-      const g = groups.setLead(name, !repo || repo === "none" ? null : repo);
-      for (const s of startedOf(g))
-        await attempt("send", { from: user, to: s.slot, message: `${groups.leadBrief(s.group, s.repo) || `No one leads ${g.name} now: work with its other slots as peers.`}${handlersFor(s.slot, g.lead ? "lead_given" : "lead_cleared")}` });
+      // The lead, or none: only the slot made lead and the one that no longer leads are told; the rest read `group`
+      // when they need to.
+      const { group: g, was } = groups.setLead(name, !repo || repo === "none" ? null : repo);
+      if (was && was !== g.lead) await attempt("send", { from: user, to: was, message: `You no longer lead the group ${g.name}.${handlersFor(was, "lead_cleared")}` });
+      if (g.lead && g.lead !== was) {
+        const p = parseSlot(g.lead);
+        await attempt("send", { from: user, to: g.lead, message: `${groups.leadBrief(p.group, p.repo)}${handlersFor(g.lead, "lead_given")}` });
+      }
       printGroup(g, f.json);
     } else if (sub === "follower" || sub === "follower-answer") {
       // A repo to follow the group's lead: asked by the lead's agent (kept for the user), or added by the user at once
