@@ -13,6 +13,7 @@ import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queu
 import { openClose } from "./close-dialog.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
+import { slotButtons } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
@@ -391,7 +392,9 @@ export class SlotView {
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
         .when(!watcher, (el) => el.child(iconAction(t, "slot-move-group", "mods/coordinator/take.svg", "Move to group", () => openMoveGroup(c.name))))
-        .when(Boolean(c.space) && !watcher, (el) => el.child(iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: c.space.id })))))
+        .when(Boolean(c.space) && !watcher, (el) => el.child(iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: c.space.id }))))
+        // What the features plugged into the mod add (features.js).
+        .children(slotButtons(t, { name: c.name, repo: c.slot.repo, group: c.slot.group })))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.

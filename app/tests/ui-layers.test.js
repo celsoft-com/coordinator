@@ -9,7 +9,7 @@ import { MOD } from "./helpers.js";
 
 const LAYERS = ["ui-scale.js", "ui-controls.js", "ui.js"];
 const STYLE = /\.(text_size|text_color|line_height|font_medium|font_semibold|font_family|bg|rounded|border_color|border_1|border_b|border_t|border_r|hover|opacity|cursor_pointer)\(|\bsvg\(/g;
-const views = readdirSync(MOD).filter((f) => /(-view|-dialog)\.js$|^(profile-form|main|layout)\.js$/.test(f));
+const views = readdirSync(MOD).filter((f) => /(-view|-dialog)\.js$|^feature-.*\.js$|^(profile-form|main|layout)\.js$/.test(f));
 const imports = (file) => [...readFileSync(join(MOD, file), "utf8").matchAll(/from "\.\/([^"]+)"/g)].map((m) => m[1]);
 
 test("each UI layer imports only the layers below it", () => {

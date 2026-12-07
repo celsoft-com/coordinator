@@ -23,9 +23,10 @@ import { GroupDialog } from "./group-dialog.js";
 import { NoticesDialog } from "./notices-dialog.js";
 import { MoveGroupDialog } from "./move-group-dialog.js";
 import { reportError } from "./errors.js";
+import { featureDialogs } from "./features.js";
 
 const SYNC_MS = 2000;
-const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog };
+const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, close: CloseDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
 const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {

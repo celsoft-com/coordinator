@@ -33,7 +33,7 @@ const PURE = new Set(["checksOf", "githubOf", "openShell", "lacks", "newForUser"
 const REACHING = ["bootstrap.js", "check.js", "hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-tasks.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js", "removal.js", "machine-stats.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);
 
-const views = readdirSync(MOD).filter((f) => /-(view|dialog)\.js$/.test(f) || ["profile-form.js", "main.js"].includes(f));
+const views = readdirSync(MOD).filter((f) => /-(view|dialog)\.js$|^feature-.*\.js$/.test(f) || ["profile-form.js", "main.js"].includes(f));
 
 test("a view never asks the hub: it takes only actions and the named reads of what isn't State", () => {
   for (const f of views) {

@@ -1416,6 +1416,37 @@ test("a running slot moves into another group from the sidebar: dragged onto its
   await cx.settle();
 });
 
+test("a feature plugged in: the Slot view's Issues for its repo opens a popup of that repo's open issues, the same from every slot of it; a click opens one in Issues", async () => {
+  await hubSlot({ issues: {
+    "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "", type: "feature", priority: 2 },
+    "other-repo": { title: "Not ours", repos: ["api"], body: "", priority: 3 },
+    "both": { title: "Shared work", repos: ["api", "coordinator"], body: "", type: "bug", priority: 1 },
+    "done": { title: "Old work", repos: ["coordinator"], body: "", state: "closed", priority: 3 },
+  } });
+  const cx = fakeCx();
+  const slotView = new SlotView(null, cx);
+  const button = find(slotView.render(theme), "slot-repo-issues");
+  assert.equal(button.tooltip, "Issues for coordinator");
+  button.handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "repo-issues", repo: "coordinator" });
+  fake.props = { dialog: "repo-issues", repo: "coordinator", overlay: "ov1" };
+  fake.closed = [];
+  const popup = new Coordinator();
+  popup.init({}, cx);
+  const rows = find(popup.render(cx), "ri-list").kids;
+  assert.deepEqual(rows.map((r) => r._id), ["ri-both", "ri-herdr-mod"], "its repo's open issues only, by priority");
+  assert.ok(textOf(find(popup.render(cx), "ri-both")).includes("Shared work"));
+  fake.runs = [];
+  find(popup.render(cx), "ri-herdr-mod").handlers.on_click(null, cx);
+  assert.deepEqual(fake.closed, ["ov1"]);
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }]);
+  fake.props = { dialog: "repo-issues", repo: "nothing", overlay: "ov2" };
+  const empty = new Coordinator();
+  empty.init({}, cx);
+  assert.ok(textOf(empty.render(cx)).includes("No open issues for nothing."));
+  fake.props = {};
+});
+
 test("Issues and Repos are icons alone in the sidebar's header, beside its gear, each opening its view; the tab bar has neither", async () => {
   await hubSlot();
   fake.shared.layout = "coordinator";
