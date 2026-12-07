@@ -26,7 +26,7 @@ import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
+import { ensureLayout, showIssues, showSlot, followSlot, openSettings } from "./layout.js";
 import { stageNotices, post } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn, openStart, openNewSlot } from "./start-dialog.js";
@@ -373,10 +373,25 @@ export class PanelView {
     return rows;
   }
 
+  // The Slot view follows the sidebar's selection, the focused space (Herdr draws again whenever focus moves): a slot
+  // the hub's State has opens in it, anything else (nothing, the console, a space that isn't a slot, a slot State
+  // doesn't have) closes it. Acted on only as the selection changes, and not before this copy has State.
+  followSelection(now) {
+    const state = hubState();
+    if (!state) return;
+    const f = focused();
+    const name = f ? now.spaces.find(({ s }) => s.id === f.space)?.slot ?? null : null;
+    const slot = name && state.slots?.[name] ? name : null;
+    if (slot === this.following) return;
+    this.following = slot;
+    followSlot(slot);
+  }
+
   render(t) {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const h = hub();
     const now = herdrNow();
+    this.followSelection(now);
     const rows = h ? this.hubRows(t, h, labels, now) : [];
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [

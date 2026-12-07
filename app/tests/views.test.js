@@ -567,6 +567,52 @@ test("clicking a slot in the panel focuses its agent and opens its Slot view, as
   await cx.settle();
 });
 
+test("the Slot view follows the sidebar's selection: each slot selected opens in it, anything else closes it, and the tab bar has no Slot button", async () => {
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  await hubSlot({ slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
+  const API_SPACE = { ...SPACE, id: "sp2", folder: "/Users/u/.herdr/worktrees/api/herdr-mod", name: "api" };
+  const LOST = { ...SPACE, id: "sp3", folder: "/Users/u/.herdr/worktrees/web/herdr-mod", name: "web" };
+  const PLAIN = { ...SPACE, id: "sp4", folder: "/Users/u/scratch", name: "scratch" };
+  fake.spaces = [SPACE, API_SPACE, LOST, PLAIN];
+  fake.layout = { id: "root", children: [{ id: "panel", children: [{ id: "panel-body", active: "slot", children: [] }] }] };
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const moves = () => fake.runs.filter(([n]) => n.startsWith("layout.") && n !== "layout.set").map(([n, a]) => `${n} ${a.child ?? a.id}`);
+  const select = (space) => {
+    fake.focused = space ? { space } : null;
+    fake.runs = [];
+    view.render(cx);
+    return moves();
+  };
+  assert.deepEqual(select("sp1"), ["layout.select slot", "layout.show panel"], "a slot selected: the Slot view open on it");
+  assert.deepEqual(select("sp1"), [], "the same selection drawn again: nothing done");
+  assert.deepEqual(select("sp2"), ["layout.select slot", "layout.show panel"], "another slot: the Slot view on it");
+  assert.deepEqual(select("sp4"), ["layout.hide panel"], "a space that isn't a slot: closed");
+  select("sp1");
+  assert.deepEqual(select("sp3"), ["layout.hide panel"], "a slot State doesn't have: closed, not another slot shown");
+  select("sp1");
+  assert.deepEqual(select(null), ["layout.hide panel"], "nothing selected: closed");
+  // The panel showing another view (Issues, Files) is left alone when the selection isn't a slot.
+  select("sp1");
+  fake.layout = { id: "root", children: [{ id: "panel", children: [{ id: "panel-body", active: "issues", children: [] }] }] };
+  assert.deepEqual(select("sp4"), []);
+  // The Slot view's own text follows focus the same way.
+  fake.focused = { space: "sp2" };
+  const { SlotView } = await import(join(MOD, "slot-view.js"));
+  assert.equal(new SlotView(null, fakeCx()).current().name, "api@herdr-mod");
+  // The tab bar: Issues, Repos and Machines, no Slot.
+  await cx.settle();
+  fake.props = { view: "issues-button" };
+  const bar = new Coordinator();
+  const barCx = fakeCx();
+  bar.init({}, barCx);
+  const buttons = bar.render(barCx);
+  assert.ok(find(buttons, "panel-issues") && find(buttons, "panel-repos") && find(buttons, "panel-machines"));
+  assert.ok(!find(buttons, "panel-slot"), "no Slot button");
+  fake.props = {};
+});
+
 test("a slot opens in Zed from its Slot view (never its panel row, where clicks are meant for the row), on its machine over SSH as herdr-core reaches it, where its focused terminal is", async () => {
   const runs = [];
   fake.focused = { space: "sp1", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod/app" };

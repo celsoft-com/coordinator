@@ -18,9 +18,10 @@ export function findNode(node, id) {
   }
   return null;
 }
-// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button after the tab bar.
+// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button after the tab bar but
+// the Slot view, which follows the sidebar's selection instead (`followSlot`).
 export const PANELS = [
-  { id: "slot", title: "Slot", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "slot", title: "Slot", button: false },
   { id: "issues", title: "Issues", icon: "mods/coordinator/issues.svg" },
   { id: "repos", title: "Repos", icon: "mods/coordinator/github.svg" },
   { id: "machines", title: "Machines", icon: "frame/settings/server.svg" },
@@ -29,7 +30,7 @@ export const panelShown = (id) => {
   const panel = findNode(current(), "panel");
   return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
 };
-const BUTTONS_PX = 410;
+const BUTTONS_PX = 350;
 const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_PX }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
 
 // The shown coordinator layout given what a saved copy may lack: each view's block in the side panel, and
@@ -107,10 +108,17 @@ export function showSlot() {
   run("layout.show", { id: "panel" });
 }
 
+// The Slot view kept on the sidebar's selection: open on `slot` when it's one, else the panel closed if the Slot view
+// is what it shows, never another slot shown in its place.
+export function followSlot(slot) {
+  if (slot) return showSlot();
+  if (panelShown("slot")) run("layout.hide", { id: "panel" });
+}
+
 // Coordinator's Settings, at one section when given.
 export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
-// Slot, Issues, Repos and Machines, after Herdr's tab bar, opened and closed like its Files and Changes, then the
+// Issues, Repos and Machines, after Herdr's tab bar, opened and closed like its Files and Changes, then the
 // bell, rightmost, which opens Coordinator's notices.
 export class PanelButtons {
   // The buttons are in every coordinator layout, so they put back what it lacks, even the sidebar panel.
@@ -120,7 +128,7 @@ export class PanelButtons {
 
   render(t) {
     return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
-      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => (p.id === "issues" ? showIssues() : showPanel(p.id)))))
+      .children(PANELS.filter((p) => p.button !== false).map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => (p.id === "issues" ? showIssues() : showPanel(p.id)))))
       .child(bellButton(t, "bell", notices().length, notices().some((n) => n.level === "error"), () => openNotices()));
   }
 }
