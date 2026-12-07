@@ -114,6 +114,7 @@ test("the default group: an issue taken on into it is a loose group of its own, 
   let r = lead("demo@fix-b");
   assert.equal(r.group.lead, "demo@fix-b", r.err);
   assert.match(r.told["demo@fix-b"], /^You lead the group Default: its other slots follow you \(demo@fix-a\)/);
+  leadsByTheGuidelines(r.told["demo@fix-b"]);
   assert.equal(r.told["demo@fix-a"], undefined, "a follower isn't told; it reads its group when it needs to");
   assert.equal(json(home, ["issue", "fix-a"]).lead, "demo@fix-b", "a loose slot follows the default group's lead");
   r = lead("demo@fix-a");
@@ -223,6 +224,15 @@ test("a group works on more than one issue; each slot works on one at a time, la
   assert.throws(() => onIssue(home, "api", "second", "other"), /api@team works on api#second now/);
 });
 
+// The three guidelines every lead is given, wherever it's told it leads (its start's brief, or the message making it lead).
+function leadsByTheGuidelines(text) {
+  assert.match(text, /Every lead follows the same three guidelines:/);
+  assert.match(text, /\n- Leaders decide\. Make the calls your followers would otherwise wait on.*Ask the user only what only the user can decide\./, "leaders decide");
+  assert.match(text, /\n- Leaders move their followers forward, proactively\..*Never leave a follower sitting unattended/, "leaders move followers forward");
+  assert.match(text, /\n- Leaders keep things clean\. When a follower's work is done, its slot goes completely, worktree and all/, "leaders keep things clean");
+  assert.doesNotMatch(text, /\b(wait for|ask) the user (before|to approve)/i, "nothing tells a lead to hold its decisions for the user");
+}
+
 test("a lead, told in each slot's brief; a message to a slot not started yet is kept for it, one outside the group refused", (t) => {
   const home = scratch(t);
   makeHub(home);
@@ -245,12 +255,13 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
     try { m.send({ from: { slot: "demo@team" }, to: "web@team", message: "x" }); } catch (e) { refused = e.message; }
     console.log(JSON.stringify({ prompt: a[a.indexOf("--append-system-prompt") + 1], follower: leadBrief("team", "api"), sent: sent.state, waiting: m.waiting(), refused }));`);
   assert.match(r.prompt, /You lead the group team: its other slots follow you \(api@team\)/);
+  leadsByTheGuidelines(r.prompt);
   assert.match(r.prompt, /You're the group's task tracker, never a worker: don't build, fix or plan a task yourself\./, "the lead never works a task itself");
   assert.match(r.prompt, /hand it to a slot with `start`, naming no slot: it gets a new one-off follower of its own/, "each task goes to a slot");
   assert.match(r.prompt, /Start every ready task at once, so as many slots work in parallel as there are tasks ready/, "in parallel");
   assert.doesNotMatch(r.prompt, /at most one follower/, "no cap on followers of a repo");
   assert.match(r.prompt, /Keep a task on your list for every follower of the group that's pending or working, naming the issue it works on \(a hint of up to three words, then its slug/, "a task per follower at work");
-  assert.match(r.prompt, /take it off as that follower lands or is closed/);
+  assert.match(r.prompt, /take its task off as that follower lands or is closed/);
   assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
   assert.doesNotMatch(r.prompt, /\btracks?\b/i, "no brief speaks of tracks");
   assert.match(r.follower, /^demo@team leads the group team/);
