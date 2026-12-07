@@ -223,11 +223,11 @@ test("the default group heads the list below the console, holding every loose sl
   await cx.settle();
 });
 
-test("a group made from the header's +, named and colored; an open group renamed and recolored from its dialog; the default group only that; a group's + makes a slot of a repo picked, on the branch named", async (t) => {
+test("a group made from the header's +, named and colored; an open group renamed and recolored from its dialog, its slots and issues not listed there; the default group only that; a group's + makes a slot of a repo picked, on the branch named", async (t) => {
   const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));
   t.after(() => { fake.exec = null; fake.props = {}; });
-  await hubWith({ repos: ["org/coordinator", "org/web"], hub: { machines: ["mini"] }, groups: { team: { name: "Web team", repos: [], lead: null, created: "t", follower_requests: [] } } });
+  await hubWith({ repos: ["org/coordinator", "org/web"], hub: { machines: ["mini"] }, groups: { team: { name: "Web team", repos: ["web"], lead: "web@team", created: "t", follower_requests: [] } }, issues: { web: { fix: { title: "Fix the page", repos: ["web"], state: "open", body: "" } } }, slots: { "web@team": { issue: "fix", properties: [], badges: [] } } });
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -259,6 +259,9 @@ test("a group made from the header's +, named and colored; an open group renamed
   tree = d.render(theme);
   assert.equal(d.nameInput.value(), "Web team");
   assert.ok(!find(tree, "gd-rename"), "nothing to rename until the name changes");
+  assert.ok(textOf(tree).includes("led by web@team"), "its lead named in its intro");
+  assert.ok(!find(tree, "gd-slot-web@team") && !find(tree, "gd-issue-web#fix") && !find(tree, "gd-lead-web@team"), "no list of its slots or issues: the panel and the issue popup show them");
+  assert.ok(!textOf(tree).includes("Fix the page"), textOf(tree));
   d.nameInput.set_value("Frontend");
   find(d.render(theme), "gd-rename").handlers.on_click(null, cx);
   await cx.settle();

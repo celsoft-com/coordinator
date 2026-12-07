@@ -1,18 +1,16 @@
 // A group, new or open: the user names a new one and picks its icon's color; an open one is renamed and recolored here
-// (its id, and so its slots, never changing), and shows its slots (each one's branch, status and machine), which one
-// leads (Make lead), its lead's asks to bring a repo in, the issues it took on, and puts a repo in it on a branch of
-// its own or takes one out; Remove takes the group out. The default group is renamed and recolored only: its slots
-// come and go with their issues, and it always exists.
+// (its id, and so its slots, never changing), shows its lead's asks to bring a repo in, and puts a repo in it on a
+// branch of its own; Remove takes the group out. Its slots and issues show in the panel and the issue popup, not here.
+// The default group is renamed and recolored only: its slots come and go with their issues, and it always exists.
 
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
 import { groupNameError, branchError, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "./shared/shared.js";
-import { createGroup, editGroup, addToGroup, dropFromGroup, removeGroup, setLead, answerFollower } from "./hub-groups.js";
-import { openIssueOf } from "./feature-issue.js";
-import { words, button, field, link, badge, swatches, iconPicks } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, panelRow, slotGlyph, callout, groupIcon } from "./ui.js";
+import { createGroup, editGroup, addToGroup, removeGroup, answerFollower } from "./hub-groups.js";
+import { words, button, field, swatches, iconPicks } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, warning, callout, groupIcon } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
@@ -165,9 +163,8 @@ export class GroupDialog {
       }));
   }
 
-  // An open group: its lead's asks, its slots, the issues it took on, and repos to put in it (none for the default).
+  // An open group: its lead's asks, and repos to put in it (none for the default).
   openBody(t, g) {
-    const many = g.slots.length > 1;
     const own = g.id !== DEFAULT_GROUP;
     return v_flex()
       .child(this.look(t, g))
@@ -175,27 +172,6 @@ export class GroupDialog {
         button(t, `gd-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, false))),
         button(t, `gd-follow-yes-${n}`, "Approve", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, true)), { kind: "primary" }),
       ])))
-      .child(label(t, "Slots"))
-      .children(g.slots.length ? g.slots.map((x) => panelRow(t, `gd-slot-${x.slot}`, {
-        glyph: slotGlyph(t, x.status),
-        name: x.slot,
-        detail: [x.branch ? `branch ${x.branch}` : null, x.status, x.issue ? `on ${x.issue}` : null, x.machine].filter(Boolean).join(" · "),
-        right: [
-          x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the group's other slots, and can bring another repo in." }),
-          many && link(t, `gd-lead-${x.slot}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(g.id, x.lead ? null : x.slot)); }),
-          own && x.status === "not started" && link(t, `gd-drop-${x.repo}`, "Take out", (_e, cx) => { cx.stop_propagation(); this.act(cx, "drop", () => dropFromGroup(g.id, x.repo)); }),
-        ],
-      })) : [note(t, "No repos yet: put some in below.")])
-      .child(label(t, "Issues"))
-      .children(g.issues.length ? g.issues.map((i) => panelRow(t, `gd-issue-${i.id}`, {
-        glyph: slotGlyph(t, i.state === "closed" ? "landed" : "stopped"),
-        name: i.title,
-        detail: `${i.slug} · ${i.state}`,
-        onClick: () => {
-          this.close();
-          openIssueOf(i);
-        },
-      })) : [note(t, "None yet: start one from a repo's issues in a slot of this group.")])
       .when(own, (el) => el
         .child(label(t, "Put repos in"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))

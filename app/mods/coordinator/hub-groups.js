@@ -19,8 +19,6 @@ export const editGroup = (id, { name, color, icon } = {}) => coordJson(["group",
 export const newSlot = (repo, id, branch, on) => coordJson(["slot", "new", repo, "--group", id, "--branch", branch, ...(on ? ["--on", on] : [])], { timeout: 300000 });
 // A repo put in a group, its slot on `branch` (else the group's name); one already in it gets the branch while it hasn't started.
 export const addToGroup = (name, repo, branch = null) => coordJson(["group", "add", name, repo, ...(branch ? ["--branch", branch] : [])]);
-// A repo taken out of a group, its slot with it (refused while it's on a machine).
-export const dropFromGroup = (name, repo) => coordJson(["group", "drop", name, repo]);
 // A group removed (refused while any of its slots is on a machine).
 export const removeGroup = (name) => coordJson(["group", "rm", name]);
 // The slot (its address, or its repo) that leads the group's others, or null for none; its started slots are told.
