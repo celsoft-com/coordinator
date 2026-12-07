@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, agents, terminals } from "herdr";
-import { LABEL, ordinal, slotGroupOf } from "./shared/shared.js";
+import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -334,7 +334,8 @@ export class SlotView {
     ]);
   }
 
-  // Its landing: how it went, where it stands in its repo's Landing Queue, or its PR behind its base.
+  // Its landing: the issue it landed for (its key always), how it went, where it stands in its repo's Landing Queue,
+  // or its PR behind its base.
   landing(t, c) {
     const l = this.record?.landing;
     if (!l) return null;
@@ -342,10 +343,12 @@ export class SlotView {
     const behind = hubState()?.landings?.[c.name]?.behind ? hubState().landings[c.name].base : null;
     const [label, tone] = q?.place ? [`Waiting ${ordinal(q.place)}`, "warning"] : q?.step === "rebase" ? LANDING.rebase : behind ? [`Behind ${behind}`, "warning"] : LANDING[l.state] ?? [l.state, "neutral"];
     const target = l.url ?? null;
+    const key = !l.issue ? null : parseIssue(l.issue) ? l.issue : issueId(c.slot.repo, l.issue);
+    const ref = target ? target.replace(/^https:\/\/github\.com\//, "") : l.commit ?? l.note ?? null;
     return panelRow(t, "slot-landing-link", {
       glyph: slotGlyph(t, l.state === "landed" ? "landed" : "working"),
-      name: target ? target.replace(/^https:\/\/github\.com\//, "") : l.commit ?? l.note ?? "",
-      detail: [q?.behind ? `behind ${q.behind}` : null, l.more ? "a piece of the work" : null, time(l.at)].filter(Boolean).join(" · "),
+      name: key ?? ref ?? "",
+      detail: [key ? ref : null, q?.behind ? `behind ${q.behind}` : null, l.more ? "a piece of the work" : null, time(l.at)].filter(Boolean).join(" · "),
       right: badge(t, label, tone),
       onClick: target ? () => openLink(target) : null,
     });

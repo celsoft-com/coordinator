@@ -1313,6 +1313,25 @@ test("the Slot view says where its push landing waits in its repo's Landing Queu
   assert.ok(textOf(rebase.render(theme)).includes("Your turn: rebase"));
 });
 
+test("the Slot view's landing always names the issue it landed for by its key, its commit or PR beside it", async () => {
+  const shown = async (landing) => {
+    hubAnswers({ record: { landing } });
+    const cx = fakeCx();
+    const view = new SlotView(null, cx);
+    await cx.settle();
+    const row = find(view.render(theme), "slot-landing-link");
+    return { text: textOf(row) };
+  };
+  const pushed = await shown({ method: "push", state: "landed", commit: "1c8058d9", issue: "herdr-mod", at: "2026-12-07T15:47:09Z" });
+  assert.ok(pushed.text.includes("coordinator#herdr-mod"), pushed.text);
+  assert.ok(pushed.text.includes("1c8058d9"), pushed.text);
+  assert.ok(pushed.text.indexOf("coordinator#herdr-mod") < pushed.text.indexOf("1c8058d9"), "the key leads, the commit after it");
+  const pr = await shown({ method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", issue: "coordinator#herdr-mod", at: "2026-12-07T15:47:09Z" });
+  for (const want of ["coordinator#herdr-mod", "org/coordinator/pull/7"]) assert.ok(pr.text.includes(want), want);
+  const old = await shown({ method: "push", state: "landed", commit: "1c8058d9", at: "2026-12-07T15:47:09Z" });
+  assert.ok(old.text.includes("1c8058d9"), "a landing kept with no issue still names its commit");
+});
+
 test("the Slot view of a landing PR behind its base says why it matters, and Update PR asks the hub to update it", async () => {
   const pr = { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-16T01:00:00Z" } };
   const calls = hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind: true } } } });
