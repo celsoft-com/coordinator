@@ -45,14 +45,14 @@ let tlsDir = null;
 const openssl = (dir, ...args) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
 function issue(dir, name) {
   openssl(dir, "req", "-new", "-key", "hub.key", "-out", `${name}.csr`, "-subj", "/CN=localhost");
-  openssl(dir, "x509", "-req", "-in", `${name}.csr`, "-CA", "ca.crt", "-CAkey", "ca.key", "-set_serial", String(Date.now()), "-out", `${name}.crt`, "-days", "2", "-extfile", "san.ext");
+  openssl(dir, "x509", "-req", "-sha256", "-in", `${name}.csr`, "-CA", "ca.crt", "-CAkey", "ca.key", "-set_serial", String(Date.now()), "-out", `${name}.crt`, "-days", "2", "-extfile", "san.ext");
 }
 export function tls() {
   if (tlsDir) return tlsDir;
   const dir = scratch();
   writeFileSync(join(dir, "san.ext"), "subjectAltName=DNS:localhost\n");
-  openssl(dir, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key", "-out", "ca.crt", "-days", "2", "-subj", "/CN=coord test authority");
-  openssl(dir, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "hub.key");
+  openssl(dir, "req", "-x509", "-sha256", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve", "-nodes", "-keyout", "ca.key", "-out", "ca.crt", "-days", "2", "-subj", "/CN=coord test authority");
+  openssl(dir, "ecparam", "-name", "prime256v1", "-param_enc", "named_curve", "-genkey", "-noout", "-out", "hub.key");
   issue(dir, "hub");
   return (tlsDir = dir);
 }
