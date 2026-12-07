@@ -27,8 +27,8 @@ export function keepState() {
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
 
-// How current it is: { ready, behind, at, updating }.
-export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating });
+// How current it is: { ready, behind, at, updating, kept: drawn from the copy kept before Mod sync's reload }.
+export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating, kept: held?.kept ?? false });
 
 // Whether the hub's API last failed to answer, and when it last answered again after that (null before it has):
 // the console's bus is reconnected then (console.js).

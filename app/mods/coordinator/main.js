@@ -21,7 +21,7 @@ import { StartDialog } from "./start-dialog.js";
 import { GroupDialog } from "./group-dialog.js";
 import { NoticesDialog } from "./notices-dialog.js";
 import { MoveGroupDialog } from "./move-group-dialog.js";
-import { reportError } from "./errors.js";
+import { reportError, marked, interrupted } from "./errors.js";
 import { featureDialogs } from "./features.js";
 
 const SYNC_MS = 2000;
@@ -34,7 +34,7 @@ export default class Coordinator extends View {
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
     this.what = p.dialog ? `${p.dialog} dialog` : p.view ? `${p.view} view` : "panel";
     try {
-      this.shown = new Shown(this, cx);
+      this.shown = marked(`${this.what}: open`, () => new Shown(this, cx));
     } catch (e) {
       reportError(`${this.what}: open`, e);
       throw e;
@@ -42,7 +42,10 @@ export default class Coordinator extends View {
     // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
     // sidebar panel is lost.
     if (Shown === PanelButtons) {
-      cx.timer.every(SYNC_MS, () => timed("Mod sync's first check", () => syncer.tick(settings().sync)));
+      cx.timer.every(SYNC_MS, () => {
+        interrupted();
+        timed("Mod sync's first check", () => syncer.tick(settings().sync));
+      });
       // The mod's own commands (coordinator.<command>), heard here, where Coordinator always is.
       cx.spawn(async (cx) => {
         for (;;) handle(await nextCommand(), cx);
@@ -52,7 +55,7 @@ export default class Coordinator extends View {
 
   render(cx) {
     try {
-      return this.shown.render(theme(), cx);
+      return marked(`${this.what}: draw`, () => this.shown.render(theme(), cx));
     } catch (e) {
       reportError(`${this.what}: draw`, e);
       throw e;

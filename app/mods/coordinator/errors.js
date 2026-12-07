@@ -1,11 +1,13 @@
-// Errors the mod meets (a view's draw or a click throwing, a notice of an error), reported to the hub's error log
-// (`coord errors add`, through its API) for agents to read there. Each is reported at most once in QUIET_MS by its
-// key, so a view failing on every draw reports once. Reporting never throws, and never posts a notice of its own.
+// Errors the mod meets (a view's draw or a click throwing, or Herdr interrupting one, a notice of an error), reported to
+// the hub's error log (`coord errors add`, through its API) for agents to read there. Each is reported at most once in
+// QUIET_MS by its key, so a view failing on every draw reports once. Reporting never throws, and never posts a notice
+// of its own.
 
 import { errorLine } from "./shared/errors.js";
 import { coordAsIs } from "./install.js";
 import { hub } from "./store.js";
 import { ownVersion } from "./sync.js";
+import { hubState, hubStatus } from "./hub-state.js";
 
 const QUIET_MS = 10 * 60_000;
 const sent = new Map();
@@ -24,11 +26,36 @@ export function reportError(source, error) {
   }
 }
 
+// The draws and clicks running now, each marked as Herdr calls in and unmarked as it returns. Herdr stops a script
+// that runs too long with an error nothing catches (no catch or finally runs), so a mark still there the next time
+// Herdr calls in is one it interrupted.
+const running = [];
+
+// Runs `fn` for Herdr, marked as `source` while it runs, after reporting any it interrupted before.
+export function marked(source, fn) {
+  interrupted();
+  running.push(source);
+  try {
+    return fn();
+  } finally {
+    running.pop();
+  }
+}
+
+// Each draw or click Herdr interrupted reported, with how State stood, which says whether it was big or kept.
+export function interrupted() {
+  if (!running.length) return;
+  const s = hubState();
+  const st = hubStatus();
+  const how = s ? `State ${st.kept ? "kept from before Mod sync's reload" : "from the hub"}, Event ${s.seq}: ${Object.keys(s.slots ?? {}).length} slots, ${Object.keys(s.groups ?? {}).length} groups, ${Object.values(s.issues ?? {}).reduce((n, l) => n + Object.keys(l ?? {}).length, 0)} issues` : "no State yet";
+  for (const source of running.splice(0)) reportError(source, { message: `interrupted: Herdr stopped it before it finished (it ran too long, or the mod reloaded as it ran)\n${how}`, stack: null });
+}
+
 // `fn` as a handler: anything it throws, or a promise it returns rejects with, reported from `source`, then thrown on
-// as before.
+// as before; marked as it runs, so an interrupt is reported too.
 export const guarded = (source, fn) => (...args) => {
   try {
-    const r = fn(...args);
+    const r = marked(source, () => fn(...args));
     if (typeof r?.catch === "function") r.catch((e) => reportError(source, e));
     return r;
   } catch (e) {

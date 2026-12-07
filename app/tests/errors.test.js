@@ -1,5 +1,6 @@
 // Coordinator's error logs: each machine's errors.log, written by coord there (and on the hub by its server and for
 // the user's mod), read by the hub's `errors` with every machine's, and on the bus for agents.
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -165,6 +166,40 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   assert.match(seen.version, /^\d+-/);
   const read = coord(home, ["views"]);
   assert.equal(JSON.parse(read.out)[0].hub.machine, "m", "read back on the hub, as the bus's views reads it");
+});
+
+test("a draw Herdr interrupts, which nothing catches, is reported by the next time Herdr calls in, with how State stood", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.exec = null;
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  fake.props = {};
+  t.after(() => { fake.bin = null; });
+  const { default: Coordinator } = await import(join(MOD, "main.js"));
+  const view = new Coordinator();
+  view.init({}, { timer: { every() {} }, spawn() {} });
+  // A draw that never ends, stopped as Herdr stops one: termination, which runs no catch or finally.
+  view.shown = { render: () => { for (;;); } };
+  assert.throws(() => runInNewContext("draw()", { draw: () => view.render({}) }, { timeout: 100 }), /timed out/);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!lines(join(home, LOG)).length, "nothing could report it as it was stopped");
+  view.shown = { render: () => "drawn" };
+  assert.equal(view.render({}), "drawn", "the next draw draws");
+  let got = [];
+  for (let i = 0; i < 100 && !got.length; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    got = lines(join(home, LOG));
+  }
+  assert.deepEqual(got.map((l) => [l.place, l.source]), [["mod", "panel: draw"]]);
+  assert.match(got[0].message, /^interrupted: Herdr stopped it before it finished/);
+  assert.match(got[0].message, /\n(State from the hub, Event \d+: \d+ slots|no State yet)/);
 });
 
 test("Mod sync reports only a bug in its own code to the hub's log: a line to its machine lost is said in its status, and the next tick tries again", async (t) => {

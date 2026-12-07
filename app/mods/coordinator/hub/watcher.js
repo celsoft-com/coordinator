@@ -1,9 +1,9 @@
 // The Error Watcher: a standing slot, <repo>@error-watch, on the hub's computer, in the repo Mod sync syncs from. Its
 // space has two tabs: the Watcher (this loop, `coord errors watch`, run in a terminal of its own so the user sees it)
 // and the slot's Claude agent. The Watcher reads each machine's errors.log once its stats say it changed, opens one
-// issue per new error (by its key; or comments on the open issue already naming it), and hands those issues to the
-// agent one at a time, sending it /clear once it says it's done with one (its stage `done`). What it handled is State's
-// `errorWatch`; the logs stay the record of every occurrence. Run by Node on the hub, never loaded by the mod.
+// issue per new error (by its key; or comments on the open issue already naming it), tells the user of each issue it
+// opens, and hands those issues to the agent one at a time, sending it /clear once it says it's done with one (its
+// stage `done`). What it handled is State's `errorWatch`; the logs stay the record of every occurrence. Run by Node on the hub, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
 import { hubLog } from "../worker/hub-log.js";
@@ -88,8 +88,9 @@ const freeSlug = (s, base, repo) => {
 
 // New lines into issues, each key once: a key whose issue is open is a repeat (nothing); one an open issue already
 // names gets a comment there; a key whose issue closed, seen again after it closed, and every other new key, get an
-// issue of their own, taken on by the Watcher's group and queued for its agent. Says what it did, a line each.
-export function triage(lines, { repo }) {
+// issue of their own, taken on by the Watcher's group and queued for its agent. Says what it did, a line each; each
+// issue it opens is added to `opened` ({ id, title }).
+export function triage(lines, { repo }, opened = []) {
   const said = [];
   const firsts = new Map();
   for (const l of [...lines].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) if (l.key && !firsts.has(l.key)) firsts.set(l.key, l);
@@ -111,6 +112,7 @@ export function triage(lines, { repo }) {
     const id = issues.create({ slug, title: titleOf(l), body: bodyOf(l, was?.slug), repos: [repo], type: "bug", priority: 2 }).id;
     issues.setLeash(id, "free");
     record(id);
+    opened.push({ id, title: titleOf(l) });
     set({ queue: [...(state().errorWatch?.queue ?? []), id] });
     said.push(`${key}: opened ${id}${was ? ` (seen again after ${was.id} closed)` : ""}, ${titleOf(l)}`);
   }
@@ -206,7 +208,10 @@ export async function pass(place, { seen = {}, send, start, clear: clearIt, read
     }
   }
   if (JSON.stringify(since) !== JSON.stringify(s.errorWatch?.since ?? {})) set({ since });
-  said.push(...triage(lines, place));
+  const opened = [];
+  said.push(...triage(lines, place, opened));
+  // The user told of each new issue: their bell, and the console's read.
+  if (opened.length) await send({ from: { name: "coordinator" }, to: "user", message: `The error watcher opened ${opened.length === 1 ? "an issue" : `${opened.length} issues`} for new errors, handed to ${place.slot} to fix: ${opened.map((o) => `${o.id} (${o.title})`).join("; ")}.` });
   said.push(...(await handOff(place, { send, start, clear: clearIt })));
   return said;
 }
