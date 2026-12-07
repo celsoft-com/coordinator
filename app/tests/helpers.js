@@ -188,6 +188,9 @@ export function coord(home, args, cwd, input) {
 export const json = (home, args, cwd) => JSON.parse(coord(home, [...args, "--json"], cwd).out);
 
 // Runs an ES module snippet with MOD as `mod` (its folder's URL) in a machine with this home; returns its stdout as JSON.
+// A port the system has free now (asked of it, never guessed), for a test's own API server.
+export const freePort = () => execFileSync("node", ["-e", "const s = require('net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); })"], { encoding: "utf8" }).trim();
+
 export function node(home, code, more = {}) {
   const out = execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: { ...env(home), ...more }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
@@ -239,14 +242,29 @@ export function fakeHubApi(fake) {
   };
 }
 
+// The stand-in hc's lock on its file (fs and file in scope): taken at once, waited for while another holds it (taken
+// over after 10 seconds, its holder gone), let go as the process exits. Tests that change the file while hc calls run
+// take it too (hcEdit).
+export const HC_LOCK = `const lock = file + ".lock";
+for (let i = 0; ; i++) {
+  try { fs.mkdirSync(lock); break; } catch {
+    if (i > 2000) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+}
+process.on("exit", () => { try { fs.rmdirSync(lock); } catch {} });`;
+
 // A hub whose herdr-core is a stand-in hc: machines kept in a file; `exec --on <m>` runs there as a home of its own (<home>/m/<m>).
 const FAKE_HC = `#!/usr/bin/env node
 const fs = require("fs"), { spawnSync } = require("child_process"), path = require("path");
 const file = path.join(process.env.HOME, ".fake-hc.json");
+// One hc at a time on this file, as herdr-core is one process: each holds it from its read to its exit, and writes it
+// whole (renamed into place), so calls made at once never lose each other's changes or read it half written.
+${HC_LOCK}
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
 const a = process.argv.slice(2);
 state.terminals ??= [];
-const save = () => fs.writeFileSync(file, JSON.stringify(state));
+const save = () => { fs.writeFileSync(file + ".tmp", JSON.stringify(state)); fs.renameSync(file + ".tmp", file); };
 fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
 // Terminals: listed whole with their labels and process ids by hc with no command, and by ls --json with only the

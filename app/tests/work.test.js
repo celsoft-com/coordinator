@@ -836,9 +836,28 @@ const onHub = (home, code, more) => node(home, `
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { HC } = await import(mod + "/worker/hc.js");
   const { execFileSync } = await import("node:child_process");
-  const { readFileSync } = await import("node:fs");
+  const { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, rmdirSync } = await import("node:fs");
   const hc = (...a) => execFileSync(HC, a, { encoding: "utf8" });
   const listed = () => readFileSync(process.env.HOME + "/.fake-hc.json", "utf8");
+  // The stand-in hc's file changed as herdr-core's state changes, holding its lock, since hc calls run meanwhile.
+  const hcEdit = (change) => {
+    const file = process.env.HOME + "/.fake-hc.json";
+    const lock = file + ".lock";
+    for (let i = 0; ; i++) {
+      try { mkdirSync(lock); break; } catch {
+        if (i > 2000) { rmSync(lock, { recursive: true, force: true }); continue; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      }
+    }
+    try {
+      const k = JSON.parse(listed());
+      change(k);
+      writeFileSync(file + ".tmp", JSON.stringify(k));
+      renameSync(file + ".tmp", file);
+    } finally {
+      rmdirSync(lock);
+    }
+  };
   const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(listed()).terminals), hc, deliver });
   const keep = () => agentKeeper(hubLog(), (done) => done(listed()), () => mail.release()).read();
   const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
@@ -861,8 +880,7 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     });
   });
   const r = onHub(home, `
-    const { writeFileSync } = await import("node:fs");
-    const status = (s) => { const k = JSON.parse(listed()); k.terminals[0].status = s; writeFileSync(process.env.HOME + "/.fake-hc.json", JSON.stringify(k)); keep(); };
+    const status = (s) => { hcEdit((k) => { k.terminals[0].status = s; }); keep(); };
     const { runHere } = await import(mod + "/worker/coord.js");
     const methods = { send: async (p) => mail.send(p) };
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
