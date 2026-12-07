@@ -282,19 +282,24 @@ export class SlotView {
   send(cx) {
     const c = this.current();
     const message = this.draft.value().trim();
-    if (!c || !message || this.sending) return;
+    if (!c || !message) return;
+    this.tell(cx, c, message, () => this.draft.set_value(""));
+  }
+
+  // The user's words to the slot's agent: typed in, or kept for its next agent, which the hub starts with them.
+  tell(cx, c, message, sent = () => null) {
+    if (this.sending) return;
     this.sending = true;
     this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const m = await sendToSlot(c.name, message);
-        this.draft.set_value("");
+        sent();
         if (m.state === "queued")
           post(m.wake?.how
             ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message; you're told if it fails to start.`, level: "info" }
             : { title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
-
       } catch (e) {
         this.error = String(e?.message ?? e);
         reportError("slot view", e);
@@ -302,6 +307,16 @@ export class SlotView {
       this.sending = false;
       cx.notify();
     });
+  }
+
+  // The Tasks header's buttons: the agent told to work its top task, or all of them in order.
+  tasksButtons(t, c) {
+    const items = this.record?.tasks?.items ?? [];
+    if (!items.length) return null;
+    const top = items[0];
+    return h_flex().gap(6).items_center()
+      .child(button(t, "slot-tasks-next", "Work next", (cx) => this.tell(cx, c, `Work on your next task, T${top.id}: ${top.text}. Remove it from your task list once it's done.`), { kind: "quiet", disabled: this.sending, tooltip: `Tell its agent to work T${top.id}` }))
+      .child(button(t, "slot-tasks-all", "Work all", (cx) => this.tell(cx, c, `Work through every task in your task list, top to bottom, starting with T${top.id}: ${top.text}. Remove each once it's done, and carry on until the list is empty.`), { kind: "quiet", disabled: this.sending, tooltip: "Tell its agent to work through every task" }));
   }
 
   messageRow(t, m, mine) {
@@ -436,7 +451,7 @@ export class SlotView {
       ])))
       .children(plans.waiting)
       .when(Boolean(ask), (el) => el.child(ask))
-      .child(panelSection(t, "Tasks"))
+      .child(panelSection(t, "Tasks", this.tasksButtons(t, c)))
       .child(v_flex().id("slot-tasks").w_full().on_mouse_up("left", (_e, cx) => this.release(cx)).children(this.tasks(t, c)))
       .child(h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedTask })))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))

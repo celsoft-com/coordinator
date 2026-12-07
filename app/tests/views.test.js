@@ -3378,3 +3378,26 @@ test("the Slot view's tasks are reordered by dragging one onto another, the one 
   assert.equal(moved().length, 1);
   assert.equal(view.dragging, null);
 });
+
+test("the Tasks header tells the slot's agent to work its top task, or every task in order; with no tasks, no buttons", async () => {
+  const tasks = { next: 4, items: [{ id: 3, text: "Ship it", at: "t" }, { id: 1, text: "Write the test", at: "t" }] };
+  const calls = hubAnswers({ record: { tasks }, sent: { state: "delivered", at: "2026-11-12T00:02:00Z" } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const sent = () => calls.filter((c) => c.includes("send coordinator@herdr-mod "));
+  find(view.render(theme), "slot-tasks-next").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.match(sent().at(-1), /T3: Ship it\. Remove it/);
+  assert.ok(!sent().at(-1).includes("Write the test"), "the top task alone");
+  find(view.render(theme), "slot-tasks-all").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.match(sent().at(-1), /every task in your task list, top to bottom, starting with T3: Ship it/);
+  assert.equal(sent().length, 2);
+  hubAnswers({ record: { tasks: { next: 1, items: [] } } });
+  const cx2 = fakeCx();
+  const empty = new SlotView(null, cx2);
+  await cx2.settle();
+  const tree = empty.render(theme);
+  assert.ok(!find(tree, "slot-tasks-next") && !find(tree, "slot-tasks-all"));
+});
