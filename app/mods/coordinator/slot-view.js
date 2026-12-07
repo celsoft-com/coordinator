@@ -1,13 +1,13 @@
-// Slot: the focused space's slot, in the side panel beside Files and Changes, following focus as they do: its
+// Slot: the sidebar's selected slot (`slots.js` `selected`), in the side panel beside Files and Changes: its
 // group, the issue it works on, its branch, repo, machine, agent and stage; its messages (the user's marked seen while it shows) with a box to
 // message its agent; its landing; and the properties and badges anyone set on it.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { focused, spaces, agents, terminals } from "herdr";
+import { focused, agents, terminals } from "herdr";
 import { LABEL, sender, ordinal } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
-import { slotOfSpace, placeOf, adopt } from "./slots.js";
+import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, messagesOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf, groupNameOf, shownGroupOf } from "./shared/derive.js";
 import { openClose } from "./close-dialog.js";
@@ -61,12 +61,9 @@ export class SlotView {
     return slug ? issueOf(hubState(), slug) : null;
   }
 
-  // The focused space's slot: { space, slot, name } or null.
+  // The sidebar's selected slot: { space, slot, name } (space null when this app has none for it), or null.
   current() {
-    const f = focused();
-    const space = f ? spaces().find((s) => s.id === f.space) : null;
-    const slot = space ? slotOfSpace(space) : null;
-    return slot ? { space, slot, name: `${slot.repo}@${slot.group}` } : null;
+    return selected();
   }
 
   // When focus moves to another slot: its error cleared, its secrets read; and its messages to the user marked
@@ -80,7 +77,7 @@ export class SlotView {
       this.marked = marking;
       markSeen(c.name).catch(() => null);
     }
-    const key = c ? c.space.id : null;
+    const key = c?.name ?? null;
     if (key === this.key) return;
     this.key = key;
     // An error is about the slot it happened on.
@@ -152,6 +149,22 @@ export class SlotView {
   fail(e) {
     this.error = String(e?.message ?? e);
     reportError("slot view", e);
+  }
+
+  // Its agent started again on its machine, by the hub.
+  resume(cx, c) {
+    if (this.resuming) return;
+    this.resuming = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await resume(null, c.slot);
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.resuming = false;
+      cx.notify();
+    });
   }
 
   // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in a new tab as the slot's
@@ -267,8 +280,8 @@ export class SlotView {
 
   render(t) {
     const c = this.current();
-    if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "The focused space isn't a slot: open an agent's space to see its slot.")));
-    const a = agents().find((x) => x.space === c.space.id);
+    if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "Select a slot in the sidebar to see it here.")));
+    const a = c.space ? agents().find((x) => x.space === c.space.id) : null;
     const term = a ? terminals().find((x) => x.address === a.address) : null;
     const labels = term?.labels ?? {};
     const stage = labels[LABEL.stage];
@@ -278,6 +291,10 @@ export class SlotView {
     const uncounted = Boolean(a) && !running;
     const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
     const r = this.record ?? { properties: [], badges: [] };
+    // Started, with no agent running: Resume starts one on its machine. The Error Watcher's slot is the hub's, never
+    // closed from here.
+    const resumable = !running && !a && Boolean(r.machine);
+    const watcher = hubState()?.errorWatch?.slot === c.name;
     const landing = this.landing(t, c);
     const behind = this.prBehind(t, c);
     const plans = this.plans(t, c);
@@ -289,17 +306,19 @@ export class SlotView {
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[shownGroupOf(hubState(), c.slot.group)]?.color ?? "dim" }))
         .child(link(t, "slot-group", groupNameOf(hubState(), c.slot.group), () => openGroup(shownGroupOf(hubState(), c.slot.group)), { tone: "dim", tooltip: "Open its group" }))
-        .child(words(t, [r.branch, machineLabel(c.space.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
+        .child(words(t, [r.branch, machineLabel(c.space?.machine ?? r.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
-      // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and
-      // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Close (the Close Prompt).
+      // Its buttons: Resume (an agent started on its machine), Restart its agent (its conversation carried on as the
+      // slot's agent, on the latest code, bus and profiles), Zed on its machine (where its focused terminal is, else its
+      // worktree), and Close (the Close Prompt), each where it applies.
       .child(h_flex().pt(8).gap(6).items_center()
+        .when(resumable, (el) => el.child(button(t, "slot-resume", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
         .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
-        .when(Boolean(placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
+        .when(Boolean(c.space && placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
-        .child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id }))))
+        .when(Boolean(c.space) && !watcher, (el) => el.child(button(t, "slot-close", "Close", () => openClose({ space: c.space.id })))))
       // Its actions (from the profiles on for its repo), each telling its agent the action's task.
       .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.

@@ -92,9 +92,3 @@ async function moved() {
   run("space.new", { folder: folder(), machine: "", argv: ["sh", "-c", START, "sh", mcp, prompt, "--continue"] });
   return true;
 }
-
-// The console shut down: its space closed, and its Claude with it; its conversation stays, to carry on next time.
-export function shutDownConsole() {
-  const { space } = consoleSpace();
-  if (space) run("space.close", { id: space.id, confirmed: true });
-}

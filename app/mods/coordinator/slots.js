@@ -3,7 +3,7 @@
 // launch file) and opens or closes its space in the user's Herdr itself; the mod only asks, and reads Herdr's spaces
 // to draw them.
 
-import { panes, spaces, agents } from "herdr";
+import { panes, spaces, agents, focused, shared, setShared } from "herdr";
 import { modSyncMachine } from "./shared/derive.js";
 import { slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
@@ -32,6 +32,30 @@ export function herdrNow() {
   const slots = new Map();
   for (const { s, slot } of ss) if (slot && !slots.has(slot)) slots.set(slot, { space: s, agent: as.find((a) => a.space === s.id) ?? null });
   return { spaces: ss, agents: as, slots };
+}
+
+// The sidebar's selection, the slot the Slot view shows: the slot whose row was last clicked while it had no space in
+// this app, as long as focus hasn't moved since (`PICKED`, in Herdr's shared notes so the Slot view's copy sees it),
+// else the focused space's slot. { name, slot: { repo, group }, space } (space null for a slot with no space here), or
+// null. `now`: herdrNow(), when read once.
+export const PICKED = "coordinator.picked";
+export function selected(now = herdrNow()) {
+  const at = focused()?.space ?? null;
+  const p = shared(PICKED);
+  const name = p && p.from === at ? p.slot : now.spaces.find(({ s }) => s.id === at)?.slot ?? null;
+  if (!name) return null;
+  const i = name.lastIndexOf("@");
+  return { name, slot: { repo: name.slice(0, i), group: name.slice(i + 1) }, space: now.slots.get(name)?.space ?? null };
+}
+// The pick dropped once focus has moved from where it was made, so focus coming back never revives it.
+export function dropMovedPick() {
+  const p = shared(PICKED);
+  if (p && p.from !== (focused()?.space ?? null)) setShared(PICKED, null);
+}
+// A slot row clicked: picked when it has no space here (null clears it), written only when it changed.
+export function pick(slot) {
+  const next = slot ? { slot, from: focused()?.space ?? null } : null;
+  if (JSON.stringify(shared(PICKED) ?? null) !== JSON.stringify(next)) setShared(PICKED, next);
 }
 
 // The hub's settings as its State has them, else as the hub last said (before this copy has State).

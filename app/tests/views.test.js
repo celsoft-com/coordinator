@@ -78,8 +78,11 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   await followHub(() => {});
   const tree = view.render(cx);
   for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
-  find(tree, "ns-herdr-mod-api").handlers.on_hover(true, cx);
-  assert.ok(find(view.render(cx), "start-ns-herdr-mod-api"), "Start on hover");
+  assert.ok(!find(tree, "start-ns-herdr-mod-api"), "no Start on its row");
+  fake.runs = [];
+  find(tree, "ns-herdr-mod-api").handlers.on_click(null, cx);
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "issues" }], "a click opens its issue, where it's started");
+  assert.equal(fake.shared["coordinator.issue"].slug, "herdr-mod");
 });
 
 // Herdr gives a draw 50 ms of QuickJS and copies its whole list into the mod on each call of spaces(), panes() or
@@ -177,23 +180,12 @@ test("the default group heads the list below the console, holding every loose sl
   find(tree, "gr-default").handlers.on_click(null, cx);
   assert.ok(!find(view.render(cx), ROW_ID));
   find(view.render(cx), "gr-default").handlers.on_click(null, cx);
-  // Lead on a slot's row, on hover; the hub asked to make that slot lead.
-  const calls = [];
-  fake.exec = async (_cmd, args) => {
-    calls.push(args.join(" "));
-    return { code: 0, stdout: "{}", stderr: "" };
-  };
-  find(tree, "hs-api@team").handlers.on_hover(true, cx);
-  find(view.render(cx), "lead-hs-api@team").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("group lead team api@team")), calls.join("\n"));
-  // Once it leads: marked Lead, and No lead on hover clears it.
+  // No Lead on a slot's row: its group's settings (the gear) make one lead. Once one leads: marked Lead.
+  assert.ok(!find(tree, "lead-hs-api@team"), "no action on a slot's row");
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), groups: { ...fake.hubState.groups, team: { ...fake.hubState.groups.team, lead: "api@team" } } };
   await followHub(() => {});
   tree = view.render(cx);
   assert.ok(find(tree, "lead-badge-hs-api@team") && !find(tree, "lead-badge-hs-web@team"), "the lead marked, the rest not");
-  find(tree, "hs-api@team").handlers.on_hover(true, cx);
-  assert.equal(textOf(find(view.render(cx), "lead-hs-api@team")).trim(), "No lead");
   // Its slot's row focuses its agent and opens its Slot view.
   fake.runs = [];
   find(view.render(cx), ROW_ID).handlers.on_click();
@@ -349,7 +341,7 @@ test("Start an agent with no repo given: its repo picked by typing, a machine as
   assert.equal(two.machineOn(), "laptop");
 });
 
-test("the console is always first in the panel: stopped, a placeholder that starts it; running, focused and shut down from its row, back to the placeholder", async (t) => {
+test("the console is always first in the panel: stopped, a placeholder whose click starts it; running, focused from its row, never shut down from Coordinator", async (t) => {
   const { folder } = await import(join(MOD, "console.js"));
   const { realExec } = await import("herdr");
   // Only the console's own files are made for real; nothing else reaches a machine.
@@ -364,11 +356,11 @@ test("the console is always first in the panel: stopped, a placeholder that star
   assert.equal(find(tree, "co-list").kids[0]._id, "console", "first, above the hub's band");
   assert.ok(textOf(find(tree, "console")).includes("stopped"));
   assert.ok(!find(tree, "co-console"), "no Console button in the header: its row does that");
-  find(tree, "console").handlers.on_hover(true, cx);
+  find(tree, "console").handlers.on_hover?.(true, cx);
   tree = view.render(cx);
-  assert.ok(find(tree, "console-start") && !find(tree, "console-shut"), "Start on hover; nothing to shut down");
-  // Started: its space opened on this computer with its Claude in it.
-  find(tree, "console-start").handlers.on_click(null, cx);
+  assert.ok(!find(tree, "console-start") && !find(tree, "console-shut"), "no button on its row, hovered or not");
+  // Started by its click: its space opened on this computer with its Claude in it.
+  find(tree, "console").handlers.on_click();
   for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(notes(), [], "started without a complaint");
   const [name, args] = fake.runs.at(-1);
@@ -383,13 +375,11 @@ test("the console is always first in the panel: stopped, a placeholder that star
   fake.runs = [];
   find(tree, "console").handlers.on_click();
   assert.deepEqual(fake.runs.at(-1), ["pane.focus", { pane: "p-c" }], "running: a click focuses its Claude");
-  assert.ok(!find(tree, "console-start") && find(tree, "console-shut"), "Shut down on hover; nothing to start");
-  // Shut down: its space closed (its Claude with it), and the placeholder left in place.
-  find(tree, "console-shut").handlers.on_click(null, cx);
-  assert.deepEqual(fake.runs.at(-1), ["space.close", { id: "sp-c", confirmed: true }]);
+  find(tree, "console").handlers.on_hover?.(true, cx);
+  assert.ok(!textOf(view.render(cx)).includes("Shut down"), "no Shut down: the user closes its Claude themselves");
+  // Its Claude closed by the user: the placeholder in place.
   fake.spaces = fake.spaces.filter((s) => s.id !== "sp-c");
   fake.agents = fake.agents.filter((a) => a.space !== "sp-c");
-  find(tree, "console").handlers.on_hover(false, cx);
   tree = view.render(cx);
   assert.equal(find(tree, "co-list").kids[0]._id, "console", "the placeholder, still first");
   assert.ok(textOf(find(tree, "console")).includes("stopped"));
@@ -478,9 +468,7 @@ test("the panel's slots are the hub's, from its State: one whose space this app 
   view.init({}, cx);
   const tree = view.render(cx);
   assert.ok(find(tree, ROW_ID), "its agent runs on mini, as the hub has it, though this app shows no space for it");
-  assert.ok(find(tree, "hs-api@herdr-mod"), "started, with no agent running: listed");
-  find(tree, "hs-api@herdr-mod").handlers.on_hover(true, cx);
-  assert.ok(find(view.render(cx), "resume-hs-api@herdr-mod"), "Resume on hover");
+  assert.ok(find(tree, "hs-api@herdr-mod") && !find(tree, "resume-hs-api@herdr-mod"), "started, with no agent running: listed, Resume in its Slot view");
   assert.ok(textOf(tree).includes("Other") && find(tree, "s-sp5"), "a space that isn't a hub slot");
   await cx.settle();
 });
@@ -548,9 +536,7 @@ test("no slot row in the panel shows a status chip or word: not a stage, a faile
     for (const chip of ["Waiting", "Landing", "Rebas", "PR", "Landed", "start failed", "stopped", "Needs you"]) assert.ok(!text.includes(chip), `${repo}'s row says no ${chip}: ${text}`);
     assert.ok(!find(row, `stage-hs-${repo}@herdr-mod`) && !find(row, `failed-hs-${repo}@herdr-mod`), `${repo}: no chip`);
   }
-  // Its start's failure is still told, in its Slot view; on the row only its glyph, and Resume on hover.
-  find(tree, "hs-api@herdr-mod").handlers.on_hover(true, cx);
-  assert.ok(find(view.render(cx), "resume-hs-api@herdr-mod"), "Resume on hover");
+  // Its start's failure is still told, in its Slot view; on the row only its glyph.
   await cx.settle();
 });
 
@@ -613,6 +599,63 @@ test("the Slot view follows the sidebar's selection: each slot selected opens in
   fake.props = {};
 });
 
+test("no sidebar row has an action, Shut down or any other, hovered or not; a stopped slot with no space here is selected by its row and resumed from its Slot view; the Console and the Error watcher can't be shut down or closed anywhere", async () => {
+  const W = "coordinator@error-watch";
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  await hubSlot({
+    slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT, [W]: SLOT },
+    groups: { "herdr-mod": { repos: ["coordinator", "api", "web"] }, "error-watch": { repos: ["coordinator"] } },
+    issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api", "web"], body: "", group: "herdr-mod" } },
+    errorWatch: { slot: W },
+    agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" }, [W]: { machine: "mini", address: "mini/t8", status: "idle" } },
+  });
+  const { folder } = await import(join(MOD, "console.js"));
+  const WATCH = { id: "sp-w", folder: "/Users/u/.herdr/worktrees/coordinator/error-watch", machine: "mini", name: "error-watch", status: "idle" };
+  fake.spaces = [SPACE, WATCH, { id: "sp-c", machine: null, folder: folder(), name: "console", status: "idle" }, { id: "sp5", machine: "mini", name: "scratch", folder: "/Users/u/.herdr/worktrees/demo/scratch", status: "idle" }];
+  fake.agents = [AGENT, { address: "t9", space: "sp-c", pane: "p-c", status: "idle" }, { address: "mini/t8", space: "sp-w", pane: "p8", status: "idle" }];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const rows = ["console", "watcher", ROW_ID, "hs-api@herdr-mod", "ns-herdr-mod-web", "s-sp5"];
+  const ACTIONS = ["Shut down", "Resume", "Take it on", "Zed", "Lead", "Start", "Close"];
+  for (const id of rows) {
+    find(view.render(cx), id).handlers.on_hover?.(true, cx);
+    const row = find(view.render(cx), id);
+    assert.ok(row, id);
+    const text = textOf(row).replace(/\s+/g, " ");
+    for (const a of ACTIONS) assert.ok(!text.includes(a), `${id} offers no ${a}: ${text}`);
+  }
+  // api@herdr-mod, stopped, has no space in this app: its row selects it, and its Slot view offers Resume.
+  fake.runs = [];
+  find(view.render(cx), "hs-api@herdr-mod").handlers.on_click();
+  assert.equal(fake.shared["coordinator.picked"].slot, "api@herdr-mod");
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
+  const calls = [];
+  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
+  const scx = fakeCx();
+  const slot = new SlotView(null, scx);
+  let shown = slot.render(theme);
+  assert.ok(textOf(shown).includes("api@herdr-mod"), "the Slot view on it");
+  assert.ok(!find(shown, "slot-close"), "no space here: nothing to close from it");
+  find(shown, "slot-resume").handlers.on_click(null, scx);
+  await scx.settle();
+  assert.ok(calls.some((c) => c.includes("slot resume api@herdr-mod")), calls.join("\n"));
+  // Focus moved (the console's row clicked): the pick no longer holds, and focus coming back doesn't revive it.
+  fake.focused = { space: "sp-c" };
+  assert.equal(slot.current(), null);
+  view.render(cx);
+  assert.equal(fake.shared["coordinator.picked"], null, "dropped as the panel draws");
+  // The Error watcher's Slot view: its agent restarted maybe, never closed or shut down.
+  fake.focused = { space: "sp-w" };
+  shown = slot.render(theme);
+  assert.ok(textOf(shown).includes(W), "the Slot view on the Error watcher's slot");
+  assert.ok(!find(shown, "slot-close") && !textOf(shown).includes("Shut down"), "no Close or Shut down for the Error watcher");
+  // The console has no Slot view, and no Shut down in the panel: asserted above.
+  fake.focused = { space: "sp1" };
+  assert.ok(find(slot.render(theme), "slot-close"), "an ordinary slot with its space here still closes from its Slot view");
+  await cx.settle();
+});
+
 test("a slot opens in Zed from its Slot view (never its panel row, where clicks are meant for the row), on its machine over SSH as herdr-core reaches it, where its focused terminal is", async () => {
   const runs = [];
   fake.focused = { space: "sp1", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod/app" };
@@ -626,7 +669,6 @@ test("a slot opens in Zed from its Slot view (never its panel row, where clicks 
   const panel = new Coordinator();
   const pcx = fakeCx();
   panel.init({}, pcx);
-  find(panel.render(pcx), ROW_ID).handlers.on_hover(true, pcx);
   const row = textOf(panel.render(pcx));
   assert.ok(!row.includes("Zed") && !row.includes("Close"), "nothing on the row to hit by accident");
   const cx = fakeCx();
@@ -674,7 +716,6 @@ test("a space opened with + (no folder) is where its terminal is, as Herdr's Spa
   const cx = fakeCx();
   view.init({}, cx);
   assert.ok(!textOf(view.render(cx)).includes("Other"), "a slot, not Other");
-  find(view.render(cx), ROW_ID).handlers.on_hover(true, cx);
   assert.ok(!textOf(view.render(cx)).includes("Zed"), "a slot's Zed is in its Slot view");
   fake.panes = [];
   await cx.settle();
@@ -1181,9 +1222,9 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   fake.props = {};
 });
 
-test("the Slot view says when the focused space isn't a slot", () => {
+test("the Slot view says when nothing selected is a slot", () => {
   fake.spaces = [{ ...SPACE, folder: "/Users/u/Development/repos/org/x" }];
-  assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /isn't a slot/);
+  assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /Select a slot in the sidebar/);
 });
 
 test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {

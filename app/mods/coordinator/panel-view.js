@@ -9,7 +9,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { terminals, run, focused } from "herdr";
+import { terminals, run } from "herdr";
 import { LABEL } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
@@ -17,10 +17,9 @@ import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issuesOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { DEFAULT_GROUP } from "./shared/shared.js";
-import { setLead } from "./hub-groups.js";
 import { openGroup } from "./group-dialog.js";
 import { upkeep } from "./upkeep.js";
-import { resume, startIssue, herdrNow, agentMachines } from "./slots.js";
+import { herdrNow, agentMachines, selected, pick, dropMovedPick } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
@@ -28,9 +27,8 @@ import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, followSlot, openSettings } from "./layout.js";
 import { stageNotices, post } from "./notices.js";
-import { openInZed } from "./zed.js";
-import { openTakeOn, openStart, openNewSlot } from "./start-dialog.js";
-import { openConsole, shutDownConsole, consoleSpace, keepConsole } from "./console.js";
+import { openStart, openNewSlot } from "./start-dialog.js";
+import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
@@ -161,129 +159,68 @@ export class PanelView {
     ];
   }
 
-  // A space in this app's Herdr that isn't one of the hub's slots (under Other): focused on a click; Take it on and Zed
-  // on hover.
-  otherRow(t, { s, a, repo, place }, labels) {
+  // A space in this app's Herdr that isn't one of the hub's slots (under Other): focused on a click.
+  otherRow(t, { s, a, repo }, labels) {
     const l = a ? labels.get(a.address) ?? {} : {};
-    const hovered = this.hovered === s.id;
     const second = l[LABEL.message];
     return surface(h_flex().id(`s-${s.id}`).pl(8).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: s.active, hover: true })
       .on_click(guarded("click a panel row", () => {
         if (a) run("pane.focus", { pane: a.pane });
         else run("space.select", { id: s.id });
       }))
-      .on_hover((on, cx) => {
-        if (on) this.hovered = s.id;
-        else if (this.hovered === s.id) this.hovered = null;
-        cx.notify();
-      })
       .child(programIcon(t, a?.program))
       .child(v_flex().flex_1().min_w(0)
         .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
         .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
-      // Taken on as a slot from here: its dialog says whether it can be, and why not.
-      .when(hovered && Boolean(place), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
-        cx.stop_propagation();
-        openTakeOn({ space: s.id });
-      })))
-      .when(hovered && Boolean(place), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
-        cx.stop_propagation();
-        const cwd = s.active ? focused()?.cwd : null;
-        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || place));
-      })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
   }
 
-  // The console, first in the list whether or not it runs: stopped, a placeholder that starts it (its space and its
-  // Claude, carrying its last conversation on); running, focused on a click and shut down from here (its Claude and
-  // space closed), back to the placeholder.
+  // The console, first in the list whether or not it runs: stopped, a placeholder whose click starts it (its space and
+  // its Claude, carrying its last conversation on); running, focused on a click. Never shut down from Coordinator: the
+  // user closes its Claude themselves.
   consoleRow(t, now) {
     const { space, agent } = consoleSpace(now);
-    const hovered = this.hovered === "console";
     const start = () => act("Couldn't start the console", () => openConsole());
     return surface(h_flex().id("console").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(space?.active), hover: true })
       .on_click(guarded("click a slot row", () => (agent ? run("pane.focus", { pane: agent.pane }) : start())))
-      .on_hover((on, cx) => {
-        if (on) this.hovered = "console";
-        else if (this.hovered === "console") this.hovered = null;
-        cx.notify();
-      })
       .child(icon(t, "mods/coordinator/console.svg", { size: "row", tone: agent ? "foreground" : "dim" }))
       .child(words(t, "Console", { size: "body", grow: true, truncate: true, tone: agent ? "foreground" : "muted" }))
-      .when(hovered && !agent, (el) => el.child(link(t, "console-start", "Start", (_e, cx) => {
-        cx.stop_propagation();
-        start();
-      })))
-      .when(hovered && Boolean(space), (el) => el.child(link(t, "console-shut", "Shut down", (_e, cx) => {
-        cx.stop_propagation();
-        shutDownConsole();
-      })))
-      .when(!hovered && !agent, (el) => el.child(words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" })))
-      .when(!hovered && Boolean(agent), (el) => el.child(agentStatus(t, space?.status || "idle")));
+      .when(!agent, (el) => el.child(words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" })))
+      .when(Boolean(agent), (el) => el.child(agentStatus(t, space?.status || "idle")));
   }
 
-  // A repo of a group whose slot isn't started yet: dim, with Start on hover (an open issue of the group it's on, else
-  // Start an agent, preset to the group).
-  unstartedRow(t, h, group, repo, issues) {
+  // A repo of a group whose slot isn't started yet: dim; a click opens where it's started, the open issue of the group
+  // it's on in Issues, else Start an agent, preset to the group.
+  unstartedRow(t, group, repo, issues) {
     const id = `ns-${group.id}-${repo}`;
     const issue = group.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).find((i) => i?.repos.includes(repo)) ?? null;
-    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { hover: true })
-      .on_hover((on, cx) => {
-        if (on) this.hovered = id;
-        else if (this.hovered === id) this.hovered = null;
-        cx.notify();
-      })
+    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? showIssues({ slug: issue.slug }) : openStart(repo, null, group.name)) })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
       .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
-      .when(this.hovered === id, (el) => el.child(link(t, `start-${id}`, "Start", (_e, cx) => {
-        cx.stop_propagation();
-        if (!issue) return openStart(repo, null, group.name);
-        act(`Couldn't start ${repo}@${group.id}`, () => startIssue(h.development, { ...issue, repos: [repo] }));
-      })))
-      .when(this.hovered !== id, (el) => el.child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" })));
+      .child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
   // A slot the hub manages, as its State has it: its repo on its first line and the machine it runs on and its
   // worktree's branch on its second, Lead when it leads its group, its unread messages, and its agent's live glyph
   // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
-  // status chip or word, which only the Slot view shows; a click focuses its agent or space when this app shows them,
-  // and opens its Slot view; on hover, Resume when no agent runs, and Lead or No lead in a group of more than one
-  // slot (`group`).
+  // status chip or word, which only the Slot view shows; no action on it, which the Slot view and its group's
+  // settings have; a click selects it (`select`).
   hubSlotRow(t, { h, x, local, inbox, group = null }) {
     const state = hubState() ?? {};
     const id = `hs-${x.slot}`;
     const agent = state.agents?.[x.slot] ?? null;
     const unread = inbox[x.slot]?.unread ?? 0;
-    const hovered = this.hovered === id;
-    const resumable = !agent && (x.status === "stopped" || x.status === "failed");
     const leads = Boolean(group && group.lead === x.slot);
-    const many = group && group.slots.filter((y) => y.status !== "not started").length > 1;
-    const tone = local?.space?.active || (agent && agent.status !== "idle") ? "foreground" : "muted";
-    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
-      .on_click(guarded("click a panel row", () => {
-        if (local?.agent) run("pane.focus", { pane: local.agent.pane });
-        else if (local?.space) run("space.select", { id: local.space.id });
-        if (local) showSlot();
-      }))
-      .on_hover((on, cx) => {
-        if (on) this.hovered = id;
-        else if (this.hovered === id) this.hovered = null;
-        cx.notify();
-      })
+    const chosen = this.selection?.name === x.slot;
+    const tone = chosen || (agent && agent.status !== "idle") ? "foreground" : "muted";
+    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: chosen, hover: true })
+      .on_click(guarded("click a panel row", () => this.select(x.slot, local)))
       .child(agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)))
       .child(v_flex().flex_1().min_w(0)
         .child(words(t, x.repo, { size: "body", truncate: true, tone }))
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))
           .when(Boolean(x.branch), (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
-      .when(hovered && resumable, (el) => el.child(link(t, `resume-${id}`, "Resume", (_e, cx) => {
-        cx.stop_propagation();
-        act(`Couldn't resume ${x.slot}`, () => resume(null, { repo: x.repo, group: x.group }));
-      })))
-      .when(hovered && Boolean(many), (el) => el.child(link(t, `lead-${id}`, leads ? "No lead" : "Lead", (_e, cx) => {
-        cx.stop_propagation();
-        act(`Couldn't change ${group.name}'s lead`, () => setLead(group.id, leads ? null : x.slot));
-      }, { tooltip: leads ? "Its group's slots work as peers" : "The rest of its group follow it" })))
       .when(leads, (el) => el.child(badge(t, "Lead", "info", { id: `lead-badge-${id}`, tooltip: `It leads ${group.name}: its other slots follow it.` })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
@@ -300,15 +237,20 @@ export class PanelView {
     const local = now.slots.get(slot) ?? null;
     const agent = state.agents?.[slot] ?? null;
     const on = Boolean(agent || local?.space);
-    return surface(h_flex().id("watcher").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
-      .on_click(guarded("click a slot row", () => {
-        if (local?.agent) run("pane.focus", { pane: local.agent.pane });
-        else if (local?.space) run("space.select", { id: local.space.id });
-        if (local) showSlot();
-      }))
+    return surface(h_flex().id("watcher").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: this.selection?.name === slot, hover: true })
+      .on_click(guarded("click a slot row", () => this.select(slot, local)))
       .child(icon(t, "mods/coordinator/watcher.svg", { size: "row", tone: on ? "foreground" : "dim" }))
       .child(words(t, "Error watcher", { size: "body", grow: true, truncate: true, tone: on ? "foreground" : "muted" }))
       .child(on ? agentStatus(t, agent?.status ?? "idle") : words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }));
+  }
+
+  // A slot's row clicked: its agent or space focused when this app shows one, else the slot picked, the sidebar's
+  // selection either way (`slots.js` `selected`), and the Slot view opened on it.
+  select(slot, local) {
+    pick(local?.space ? null : slot);
+    if (local?.agent) run("pane.focus", { pane: local.agent.pane });
+    else if (local?.space) run("space.select", { id: local.space.id });
+    showSlot();
   }
 
   // A group's heading clicked: its slots hidden, or shown again.
@@ -364,7 +306,7 @@ export class PanelView {
       rows.push(header(g));
       if (this.folded.has(g.id)) continue;
       for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
-      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(this.unstartedRow(t, h, g, y.repo, issues));
+      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(this.unstartedRow(t, g, y.repo, issues));
     }
     if (others.length) {
       rows.push(groupLabel(t, "Other"));
@@ -373,14 +315,16 @@ export class PanelView {
     return rows;
   }
 
-  // The Slot view follows the sidebar's selection, the focused space (Herdr draws again whenever focus moves): a slot
-  // the hub's State has opens in it, anything else (nothing, the console, a space that isn't a slot, a slot State
-  // doesn't have) closes it. Acted on only as the selection changes, and not before this copy has State.
+  // The Slot view follows the sidebar's selection (`slots.js` `selected`; Herdr draws again whenever focus or its shared
+  // notes change): a slot the hub's State has opens in it, anything else (nothing, the console, a space that isn't a
+  // slot, a slot State doesn't have) closes it. Acted on only as the selection changes, and not before this copy has
+  // State.
   followSelection(now) {
+    dropMovedPick();
+    this.selection = selected(now);
     const state = hubState();
     if (!state) return;
-    const f = focused();
-    const name = f ? now.spaces.find(({ s }) => s.id === f.space)?.slot ?? null : null;
+    const name = this.selection?.name ?? null;
     const slot = name && state.slots?.[name] ? name : null;
     if (slot === this.following) return;
     this.following = slot;
