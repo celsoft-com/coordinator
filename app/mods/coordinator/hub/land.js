@@ -16,6 +16,8 @@ import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { report } from "../worker/errors.js";
+import { shownGroupOf } from "../shared/derive.js";
+import { close } from "./work.js";
 
 const STAGE = LABEL.stage;
 
@@ -68,9 +70,9 @@ const alive = (pid) => {
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
-// come, in a process of its own; running(slot): whether its agent runs.
+// come, in a process of its own; running(slot): whether its agent runs; closeSlot(slot): a follower done, closed.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, running = null }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, running = null, closeSlot = (name) => close(name, {}) }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -79,6 +81,25 @@ export class Landings {
     this.stepsFor = stepsFor;
     this.startTurn = startTurn;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
+    this.closeSlot = closeSlot;
+  }
+
+  // A follower (a slot of a group with a lead, not the lead) done once it lands for good: closed as Close does (its
+  // space's terminals ended, its agent's included, its worktree removed, its branch kept), last, after everything
+  // else its landing does. A worktree holding anything more (uncommitted files) is left, saying why. A lead never
+  // closes so.
+  done(name, more) {
+    if (more) return;
+    const state = hubLog().state();
+    const s = parseSlot(name);
+    const lead = s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
+    if (!lead || lead === name) return;
+    try {
+      this.closeSlot(name);
+      this.tell("user", `${name} landed and is closed: a follower is done once it lands (its branch kept).`);
+    } catch (e) {
+      this.tell("user", `${name} landed, but wasn't closed: ${e.message}`);
+    }
   }
 
   queue(repo) {
@@ -317,7 +338,9 @@ export class Landings {
       const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
       this.release(slot.repo, name);
       this.after(machine, name, w.post_land, w.checkout);
-      return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
+      const then = more ? "" : handlersFor(name, "landed").trim();
+      this.done(name, more);
+      return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then };
     }
     // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
     const before = this.store.get().landings[name];
@@ -367,6 +390,7 @@ export class Landings {
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
       this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
       this.after(machine, name, settings.post_land, l.checkout);
+      this.done(name, l.more);
     } else if (pr.state === "CLOSED") {
       this.stage(name, "");
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });

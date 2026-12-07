@@ -1284,3 +1284,35 @@ test("a Lost Agent on a machine short of memory is held by the throttle, not sta
   assert.equal(recovered[0].said, "held until memory clears on m");
   assert.equal(fakeTerminals(home).length, before, "nothing opened");
 });
+
+test("a follower that lands its issue for good is closed (its space's terminals ended, its worktree removed, its branch kept), the user told; its lead landing keeps its slot", async (t) => {
+  const home = workHub(t);
+  makeRepo(home, "api");
+  hubRun(home, "issue", "new", "t1", "Work together", "--repos", "demo,api");
+  hubRun(home, "issue", "take-on", "t1", "t1");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo", "api"] }, { on: "m", group: "t1" });
+  hubRun(home, "group", "lead", "t1", "api@t1");
+  const land = (slot) => {
+    const path = join(home, ".herdr/worktrees", slot.split("@")[0], "t1");
+    execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `work in ${slot}`], { cwd: path, env: env(home) });
+    return node(home, `const { Landings } = await import(mod + "/hub/land.js");
+      const told = [];
+      const r = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)} });
+      console.log(JSON.stringify({ ...r, told }));`);
+  };
+  const ours = (slot) => fakeTerminals(home).filter((x) => x.labels?.["coord.slot"] === slot || String(x.cwd).endsWith(`/${slot.replace("@", "/")}`));
+  assert.ok(ours("demo@t1").length && ours("api@t1").length, "both agents run");
+  const follower = land("demo@t1");
+  assert.equal(follower.method, "push");
+  assert.ok(follower.told.includes("user: demo@t1 landed and is closed: a follower is done once it lands (its branch kept)."), follower.told.join("\n"));
+  assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t1")), "its worktree removed");
+  assert.match(execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "branch", "--list", "t1"], { encoding: "utf8" }), /t1/, "its branch kept");
+  assert.equal(ours("demo@t1").length, 0, "its agent ended");
+  assert.equal(slotRecord(home, "demo@t1").machine, null, "on no machine, until it's started again");
+  const lead = land("api@t1");
+  assert.equal(lead.method, "push");
+  assert.ok(!lead.told.some((x) => x.includes("closed: a follower")), lead.told.join("\n"));
+  assert.ok(existsSync(join(home, ".herdr/worktrees/api/t1")), "a lead keeps its worktree");
+  assert.equal(slotRecord(home, "api@t1").machine, "m");
+  assert.ok(ours("api@t1").length, "and its agent");
+});
