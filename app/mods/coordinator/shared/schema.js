@@ -60,9 +60,15 @@ export const REFERENCES = [
   { at: "worktrees.@", to: "machine", observed: true },
   { at: "checks.@", to: "machine", observed: true },
   { at: "stats.@", to: "machine", observed: true },
+  { at: "errorWatch.since.@", to: "machine" },
   { at: "agents.*.machine", to: "machine", remove: "agents.*", observed: true },
   // Repos (the hub's list).
   { at: "issues.*.repos.[]", to: "repo" },
+  // The Error Watcher: its slot, and the issues it opened or found for each error and handed to its agent.
+  { at: "errorWatch.slot", to: "slot" },
+  { at: "errorWatch.errors.*.issue", to: "issue", remove: "errorWatch.errors.*" },
+  { at: "errorWatch.queue.[]", to: "issue" },
+  { at: "errorWatch.current", to: "issue" },
   { at: "groups.*.repos.[]", to: "repo" },
   { at: "groups.*.follower_requests.[].repo", to: "repo", remove: "groups.*.follower_requests.[]" },
   { at: "changes.@", to: "repo" },
@@ -121,6 +127,8 @@ export const DATA = [
   "hub.mod_sync.machine", "hub.mod_sync.folder",
   // The address of the hub's API as its server last recorded it (hub/moved.js).
   "hub.url",
+  // The Error Watcher switched off (false); on otherwise.
+  "hub.error_watch",
   // When a hub page last asked for a pairing code: every Coordinator shows a notification offering one.
   "pairingAsked",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",
@@ -134,6 +142,12 @@ export const DATA = [
   "throttle.machines.*.ready.[].**",
   "given.*.at", "given.*.ok", "given.*.error", "given.*.accounts.*.**",
   "stats.*.reading.**", "stats.*.error", "stats.*.code.**",
+  // When a machine's errors.log last changed, as its stats read it: the Error Watcher reads a log only after it did.
+  "stats.*.errors",
+  // The Error Watcher (hub/watcher.js): each error key's first sighting, how far each machine's log was read, and when
+  // its agent was handed the current error.
+  "errorWatch.errors.*.first", "errorWatch.errors.*.place", "errorWatch.errors.*.source", "errorWatch.errors.*.machine",
+  "errorWatch.since.*", "errorWatch.handed",
   // The code the hub's server runs: its version.json.
   "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",

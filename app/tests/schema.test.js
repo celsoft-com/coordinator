@@ -45,11 +45,19 @@ const full = () => ({
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
   checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
-  stats: { box: { reading: { memory: { total: 16, available: 4 }, swap: 0, load: { now: 1.5, cores: 8 } }, code: { version: 34, hashes: { mod: "m", shared: "s", worker: "w", hub: "h" } } }, far: { error: "out of reach" } },
+  stats: { box: { errors: "t", reading: { memory: { total: 16, available: 4 }, swap: 0, load: { now: 1.5, cores: 8 } }, code: { version: 34, hashes: { mod: "m", shared: "s", worker: "w", hub: "h" } } }, far: { error: "out of reach" } },
   server: { code: { version: 34, hashes: { mod: "m", shared: "s", worker: "w", hub: "h" } } },
   signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 },
   worktrees: { box: [{ repo: "org/api", path: "/u/elsewhere/spike", branch: "spike" }, { repo: "org/web", path: "/u/x", branch: null }], far: [{ repo: "org/web", path: "/u/y", branch: "y" }] },
   agents: { "api@fix": { machine: "box", address: "box/t1", status: "working" }, "web@fix": { machine: "far", address: "far/t2", status: "idle" } },
+  errorWatch: {
+    slot: "web@fix",
+    since: { hub: "t", box: "0", far: "t" },
+    errors: { k1: { issue: "fix", first: "t", place: "hub", source: "agents", machine: "hub" }, k2: { issue: "base", first: "t", place: "mod", source: "panel", machine: null } },
+    queue: ["base", "fix"],
+    current: "fix",
+    handed: "t",
+  },
 });
 let seq = 1;
 // An Event as the hub appends it under the schema (marked), applied as the hub does (strict) or as a copy replays it.
@@ -100,6 +108,20 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   s = next(full(), { type: "github.read", github: { accounts: [{ login: "other", fp: "b", active: true }], orgs: {} } });
   assert.deepEqual(s.hub.orgs, {}, "an org's choice of a signed-out account");
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
+});
+
+test("the Error Watcher's record: its slot goes with its repo, an error's sighting and its place in the queue with the issue, a log read with its machine; a new reference to what isn't there is refused", () => {
+  let s = next(full(), { type: "repos.set", repos: ["org/api"] });
+  assert.equal(s.errorWatch.slot, undefined, "its slot, off the list with its repo");
+  s = next(full(), { type: "machine.removed", machine: "far" });
+  assert.deepEqual(Object.keys(s.errorWatch.since), ["hub", "box"]);
+  const gone = { ...full(), issues: { fix: full().issues.fix } };
+  const put = next(gone, { type: "errorWatch.set", change: { handed: "t2" } });
+  assert.deepEqual(Object.keys(put.errorWatch.errors), ["k1"], "a sighting whose issue went");
+  assert.deepEqual(put.errorWatch.queue, ["fix"]);
+  assert.throws(() => next(full(), { type: "errorWatch.set", change: { current: "nothing" } }), /an issue/);
+  assert.throws(() => next(full(), { type: "errorWatch.set", change: { slot: "api@nowhere" } }), /a slot of a group/);
+  assert.throws(() => next(full(), { type: "errorWatch.set", change: { seen: "t" } }), /declare|undeclared|schema/i);
 });
 
 test("a machine renamed (the hub's own computer, as this computer was once named \"this computer\") is renamed everywhere it's named, dropping nothing", () => {

@@ -209,6 +209,14 @@ async function here() {
     const text = json(["read", t, "--json"]).text ?? "";
     return [...(r.code === 0 ? ["it succeeded while done"] : []), ...(text.includes(`not-typed-${ID}`) ? ["it typed anyway"] : [])];
   });
+
+  await check("hc send while done, its status read first", "watcher.js clear: /clear typed in once the agent's turn is over (--if takes idle or working, never done)", async () => {
+    if (listed(t)?.status?.state !== "done") return [`status is ${JSON.stringify(listed(t)?.status)}, not done`];
+    const r = hc(["send", t, `if-done-${ID}`]);
+    await pause(300);
+    const text = json(["read", t, "--json"]).text ?? "";
+    return [...(r.code === 0 ? [] : [`refused while done: ${(r.err || r.out).trim()}`]), ...(text.includes(`if-done-${ID}`) ? [] : ["it wasn't typed"])];
+  });
   events.stop();
 
   await check("hc wait --timeout: back once the program stops working", "work.js idle (relogin)", async () => {

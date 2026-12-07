@@ -30,6 +30,7 @@ import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machine
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "../worker/records.js";
 import { step, said } from "../worker/reminders.js";
 import { turnTracker } from "./turns.js";
+import { placeOf, LABEL as WATCHER } from "./watcher.js";
 import { createInterface } from "node:readline";
 
 import { STATE, SOCKET } from "../worker/issues.js";
@@ -72,6 +73,17 @@ export function reloginer(start) {
   };
 }
 
+// The Error Watcher's tab kept running (hub/watcher.js): `start` (coord errors keep, in a process of its own) when none
+// runs and it can, at most once every `every` ms while it's missing. (running, can) for each reading.
+export function watcherKeeper(start, every = 60_000) {
+  let tried = -Infinity;
+  return (running, can) => {
+    if (running || !can || Date.now() - tried < every) return;
+    tried = Date.now();
+    start();
+  };
+}
+
 // Each machine agents run on as the throttle last read it (`readings`, else why not, `unread`): { [machine]: { reading:
 // { memory, swap, disk, load } } | { error } }, rounded as the Machines panel shows it (free memory, swap and free
 // disk to a whole percent, load to a tenth), so a reading changes only when what's shown does.
@@ -85,7 +97,7 @@ export const machineStats = (machines, readings, unread = {}) => Object.fromEntr
     swap: percent(swap, total),
     ...(r.disk ? { disk: { total: r.disk.total, free: percent(r.disk.free, r.disk.total) } } : {}),
     ...(r.load ? { load: { now: Math.round(r.load.now * 10) / 10, cores: r.load.cores } } : {}),
-  }, ...(r.code ? { code: r.code } : {}) }];
+  }, ...(r.code ? { code: r.code } : {}), ...(r.errors ? { errors: r.errors } : {}) }];
 }));
 
 // Each machine's reading into State for the Machines panel, only when what it shows changed.
@@ -306,6 +318,7 @@ export function serve(path) {
   // Each agent the throttle readied to come back brought back by the hub, in a process of its own.
   const bringBack = bringer((slot) => spawn(process.execPath, [live("hub/hub-run.js"), "throttle", "bring", slot], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
   const relogin = reloginer((m) => spawn(process.execPath, [live("hub/hub-run.js"), "machine", "relogin", m], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
+  const keepWatcher = watcherKeeper(() => spawn(process.execPath, [live("hub/hub-run.js"), "errors", "keep"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref());
   let reading = false;
   const readMachines = async () => {
     if (reading) return;
@@ -320,7 +333,7 @@ export function serve(path) {
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
           const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
-          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
+          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, errors: r.errors, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
           delete unread[m];
           relogin(m, r.login);
         } catch (e) {
@@ -328,6 +341,7 @@ export function serve(path) {
           unread[m] = String(e.message ?? e).trim().split("\n").pop() || "out of reach";
         }
       }));
+      keepWatcher(terminals.some((t) => ownTerminal(t) && t.labels?.[WATCHER] && t.state !== "finished"), !placeOf(hubLog.state()).why);
       throttle.tick();
       bringBack(throttle.status().ready);
       recordStats(hubLog, agentMachines(), readings, unread);

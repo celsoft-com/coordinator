@@ -7,10 +7,11 @@
 
 import { execFileSync } from "node:child_process";
 import { availableParallelism, cpus, freemem, homedir, loadavg, totalmem } from "node:os";
-import { readFileSync, statfsSync } from "node:fs";
+import { readFileSync, statSync, statfsSync } from "node:fs";
 import { LABEL, THROTTLE_LIMITS } from "../shared/shared.js";
 import { ROOT, versionFile } from "./install-code.js";
 import { Refusal } from "./refusal.js";
+import { errorLog } from "./errors.js";
 
 export const DEFAULTS = THROTTLE_LIMITS;
 const RISE = 2; // samples in a row past a mark before the level rises
@@ -281,7 +282,17 @@ export function stats(terminals) {
     // The code coord runs here (its version.json), for the user to see when a change has reached it.
     code: versionFile(ROOT),
     login: login(),
+    errors: errorsChanged(),
   };
+}
+
+// When this machine's errors.log last changed, or null when it has none: the Error Watcher reads a log only after.
+export function errorsChanged() {
+  try {
+    return statSync(errorLog()).mtime.toISOString();
+  } catch {
+    return null;
+  }
 }
 
 // Whether this process's macOS login (herdr-core's core's, since coord stats runs through hc exec) still serves it:

@@ -276,6 +276,18 @@ export class PanelView {
       .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : status === "failed" ? badge(t, "start failed", "danger", { id: `failed-${id}`, tooltip: x.failed.why }) : agentStatus(t, status)));
   }
 
+  // The Error Watcher's slot (hub/watcher.js), directly below the console's row once the hub has started it: its row as
+  // any slot's, flat.
+  watcherRow(t, h, now) {
+    const state = hubState() ?? {};
+    const slot = state.errorWatch?.slot;
+    if (!h || !slot) return null;
+    const g = groupsOf(state).find((g) => g.slots.some((x) => x.slot === slot));
+    const x = g?.slots.find((x) => x.slot === slot);
+    if (!x || x.status === "not started") return null;
+    return this.hubSlotRow(t, { h, x: { ...x, group: g.name }, local: now.slots.get(slot) ?? null, inbox: this.mail.inbox, flat: { waits: false } });
+  }
+
   // The panel's list under the hub: its groups at work from the hub's State (a slot started or an open issue), each
   // heading its started slots and its repos not started yet, or a group of one slot that slot's row alone; then the
   // spaces in this app's Herdr that aren't the hub's slots, under Other.
@@ -284,9 +296,12 @@ export class PanelView {
     const issues = new Map(this.issues.map((i) => [i.slug, i]));
     const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
-    const groups = groupsOf(state, { live: true });
+    const all = groupsOf(state, { live: true });
     const startedOf = (g) => g.slots.filter((x) => x.status !== "not started").map((x) => ({ ...x, group: g.name }));
-    const hubSlots = new Set(groups.flatMap((g) => startedOf(g).map((x) => x.slot)));
+    const hubSlots = new Set(all.flatMap((g) => startedOf(g).map((x) => x.slot)));
+    // The Error Watcher's group has its row below the console's (watcherRow), never here.
+    const watcher = state.errorWatch?.slot ?? null;
+    const groups = all.filter((g) => !g.slots.some((x) => x.slot === watcher));
     // This app's spaces that aren't the hub's slots, on the machines agents run on (the console has its own row).
     const own = consoleSpace(now).space?.id;
     const others = now.spaces
@@ -297,7 +312,7 @@ export class PanelView {
     const rows = [];
     // No State yet: nothing to tell its slots from other spaces by, so neither is listed until it comes.
     if (!hubState() && h.online) return [note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading the hub…")];
-    if (hubSlots.size === 0 && others.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
+    if (groups.every((g) => !startedOf(g).length) && others.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
     for (const g of groups) {
       const started = startedOf(g);
       const unstarted = g.slots.filter((x) => x.status === "not started");
@@ -334,6 +349,6 @@ export class PanelView {
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
-      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t, now)).children(rows));
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().child(this.consoleRow(t, now)).children([this.watcherRow(t, h, now)].filter(Boolean)).children(rows));
   }
 }

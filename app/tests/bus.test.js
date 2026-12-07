@@ -208,7 +208,7 @@ function hubCommands() {
       out.add(top[2] ? `${top[1]} ${top[2]}` : top[1]);
       continue;
     }
-    const fn = /^async function (issue|group)\(/.exec(line);
+    const fn = /^async function (issue|group|errors)\(/.exec(line);
     if (fn) current = fn[1];
     for (const m of line.matchAll(/(?:sub|args\[0\]|f\.rest\[0\]) === "([\w-]+)"/g)) if (current) out.add(`${current} ${m[1]}`);
   }

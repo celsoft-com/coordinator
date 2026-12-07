@@ -52,11 +52,12 @@ export const agentRunning = (slot, machine, all = listing()) => slotTerminals(sl
 
 // A terminal started in `folder` on `machine`, in the slot's space there (a new one when `space` is null), as a tab
 // of its own; the Herdr app shows it. Its address; refused with herdr-core's own reason when it can't start it.
-export function open(slot, machine, folder, argv, space = null) {
+export function open(slot, machine, folder, argv, space = null, labels = {}) {
   let out;
   try {
     out = hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
-      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0", ...(argv.length ? ["--", ...argv] : []));
+      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0",
+      ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]), ...(argv.length ? ["--", ...argv] : []));
   } catch (e) {
     let why = null;
     try {
@@ -193,8 +194,9 @@ async function settle(slot, on, address, kept, waiting) {
 }
 
 // An agent in the slot of `repo` in `group`, on machine `on`: its space opened, or a tab added to it when it has
-// no agent; nothing when it already has one. A slot started before carries its last conversation on. Says which.
-export async function startSlot(repo, group, on, { task = "", kept }) {
+// no agent; nothing when it already has one. A slot started before carries its last conversation on, unless `anew`
+// (the Error Watcher's agent, given each error with nothing before it). Says which.
+export async function startSlot(repo, group, on, { task = "", kept, anew = false }) {
   const slot = slotName(repo, group);
   const full = fullOf(repo);
   const before = Boolean(readSlot(slot)?.machine);
@@ -203,11 +205,26 @@ export async function startSlot(repo, group, on, { task = "", kept }) {
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
   const { waiting } = await prepare(slot, full, on, task, kept);
-  const address = openAgent(slot, on, folder, agentArgv(before || Boolean(space)), space);
+  const address = openAgent(slot, on, folder, agentArgv(!anew && (before || Boolean(space))), space);
   readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
   if (space) return "resumed";
   return before ? `resumed on ${on}` : `started on ${on}`;
+}
+
+// The Error Watcher's tab (hub/watcher.js) in its slot's space on the hub's computer, running `argv`, its terminal
+// labelled `label`: its worktree made, the slot recorded there, and a Watcher that ended (its output kept in its tab)
+// closed first. Its address, or null when one runs already.
+export function openWatcher({ repo, slot, machine }, argv, label) {
+  const folder = worktree(fullOf(repo), slot, machine);
+  const all = listing().filter(onMachine(machine));
+  const mine = all.filter((t) => t.labels?.[label]);
+  for (const t of mine.filter((t) => t.state === "finished")) hc("kill", t.address);
+  if (mine.some((t) => t.state !== "finished")) return null;
+  if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
+  const address = open(slot, machine, folder, argv, spaceOf(slot, machine, all), { [label]: slot });
+  readWorktrees(machine);
+  return address;
 }
 
 // An agent in each of an issue's repos' slots (`repos`, else all of them) in the group that took it on, each working
@@ -215,7 +232,7 @@ export async function startSlot(repo, group, on, { task = "", kept }) {
 // on that one, the rest on machine `on`, else (none given) the repo Mod sync syncs from on Mod sync's machine and the
 // others on the one machine that runs agents (machineFor); each machine's held while memory is short there unless
 // `admitted` ({ admit }: the throttle's). Says what happened, warning of a slot of Mod sync's repo started elsewhere.
-export async function startIssue(slug, { on: picked = null, task = "", repos = null, admitted = false, kept, admit }) {
+export async function startIssue(slug, { on: picked = null, task = "", repos = null, admitted = false, kept, admit, anew = false }) {
   const issue = issues.show(slug);
   if (issue.blocked?.length) throw new Refusal(`${slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   const names = repos?.length ? repos : issue.repos;
@@ -244,7 +261,7 @@ export async function startIssue(slug, { on: picked = null, task = "", repos = n
     for (const name of some) {
       try {
         issues.workOn(slotName(name, group), slug);
-        const how = await startSlot(name, group, at, { task, kept });
+        const how = await startSlot(name, group, at, { task, kept, anew });
         said.push(`${name}: ${how}${how === "running" ? "" : offSync(slotName(name, group), name, at)}`);
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;

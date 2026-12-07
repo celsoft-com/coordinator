@@ -143,6 +143,15 @@ const EVENTS = {
   "stats.read": (s, { machine, stats }) => ({ ...s, stats: { ...(s.stats ?? {}), [machine]: stats } }),
   // The code the hub's server runs (its version.json), as it last started on code State didn't have.
   "server.code": (s, { code }) => ({ ...s, server: { ...(s.server ?? {}), code } }),
+  // The Error Watcher's record (hub/watcher.js): fields set, a null taking one out.
+  "errorWatch.set": (s, { change }) => {
+    const errorWatch = { ...(s.errorWatch ?? {}) };
+    for (const [k, v] of Object.entries(change)) {
+      if (v === null) delete errorWatch[k];
+      else errorWatch[k] = v;
+    }
+    return { ...s, errorWatch };
+  },
   // A machine's setup check, as the hub last ran it there.
   "checks.read": (s, { machine, check }) => ({ ...s, checks: { ...(s.checks ?? {}), [machine]: check } }),
   // The worktrees of the hub's repos on one machine, as the hub last read them there, whole.

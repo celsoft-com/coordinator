@@ -215,7 +215,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued", "once"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -385,7 +385,9 @@ async function group(args) {
 
 // Coordinator's error logs (worker/errors.js), the hub's: `errors add` keeps an error the user's mod met (its JSON on
 // stdin) in the hub's log; `errors` reads the hub's log with each machine's that runs agents, oldest first, each line
-// naming its machine, the last --limit (default 50), after --since, from --machine alone when given.
+// naming its machine, the last --limit (default 50), after --since, from --machine alone when given; `errors keep`
+// opens the Error Watcher's tab when it isn't running (hub/watcher.js), and `errors watch` is that tab's loop (--once:
+// one pass).
 async function errors(args) {
   const f = flags(args);
   if (!existsSync(issues.HUB)) fail("Coordinator's error logs are read on the hub.", 3);
@@ -402,6 +404,27 @@ async function errors(args) {
     const line = errorLine({ place: "mod", machine: text(r.machine), version: text(r.version), source: r.source, error: { message: r.message, stack: text(r.stack) } });
     logLine(line);
     return print(f.json ? JSON.stringify(line) : `Logged ${line.key}.`);
+  }
+  if (f.rest[0] === "watch" || f.rest[0] === "keep") {
+    if (io().as()) fail("The error watcher is the hub's own.", 2);
+    const watcher = await import("../hub/watcher.js");
+    if (f.rest[0] === "keep") {
+      const place = watcher.placeOf();
+      if (place.why) fail(`The error watcher doesn't run: ${place.why}.`, 3);
+      watcher.ready(place);
+      const { openWatcher } = await import("../hub/work.js");
+      const address = openWatcher(place, [process.execPath, live("hub/hub-run.js"), "errors", "watch"], watcher.LABEL);
+      return print(address ? `The error watcher runs in ${place.slot}'s space (${address}).` : `The error watcher runs in ${place.slot}'s space already.`);
+    }
+    const work = await import("../hub/work.js");
+    const stamp = () => new Date().toLocaleTimeString([], { hour12: false });
+    return watcher.watch({
+      once: Boolean(f.once),
+      print: (line) => print(`${stamp()} ${line}`),
+      send: (p) => call("send", p),
+      start: async (slug, task) => work.startIssue(slug, { task, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false }, anew: true }),
+      report: (e) => logError(e, "coord errors watch"),
+    });
   }
   const since = f.since ?? null;
   const self = hubLog().state().hub?.self ?? null;

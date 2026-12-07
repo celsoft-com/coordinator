@@ -400,6 +400,27 @@ test("the panel's slots are the hub's, from its State: one whose space this app 
   await cx.settle();
 });
 
+test("the Error Watcher's slot is directly below the console's row, not among the groups, however many errors its group took on", async () => {
+  const W = "coordinator@error-watch";
+  await hubSlot({
+    slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, [W]: { machine: "mini", properties: [], badges: [], issue: "error-a" } },
+    groups: { "herdr-mod": { repos: ["coordinator"] }, "error-watch": { repos: ["coordinator"] } },
+    issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "", group: "herdr-mod" }, "error-a": { title: "Error in agents: a", repos: ["coordinator"], body: "", group: "error-watch" }, "error-b": { title: "Error in agents: b", repos: ["coordinator"], body: "", group: "error-watch" } },
+    errorWatch: { slot: W },
+  });
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const tree = view.render(cx);
+  const ids = find(tree, "co-list").kids.map((k) => k._id);
+  assert.deepEqual(ids.slice(0, 2), ["console", `hs-${W}`], "the console, then the Error Watcher");
+  assert.ok(ids.includes(ROW_ID), "the other groups after it");
+  assert.ok(!find(tree, "gr-error-watch"), "no heading for its group");
+  assert.equal(ids.filter((id) => id === `hs-${W}`).length, 1, "listed once");
+  assert.ok(textOf(find(tree, `hs-${W}`)).includes("stopped"), "its row as any slot's: no agent yet");
+  await cx.settle();
+});
+
 test("a slot whose last start failed shows start failed on its panel line, not stopped, with why on hover, and Resume", async () => {
   const why = "Couldn't run claude: it isn't on PATH here.";
   await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [], failed: { at: "2026-11-15T20:33:20.000Z", machine: "mini", why } } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
