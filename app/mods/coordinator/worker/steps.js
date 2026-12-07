@@ -4,7 +4,7 @@
 // keeps every record. Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -207,6 +207,25 @@ export const here = {
       walk(root, "");
     }
     return { kind: statSync(root).isFile() ? "file" : "folder", name: basename(root), files: out };
+  },
+  // An issue's document's files, from the hub, kept on this machine for its agents to read: under coordinator's
+  // state, at `rel` (repo/issue/name/version), written whole each time. Says where.
+  writeTree({ rel, files }) {
+    const docs = join(STATE, "docs");
+    const into = resolve(docs, rel);
+    if (!into.startsWith(`${docs}/`)) throw new Refusal(`${rel} isn't a document's folder.`, 2);
+    const staged = `${into}.new`;
+    rmSync(staged, { recursive: true, force: true });
+    for (const x of files) {
+      const to = resolve(staged, x.rel);
+      if (!to.startsWith(`${staged}/`)) throw new Refusal(`${x.rel} isn't in the document.`, 2);
+      mkdirSync(dirname(to), { recursive: true });
+      writeFileSync(to, Buffer.from(x.b64, "base64"));
+    }
+    mkdirSync(staged, { recursive: true });
+    rmSync(into, { recursive: true, force: true });
+    renameSync(staged, into);
+    return { folder: into };
   },
   // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
   addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),

@@ -6,7 +6,7 @@ import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState } from "./hub-state.js";
 import { repoIssuesOf } from "./shared/derive.js";
-import { PRIORITIES } from "./shared/shared.js";
+import { PRIORITIES, taskFor } from "./shared/shared.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
 import { openIssue } from "./feature-issue.js";
@@ -20,8 +20,7 @@ const HEADER = 41;
 
 export { repoIssuesOf };
 
-// A task for an issue: up to three words of its title as a hint, then its name.
-export const taskFor = (i) => `${(i.title ?? "").split(/\s+/).filter(Boolean).slice(0, 3).join(" ").replace(/[.,:;]+$/, "")}: ${i.slug}`;
+export { taskFor };
 
 const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: MOST, props: { dialog: "repo-issues", slot, repo } });
 

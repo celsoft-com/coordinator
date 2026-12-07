@@ -299,7 +299,7 @@ TYPES.catalog = catalogType(false);
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
-  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
+  "issue feedback": "the user's Feedback in a Slot view", inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
   "group follower-answer": "the user's answer", "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
   "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",

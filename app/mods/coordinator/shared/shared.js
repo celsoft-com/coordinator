@@ -110,6 +110,8 @@ export function parseSlot(text) {
 
 // An issue's id: its repo and its name within that repo's list, repo#slug (a name is unique only in its repo).
 export const issueId = (repo, slug) => `${repo}#${slug}`;
+// A slot's task for an issue: up to three words of its title as a hint, then its name.
+export const taskFor = (i) => `${(i.title ?? "").split(/\s+/).filter(Boolean).slice(0, 3).join(" ").replace(/[.,:;]+$/, "")}: ${i.slug}`;
 // { repo, slug } of an issue's id, or null.
 export function parseIssue(id) {
   const m = (id ?? "").match(/^([^#@\s]+)#([^#@\s]+)$/);

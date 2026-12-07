@@ -252,7 +252,7 @@ function printIssue(i, json) {
 async function issue(args) {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const named = ["new", "draft", "ls"].includes(sub);
+  const named = ["new", "draft", "ls", "feedback"].includes(sub);
   const slug = named ? f.rest[0] : issueRef(f.rest[0]);
   const title = ["block", "unblock"].includes(sub) ? issueRef(f.rest[1]) : f.rest[1];
   try {
@@ -278,6 +278,11 @@ async function issue(args) {
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
     else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
+    } else if (sub === "feedback") {
+      // The user's feedback for a slot (on stdin, JSON: text, and a screenshot or none): an issue drafted in its repo,
+      // the screenshot its document, and a task for it on the slot.
+      if (io().as()) fail("Feedback is the user's: open an issue with open.", 2);
+      printIssue((await import("../hub/feedback.js")).feedback(f.rest[0], JSON.parse(io().input() || "{}")), f.json);
     } else if (sub === "draft") {
       const d = (await import("../hub/draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
@@ -690,7 +695,13 @@ else if (command === "send") {
       const all = docs.list(slug);
       if (f.json) print(JSON.stringify(all, null, 2));
       else for (const d of all) print(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.folder}`);
-    } else if (sub === "files") print(JSON.stringify(docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined), null, 2));
+    } else if (sub === "files") {
+      // Asked by a slot whose agent runs on another machine: kept there too, its folder there given.
+      const got = docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined);
+      const { stepsOn, machineOf, here } = await import("./steps.js");
+      const steps = me().slot ? stepsOn(machineOf(me().slot)) : here;
+      print(JSON.stringify(steps === here ? got : docs.filesOn(got, steps), null, 2));
+    }
     else fail(USAGE, 2);
   } catch (e) {
     if (e instanceof Exit) throw e;
