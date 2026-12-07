@@ -10,18 +10,23 @@
 // - `fields`: the paths it keeps under its key, in schema.js's own form (`next`, `items.[].id`); anything else is
 //   refused as the hub appends it.
 // - `empty()`: its data on a slot that has none yet.
-// - `change(data, change, { at, refuse })`: its new data from one change (plain JSON, as its UI or bus type sends it),
-//   never touching `data`; `refuse(why)` refuses the change, writing nothing.
+// - `change(data, change, { at, slot, refuse })`: its new data from one change (plain JSON, as its UI or bus type
+//   sends it), never touching `data`; `refuse(why)` refuses the change, writing nothing.
 // - `writers`: who may change it: "user" (the user, for any slot), "own" (the user, or the slot's own agent) or
 //   "agents" (the user, or any agent).
 // - `tell(change, before, after)`, optional: what to tell the slot's agent when anyone but that agent changed it, or
 //   null for nothing.
 // - `bus`, optional: its bus type for agents, changing their own slot's data: `{ type, about, short, body, required }`,
 //   the body being the change.
+// - `from`, `moved(old)` and `replays`, a Feature converted from data the core kept before: the slot record's field it
+//   was kept in, moved under `plugins` once as `moved` says (`plugin.moved`, which the hub appends as it opens its
+//   log), and its Events then, { type: (data, event, { at, slot, refuse }) => data }, replayed there until it's moved.
 //
 // A Feature no longer kept stays here with `change: (data) => data`, so the hub's log still replays its Events.
 
-export const FEATURES = [];
+import tasks from "./feature-tasks.js";
+
+export const FEATURES = [tasks];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 

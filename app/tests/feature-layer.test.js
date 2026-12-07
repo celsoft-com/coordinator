@@ -45,7 +45,7 @@ function withSample(t) {
     assert.ok(was.includes(from), `${file} lists its Features as ${from}`);
     writeFileSync(join(mod, file), was.replace(from, to));
   };
-  list("shared/features.js", "export const FEATURES = [];", 'import note from "./feature-note.js";\nexport const FEATURES = [note];');
+  list("shared/features.js", "export const FEATURES = [", 'import note from "./feature-note.js";\nexport const FEATURES = [note, ');
   list("features.js", "export const FEATURES = [", 'import note from "./feature-note.js";\nexport const FEATURES = [note, ');
   return mod;
 }

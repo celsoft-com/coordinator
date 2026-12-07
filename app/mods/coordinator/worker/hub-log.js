@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { openLog } from "./log.js";
 import { importedOf, empty, splitIssues } from "../shared/state.js";
 import { IMPORTS } from "./imports.js";
+import { FEATURES } from "../shared/features.js";
 
 const opened = new Map();
 
@@ -30,6 +31,8 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
         }
       log.append({ type: "issues.split" });
     }
+    // Each Feature's data moved once from where it was kept before it was a Feature (shared/features.js).
+    for (const f of FEATURES.filter((f) => f.from)) if (!importedOf(log.state()).includes(`feature:${f.name}`)) log.append({ type: "plugin.moved", feature: f.name });
     opened.set(dir, log);
   }
   return opened.get(dir);

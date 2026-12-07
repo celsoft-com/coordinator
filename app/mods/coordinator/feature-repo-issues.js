@@ -6,21 +6,18 @@ import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState } from "./hub-state.js";
 import { repoIssuesOf } from "./shared/derive.js";
-import { PRIORITIES, taskFor } from "./shared/shared.js";
+import { PRIORITIES } from "./shared/shared.js";
+import { taskFor } from "./shared/feature-tasks.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
 import { openIssue } from "./feature-issue.js";
 import { openIssueDialog } from "./issue-dialog.js";
-import { addTask } from "./hub-tasks.js";
+import { changeFeature } from "./hub-features.js";
 import { post } from "./notices.js";
 
 const WIDTH = 420;
 const MOST = 480;
 const HEADER = 41;
-
-export { repoIssuesOf };
-
-export { taskFor };
 
 const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "popup", width: WIDTH, height: MOST, props: { dialog: "repo-issues", slot, repo } });
 
@@ -32,7 +29,7 @@ class RepoIssuesDialog {
       name: i.title ?? i.slug,
       detail: i.slug,
       right: [typeChip(t, i.type ?? "task"), priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)),
-        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task of ${slot}`, () => addTask(slot, taskFor(i)).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
+        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task of ${slot}`, () => changeFeature("tasks", slot, { text: taskFor(i) }).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
       onClick: () => {
         closeOverlay(overlay);
         openIssue({ repo, slug: i.slug });

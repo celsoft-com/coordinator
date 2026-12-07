@@ -1307,29 +1307,11 @@ else if (command === "send") {
   }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
-  const onOwn = ["property", "badge", "take", "task"].includes(sub);
+  const onOwn = ["property", "badge", "take"].includes(sub);
   const f = flags(onOwn ? rest : args);
-  const target = sub === "task" ? f.rest[0] ?? null : (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
+  const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@group): this isn't a slot's worktree.", 2);
-  if (sub === "task") {
-    // The slot's task list, the user's for any slot and an agent's for its own: --text alone adds one; --id changes
-    // its --text, --remove takes it out (as it's done), or --to <id> moves it into that task's place.
-    if (io().as() && io().as() !== target) fail("An agent keeps only its own slot's tasks.", 2);
-    if (!parseSlot(target)) fail(`${target} isn't a slot: repo@group.`, 2);
-    const id = f.id === undefined ? undefined : Number(f.id);
-    const to = f.to === undefined ? undefined : Number(f.to);
-    if ([id, to].some((n) => n !== undefined && !(Number.isInteger(n) && n > 0))) fail("--id and --to are a task's number, such as 3 for T3.", 2);
-    if (to !== undefined && id === undefined) fail("Name the task to move with --id.", 2);
-    try {
-      const { setTask } = await import("./records.js");
-      const tasks = setTask(target, { id, text: f.text, remove: Boolean(f.remove), to });
-      if (id === undefined && io().as() !== target) await taskAdded(target, tasks.next - 1);
-      if (f.json) print(JSON.stringify(tasks, null, 2));
-      else print(tasks.items.map((x) => `T${x.id} ${x.text}`).join("\n") || `${target}: no tasks`);
-    } catch (e) {
-      failed(e);
-    }
-  } else if (sub === "take") {
+  if (sub === "take") {
     io().out((await call("take", { slot: target })) ?? "");
   } else if (sub === "property") {
     const [name, ...value] = f.rest;

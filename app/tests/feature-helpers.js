@@ -46,11 +46,12 @@ export function hubCalls(t, calls, { mod = MOD } = {}) {
     console.log(JSON.stringify({ results, sent, plugins }));`));
 }
 
-// The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State, after its copy of the hub's
-// State is caught up; `calls`, the coord commands its clicks asked of the hub (args), answered by `answer(args)`.
-// Herdr's fakes are this test process's own (the test runs with app/tests/fakes/register.js).
+// The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State (and `record`'s fields on
+// its record, `state`'s in State), after its copy of the hub's State is caught up; `calls`, the coord commands its
+// clicks asked of the hub (args), answered by `answer(args)`. Herdr's fakes are this test process's own (the test runs
+// with app/tests/fakes/register.js).
 let seq = 0;
-export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}) } = {}) {
+export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), record = {}, state = {} } = {}) {
   const { fake } = await import("herdr");
   const { fakeCx } = await import("gpui-kit");
   const app = scratch();
@@ -67,7 +68,7 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}) } 
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },
     spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [],
-    hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins } }, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"] },
+    hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins, ...record } }, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"], ...state },
     hubEvents: [],
   });
   fakeHubApi(fake, mod);
@@ -76,5 +77,9 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}) } 
   (await import(join(mod, "slots.js"))).pick(SLOT);
   const { SlotView } = await import(join(mod, "slot-view.js"));
   const cx = fakeCx();
-  return { view: new SlotView(null, cx), cx, calls, theme: (await import("herdr")).theme() };
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  // Each Feature's section by its name, for what it keeps (its fields, what's being dragged).
+  const section = (name) => view.sections.find((x) => x.name === name)?.section ?? null;
+  return { view, cx, calls, section, theme: (await import("herdr")).theme() };
 }

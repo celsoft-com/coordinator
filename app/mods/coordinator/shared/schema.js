@@ -134,9 +134,6 @@ export const DATA = [
   "slots.*.keep",
   // When the slot was closed while its landing PR was still watched: it leaves State as that PR settles.
   "slots.*.closed",
-  // The user's own task list for the slot: the next id to give, and each task (its id, text, when changed; `done` only on
-  // tasks from before a task done was removed).
-  "slots.*.tasks.next", "slots.*.tasks.items.[].id", "slots.*.tasks.items.[].text", "slots.*.tasks.items.[].done", "slots.*.tasks.items.[].at",
   "slots.*.reminders.[].every", "slots.*.reminders.[].text",
   // Each repo's issues, by name (issues.<repo>.<slug>); an issue's id elsewhere is repo#slug.
   "issues.*.*.title", "issues.*.*.type", "issues.*.*.body", "issues.*.*.links.**", "issues.*.*.comments.**", "issues.*.*.plans.**", "issues.*.*.created", "issues.*.*.updated",

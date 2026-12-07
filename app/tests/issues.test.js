@@ -593,7 +593,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   const plain = send({ text: "the header is cramped", image: null });
   assert.deepEqual([plain.out?.id, plain.out?.task], ["demo#tidy-header", 2], plain.err);
   assert.equal(json(home, ["doc", "ls", "--issue", "demo#tidy-header"]).length, 0);
-  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].tasks.items.map((x) => x.text)));`);
+  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.tasks.items.map((x) => x.text)));`);
   assert.deepEqual(tasks, ["Save button does: save-button-dead", "Tidy the header: tidy-header"]);
   assert.match(send({ text: "x", image: { type: "gif", b64: "" } }).err, /A screenshot is a PNG or a JPEG/);
   const calls = readFileSync(`${home}/calls`, "utf8");

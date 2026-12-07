@@ -5,10 +5,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseSlot, taskFor } from "../shared/shared.js";
+import { parseSlot } from "../shared/shared.js";
+import { taskFor } from "../shared/feature-tasks.js";
 import { Refusal } from "../worker/refusal.js";
 import { create } from "../worker/issues.js";
-import { setTask } from "../worker/records.js";
+import { changeFeature } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import { draft } from "./draft.js";
 import { publish } from "./docs.js";
@@ -37,6 +38,6 @@ export function feedback(slot, { text, image = null }) {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const tasks = setTask(slot, { text: taskFor(issue) });
-  return { ...issue, task: tasks.items.at(-1).id };
+  const { after } = changeFeature(slot, "tasks", { text: taskFor(issue) });
+  return { ...issue, task: after.items.at(-1).id };
 }

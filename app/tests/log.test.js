@@ -96,7 +96,8 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual([r.before.group.repos, r.before.group.lead, r.before.issue.title], [["api"], "api@fix", "Fix"], "then its group made from its slots and issue, the issue's lead its, and the issue kept in its repo's list");
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
-  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group", "issues-per-repo"]);
+  const { FEATURES } = await import(join(MOD, "shared/features.js"));
+  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group", "issues-per-repo", ...FEATURES.filter((f) => f.from).map((f) => `feature:${f.name}`)]);
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 

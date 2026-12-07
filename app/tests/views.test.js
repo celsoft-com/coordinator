@@ -1181,68 +1181,6 @@ test("the Slot view's buttons are icons alone, each named by its tooltip, what i
   assert.equal(icons(view.render(theme), "slot-resume").tooltip, "Resuming…");
 });
 
-test("the Slot view lists the user's own tasks before its plans, with no checkbox, and edits, removes and adds them through the hub", async () => {
-  const tasks = { next: 4, items: [{ id: 1, text: "Write the test", at: "t" }, { id: 3, text: "Ship it", at: "t" }] };
-  const calls = hubAnswers({ record: { tasks }, issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null }] } });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const text = textOf(view.render(theme));
-  for (const want of ["Tasks", "T1", "Write the test", "T3", "Ship it"]) assert.ok(text.includes(want), want);
-  assert.ok(text.indexOf("Tasks") < text.indexOf("Plans"), "Tasks comes before Plans");
-  const holding = (node, s) => (node.texts.includes(s) ? node : node.kids.map((k) => holding(k, s)).find(Boolean) ?? null);
-  assert.equal(holding(view.render(theme), "Write the test").color, theme.foreground);
-  assert.ok(!find(view.render(theme), "slot-task-1-done"), "no checkbox: a task done is removed");
-  const tasked = () => calls.filter((c) => c.includes("slot task"));
-  // Its text clicked: edited in place; Enter keeps the new text.
-  find(view.render(theme), "slot-task-1-text").handlers.on_click(null, cx);
-  assert.ok(find(view.render(theme), "slot-task-1-edit") && !find(view.render(theme), "slot-task-1-text"), "a box in its text's place");
-  assert.equal(view.editTask.value(), "Write the test");
-  view.editTask.set_value("  Write the tests ");
-  view.editTask._on.submit(null, cx);
-  view.editTask._on.blur(null, cx);
-  await cx.settle();
-  assert.ok(!find(view.render(theme), "slot-task-1-edit"), "back to its text");
-  assert.equal(tasked().filter((c) => c.includes("--text Write the tests")).length, 1, "saved once, trimmed, the blur after Enter saving nothing more");
-  // Escape cancels; leaving the box empty or unchanged keeps the old text.
-  let before = tasked().length;
-  find(view.render(theme), "slot-task-3-text").handlers.on_click(null, cx);
-  view.editTask.set_value("Something else");
-  find(view.render(theme), "slot-task-3-editing").handlers.on_key_down({ key: "escape" }, cx);
-  view.editTask._on.blur(null, cx);
-  find(view.render(theme), "slot-task-3-text").handlers.on_click(null, cx);
-  view.editTask.set_value("   ");
-  view.editTask._on.blur(null, cx);
-  find(view.render(theme), "slot-task-3-text").handlers.on_click(null, cx);
-  view.editTask._on.submit(null, cx);
-  await cx.settle();
-  assert.equal(tasked().length, before, "nothing asked of the hub");
-  assert.ok(!find(view.render(theme), "slot-task-3-edit"));
-  // Its trash: removed.
-  find(view.render(theme), "slot-task-3-remove").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(tasked().some((c) => c.includes("--id 3 --remove")));
-  // The box below: Enter adds one, then clears; empty adds nothing.
-  before = tasked().length;
-  view.newTask._on.submit(null, cx);
-  view.newTask.set_value(" Review it ");
-  view.newTask._on.submit(null, cx);
-  await cx.settle();
-  assert.deepEqual(tasked().slice(before).map((c) => c.slice(c.indexOf("slot task"))), ["slot task coordinator@herdr-mod --text Review it --json"]);
-  assert.equal(view.newTask.value(), "");
-  assert.ok(find(view.render(theme), "slot-task-new"));
-  assert.equal(view.error, null);
-});
-
-test("the Slot view's Tasks has only its box to add one while the slot has none", async () => {
-  hubAnswers();
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("Tasks") && find(tree, "slot-task-new") && !find(tree, "slot-task-1"));
-});
-
 test("the Slot view shows the plans its own agent made, waiting ones first with Approve; never another slot's", async () => {
   const calls = hubAnswers({
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
@@ -1565,7 +1503,7 @@ test("a feature plugged in: the Slot view's Issues for its repo opens a popup of
   fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
   find(popup.render(cx), "ri-task-both").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("slot task coordinator@herdr-mod --text Shared work: both")), calls.join("\n"));
+  assert.ok(calls.some((c) => c.includes(`feature tasks coordinator@herdr-mod --change ${JSON.stringify({ text: "Shared work: both" })}`)), calls.join("\n"));
   assert.deepEqual(fake.closed, [], "adding a task opens nothing");
   // New issue in its header: the issue dialog, its repo preset.
   find(popup.render(cx), "ri-new").handlers.on_click(null, cx);
@@ -3379,52 +3317,3 @@ test("Feedback in the Slot view: a popup with what it's about and the clipboard'
   assert.deepEqual(readdirSync(folder).filter((f) => !f.startsWith(".")), [], "nothing left in the app's folder once sent");
 });
 
-test("the Slot view's tasks are reordered by dragging one onto another, the one it's over marked; dropped on itself or elsewhere, nothing", async () => {
-  const tasks = { next: 4, items: [{ id: 1, text: "Write the test", at: "t" }, { id: 2, text: "Build it", at: "t" }, { id: 3, text: "Ship it", at: "t" }] };
-  const calls = hubAnswers({ record: { tasks } });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const moved = () => calls.filter((c) => c.includes("--to"));
-  const row = (id) => find(view.render(theme), `slot-task-${id}`);
-  row(3).handlers.on_mouse_down_left(null, cx);
-  row(1).handlers.on_mouse_move(null, cx);
-  assert.ok(view.over === 1 && view.dragging === 3);
-  row(1).handlers.on_mouse_up_left(null, cx);
-  await cx.settle();
-  assert.deepEqual(moved().map((c) => c.match(/slot task \S+ --id \d+ --to \d+/)?.[0]), ["slot task coordinator@herdr-mod --id 3 --to 1"]);
-  assert.equal(view.dragging, null, "let go");
-  // Pressed and let go on itself (a click): nothing moves.
-  row(2).handlers.on_mouse_down_left(null, cx);
-  row(2).handlers.on_mouse_up_left(null, cx);
-  // Let go outside any task: nothing.
-  row(2).handlers.on_mouse_down_left(null, cx);
-  row(1).handlers.on_mouse_move(null, cx);
-  find(view.render(theme), "slot-tasks").handlers.on_mouse_up_left(null, cx);
-  await cx.settle();
-  assert.equal(moved().length, 1);
-  assert.equal(view.dragging, null);
-});
-
-test("the Tasks header tells the slot's agent to work its top task, or every task in order; with no tasks, no buttons", async () => {
-  const tasks = { next: 4, items: [{ id: 3, text: "Ship it", at: "t" }, { id: 1, text: "Write the test", at: "t" }] };
-  const calls = hubAnswers({ record: { tasks }, sent: { state: "delivered", at: "2026-11-12T00:02:00Z" } });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const sent = () => calls.filter((c) => c.includes("send coordinator@herdr-mod "));
-  find(view.render(theme), "slot-tasks-next").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.match(sent().at(-1), /T3: Ship it\. Remove it/);
-  assert.ok(!sent().at(-1).includes("Write the test"), "the top task alone");
-  find(view.render(theme), "slot-tasks-all").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.match(sent().at(-1), /every task in your task list, top to bottom, starting with T3: Ship it/);
-  assert.equal(sent().length, 2);
-  hubAnswers({ record: { tasks: { next: 1, items: [] } } });
-  const cx2 = fakeCx();
-  const empty = new SlotView(null, cx2);
-  await cx2.settle();
-  const tree = empty.render(theme);
-  assert.ok(!find(tree, "slot-tasks-next") && !find(tree, "slot-tasks-all"));
-});

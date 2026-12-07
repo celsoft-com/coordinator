@@ -5,7 +5,7 @@
 
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
-import { featureOf, refusal } from "./features.js";
+import { FEATURES, featureOf, refusal } from "./features.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -25,6 +25,32 @@ const named = (list = [], key, value, item) => {
   const at = list.findIndex((x) => x[key] === value);
   return at >= 0 ? list.map((x, i) => (i === at ? item : x)) : [...rest, item];
 };
+
+// The Feature by its name, or the refusal of an Event naming one this code doesn't have: it's older than the hub's.
+function known(name) {
+  const f = featureOf(name);
+  if (!f) throw Object.assign(new Error(`There's no Feature ${name} in this code: it's older than the Hub's.`), { unknown: true });
+  return f;
+}
+
+// State with a Feature's data on the slot changed by `run(data, { at, slot, refuse })` and kept on its record by
+// `put(record, data)`; a refusal is thrown as the hub appends the Event (strict), and changes nothing otherwise.
+function withFeature(s, slot, at, strict, data, run, put) {
+  let next;
+  try {
+    next = run(data, { at, slot, refuse: (why) => { throw refusal(why); } });
+  } catch (e) {
+    if (!e.refused || strict) throw e;
+    return s;
+  }
+  return withSlot(s, slot, { ...put(slotOf(s, slot), next), slot, updated: at });
+}
+
+// An Event a Feature had before it was one, replayed on its data's old place (its `from`) on the slot it names.
+function replayOf(type) {
+  const f = FEATURES.find((x) => x.replays?.[type]);
+  return f && ((s, e, { strict }) => withFeature(s, e.slot, e.at, strict, slotOf(s, e.slot)[f.from], (data, ctx) => f.replays[type](data, e, ctx), (r, data) => ({ ...r, [f.from]: data })));
+}
 
 const without = (o, k) => {
   const out = { ...o };
@@ -236,45 +262,24 @@ const EVENTS = {
   "slot.property": (s, { slot, name, value, link, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, properties: named(slotOf(s, slot).properties, "name", name, value ? { name, value, ...(link ? { link } : {}), by: by ?? null, at } : null) }),
   // A slot's badge by name: replaced in place, or taken out with no label.
   "slot.badge": (s, { slot, name, label, tone, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, badges: named(slotOf(s, slot).badges, "name", name, label ? { name, label, tone, by: by ?? null, at } : null) }),
-  // The user's own task list for a slot: no id adds a task with the text, its id the slot's next (the first 1, none
-  // given twice); with an id, that task's text changed, or it removed (a task done is removed; `done`, which ticked one,
-  // is only in Events from before), or moved into the place of task `to` (dragged onto it). Empty text or an id the slot
-  // doesn't have is refused as the hub appends it, and changes nothing otherwise.
-  "slot.task": (s, { slot, id, text, done, remove, to, at }, { strict }) => {
-    const tasks = slotOf(s, slot).tasks ?? { next: 1, items: [] };
-    const refuse = (why) => {
-      if (strict) throw Object.assign(new Error(why), { refused: true, code: 2 });
-      return s;
-    };
-    const words = typeof text === "string" ? text.trim() : undefined;
-    if ((id == null || words !== undefined) && !words) return refuse("A task needs its text.");
-    const set = (next) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, tasks: next });
-    if (id == null) return set({ next: tasks.next + 1, items: [...tasks.items, { id: tasks.next, text: words, at }] });
-    if (!tasks.items.some((x) => x.id === id)) return refuse(`${slot} has no task T${id}.`);
-    if (remove) return set({ ...tasks, items: tasks.items.filter((x) => x.id !== id) });
-    if (to != null) {
-      const at_ = tasks.items.findIndex((x) => x.id === to);
-      if (at_ < 0) return refuse(`${slot} has no task T${to}.`);
-      const items = tasks.items.filter((x) => x.id !== id);
-      items.splice(at_, 0, tasks.items.find((x) => x.id === id));
-      return set({ ...tasks, items });
-    }
-    return set({ ...tasks, items: tasks.items.map((x) => (x.id === id ? { ...x, ...(words !== undefined ? { text: words } : {}), ...(done !== undefined ? { done: Boolean(done) } : {}), at } : x)) });
-  },
   // A Feature's data on a slot changed by its own rules (shared/features.js): refused as the hub appends it when the
-  // Feature refuses, and nothing changed otherwise; a Feature this code doesn't have means it's older than the hub's.
+  // Feature refuses, and nothing changed otherwise.
   "plugin.changed": (s, { feature, slot, change, at }, { strict }) => {
-    const f = featureOf(feature);
-    if (!f) throw Object.assign(new Error(`There's no Feature ${feature} in this code: it's older than the Hub's.`), { unknown: true });
-    const record = slotOf(s, slot);
-    let data;
-    try {
-      data = f.change(record.plugins?.[feature] ?? f.empty(), change ?? {}, { at, refuse: (why) => { throw refusal(why); } });
-    } catch (e) {
-      if (!e.refused || strict) throw e;
-      return s;
-    }
-    return withSlot(s, slot, { ...record, slot, updated: at, plugins: { ...(record.plugins ?? {}), [feature]: data } });
+    const f = known(feature);
+    return withFeature(s, slot, at, strict, slotOf(s, slot).plugins?.[feature] ?? f.empty(), (data, ctx) => f.change(data, change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [feature]: data } }));
+  },
+  // A Feature's data moved from where it was kept before it was a Feature (its `from` on each slot) under `plugins`,
+  // as its `moved` says, once.
+  "plugin.moved": (s, { feature }) => {
+    const f = known(feature);
+    const mark = `feature:${feature}`;
+    if (importedOf(s).includes(mark)) return s;
+    const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => {
+      if (!(f.from in r)) return [k, r];
+      const { [f.from]: old, ...rest } = r;
+      return [k, { ...rest, plugins: { ...(rest.plugins ?? {}), [feature]: f.moved ? f.moved(old) : old } }];
+    }));
+    return { ...s, slots, imported: [...importedOf(s), mark] };
   },
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),
@@ -309,7 +314,7 @@ export const TYPES = Object.keys(EVENTS);
 export function apply(state, event, { strict = false } = {}) {
   if (event.seq <= state.seq) return state;
   if (event.seq !== state.seq + 1) throw Object.assign(new Error(`Event ${event.seq} came after ${state.seq}: the ones between are missing.`), { gap: true });
-  const change = EVENTS[event.type];
+  const change = EVENTS[event.type] ?? replayOf(event.type);
   if (!change) throw Object.assign(new Error(`There's no Event ${event.type} in this code: it's older than the Hub's.`), { unknown: true });
   // Held to the schema only an Event the hub appended under it (`schema`, set as it appends): one from before replays
   // exactly as the hub applied it then, since what it named may have come only later in the log. An area's old files

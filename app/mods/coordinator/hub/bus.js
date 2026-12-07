@@ -92,11 +92,6 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "property", b.name, ...(b.value ? [b.value] : []), "--slot", me, ...(b.link ? ["--link", b.link] : [])],
   },
-  task: {
-    about: "Your slot's task list (the user's and yours, shown as T1, T2... in its Slot view): text alone adds a task; id with text changes one, id with to moves it into that task's place, and id with remove takes it off, as it's done (a task isn't kept once done). A task for an issue reads as a hint of up to three words, then the issue's name, such as \"Issue details popup: issue-popup\".",
-    body: { text: str("the task's text (optional)"), id: int("the task's number, such as 3 for T3 (optional)"), to: int("the task whose place it moves into (optional)"), remove: { type: "boolean", description: "take it off, as it's done (optional)" } },
-    args: (b, me) => ["slot", "task", me, ...(b.id !== undefined ? ["--id", String(b.id)] : []), ...(b.text ? ["--text", b.text] : []), ...(b.to !== undefined ? ["--to", String(b.to)] : []), ...(b.remove ? ["--remove"] : []), "--json"],
-  },
   badge: {
     about: "A short label shown on your slot, in a tone; no label clears it.",
     body: { name: str("its key"), label: str("its text (optional)"), tone: str("neutral, info, success, warning or danger (optional)") },
@@ -453,7 +448,6 @@ export const SHORT = {
   plan: "record a plan (a document or URL) on your issue",
   approved: "record the user's approval given in your session",
   property: "set or clear a value shown on your slot",
-  task: "add, change or remove a task on your slot's task list",
   badge: "set or clear a label shown on your slot",
   follower: "as lead, ask to bring a repo into your group",
   ask_land: "ask the user to land your committed work (gated)",

@@ -1,6 +1,6 @@
 // Slot: the sidebar's selected slot (`slots.js` `selected`), in the side panel beside Files and Changes: its
 // group, the issue it works on, its branch, repo, machine, agent and stage; a box to message its agent (its messages to the
-// user marked seen while it shows, since the bell shows them); the user's own task list for it; its landing; and the properties and badges anyone set on it.
+// user marked seen while it shows, since the bell shows them); the Features' sections (features.js); its landing; and the properties and badges anyone set on it.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
@@ -17,11 +17,10 @@ import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { addTask, changeTask, removeTask, moveTask } from "./hub-tasks.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { words, icon, button, link, badge, inputField } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, taskRow, iconAction } from "./ui.js";
+import { words, icon, button, link, badge } from "./ui-controls.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, iconAction } from "./ui.js";
 import { post } from "./notices.js";
 import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
@@ -41,21 +40,11 @@ export class SlotView {
     this.draft.on("change", (_e, cx) => cx.notify());
     this.focusedDraft = false;
     this.secrets = new SecretsEditor("slot-secrets");
-    // Each Feature's section, made once for this view so it keeps its own fields (features.js).
-    this.sections = slotSections(cx);
+    // Each Feature's section, made once for this view so it keeps its own fields (features.js), with what the view
+    // does for it: telling the slot's agent as the user, and showing what failed.
+    this.sections = slotSections({ tell: (cx, slot, message) => this.tell(cx, { name: slot }, message), fail: (e) => this.fail(e), sending: () => this.sending }, cx);
     this.draft.on("focus", (_e, cx) => { this.focusedDraft = true; cx.notify(); });
     this.draft.on("blur", (_e, cx) => { this.focusedDraft = false; cx.notify(); });
-    // The task list's box adding a task, and the one box editing a task in place (`editing`: its slot and id).
-    this.newTask = InputState.new({ placeholder: "Add a task" });
-    this.newTask.on("submit", (_e, cx) => this.addTask(cx));
-    this.newTask.on("change", (_e, cx) => cx.notify());
-    this.newTask.on("focus", (_e, cx) => { this.focusedTask = true; cx.notify(); });
-    this.newTask.on("blur", (_e, cx) => { this.focusedTask = false; cx.notify(); });
-    this.editing = null;
-    this.editTask = InputState.new({});
-    this.editTask.on("submit", (_e, cx) => this.saveTask(cx));
-    this.editTask.on("focus", (_e, cx) => { this.focusedEdit = true; cx.notify(); });
-    this.editTask.on("blur", (_e, cx) => { this.focusedEdit = false; this.saveTask(cx); });
     follow(cx, () => this.watch(cx));
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     this.watch(cx);
@@ -95,7 +84,6 @@ export class SlotView {
     // An error is about the slot it happened on.
     if (c?.name !== this.errorOn) this.error = null;
     this.errorOn = c?.name ?? null;
-    this.editing = null;
     if (!c) return cx.notify();
     // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
     if (this.secrets.target !== c.name) this.secrets.load(cx, c.name);
@@ -131,84 +119,6 @@ export class SlotView {
         onClick: open(p),
       })),
     };
-  }
-
-  // The user's own tasks for the slot, from its record: each with its number, text and trash (a task done is removed).
-  tasks(t, c) {
-    const items = this.record?.tasks?.items ?? [];
-    return items.map((x) => {
-      const editing = this.editing?.slot === c.name && this.editing.id === x.id;
-      return taskRow(t, `slot-task-${x.id}`, {
-        number: `T${x.id}`,
-        text: x.text,
-        editing: editing ? this.editTask : null,
-        focused: this.focusedEdit,
-        onEdit: (cx) => this.editStart(cx, c, x),
-        onCancel: (cx) => { this.editing = null; cx.notify(); },
-        onRemove: (cx) => this.taskAction(cx, () => removeTask(c.name, x.id)),
-        dropping: Boolean(this.dragging) && this.dragging !== x.id && this.over === x.id,
-        onPress: () => { this.dragging = x.id; this.over = null; },
-        onOver: (cx) => this.dragOver(x.id, cx),
-        onDrop: (cx) => this.drop(cx, c, x.id),
-      });
-    });
-  }
-
-  // A task dragged onto another, as a group's heading is in the panel: pressed, the one it's over marked, and released
-  // there, it takes that one's place; released anywhere else, nothing.
-  dragOver(id, cx) {
-    if (!this.dragging || this.over === id) return;
-    this.over = id;
-    cx.notify();
-  }
-
-  drop(cx, c, id) {
-    const from = this.dragging;
-    this.release(cx);
-    if (from && from !== id) this.taskAction(cx, () => moveTask(c.name, from, id));
-  }
-
-  release(cx) {
-    if (!this.dragging) return;
-    this.dragging = null;
-    this.over = null;
-    cx.notify();
-  }
-
-  // A change to the task list asked of the hub; what it did comes back as State's Events.
-  taskAction(cx, ask) {
-    this.error = null;
-    cx.spawn(async (cx) => {
-      await ask().catch((e) => this.fail(e));
-      cx.notify();
-    });
-  }
-
-  addTask(cx) {
-    const c = this.current();
-    const text = this.newTask.value().trim();
-    if (!c || !text) return;
-    this.newTask.set_value("");
-    cx.notify();
-    this.taskAction(cx, () => addTask(c.name, text));
-  }
-
-  // A task's text edited in place: its box holding its text, with the keyboard.
-  editStart(cx, c, task) {
-    this.editing = { slot: c.name, id: task.id, text: task.text };
-    this.editTask.set_value(task.text);
-    this.editTask.focus();
-    cx.notify();
-  }
-
-  // The edit kept (Enter, or leaving the box): empty or unchanged text keeps what it had.
-  saveTask(cx) {
-    const e = this.editing;
-    if (!e) return;
-    this.editing = null;
-    const text = this.editTask.value().trim();
-    cx.notify();
-    if (text && text !== e.text) this.taskAction(cx, () => changeTask(e.slot, e.id, text));
   }
 
   actionsRow(t, c) {
@@ -305,16 +215,6 @@ export class SlotView {
       this.sending = false;
       cx.notify();
     });
-  }
-
-  // The Tasks header's buttons: the agent told to work its top task, or all of them in order.
-  tasksButtons(t, c) {
-    const items = this.record?.tasks?.items ?? [];
-    if (!items.length) return null;
-    const top = items[0];
-    return h_flex().gap(6).items_center()
-      .child(button(t, "slot-tasks-next", "Work next", (cx) => this.tell(cx, c, `Work on your next task, T${top.id}: ${top.text}. Remove it from your task list once it's done.`), { kind: "quiet", disabled: this.sending, tooltip: `Tell its agent to work T${top.id}` }))
-      .child(button(t, "slot-tasks-all", "Work all", (cx) => this.tell(cx, c, `Work through every task in your task list, top to bottom, starting with T${top.id}: ${top.text}. Remove each once it's done, and carry on until the list is empty.`), { kind: "quiet", disabled: this.sending, tooltip: "Tell its agent to work through every task" }));
   }
 
   // Its agent asked to land (its Landing Ask): what it would land, and Land, which has the hub land that commit.
@@ -443,9 +343,6 @@ export class SlotView {
       ])))
       .children(plans.waiting)
       .when(Boolean(ask), (el) => el.child(ask))
-      .child(panelSection(t, "Tasks", this.tasksButtons(t, c)))
-      .child(v_flex().id("slot-tasks").w_full().on_mouse_up("left", (_e, cx) => this.release(cx)).children(this.tasks(t, c)))
-      .child(h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedTask })))
       // The Features' sections, each drawn from its data on the slot (features.js).
       .children(this.sections.flatMap(({ name, section }) => section.render(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, data: r.plugins?.[name] ?? null })))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
