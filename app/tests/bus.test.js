@@ -85,7 +85,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
   // catalog on the bus: every type's full description, or one's.
   assert.equal(r.catalog.body.code, 0);
-  assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@track\) or to the user\./m);
+  assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@group\) or to the user\./m);
   assert.match(r.catalog.body.stdout, /^- changes: What landed in a repo before, newest first\. Body: /m);
   assert.match(r.one.body.stdout, /^- land: Lands your committed work/);
   assert.equal(r.one.body.stdout.trim().split("\n").length, 1);
@@ -299,7 +299,7 @@ test("the user's console: MCP over HTTP at /mcp with the user's token alone, its
   assert.ok(tool.description.length <= 4096, `${tool.description.length} characters`);
   const { USER_TYPES } = await import(join(MOD, "hub/bus.js"));
   for (const x of Object.keys(USER_TYPES)) assert.match(tool.description, new RegExp(`^- ${x}\\(`, "m"), x);
-  assert.match(tool.description, /^- start\(slug, repos\?, machine\?, task\?\): start an issue's slots/m);
+  assert.match(tool.description, /^- start\(slug, group\?, branch\?, repos\?, machine\?, task\?\): start an issue's slots in its group/m);
   assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
   assert.match(r.approve.body.result.content[0].text, /"approved"/);
   assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);

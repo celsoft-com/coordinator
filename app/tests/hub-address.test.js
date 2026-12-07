@@ -100,6 +100,7 @@ test("when the hub's address moves, it's recorded, paired browsers are forgotten
   const home = hubHome(t);
   makeRepo(home, "demo");
   setHub(home, { self: "hub", machines: ["hub"] });
+  coord(home, ["group", "new", "t1", "--repos", "demo"]);
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
     hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "hub", address: "t5", status: "working" } } });
     console.log("{}");`);

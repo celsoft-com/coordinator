@@ -274,6 +274,8 @@ test("an approval the user gave in the agent's own session is recorded on the bu
     const methods = { send: async (p) => { sent.push(p); return {}; } };
     const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    // The agent's slot works on fix-login, as its start set it.
+    (await import(mod + "/worker/issues.js")).workOn("demo@fix-login", "fix-login");
     for (const slug of ["fix-login", "fix-twin"]) await runHere(["plan", "plan", "--issue", slug, "--name", "Plan"], { as: "demo@" + slug, methods });
     await runHere(["plan", "other", "--issue", "fix-login", "--name", "Theirs"], { as: "web@fix-login", methods });
     const bus = (type, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
