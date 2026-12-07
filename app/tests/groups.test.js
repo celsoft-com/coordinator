@@ -139,11 +139,20 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.match(r.told["demo@alpha"], /^The user moved you into the group Beta \(from Alpha\).*web@beta leads the group Beta: you follow it/s, "its agent told its new group");
   assert.match(r.told["web@beta"], /demo@alpha is in Beta now and follows you/, "its new lead told");
   assert.equal(json(home, ["issue", "fix"]).slots[0].slot, "demo@alpha", "still its issue's slot");
-  // Refused: where it is already, the Error Watcher's, and a group with a slot of its repo; Alpha can't go while its
-  // moved slot runs.
+  // Refused where it is already; Alpha can't go while its moved slot runs.
   assert.match(move(["group", "move", "demo@alpha", "beta"]).err, /in Beta already/);
+  // A group holds several slots of one repo: into Gamma beside demo@gamma, each keeping its own, and either may lead.
   coord(home, ["group", "new", "Gamma", "--repos", "demo"]);
-  assert.match(move(["group", "move", "demo@alpha", "gamma"]).err, /Gamma has a slot of demo already \(demo@gamma\)/);
+  r = move(["group", "move", "demo@alpha", "gamma", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.group.slots.map((s) => [s.slot, s.repo]), [["demo@gamma", "demo"], ["demo@alpha", "demo"]], "two slots of demo in Gamma");
+  assert.deepEqual([slotRecord(home, "demo@alpha").branch, slotRecord(home, "demo@alpha").machine], [before.branch, before.machine], "its branch and machine stay");
+  assert.match(coord(home, ["group", "lead", "gamma", "demo"]).err, /Gamma has 2 slots of demo: name the one to lead/);
+  assert.equal(coord(home, ["group", "lead", "gamma", "demo@alpha"]).code, 0);
+  assert.equal(json(home, ["group", "gamma"]).lead, "demo@alpha", "led by its moved slot, demo@gamma following");
+  r = move(["group", "move", "demo@alpha", "beta", "--json"]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(json(home, ["group", "gamma"]).lead, null, "Gamma led by it, now by no one");
   assert.match(coord(home, ["group", "rm", "alpha"]).err, /demo@alpha is on a machine/);
   // The console's bus type: the same move, back into Alpha, where it leads no more.
   const bus = node(home, `const b = await import(mod + "/hub/bus.js"); console.log(JSON.stringify({ args: b.USER_TYPES.move_to_group.args({ slot: "demo@alpha", group: "Alpha" }), agents: "move_to_group" in b.TYPES }));`);

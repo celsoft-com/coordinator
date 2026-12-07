@@ -283,14 +283,18 @@ test("the default group: an issue started with no group named goes into it on a 
   assert.deepEqual(group("default").slots.map((x) => [x.slot, x.branch]), [["demo@t2", "t2"], ["demo@fix-login", "fix/login"], ["demo@spike", "spike"]]);
   assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: join(home, ".herdr/worktrees/demo/fix-login"), encoding: "utf8" }).trim(), "fix/login", "its worktree on the branch named");
   assert.ok(fakeTerminals(home).some((x) => x.cwd === join(home, ".herdr/worktrees/demo/spike")), "its agent started in it");
-  // A group the user made: a slot of web on its branch; a second of a repo that has started there is refused.
+  // A group the user made: a slot of web on its branch; a second of web there gets an address of its own, in Web team.
   hubRun(home, "group", "new", "Web team");
   r = run(["slot", "new", "web", "--group", "Web team", "--branch", "web-work", "--on", "m"]);
   assert.equal(r.code, 0, r.stderr);
   assert.match(JSON.parse(r.stdout).said, /^web@web-team: started on m/);
   assert.deepEqual(group("web-team").slots.map((x) => [x.slot, x.branch, x.status]), [["web@web-team", "web-work", "stopped"]]);
   r = run(["slot", "new", "web", "--group", "web-team", "--branch", "again", "--on", "m"]);
-  assert.match(r.stderr, /has started already: a group has one slot of each repo/);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).said, /^web@again: started on m/);
+  assert.deepEqual(group("web-team").slots.map((x) => [x.slot, x.branch, x.status]), [["web@web-team", "web-work", "stopped"], ["web@again", "again", "stopped"]], "both of web in Web team");
+  assert.ok(!group("default").slots.some((x) => x.slot === "web@again"), "not in the default group");
+  assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: join(home, ".herdr/worktrees/web/again"), encoding: "utf8" }).trim(), "again", "on a worktree of its own");
   // As a slot: refused, the user's alone.
   const as = spawnSync("node", [join(MOD, "hub/hub-run.js"), "slot", "new", "demo", "--group", "default", "--branch", "x"], { cwd: home, env: { ...env(home), COORD_AS_SLOT: "demo@t2" }, encoding: "utf8" });
   assert.notEqual(as.status, 0);

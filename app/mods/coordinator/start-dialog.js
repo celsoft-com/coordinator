@@ -132,8 +132,6 @@ export class StartDialog {
     if (!g) return "Reading the group…";
     const repo = this.repo ? short(this.repo) : null;
     const branch = this.branch.value().trim();
-    const there = repo && g.id !== DEFAULT_GROUP && g.slots.find((x) => x.repo === repo);
-    if (there && there.status !== "not started") return `${g.name} has a slot of ${repo} already (${there.slot}): a group has one of each repo, the default group any number.`;
     return `A new slot${repo ? ` of ${repo}` : ""} in ${g.name}${branch ? `, its worktree on the branch ${branch}` : ""}, its agent started with no issue yet.`;
   }
 

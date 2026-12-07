@@ -331,7 +331,7 @@ export const USER_TYPES = {
     args: (b) => ["group", "edit", b.group, ...(b.name ? ["--name", b.name] : []), ...(b.color ? ["--color", b.color] : []), "--json"],
   },
   move_to_group: {
-    about: "A slot moved into another group, running or not, as the user asks: its repo, branch, worktree, machine, agent and issue stay; only its group changes. If it led the group it leaves, that group has no lead after; in its new group it follows that group's lead until made lead. Its agent is told its new group, and the leads concerned are told. Refused for the Error Watcher's slot, and into a group (not the default) that has a slot of its repo already.",
+    about: "A slot moved into another group, running or not, as the user asks: its repo, branch, worktree, machine, agent and issue stay; only its group changes. If it led the group it leaves, that group has no lead after; in its new group it follows that group's lead until made lead. Its agent is told its new group, and the leads concerned are told. Refused for the Error Watcher's slot. A group holds any number of slots of one repo.",
     body: { slot: str("the slot, repo@group"), group: str("the group it moves to, by its id or its name") },
     required: ["slot", "group"],
     args: (b) => ["group", "move", b.slot, b.group, "--json"],

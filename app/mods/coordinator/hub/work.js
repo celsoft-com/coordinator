@@ -214,21 +214,20 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   return before ? `resumed on ${on}` : `started on ${on}`;
 }
 
-// The user's + on a group: a new slot of `repo` (short) on `branch` in the group `ref` names (the default group: a loose
-// group of its own, named for its branch), its agent started on machine `on` (machineFor). Refused for a repo whose
-// slot in that group has started. { slot, said }.
+// The user's + on a group: a new slot of `repo` (short) on `branch` in the group `ref` names, its agent started on
+// machine `on` (machineFor). A group holds any number of slots of one repo: the first of a repo in a group the user
+// made is repo@<its id>; any other (and every one in the default group) gets an address of its own, a loose group
+// named for its branch, and works in the group named (its record's `group`), as a slot moved there does. { slot, said }.
 export async function newSlot(repo, ref, branch, picked, { kept }) {
   const id = groups.idOf(ref);
   if (!id) throw new Refusal(`No group ${ref}. \`coord group ls\` lists them.`, 3);
   const wrong = branchError(branch);
   if (wrong) throw new Refusal(wrong, 2);
   const on = machineFor(picked);
-  const g = id === DEFAULT_GROUP ? groups.create({ name: branch, repos: [repo], branches: { [repo]: branch }, loose: true }) : groups.show(id);
-  if (id !== DEFAULT_GROUP) {
-    if (readSlot(slotName(repo, id))?.machine) throw new Refusal(`${slotName(repo, id)} has started already: a group has one slot of each repo, and the default group any number.`, 4);
-    groups.addRepo(id, repo, { branch });
-  }
+  const own = id !== DEFAULT_GROUP && !readSlot(slotName(repo, id))?.machine;
+  const g = own ? groups.addRepo(id, repo, { branch }) : groups.create({ name: branch, repos: [repo], branches: { [repo]: branch }, loose: true });
   const slot = slotName(repo, g.id);
+  if (!own && id !== DEFAULT_GROUP) groups.moveSlot(slot, id);
   const said = await startSlot(repo, g.id, on, { kept });
   return { slot, said: `${slot}: ${said}${offSync(slot, repo, on)}` };
 }

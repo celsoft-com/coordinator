@@ -158,7 +158,7 @@ export const remove = atomic(remove_);
 // A slot moved into the group `ref`, running or not: its address, repo, branch, worktree, machine, agent and issue stay;
 // only the group it works in changes (its record's `group`, null back in its own). Leading the group it leaves, that
 // group has no lead after (the schema takes it out); it follows its new group's lead. Refused for the Error Watcher's
-// slot or group, and into a group (not the default) that has a slot of its repo already. { slot, from, to, led }:
+// slot or group. A group holds any number of slots of one repo. { slot, from, to, led }:
 // the groups as they stand after, `led` whether it led the one it left.
 function moveSlot_(slot, ref) {
   const state = hubLog().state();
@@ -169,8 +169,6 @@ function moveSlot_(slot, ref) {
   if (watcher && (p.group === watcher || to.id === watcher)) throw new Refusal("The Error Watcher's slot stays in its own group, and no other comes into it.", 4);
   const from = slotGroupOf(state, slot);
   if (from === to.id) throw new Refusal(`${slot} is in ${to.name} already.`, 4);
-  const clash = to.id !== DEFAULT_GROUP && to.slots.find((x) => x.repo === p.repo);
-  if (clash) throw new Refusal(`${to.name} has a slot of ${p.repo} already (${clash.slot}): a group has one of each repo.`, 4);
   const led = state.groups?.[from]?.lead === slot;
   const home = state.groups[p.group].loose ? DEFAULT_GROUP : p.group;
   writeSlot(slot, { group: to.id === home ? null : to.id });
