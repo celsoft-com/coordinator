@@ -1,9 +1,9 @@
 // The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Issues, Repos, Settings), the
 // console first (stopped or running, started and focused from its row), the Error Watcher's slot, the default group
-// (always, holding every slot not put in another), then the hub's other groups at work (each heading its slots, in its
+// (always, holding every slot not put in another), then every other group of the hub's, empty or not (each heading its slots, in its
 // icon's color, with what it works on and its + for a new slot), and each slot's row (its agent's icon, its repo, the
-// machine it runs on and its worktree's branch, Lead when it leads, stage and status; Resume, and Lead or No lead, on
-// hover). Everything it shows comes from Herdr
+// machine it runs on and its worktree's branch, Lead when it leads, its agent's glyph,
+// and no action). Everything it shows comes from Herdr
 // live, and from the hub's State as its Events arrive. Nothing here runs on a timer: notices come from State changing,
 // and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes.
 
@@ -261,7 +261,7 @@ export class PanelView {
   }
 
   // The panel's list under the hub: the default group always, first, heading its started slots (its loose groups'),
-  // then its other groups at work from the hub's State (a slot started or an open issue), each heading its started
+  // then every other group in the hub's State, at work or not (one with nothing in it shows its heading and its +), each heading its started
   // slots and its repos not started yet (none while it's folded; its heading's click folds and unfolds it, its gear
   // opens its settings, its + makes a slot in it); then the spaces in this app's Herdr that aren't the hub's slots,
   // under Other.
@@ -270,7 +270,7 @@ export class PanelView {
     const issues = new Map(this.issues.map((i) => [i.slug, i]));
     const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
-    const all = groupsOf(state, { live: true });
+    const all = groupsOf(state);
     const started = (g) => g.slots.filter((x) => x.status !== "not started");
     const hubSlots = new Set(all.flatMap((g) => started(g).map((x) => x.slot)));
     // The Error Watcher's group has its row below the console's (watcherRow), never here; loose groups show in the

@@ -1222,6 +1222,22 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   fake.props = {};
 });
 
+test("every group the user made shows in the panel, empty or not: one with no slot and no issue has its heading, its + and its gear", async () => {
+  await hubSlot({ groups: { coordinator: { name: "Coordinator", color: null, repos: [], lead: null, created: "2026-12-07T03:12:00Z", follower_requests: [] } } });
+  fake.props = {};
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const tree = view.render(cx);
+  assert.ok(find(tree, "gr-coordinator"), "its heading");
+  assert.ok(textOf(find(tree, "gr-coordinator")).includes("Coordinator"));
+  find(tree, "gr-new-coordinator").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "slot", group: "coordinator" }, "its + adds a slot");
+  find(view.render(cx), "gr-settings-coordinator").handlers.on_click(null, cx);
+  assert.equal(fake.overlays.at(-1).props.dialog, "group");
+  await cx.settle();
+});
+
 test("Issues and Repos are icons alone in the sidebar's header, beside its gear, each opening its view; the tab bar has neither", async () => {
   await hubSlot();
   fake.shared.layout = "coordinator";
