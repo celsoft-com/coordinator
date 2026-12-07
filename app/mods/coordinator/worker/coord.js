@@ -349,13 +349,13 @@ async function group(args) {
       const gone = groups.remove(name);
       print(f.json ? JSON.stringify(gone) : `Removed ${gone.name}.`);
     } else if (sub === "move") {
-      // A slot (`name`) moved into the group `repo` names, the user's alone: its agent told its new group; the group it
+      // A slot (`name`) moved into the group `repo` names, by the user or an agent: its agent told its new group; the group it
       // left told it has no lead when it led it, else that group's lead told it no longer follows; its new lead told it
       // follows now.
-      if (io().as()) fail("Only the user moves a slot into another group.", 2);
+      const by = io().as();
       const r = groups.moveSlot(name, repo);
       const p = parseSlot(r.slot);
-      await attempt("send", { from: user, to: r.slot, message: `The user moved you into the group ${r.to.name} (from ${r.from.name}); your slot, branch, worktree, machine and issue stay as they were. ${groups.leadBrief(p.group, p.repo) || `No one leads ${r.to.name}: work with its other slots as peers.`}` });
+      await attempt("send", { from: by ?? user, to: r.slot, message: `${by ?? "The user"} moved you into the group ${r.to.name} (from ${r.from.name}); your slot, branch, worktree, machine and issue stay as they were. ${groups.leadBrief(p.group, p.repo) || `No one leads ${r.to.name}: work with its other slots as peers.`}` });
       if (r.led) {
         for (const s of startedOf(r.from)) await attempt("send", { from: user, to: s.slot, message: `${r.slot} left ${r.from.name}, which it led: no one leads ${r.from.name} now, so work with its other slots as peers.${handlersFor(s.slot, "lead_cleared")}` });
       } else if (r.from.lead) await attempt("send", { from: user, to: r.from.lead, message: `${r.slot} is out of ${r.from.name} now: it no longer follows you.${handlersFor(r.from.lead, "follower_removed")}` });

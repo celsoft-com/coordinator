@@ -124,7 +124,6 @@ test("the user moves a slot into another group, running: its address, branch, wo
     const sent = [];
     const r = await runHere(${JSON.stringify(argv)}, { as: ${JSON.stringify(as)}, methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
     console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.map((m) => [m.to, m.message])) }));`);
-  assert.match(move(["group", "move", "demo@alpha", "beta", "--json"], "api@alpha").err, /Only the user moves a slot/, "an agent can't");
   let r = move(["group", "move", "demo@alpha", "Beta", "--json"]);
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]), [["web@beta", "stopped"], ["demo@alpha", "working"]], "under Beta, its agent still running");
@@ -156,7 +155,7 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.match(coord(home, ["group", "rm", "alpha"]).err, /demo@alpha is on a machine/);
   // The console's bus type: the same move, back into Alpha, where it leads no more.
   const bus = node(home, `const b = await import(mod + "/hub/bus.js"); console.log(JSON.stringify({ args: b.USER_TYPES.move_to_group.args({ slot: "demo@alpha", group: "Alpha" }), agents: "move_to_group" in b.TYPES }));`);
-  assert.equal(bus.agents, false, "the console's alone");
+  assert.equal(bus.agents, true, "agents move slots too");
   r = move(bus.args);
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]), [["demo@alpha", "working"], ["api@alpha", "not started"]], "back in Alpha, running");
@@ -164,6 +163,11 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.equal(r.group.lead, null);
   assert.match(r.told["web@beta"], /demo@alpha is out of Beta now: it no longer follows you/, "the lead it left told");
   assert.match(r.told["demo@alpha"], /No one leads Alpha/);
+  // An agent moves a slot too, a lead gathering a follower: its agent told who moved it.
+  r = move(["group", "move", "demo@alpha", "beta", "--json"], "web@beta");
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.group.slots.some((s) => s.slot === "demo@alpha"), "in Beta, moved by web@beta");
+  assert.match(r.told["demo@alpha"], /^web@beta moved you into the group Beta \(from Alpha\)/);
 });
 
 test("a group takes on more than one issue; each slot works on one at a time, and lands for it", (t) => {

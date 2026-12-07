@@ -168,6 +168,12 @@ export const TYPES = {
     required: ["repo"],
     args: (b, me) => ["group", "lead", b.group ?? groupOf(me), b.repo, "--json"],
   },
+  move_to_group: {
+    about: "A slot moved into another group, running or not, as the user or an agent asks (a lead gathering its followers, say): its repo, branch, worktree, machine, agent and issue stay; only its group changes. If it led the group it leaves, that group has no lead after; in its new group it follows that group's lead until made lead. Its agent is told its new group, and the leads concerned are told. Refused for the Error Watcher's slot. A group holds any number of slots of one repo.",
+    body: { slot: str("the slot, repo@group"), group: str("the group it moves to, by its id or its name") },
+    required: ["slot", "group"],
+    args: (b) => ["group", "move", b.slot, b.group, "--json"],
+  },
   group: {
     about: "A group (default: yours), by its id or its name: its name and color, its repos, each slot's branch, machine, status and the issue it works on, its lead and its lead's asks, and the issues it took on.",
     body: { group: str("the group (optional)") },
@@ -289,7 +295,7 @@ export const OFF_BUS = {
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
-  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "slot task": "the user's own task list", "group edit": "the user's groups", "group move": "the user's groups",
+  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "slot task": "the user's own task list", "group edit": "the user's groups",
   "landings watch": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
   "errors add": "the mod's own errors", "errors watch": "the Error Watcher's own tab", "errors keep": "the hub's server", "view add": "the mod's own view",
@@ -330,12 +336,7 @@ export const USER_TYPES = {
     required: ["group"],
     args: (b) => ["group", "edit", b.group, ...(b.name ? ["--name", b.name] : []), ...(b.color ? ["--color", b.color] : []), "--json"],
   },
-  move_to_group: {
-    about: "A slot moved into another group, running or not, as the user asks: its repo, branch, worktree, machine, agent and issue stay; only its group changes. If it led the group it leaves, that group has no lead after; in its new group it follows that group's lead until made lead. Its agent is told its new group, and the leads concerned are told. Refused for the Error Watcher's slot. A group holds any number of slots of one repo.",
-    body: { slot: str("the slot, repo@group"), group: str("the group it moves to, by its id or its name") },
-    required: ["slot", "group"],
-    args: (b) => ["group", "move", b.slot, b.group, "--json"],
-  },
+  move_to_group: TYPES.move_to_group,
   group_add: {
     about: "A repo put in a group, its slot on the branch given (else the group's name); for a repo already in it, its branch changed while its slot hasn't started.",
     body: { group: str("the group"), repo: str("the repo"), branch: str("its slot's branch (optional)") },
@@ -457,6 +458,7 @@ export const SHORT = {
   block: "make an issue wait on another, or stop waiting",
   move: "move an open issue top, up or down",
   lead: "set a group's lead slot, or none",
+  move_to_group: "move a slot into another group, running or not",
   leash: "set an issue's leash: gated or free",
   draft: "draft an issue from what it's about",
   docs: "an issue's documents, or one's files",
