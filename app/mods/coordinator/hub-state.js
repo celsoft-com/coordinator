@@ -41,10 +41,16 @@ export const hubReturned = () => returned;
 // with none, is the next), each view's timer taking the next step. Every view following is redrawn the moment State
 // or how current it is changes, through the cx it was last handed (Herdr's cx for a tick, never one kept from
 // before); its own `changed()` runs as its answer comes, or at its next tick. A request that never ends (its view closed under it) stops
-// holding the others back after a while; a view whose timer stopped (closed) is dropped.
+// holding the others back after a while; a view whose timer stopped (closed) is dropped. How long a request has been
+// out counts only time the views' timers ran (each tick at most TICK_MS), so a computer asleep never counts as the hub
+// not answering.
 const STUCK_MS = 60_000;
 const GONE_MS = 10_000;
+const TICK_MS = 2_000;
 let asking = 0;
+let asks = 0;
+let waited = 0;
+let lastAsk = 0;
 let version = 0;
 const followers = new Set();
 function redrawAll() {
@@ -61,25 +67,31 @@ function redrawAll() {
     }
   }
 }
-// When a request to the hub first went unanswered past STUCK_MS (one stuck, its connection dead), or null: the copy is
-// marked behind meanwhile, so the panel says so, and the stall is reported once the hub answers again.
+// How long requests to the hub have gone unanswered since one first did past STUCK_MS (its connection dead), or null:
+// the copy is marked behind meanwhile, so the panel says so, and the stall is reported once the hub answers again.
 let stalled = null;
 function answered() {
-  if (!stalled) return;
-  const minutes = Math.max(1, Math.round((Date.now() - stalled) / 60_000));
+  if (stalled === null) return;
+  const minutes = Math.max(1, Math.round(stalled / 60_000));
   reportError("hub State", new Error(`a request to the hub went unanswered for ${minutes} minute${minutes === 1 ? "" : "s"}; the view was behind meanwhile`));
   stalled = null;
 }
 const ask = (cx, told) => {
-  if (asking && Date.now() - asking < STUCK_MS) return;
+  const now = Date.now();
+  const gap = Math.min(Math.max(now - lastAsk, 0), TICK_MS);
+  lastAsk = now;
   if (asking) {
-    stalled ??= asking;
+    waited += gap;
+    if (stalled !== null) stalled += gap;
+    if (waited < STUCK_MS) return;
+    stalled ??= waited;
     if (held && !held.behind) {
       held = { ...held, behind: true };
       redrawAll();
     }
   }
-  const mine = (asking = Date.now());
+  const mine = (asking = ++asks);
+  waited = 0;
   cx.spawn(async () => {
     await followHub(redrawAll).catch(() => null);
     if (asking === mine) asking = 0;

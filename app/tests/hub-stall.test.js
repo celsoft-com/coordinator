@@ -12,7 +12,7 @@ import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD } from "./help
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-test("a request to the hub that never answers marks the view behind after a minute, and the stall is logged once the hub answers again", async (t) => {
+test("a request to the hub that never answers marks the view behind after a minute of the views' ticks, and the stall is logged once the hub answers again; a computer asleep is no stall", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -30,9 +30,10 @@ test("a request to the hub that never answers marks the view behind after a minu
   const real = Date.now;
   let now = real();
   let hang = false;
+  let drop = null;
   t.after(() => { fake.bin = null; globalThis.fetch = served; Date.now = real; });
-  // A dead connection: the request for Events never answers.
-  globalThis.fetch = (url, init) => (hang && String(url).includes("/events") ? new Promise(() => {}) : served(url, init));
+  // A dead connection: the request for Events never answers (until `drop` fails it).
+  globalThis.fetch = (url, init) => (hang && String(url).includes("/events") ? new Promise((_, no) => (drop = () => no(new TypeError("connection reset")))) : served(url, init));
   Date.now = () => now;
   const { follow, hubStatus } = await import(join(MOD, "hub-state.js"));
   const cx = fakeCx();
@@ -43,7 +44,28 @@ test("a request to the hub that never answers marks the view behind after a minu
   cx.tick();
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(hubStatus().behind, false, "a request out for less than a minute is waited on");
-  now += 61_000;
+  // The computer sleeps six minutes with the request out; on waking its connection fails, and the next step answers.
+  now += 360_000;
+  cx.tick();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(hubStatus().behind, false, "time asleep isn't time the hub didn't answer");
+  hang = false;
+  drop();
+  for (let i = 0; i < 5; i++) {
+    now += 1000;
+    cx.tick();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(lines(join(home, LOG)).filter((l) => l.source === "hub State").length, 0, "no stall logged for a sleep");
+  // A minute of ticks with the request out is a stall.
+  hang = true;
+  now += 1000;
+  cx.tick();
+  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 31; i++) {
+    now += 2000;
+    cx.tick();
+  }
   hang = false;
   cx.tick();
   for (let i = 0; i < 20 && hubStatus().behind; i++) await new Promise((r) => setTimeout(r, 10));
