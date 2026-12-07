@@ -6,6 +6,19 @@ import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot, p
 
 export const USER = "user";
 
+// `fn(state, key)` worked out once per State and key: the reducer makes a new State for each Event, and views ask many
+// times a draw, which Herdr interrupts once it runs too long.
+function perState(fn) {
+  const kept = new WeakMap();
+  return (state, key) => {
+    if (!state || typeof state !== "object") return fn(state, key);
+    let m = kept.get(state);
+    if (!m) kept.set(state, (m = new Map()));
+    if (!m.has(key)) m.set(key, fn(state, key));
+    return m.get(key);
+  };
+}
+
 // A slot's record: its machine, stage, landing, properties and badges ({} parts when there's none).
 export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, properties: [], badges: [], ...(state.slots?.[slot] ?? {}) });
 
@@ -25,13 +38,24 @@ function slotOn(state, slot, id) {
 // The issue as it stands, or null, by its id (repo#slug; a bare name when only one repo has an issue by it): its repo
 // and name, the slots of its repo working on it or landed for it (at most one owns it at a time: the one working on it
 // now), its owner's group and that group's lead, and the state they give it.
-export function issueOf(state, ref) {
+// Every slot State has, by its repo.
+const slotsByRepo = perState((state) => {
+  const by = {};
+  for (const k of Object.keys(state.slots ?? {})) {
+    const repo = parseSlot(k)?.repo;
+    if (repo) (by[repo] ??= []).push(k);
+  }
+  return by;
+});
+
+export const issueOf = perState((state, ref) => issueWorkedOut(state, ref));
+function issueWorkedOut(state, ref) {
   const id = issueRefOf(state, ref);
   const p = parseIssue(id);
   const kept = p ? state.issues?.[p.repo]?.[p.slug] : null;
   if (!kept || typeof kept !== "object" || !("title" in kept)) return null;
   const { body = "", ...meta } = kept;
-  const slots = Object.keys(state.slots ?? {}).filter((k) => parseSlot(k)?.repo === p.repo).flatMap((slot) => {
+  const slots = (slotsByRepo(state, null)[p.repo] ?? []).flatMap((slot) => {
     const { r, landed, failed, status } = slotOn(state, slot, id);
     if (status === "not started" && !(r.issue === id)) return [];
     return [{ repo: p.repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) }];
@@ -66,7 +90,8 @@ const issueIds = (state) => Object.entries(state.issues ?? {}).flatMap(([repo, l
 // issue it works on now), its lead, its lead's asks, and the issues it took on (open ones first). The default group
 // holds its loose groups' slots and issues with its own. A slot the user moved to another group (its record's
 // `group`) is that group's, keeping its address (`group` on it stays the one in its address).
-export function groupOf(state, id) {
+export const groupOf = perState((state, id) => groupWorkedOut(state, id));
+function groupWorkedOut(state, id) {
   const g = state.groups?.[id];
   if (!g) return null;
   const parts = id === DEFAULT_GROUP ? [id, ...Object.keys(state.groups).filter((k) => state.groups[k].loose)] : [id];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { MOD } from "./helpers.js";
 
-const { issuesOf, groupOf, groupsOf, groupNameOf } = await import(join(MOD, "shared/derive.js"));
+const { issuesOf, issueOf, groupOf, groupsOf, groupNameOf } = await import(join(MOD, "shared/derive.js"));
 const { apply } = await import(join(MOD, "shared/state.js"));
 
 // Herdr interrupts a draw that runs too long, showing the last one that worked: views ask for the issues many times a
@@ -22,6 +22,26 @@ test("the issues are worked out once per State, and again after each Event", () 
   assert.notEqual(after, first);
   assert.equal(after.length, 101);
   assert.ok(after.some((i) => i.slug === "new" && i.title === "New"));
+});
+
+// A group's dialog asks for its group (its slots, each issue they work on) as it draws, and the panel for every
+// group: each group and issue is worked out once per State, the default group's dozens of slots and issues included.
+test("a group and an issue are worked out once per State, and again after each Event", () => {
+  const issue = (title) => ({ title, created: "2026-12-01T00:00:00Z", updated: "2026-12-01T00:00:00Z", priority: 2 });
+  const slots = Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`app@s${n}`, { machine: "m", issue: `app#i${n}` }]));
+  const groups = { default: { name: "Default", repos: [] }, ...Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`s${n}`, { loose: true, repos: ["app"] }])) };
+  let state = { seq: 1, slots, groups, issues: { app: Object.fromEntries(Array.from({ length: 80 }, (_, n) => [`i${n}`, issue(`Issue ${n}`)])) } };
+  const g = groupOf(state, "default");
+  assert.equal(g.slots.length, 80);
+  assert.equal(g.issues.length, 80);
+  assert.equal(groupOf(state, "default"), g, "the same group again for the same State");
+  assert.equal(issueOf(state, "app#i3"), issueOf(state, "app#i3"), "the same issue again for the same State");
+  assert.equal(issueOf(state, "app#i3").slots[0].slot, "app@s3", "an issue finds its repo's slot on it");
+  assert.equal(groupsOf(state)[0], g, "the panel's groups are the same ones");
+  state = apply(state, { seq: 2, type: "issue.saved", repo: "app", slug: "i3", issue: issue("Renamed") });
+  assert.notEqual(groupOf(state, "default"), g);
+  assert.equal(groupOf(state, "default").issues.find((i) => i.slug === "i3").title, "Renamed");
+  assert.equal(issueOf(state, "app#i3").title, "Renamed");
 });
 
 // The default group made once on every hub: the one-slot groups the tracks before groups became (named for their
