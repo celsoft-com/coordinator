@@ -1,6 +1,6 @@
 // Slot: the sidebar's selected slot (`slots.js` `selected`), in the side panel beside Files and Changes: its
 // group, the issue it works on, its branch, repo, machine, agent and stage; a box to message its agent (its messages to the
-// user marked seen while it shows, since the bell shows them); the Features' sections (features.js); its landing; and the properties and badges anyone set on it.
+// user marked seen while it shows, since the bell shows them); the Features' sections (features.js); its plans, landing and badges.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
@@ -289,7 +289,7 @@ export class SlotView {
     // A Claude in its space the hub doesn't count as its agent: messages to the slot wait, and nothing is typed in.
     const uncounted = Boolean(a) && !running;
     const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
-    const r = this.record ?? { properties: [], badges: [] };
+    const r = this.record ?? { badges: [] };
     // Started, with no agent running: Resume starts one on its machine. The Error Watcher's slot is the hub's, never
     // closed from here.
     const resumable = !running && !a && Boolean(r.machine);
@@ -302,6 +302,7 @@ export class SlotView {
     const toIssue = () => openIssue({ repo: c.slot.repo, slug: issue?.slug });
     // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
     const gid = slotGroupOf(hubState(), c.name);
+    const features = (at) => this.sections.filter((x) => x.at === at).flatMap(({ name, section }) => section.render(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, data: r.plugins?.[name] ?? null }));
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       // Its group (opening it), its branch and machine; then the title of the issue it works on, opening its details.
       .child(h_flex().gap(6).items_center()
@@ -340,13 +341,12 @@ export class SlotView {
       ])))
       .children(plans.waiting)
       .when(Boolean(ask), (el) => el.child(ask))
-      // The Features' sections, each drawn from its data on the slot (features.js).
-      .children(this.sections.flatMap(({ name, section }) => section.render(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, data: r.plugins?.[name] ?? null })))
+      // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
+      .children(features("start"))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(Boolean(behind), (el) => el.child(behind))
-      .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
-        .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))
+      .children(features("end"))
       .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); })))
       .when(Boolean(this.showSecrets), (el) => el.child(this.secrets.render(t, { heading: false })))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));

@@ -129,7 +129,7 @@ export const DATA = [
   // History: messages, comments, links, plans, documents, Change Summaries name who and what as they were.
   "messages.**",
   "pending.*.[]", "seen.*",
-  "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.properties.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
+  "slots.*.slot", "slots.*.updated", "slots.*.branch", "slots.*.stage.**", "slots.*.landing.**", "slots.*.ask.**", "slots.*.badges.**", "slots.*.workPrs.**", "slots.*.failed.**",
   // A Kept Follower: its lead keeps it for the repo's next issue rather than closing it as it lands.
   "slots.*.keep",
   // When the slot was closed while its landing PR was still watched: it leaves State as that PR settles.

@@ -86,12 +86,6 @@ export const TYPES = {
     required: ["plan", "words"],
     args: (b, _me, issue) => ["plan", "approved", b.plan, "--issue", issue, ...(b.version !== undefined ? ["--version", String(b.version)] : []), "--words", b.words, "--json"],
   },
-  property: {
-    about: "A name and value shown on your slot (with an optional link); no value clears it.",
-    body: { name: str("its name"), value: str("its value (optional)"), link: str("an https link (optional)") },
-    required: ["name"],
-    args: (b, me) => ["slot", "property", b.name, ...(b.value ? [b.value] : []), "--slot", me, ...(b.link ? ["--link", b.link] : [])],
-  },
   badge: {
     about: "A short label shown on your slot, in a tone; no label clears it.",
     body: { name: str("its key"), label: str("its text (optional)"), tone: str("neutral, info, success, warning or danger (optional)") },
@@ -222,7 +216,7 @@ export const TYPES = {
     args: () => ["github", "--json"],
   },
   slot: {
-    about: "A slot's record (default: yours): its machine, stage, landing, properties and badges.",
+    about: "A slot's record (default: yours): its machine, stage, landing, badges, and each Feature's data on it (plugins: its tasks, properties...).",
     body: { slot: str("repo@group (optional)") },
     args: (b, me) => ["slot", b.slot ?? me, "--json"],
   },
@@ -447,7 +441,6 @@ export const SHORT = {
   doc: "publish an HTML page into your issue",
   plan: "record a plan (a document or URL) on your issue",
   approved: "record the user's approval given in your session",
-  property: "set or clear a value shown on your slot",
   badge: "set or clear a label shown on your slot",
   follower: "as lead, ask to bring a repo into your group",
   ask_land: "ask the user to land your committed work (gated)",

@@ -19,8 +19,8 @@ function perState(fn) {
   };
 }
 
-// A slot's record: its machine, stage, landing, properties and badges ({} parts when there's none).
-export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, properties: [], badges: [], ...(state.slots?.[slot] ?? {}) });
+// A slot's record: its machine, stage, landing and badges ({} parts when there's none).
+export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, badges: [], ...(state.slots?.[slot] ?? {}) });
 
 // A slot's status on issue `id` (repo#slug): landed once it landed for it; for the issue it works on now (its record's
 // issue), working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it

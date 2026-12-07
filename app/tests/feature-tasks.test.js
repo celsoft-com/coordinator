@@ -80,7 +80,7 @@ test("a hub whose log kept tasks where the core kept them before has them moved 
   const again = node(home, read);
   assert.deepEqual(again, first, "opened again: the same State, nothing appended");
   const moves = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.type === "plugin.moved");
-  assert.deepEqual(moves.map((e) => e.feature), ["tasks"], "moved once, by one Event");
+  assert.deepEqual(moves.filter((e) => e.feature === "tasks").length, 1, "moved once, by one Event");
 });
 
 test("the Slot view's Tasks: before its plans, each task's text edited in place, removed by its trash, and a new one added from the box, each through the hub", async () => {

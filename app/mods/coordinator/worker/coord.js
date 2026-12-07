@@ -1317,17 +1317,12 @@ else if (command === "send") {
   }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
-  const onOwn = ["property", "badge", "take"].includes(sub);
+  const onOwn = ["badge", "take"].includes(sub);
   const f = flags(onOwn ? rest : args);
-  const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
+  const target = (sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@group): this isn't a slot's worktree.", 2);
   if (sub === "take") {
     io().out((await call("take", { slot: target })) ?? "");
-  } else if (sub === "property") {
-    const [name, ...value] = f.rest;
-    const r = await call("property", { from: me(), slot: target, name, value: value.join(" "), link: f.link });
-    if (!f.json) print(`${target}: ${r.properties.map((p) => `${p.name}=${p.value}`).join(", ") || "no properties"}`);
-    else print(JSON.stringify(r, null, 2));
   } else if (sub === "badge") {
     const [name, ...label] = f.rest;
     const r = await call("badge", { from: me(), slot: target, name, label: label.join(" "), tone: f.tone });

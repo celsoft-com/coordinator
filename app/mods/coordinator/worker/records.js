@@ -1,7 +1,7 @@
 // Slot records: what each slot keeps on the hub beyond any one agent, in the hub's State (changed only by Events on
 // its log): the machine it runs on, its stage (as its agent
-// named it), its landing (method, state, PR or commit), its work PRs, and its own properties
-// (name, value, link) and badges (label, tone), set by anyone. Its issue reads
+// named it), its landing (method, state, PR or commit), its work PRs, its badges (label, tone), set by anyone, and its
+// Features' data (shared/features.js). Its issue reads
 // its status from here. Run by Node, never loaded by the mod.
 
 import { hc } from "./hc.js";
@@ -22,7 +22,7 @@ export function announce() {
 // A slot's record, as the hub's State keeps it (state.js).
 export function readSlot(slot) {
   const r = hubLog().state().slots?.[slot] ?? {};
-  return { slot, stage: null, landing: null, properties: [], badges: [], ...r };
+  return { slot, stage: null, landing: null, badges: [], ...r };
 }
 
 // Sets fields of the slot's record (machine, stage, landing, reminders), the rest kept: an Event on the hub's log.
@@ -36,13 +36,6 @@ export function writeSlot(slot, fields) {
 // A work PR the slot opened, kept on its record by its link.
 export function addWorkPr(slot, pr) {
   hubLog().append({ type: "slot.workPr", slot, pr });
-  announce();
-  return readSlot(slot);
-}
-
-// A property by name, replaced in place; no value clears it.
-export function setProperty(slot, { name, value, link, by }) {
-  hubLog().append({ type: "slot.property", slot, name, value: value || null, link: link || null, by: by ?? null });
   announce();
   return readSlot(slot);
 }

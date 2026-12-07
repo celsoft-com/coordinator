@@ -18,7 +18,7 @@ export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
 // A slot's record, as State keeps it.
 const slotOf = (s, slot) => s.slots?.[slot] ?? {};
 const withSlot = (s, slot, record) => ({ ...s, slots: { ...(s.slots ?? {}), [slot]: { ...record, updated: record.updated } } });
-// A named item in a list (a property, a badge, a work PR), replaced in place, added at the end, or taken out (null).
+// A named item in a list (a badge, a work PR), replaced in place, added at the end, or taken out (null).
 const named = (list = [], key, value, item) => {
   const rest = list.filter((x) => x[key] !== value);
   if (!item) return rest;
@@ -35,10 +35,10 @@ function known(name) {
 
 // State with a Feature's data on the slot changed by `run(data, { at, slot, refuse })` and kept on its record by
 // `put(record, data)`; a refusal is thrown as the hub appends the Event (strict), and changes nothing otherwise.
-function withFeature(s, slot, at, strict, data, run, put) {
+function withFeature(s, { slot, at, by = null }, strict, data, run, put) {
   let next;
   try {
-    next = run(data, { at, slot, refuse: (why) => { throw refusal(why); } });
+    next = run(data, { at, slot, by, refuse: (why) => { throw refusal(why); } });
   } catch (e) {
     if (!e.refused || strict) throw e;
     return s;
@@ -49,7 +49,7 @@ function withFeature(s, slot, at, strict, data, run, put) {
 // An Event a Feature had before it was one, replayed on its data's old place (its `from`) on the slot it names.
 function replayOf(type) {
   const f = FEATURES.find((x) => x.replays?.[type]);
-  return f && ((s, e, { strict }) => withFeature(s, e.slot, e.at, strict, slotOf(s, e.slot)[f.from], (data, ctx) => f.replays[type](data, e, ctx), (r, data) => ({ ...r, [f.from]: data })));
+  return f && ((s, e, { strict }) => withFeature(s, e, strict, slotOf(s, e.slot)[f.from], (data, ctx) => f.replays[type](data, e, ctx), (r, data) => ({ ...r, [f.from]: data })));
 }
 
 const without = (o, k) => {
@@ -258,15 +258,14 @@ const EVENTS = {
   "machine.removed": (s, { machine }) => ({ ...s, hub: { ...(s.hub ?? {}), machines: (s.hub?.machines ?? []).filter((m) => m !== machine) } }),
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
-  // A slot's property by name: replaced in place, or taken out with no value.
-  "slot.property": (s, { slot, name, value, link, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, properties: named(slotOf(s, slot).properties, "name", name, value ? { name, value, ...(link ? { link } : {}), by: by ?? null, at } : null) }),
   // A slot's badge by name: replaced in place, or taken out with no label.
   "slot.badge": (s, { slot, name, label, tone, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, badges: named(slotOf(s, slot).badges, "name", name, label ? { name, label, tone, by: by ?? null, at } : null) }),
   // A Feature's data on a slot changed by its own rules (shared/features.js): refused as the hub appends it when the
   // Feature refuses, and nothing changed otherwise.
-  "plugin.changed": (s, { feature, slot, change, at }, { strict }) => {
+  "plugin.changed": (s, e, { strict }) => {
+    const { feature, slot, change } = e;
     const f = known(feature);
-    return withFeature(s, slot, at, strict, slotOf(s, slot).plugins?.[feature] ?? f.empty(), (data, ctx) => f.change(data, change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [feature]: data } }));
+    return withFeature(s, e, strict, slotOf(s, slot).plugins?.[feature] ?? f.empty(), (data, ctx) => f.change(data, change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [feature]: data } }));
   },
   // A Feature's data moved from where it was kept before it was a Feature (its `from` on each slot) under `plugins`,
   // as its `moved` says, once.

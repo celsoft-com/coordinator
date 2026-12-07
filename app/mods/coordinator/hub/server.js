@@ -27,7 +27,7 @@ import { live, liveVersion, versionOf, versionFile, ROOT } from "../worker/insta
 import { startSignIn } from "../worker/accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
-import { writeSlot, readSlot, setProperty, setBadge, TONES } from "../worker/records.js";
+import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf, LABEL as WATCHER } from "./watcher.js";
 import { createInterface } from "node:readline";
@@ -403,12 +403,6 @@ export function serve(path) {
     admit: (p) => throttle.admit(p),
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
     throttleDone: ({ slot }) => throttle.done(slot),
-    property: ({ from, slot, name, value, link }) => {
-      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
-      if (!name?.trim()) throw new Refusal("A property needs a name.", 2);
-      if (link && !/^https:\/\//.test(link)) throw new Refusal("A property's link is an https URL.", 2);
-      return setProperty(slot, { name: name.trim(), value: value?.trim(), link, by: sender(from) });
-    },
     badge: ({ from, slot, name, label, tone }) => {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
       if (!name?.trim()) throw new Refusal("A badge needs a name, which keys it.", 2);

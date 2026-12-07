@@ -212,7 +212,7 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
     issues.create({ slug: "fix", title: "Fix it", repos: ["api"] });
     issues.comment("fix", { text: "noted", by: "user" });
     records.writeSlot("api@fix", { machine: "box" });
-    records.setProperty("api@fix", { name: "PR", value: "7" });
+    records.changeFeature("api@fix", "properties", { name: "PR", value: "7" });
     records.setBadge("api@fix", { name: "b", label: "Busy", tone: "info" });
     setHubSettings({ development: "~/Dev" });
     profiles.save("mine", { on_for: ["*"] });
