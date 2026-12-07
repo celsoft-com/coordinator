@@ -46,6 +46,15 @@ test("the log: each Event on disk before it counts; a restart replays it to the 
   assert.deepEqual(openLog(dir).state(), log.state(), "a refused Event is never written");
 });
 
+test("an Event only newer code knows, appended by another process while one waits, rejects the wait instead of crashing the process", async (t) => {
+  const dir = join(scratch(t), "log");
+  const log = openLog(dir);
+  log.append({ type: "repos.set", repos: ["org/api"] });
+  const waited = log.wait(1, 5000);
+  writeFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ seq: 2, at: "t", type: "groups.newer", schema: 99 })}\n`, { flag: "a" });
+  await assert.rejects(waited, (e) => e.unknown === true && /no Event groups.newer/.test(e.message));
+});
+
 test("each area's files from before the log come in once: what waited still waits, and taken stays taken", async (t) => {
   const home = scratch(t);
   const dir = join(home, "state");

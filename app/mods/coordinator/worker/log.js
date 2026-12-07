@@ -128,21 +128,31 @@ export function openLog(dir, { seed = empty } = {}) {
   }
 
   // The same, waiting up to `ms` for one when there are none yet (another process's Events are seen within a second).
+  // One this process can't apply (a gap, or newer code's) rejects it, never thrown from a timer.
   function wait(n, ms = 25_000) {
     const now = after(n);
     if (now === null || now.length) return Promise.resolve(now);
-    return new Promise((resolve) => {
-      const check = () => {
-        const got = after(n);
-        if (got === null || got.length) done(got);
+    return new Promise((resolve, reject) => {
+      const look = (last) => {
+        let got;
+        try {
+          got = after(n);
+        } catch (e) {
+          stop();
+          return reject(e);
+        }
+        if (last || got === null || got.length) {
+          stop();
+          resolve(got);
+        }
       };
-      const done = (got) => {
+      const check = () => look(false);
+      const stop = () => {
         waiting.delete(check);
         clearTimeout(timer);
         clearInterval(poll);
-        resolve(got);
       };
-      const timer = setTimeout(() => done(after(n)), ms);
+      const timer = setTimeout(() => look(true), ms);
       const poll = setInterval(check, 1000);
       waiting.add(check);
     });

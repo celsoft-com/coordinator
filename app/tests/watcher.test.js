@@ -2,9 +2,10 @@
 // opens one issue per new error, and hands each to the slot's agent in turn, clearing it in between.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, standIns, setHub, putMachine, coord, node, fakeTerminals, slotRecord, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, standIns, setHub, putMachine, coord, node, env, fakeTerminals, slotRecord, MOD } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const SLOT = "coordinator@error-watch";
@@ -89,6 +90,35 @@ test("the hub's server starts the Watcher's tab when none runs and it can, at mo
   await new Promise((r) => setTimeout(r, 60));
   keep(false, true);
   assert.equal(started, 2, "again after the wait");
+});
+
+test("the Watcher's loop stops cleanly once the hub's log holds an Event only newer code knows, logging no error, so the hub opens it again on that code", async (t) => {
+  const home = watcherHub(t);
+  const child = spawn(process.execPath, [join(MOD, "hub/hub-run.js"), "errors", "watch"], { cwd: home, env: env(home), stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => child.kill("SIGKILL"));
+  let out = "";
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+  await new Promise((resolve, reject) => {
+    child.stdout.on("data", (d) => ((out += d), /Watching Coordinator's error logs/.test(out) && resolve()));
+    exited.then(() => reject(new Error(`exited first: ${out}${err}`)));
+  });
+  const { seq } = state(home);
+  writeFileSync(join(home, ".local/state/coordinator/log/events.jsonl"), `${JSON.stringify({ seq: seq + 1, at: new Date().toISOString(), type: "groups.newer", schema: 99 })}\n`, { flag: "a" });
+  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 8000))]);
+  assert.equal(code, 0, out + err);
+  assert.match(out, /Newer code is current: the watcher stops here/);
+  const logged = existsSync(join(home, LOG)) ? readFileSync(join(home, LOG), "utf8") : "";
+  assert.doesNotMatch(logged, /groups\.newer/, "no error logged");
+});
+
+test("the Watcher's loop stops before a pass once newer code is current", (t) => {
+  const home = watcherHub(t);
+  const r = node(home, `const w = await import(mod + "/hub/watcher.js"); const printed = [];
+    await w.watch({ print: (l) => printed.push(l), send: () => {}, start: () => {}, report: (e) => printed.push("reported " + e.message), fresh: () => false });
+    console.log(JSON.stringify(printed));`);
+  assert.deepEqual(r, ["Newer code is current: the watcher stops here, and the hub opens it again on that code."]);
 });
 
 test("an error in any log becomes one issue handed to the Watcher's agent within one pass; repeats open nothing; one already on an open issue is commented there", (t) => {

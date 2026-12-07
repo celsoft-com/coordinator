@@ -7,6 +7,7 @@
 
 import { execFileSync } from "node:child_process";
 import { hubLog } from "../worker/hub-log.js";
+import { liveVersion, versionOf } from "../worker/install-code.js";
 import { readErrors } from "../worker/errors.js";
 import { errorsChanged } from "../worker/throttle.js";
 import { agentMachines, isSelf } from "../worker/machines.js";
@@ -221,31 +222,41 @@ export function ready(place) {
 }
 
 // The loop in the Watcher's tab: a pass whenever State changes (a machine's log, its agent's stage or status) or a
-// minute goes by, each step printed; `once`, a single pass.
-export async function watch({ once = false, print, send, start, report }) {
+// minute goes by, each step printed; `once`, a single pass. It runs only on the current code: once newer code is
+// current (`fresh`), or the hub's log holds an Event only newer code knows, it stops, and the hub's server opens it
+// again on that code (server.js watcherKeeper).
+export async function watch({ once = false, print, send, start, report, fresh = () => liveVersion() === versionOf() }) {
   const seen = {};
   let last = null;
   // What the last pass said, so a line that still holds (the agent still at work) isn't printed again.
   let shown = new Set();
+  const NEWER = "Newer code is current: the watcher stops here, and the hub opens it again on that code.";
   for (;;) {
-    const place = placeOf();
-    if (place.why) {
-      if (place.why !== last) print(`Not watching: ${place.why}.`);
-      last = place.why;
-    } else {
-      if (last !== "watching") print(`Watching Coordinator's error logs for ${place.slot}.`);
-      last = "watching";
-      try {
-        ready(place);
-        const said = await pass(place, { seen, send, start });
-        for (const line of said) if (!shown.has(line)) print(line);
-        shown = new Set(said);
-      } catch (e) {
-        report(e);
-        print(`The pass failed: ${firstLine(e.message)}`);
+    if (!fresh()) return print(NEWER);
+    try {
+      const place = placeOf();
+      if (place.why) {
+        if (place.why !== last) print(`Not watching: ${place.why}.`);
+        last = place.why;
+      } else {
+        if (last !== "watching") print(`Watching Coordinator's error logs for ${place.slot}.`);
+        last = "watching";
+        try {
+          ready(place);
+          const said = await pass(place, { seen, send, start });
+          for (const line of said) if (!shown.has(line)) print(line);
+          shown = new Set(said);
+        } catch (e) {
+          if (e.unknown) throw e;
+          report(e);
+          print(`The pass failed: ${firstLine(e.message)}`);
+        }
       }
+      if (once) return;
+      await hubLog().wait(state().seq, PERIOD_MS);
+    } catch (e) {
+      if (e.unknown) return print(NEWER);
+      throw e;
     }
-    if (once) return;
-    await hubLog().wait(state().seq, PERIOD_MS);
   }
 }
