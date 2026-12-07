@@ -8,5 +8,8 @@ export const addTask = (slot, text) => coordJson(["slot", "task", slot, "--text"
 // A task's text changed.
 export const changeTask = (slot, id, text) => coordJson(["slot", "task", slot, "--id", String(id), "--text", text]);
 
+// A task moved into the place of another (dragged onto it).
+export const moveTask = (slot, id, to) => coordJson(["slot", "task", slot, "--id", String(id), "--to", String(to)]);
+
 // A task taken off the slot's list, as it's done.
 export const removeTask = (slot, id) => coordJson(["slot", "task", slot, "--id", String(id), "--remove"]);

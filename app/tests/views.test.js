@@ -3351,3 +3351,30 @@ test("Feedback in the Slot view: a popup with what it's about and the clipboard'
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(readdirSync(folder).filter((f) => !f.startsWith(".")), [], "nothing left in the app's folder once sent");
 });
+
+test("the Slot view's tasks are reordered by dragging one onto another, the one it's over marked; dropped on itself or elsewhere, nothing", async () => {
+  const tasks = { next: 4, items: [{ id: 1, text: "Write the test", at: "t" }, { id: 2, text: "Build it", at: "t" }, { id: 3, text: "Ship it", at: "t" }] };
+  const calls = hubAnswers({ record: { tasks } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const moved = () => calls.filter((c) => c.includes("--to"));
+  const row = (id) => find(view.render(theme), `slot-task-${id}`);
+  row(3).handlers.on_mouse_down_left(null, cx);
+  row(1).handlers.on_mouse_move(null, cx);
+  assert.ok(view.over === 1 && view.dragging === 3);
+  row(1).handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.deepEqual(moved().map((c) => c.match(/slot task \S+ --id \d+ --to \d+/)?.[0]), ["slot task coordinator@herdr-mod --id 3 --to 1"]);
+  assert.equal(view.dragging, null, "let go");
+  // Pressed and let go on itself (a click): nothing moves.
+  row(2).handlers.on_mouse_down_left(null, cx);
+  row(2).handlers.on_mouse_up_left(null, cx);
+  // Let go outside any task: nothing.
+  row(2).handlers.on_mouse_down_left(null, cx);
+  row(1).handlers.on_mouse_move(null, cx);
+  find(view.render(theme), "slot-tasks").handlers.on_mouse_up_left(null, cx);
+  await cx.settle();
+  assert.equal(moved().length, 1);
+  assert.equal(view.dragging, null);
+});

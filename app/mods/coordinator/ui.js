@@ -210,9 +210,13 @@ export function panelRow(t, id, { glyph, name, detail, right, onClick, selected 
 }
 
 // A task in a side panel's list: its number, dim, and its text, which a click edits in place (`editing`, an input
-// state, while it does; Escape cancels), then a trash button removing it, as a task done is.
-export const taskRow = (t, id, { number, text, editing = null, focused = false, onEdit, onCancel, onRemove }) =>
-  h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center()
+// state, while it does; Escape cancels), then a trash button removing it, as a task done is. Pressed and dragged onto
+// another (`onPress`, `onOver`, `onDrop`), the one it's over marked (`dropping`), as a group's heading is.
+export const taskRow = (t, id, { number, text, editing = null, focused = false, dropping = false, onEdit, onCancel, onRemove, onPress, onOver, onDrop }) =>
+  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { selected: dropping })
+    .on_mouse_down("left", () => onPress?.())
+    .on_mouse_move((_e, cx) => onOver?.(cx))
+    .on_mouse_up("left", (_e, cx) => onDrop?.(cx))
     .child(words(t, number, { size: "meta", tone: "dim", fixed: true }))
     .child(editing
       ? div().id(`${id}-editing`).flex_1().min_w(0).flex().on_key_down((e, cx) => {

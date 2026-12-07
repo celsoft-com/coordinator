@@ -17,7 +17,7 @@ import { slotButtons } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { addTask, changeTask, removeTask } from "./hub-tasks.js";
+import { addTask, changeTask, removeTask, moveTask } from "./hub-tasks.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge, inputField } from "./ui-controls.js";
@@ -148,8 +148,33 @@ export class SlotView {
         onEdit: (cx) => this.editStart(cx, c, x),
         onCancel: (cx) => { this.editing = null; cx.notify(); },
         onRemove: (cx) => this.taskAction(cx, () => removeTask(c.name, x.id)),
+        dropping: Boolean(this.dragging) && this.dragging !== x.id && this.over === x.id,
+        onPress: () => { this.dragging = x.id; this.over = null; },
+        onOver: (cx) => this.dragOver(x.id, cx),
+        onDrop: (cx) => this.drop(cx, c, x.id),
       });
     });
+  }
+
+  // A task dragged onto another, as a group's heading is in the panel: pressed, the one it's over marked, and released
+  // there, it takes that one's place; released anywhere else, nothing.
+  dragOver(id, cx) {
+    if (!this.dragging || this.over === id) return;
+    this.over = id;
+    cx.notify();
+  }
+
+  drop(cx, c, id) {
+    const from = this.dragging;
+    this.release(cx);
+    if (from && from !== id) this.taskAction(cx, () => moveTask(c.name, from, id));
+  }
+
+  release(cx) {
+    if (!this.dragging) return;
+    this.dragging = null;
+    this.over = null;
+    cx.notify();
   }
 
   // A change to the task list asked of the hub; what it did comes back as State's Events.
@@ -412,7 +437,7 @@ export class SlotView {
       .children(plans.waiting)
       .when(Boolean(ask), (el) => el.child(ask))
       .child(panelSection(t, "Tasks"))
-      .children(this.tasks(t, c))
+      .child(v_flex().id("slot-tasks").w_full().on_mouse_up("left", (_e, cx) => this.release(cx)).children(this.tasks(t, c)))
       .child(h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedTask })))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
