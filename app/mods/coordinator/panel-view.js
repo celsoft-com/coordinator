@@ -276,16 +276,26 @@ export class PanelView {
       .when(Boolean(status) && !(hovered && status === "stopped"), (el) => el.child(status === "stopped" ? words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }) : status === "failed" ? badge(t, "start failed", "danger", { id: `failed-${id}`, tooltip: x.failed.why }) : agentStatus(t, status)));
   }
 
-  // The Error Watcher's slot (hub/watcher.js), directly below the console's row once the hub has started it: its row as
-  // any slot's, flat.
+  // The Error Watcher (hub/watcher.js), directly below the console's row once the hub has started its slot: one line as
+  // the console's, a Coordinator system rather than a slot. Its agent's status while one runs, the watching dot while
+  // only its Watcher's tab does (its space open), else stopped; a click focuses its agent, or its space, and opens its
+  // Slot view.
   watcherRow(t, h, now) {
     const state = hubState() ?? {};
     const slot = state.errorWatch?.slot;
-    if (!h || !slot) return null;
-    const g = groupsOf(state).find((g) => g.slots.some((x) => x.slot === slot));
-    const x = g?.slots.find((x) => x.slot === slot);
-    if (!x || x.status === "not started") return null;
-    return this.hubSlotRow(t, { h, x: { ...x, group: g.name }, local: now.slots.get(slot) ?? null, inbox: this.mail.inbox, flat: { waits: false } });
+    if (!h || !slot || !state.slots?.[slot]?.machine) return null;
+    const local = now.slots.get(slot) ?? null;
+    const agent = state.agents?.[slot] ?? null;
+    const on = Boolean(agent || local?.space);
+    return surface(h_flex().id("watcher").px(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: Boolean(local?.space?.active), hover: true })
+      .on_click(guarded("click a slot row", () => {
+        if (local?.agent) run("pane.focus", { pane: local.agent.pane });
+        else if (local?.space) run("space.select", { id: local.space.id });
+        if (local) showSlot();
+      }))
+      .child(icon(t, "mods/coordinator/watcher.svg", { size: "row", tone: on ? "foreground" : "dim" }))
+      .child(words(t, "Error watcher", { size: "body", grow: true, truncate: true, tone: on ? "foreground" : "muted" }))
+      .child(on ? agentStatus(t, agent?.status ?? "idle") : words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
   // The panel's list under the hub: its groups at work from the hub's State (a slot started or an open issue), each

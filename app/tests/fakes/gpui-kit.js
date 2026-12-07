@@ -24,7 +24,12 @@ export function el() {
 }
 
 export const div = () => el();
-export const svg = () => el();
+// An icon keeps its path, so a test can say which one a row draws.
+export const svg = (path) => {
+  const e = el();
+  e.path = path;
+  return e;
+};
 export const image = () => el();
 export class View {}
 
