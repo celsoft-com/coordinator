@@ -83,6 +83,11 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "property", b.name, ...(b.value ? [b.value] : []), "--slot", me, ...(b.link ? ["--link", b.link] : [])],
   },
+  task: {
+    about: "Your slot's task list (the user's and yours, shown as T1, T2... in its Slot view): text alone adds a task; id with text, done or remove changes or removes one. A task for an issue reads as a hint of up to three words, then the issue's name, such as \"Issue details popup: issue-popup\".",
+    body: { text: str("the task's text (optional)"), id: int("the task's number, such as 3 for T3 (optional)"), done: { type: "boolean", description: "done or not (optional)" }, remove: { type: "boolean", description: "take it off (optional)" } },
+    args: (b, me) => ["slot", "task", me, ...(b.id !== undefined ? ["--id", String(b.id)] : []), ...(b.text ? ["--text", b.text] : []), ...(b.done !== undefined ? ["--done", b.done ? "yes" : "no"] : []), ...(b.remove ? ["--remove"] : []), "--json"],
+  },
   badge: {
     about: "A short label shown on your slot, in a tone; no label clears it.",
     body: { name: str("its key"), label: str("its text (optional)"), tone: str("neutral, info, success, warning or danger (optional)") },
@@ -295,7 +300,7 @@ export const OFF_BUS = {
   "machine rm": "the user's machines", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "issue start": "the mod's start", "machine tied": "the user's machines", "repos tied": "the user's Repos",
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
-  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "slot task": "the user's own task list", "group edit": "the user's groups",
+  "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "group edit": "the user's groups",
   "landings watch": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
   "errors add": "the mod's own errors", "errors watch": "the Error Watcher's own tab", "errors keep": "the hub's server", "view add": "the mod's own view",
@@ -443,6 +448,7 @@ export const SHORT = {
   plan: "record a plan (a document or URL) on your issue",
   approved: "record the user's approval given in your session",
   property: "set or clear a value shown on your slot",
+  task: "add, change or remove a task on your slot's task list",
   badge: "set or clear a label shown on your slot",
   follower: "as lead, ask to bring a repo into your group",
   ask_land: "ask the user to land your committed work (gated)",

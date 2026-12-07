@@ -1477,14 +1477,21 @@ test("a feature plugged in: the Slot view's Issues for its repo opens a popup of
   const button = find(slotView.render(theme), "slot-repo-issues");
   assert.equal(button.tooltip, "Issues for coordinator");
   button.handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "repo-issues", repo: "coordinator" });
-  fake.props = { dialog: "repo-issues", repo: "coordinator", overlay: "ov1" };
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "repo-issues", slot: "coordinator@herdr-mod", repo: "coordinator" });
+  fake.props = { dialog: "repo-issues", slot: "coordinator@herdr-mod", repo: "coordinator", overlay: "ov1" };
   fake.closed = [];
   const popup = new Coordinator();
   popup.init({}, cx);
   const rows = find(popup.render(cx), "ri-list").kids;
   assert.deepEqual(rows.map((r) => r._id), ["ri-both", "ri-herdr-mod"], "its repo's open issues only, by priority");
   assert.ok(textOf(find(popup.render(cx), "ri-both")).includes("Shared work"));
+  // Its + adopts it into the slot as a task: a hint of up to three words, then its name; the popup stays.
+  const calls = [];
+  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
+  find(popup.render(cx), "ri-task-both").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("slot task coordinator@herdr-mod --text Shared work: both")), calls.join("\n"));
+  assert.deepEqual(fake.closed, [], "adding a task opens nothing");
   fake.runs = [];
   find(popup.render(cx), "ri-herdr-mod").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, ["ov1"]);

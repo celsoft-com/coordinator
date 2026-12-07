@@ -1270,9 +1270,9 @@ else if (command === "send") {
   const target = sub === "task" ? f.rest[0] ?? null : (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@group): this isn't a slot's worktree.", 2);
   if (sub === "task") {
-    // The user's own task list for the slot, never an agent's: --text alone adds one; --id changes its --text or
-    // --done (yes or no), or --remove takes it out.
-    if (io().as()) fail("Only the user keeps a slot's tasks.", 2);
+    // The slot's task list, the user's for any slot and an agent's for its own: --text alone adds one; --id changes
+    // its --text or --done (yes or no), or --remove takes it out.
+    if (io().as() && io().as() !== target) fail("An agent keeps only its own slot's tasks.", 2);
     if (!parseSlot(target)) fail(`${target} isn't a slot: repo@group.`, 2);
     if (f.done !== undefined && !["yes", "no"].includes(f.done)) fail("--done is yes or no.", 2);
     const id = f.id === undefined ? undefined : Number(f.id);

@@ -81,7 +81,7 @@ test("a slot's task list: ids start at 1 and only go up, never reused after a re
   assert.deepEqual(r.replayed, r.tasks, "applied off the hub (not strict), an Event that couldn't be appended changes nothing");
 });
 
-test("coord slot task is the user's alone: the mod's request through the hub's API keeps the slot's tasks; an agent's bus has no type for it and the console's none either", async (t) => {
+test("coord slot task: the mod's request through the hub's API keeps the slot's tasks, and an agent keeps its own slot's through its bus", async (t) => {
   const home = scratch(t);
   makeHub(home);
   node(home, `${DEMO} console.log("{}");`);
@@ -100,7 +100,8 @@ test("coord slot task is the user's alone: the mod's request through the hub's A
     out.remove = await user(["slot", "task", "demo@t1", "--id", "1", "--remove", "--json"]);
     out.unknown = await user(["slot", "task", "demo@t1", "--id", "7", "--done", "no", "--json"]);
     out.empty = await user(["slot", "task", "demo@t1", "--text", " ", "--json"]);
-    out.agent = await bus("task", { text: "mine" });
+    out.agent = await bus("task", { text: "Issue popup: issue-popup" });
+    out.agentDone = await bus("task", { id: 3, done: true });
     out.quick = a.quick(["slot", "task"]);
     s.forEach((x) => x.close());
     console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
@@ -111,16 +112,11 @@ test("coord slot task is the user's alone: the mod's request through the hub's A
   assert.deepEqual(JSON.parse(r.remove.stdout), { next: 3, items: [{ id: 2, text: "Build it", done: false, at: JSON.parse(r.edit.stdout).items[1].at }] });
   assert.deepEqual([r.unknown.code, r.unknown.stderr.trim()], [2, "demo@t1 has no task T7."]);
   assert.deepEqual([r.empty.code, r.empty.stderr.trim()], [2, "A task needs its text."]);
-  assert.notEqual(r.agent.code, 0, "no bus type for an agent's tasks");
+  assert.equal(r.agent.code, 0, r.agent.stderr);
+  assert.deepEqual(JSON.parse(r.agentDone.stdout).items.map((x) => [x.id, x.text, x.done]), [[2, "Build it", false], [3, "Issue popup: issue-popup", true]], "its agent adds and ticks its own");
   const state = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].tasks));`);
-  assert.deepEqual(state.items.map((x) => x.text), ["Build it"], "kept in the hub's State");
-  const { TYPES, USER_TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
-  const reaches = (types) => Object.values(types).some((x) => {
-    if (!x.args) return false;
-    const body = Object.fromEntries(Object.keys(x.body ?? {}).map((k) => [k, "x"]));
-    const args = x.args(body, "demo@t1", "t1", "/tmp/f");
-    return args[0] === "slot" && args[1] === "task";
-  });
-  assert.ok(!reaches(TYPES) && !reaches(USER_TYPES), "neither an agent's nor the console's bus runs it");
-  assert.equal(OFF_BUS["slot task"], "the user's own task list");
+  assert.deepEqual(state.items.map((x) => x.text), ["Build it", "Issue popup: issue-popup"], "kept in the hub's State");
+  const { TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
+  assert.deepEqual(TYPES.task.args({ text: "x" }, "demo@t1").slice(0, 3), ["slot", "task", "demo@t1"], "an agent's bus keeps its own slot's alone");
+  assert.equal(OFF_BUS["slot task"], undefined);
 });
