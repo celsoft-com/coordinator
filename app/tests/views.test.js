@@ -90,6 +90,22 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue-show", repo: "api", slug: "herdr-mod" }, "a click opens its issue, where it's started");
 });
 
+test("slots moved into a group that aren't started each show as their own row, with their branch, and a click opens its Slot view", async () => {
+  await hubSlot({
+    groups: { team: { name: "Team", repos: [] }, a: { name: "a", repos: ["coordinator"], loose: true }, b: { name: "b", repos: ["coordinator"], loose: true } },
+    slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "coordinator@a": { branch: "fix-a", group: "team", properties: [], badges: [] }, "coordinator@b": { branch: "fix-b", group: "team", properties: [], badges: [] } },
+  });
+  const view = new Coordinator();
+  fake.props = {};
+  const cx = fakeCx();
+  view.init({}, cx);
+  const tree = view.render(cx);
+  for (const [slot, branch] of [["coordinator@a", "fix-a"], ["coordinator@b", "fix-b"]]) assert.ok(textOf(find(tree, `hs-${slot}`)).includes(branch), slot);
+  fake.runs = [];
+  find(tree, "hs-coordinator@b").handlers.on_click(null, cx);
+  assert.ok(fake.runs.some(([n, a]) => n === "layout.select" && a.child === "slot"), "its Slot view opens");
+});
+
 // Herdr gives a draw 50 ms of QuickJS and copies its whole list into the mod on each call of spaces(), panes() or
 // agents(): read again for each row, a busy app's panel ran past it, and Herdr showed its last draw that worked.
 test("a panel draw reads Herdr's spaces, panes and agents once each, however many slots it shows, and still finds each slot's space", async () => {

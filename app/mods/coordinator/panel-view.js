@@ -341,7 +341,8 @@ export class PanelView {
       rows.push(header(g));
       if (this.folded.has(g.id)) continue;
       for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
-      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(this.unstartedRow(t, g, y.repo, issues));
+      // A slot with a record (moved in, or started once) is its own row, its branch telling it from others of its repo.
+      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(state.slots?.[y.slot] ? this.hubSlotRow(t, { h, x: y, local: now.slots.get(y.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, y.repo, issues));
     }
     if (others.length) {
       rows.push(groupLabel(t, "Other"));
