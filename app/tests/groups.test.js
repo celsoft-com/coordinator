@@ -276,30 +276,6 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.equal(json(home, ["issue", "demo#t9"]).lead, null);
 });
 
-test("followers: only the lead's agent asks for one, kept for the user; the user's yes brings the repo in on the lead's issue, a no drops the ask", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  for (const r of ["demo", "api", "web"]) coord(home, ["repos", "add", `org/${r}`]);
-  coord(home, ["issue", "new", "t8", "Followers", "--repos", "demo"]);
-  for (const r of ["demo", "api"]) placeOn(home, r, "t8", "team");
-  node(home, `const i = await import(mod + "/worker/issues.js"); i.workOn("demo@t8", "demo#t8"); console.log("{}");`);
-  const asks = (slot, repo) => node(home, `
-    const groups = await import(mod + "/worker/groups.js");
-    try { console.log(JSON.stringify(groups.requestFollower("team", ${JSON.stringify(repo)}, ${JSON.stringify(slot)}).follower_requests)); } catch (e) { console.log(JSON.stringify(e.message)); }`);
-  assert.match(asks("demo@t8", "web"), /it has none/, "no lead, no asking");
-  coord(home, ["group", "lead", "team", "demo"]);
-  assert.match(asks("api@t8", "web"), /Only team's lead asks for followers: demo@t8/);
-  assert.match(asks("demo@t8", "api"), /api is in team already/);
-  assert.deepEqual(asks("demo@t8", "web").map((r) => [r.repo, r.by, r.issue]), [["web", "demo@t8", "demo#t8"]]);
-  assert.match(coord(home, ["group", "team"]).out, /demo@t8 asks to bring web in, following it on demo#t8/);
-  const no = json(home, ["group", "follower-answer", "team", "web", "no"]);
-  assert.deepEqual([no.slots.map((s) => s.slot), no.follower_requests], [["demo@t8", "api@t8"], []]);
-  asks("demo@t8", "web");
-  // Approved: a slot of web placed as every slot is, on its lead's branch, working in the lead's group.
-  const yes = json(home, ["group", "follower-answer", "team", "web", "yes"]);
-  assert.deepEqual([yes.slots.map((s) => [s.slot, s.branch]), yes.repos, yes.follower_requests], [[["demo@t8", "t8"], ["api@t8", "t8"], ["web@t8", "t8"]], [], []]);
-});
-
 test("a profile's words for the lead events reach the slot made lead or no longer leading, and the lead as a follower is added", (t) => {
   const home = scratch(t);
   makeHub(home);
@@ -308,15 +284,15 @@ test("a profile's words for the lead events reach the slot made lead or no longe
   coord(home, ["issue", "new", "t7", "Together", "--repos", "demo,api"]);
   startSlot(home, "demo", "t7", "team");
   startSlot(home, "api", "t7", "team");
-  const run = (args) => node(home, `
+  const run = (args, input) => node(home, `
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
-    const r = await runHere(${JSON.stringify(args)}, { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
+    const r = await runHere(${JSON.stringify(args)}, { input: ${JSON.stringify(input)}, methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
     console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);
   const given = run(["group", "lead", "team", "demo"]);
   assert.equal(given.code, 0, given.err);
   assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true]], "only the slot made lead told");
-  const added = run(["group", "follower", "team", "web"]);
+  const added = run(["feature", "follower-asks", "team", "--action", "answer"], JSON.stringify({ repo: "web" }));
   assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
   const cleared = run(["group", "lead", "team", "none"]);
   assert.deepEqual(cleared.sent.map((m) => [m.to, m.message]), [["demo@t7", "You no longer lead the group team.\n\nCarry on as peers."]]);

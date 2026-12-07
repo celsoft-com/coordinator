@@ -7,7 +7,8 @@
 import { hc } from "./hc.js";
 import { hubLog } from "./hub-log.js";
 import { parseSlot, LABEL } from "../shared/shared.js";
-import { featureOf, refusal, refusedFor } from "../shared/features.js";
+import { featureOf, refusal, refusedFor, recordsOf, KEY } from "../shared/features.js";
+import { groupIdOf } from "../shared/derive.js";
 
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
 
@@ -47,17 +48,37 @@ export function setBadge(slot, { name, label, tone = "neutral", by }) {
   return readSlot(slot);
 }
 
-// A Feature's data on the slot changed by its own rules (state.js plugin.changed), as `by` asks: { before, after }.
-export function changeFeature(slot, name, change, by = null) {
+// A record of `records` ("slots" or "groups") as `ref` names it (a slot, or a group by its id or name): { records,
+// key (the slot, or the group's id), owner (its own agent: the slot, or the group's lead) }.
+export function recordOf(records, ref) {
+  if (records === "groups") {
+    const state = hubLog().state();
+    const key = groupIdOf(state, ref ?? "");
+    if (!key) throw refusal(`No group ${ref}.`);
+    return { records, key, owner: state.groups[key].lead ?? null };
+  }
+  if (!parseSlot(ref ?? "")) throw refusal(`${ref} isn't a slot: repo@group.`);
+  return { records, key: ref, owner: ref };
+}
+
+// The record the Feature named `name` keeps its data on, as `ref` names it: recordOf's, with the Feature as `f`.
+export function featureRecord(name, ref) {
   const f = featureOf(name);
   if (!f) throw refusal(`There's no Feature ${name}.`);
-  if (!parseSlot(slot)) throw refusal(`${slot} isn't a slot: repo@group.`);
-  const no = refusedFor(f.writers, by, slot, `change a slot's ${name}`);
+  return { f, ...recordOf(recordsOf(f), ref) };
+}
+
+// A Feature's data on its record (a slot, or a group) changed by its own rules (state.js plugin.changed), as `by`
+// asks: { before, after, key, owner }.
+export function changeFeature(ref, name, change, by = null) {
+  const { f, records, key, owner } = featureRecord(name, ref);
+  const no = refusedFor(f.writers, by, owner, `change a ${KEY[records]}'s ${name}`, records);
   if (no) throw refusal(no);
-  const before = readSlot(slot).plugins?.[name] ?? f.empty();
-  hubLog().append({ type: "plugin.changed", feature: name, slot, change, by });
+  const data = () => hubLog().state()[records]?.[key]?.plugins?.[name] ?? f.empty();
+  const before = data();
+  hubLog().append({ type: "plugin.changed", feature: name, [KEY[records]]: key, change, by });
   announce();
-  return { before, after: readSlot(slot).plugins[name] };
+  return { before, after: data(), key, owner };
 }
 
 // The stage a slot shows: its landing's (landing, pr, landed) when that's newer than what its agent last named,

@@ -8,9 +8,10 @@ import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
 import { groupNameError, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "./shared/shared.js";
-import { createGroup, editGroup, removeGroup, answerFollower } from "./hub-groups.js";
+import { createGroup, editGroup, removeGroup } from "./hub-groups.js";
+import { groupCallouts } from "./features.js";
 import { words, button, field, swatches, iconPicks } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, warning, callout, groupIcon } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, warning, groupIcon } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
@@ -130,14 +131,11 @@ export class GroupDialog {
       }));
   }
 
-  // An open group: its look and its lead's asks.
+  // An open group: its look, and what its Features show about it (a lead's asks).
   openBody(t, g) {
     return v_flex()
       .child(this.look(t, g))
-      .children(g.follower_requests.map((r, n) => callout(t, `gd-follow-${n}`, `${r.by} asks to bring ${r.repo} in, following it${r.issue ? ` on ${r.issue}` : ""}.`, [
-        button(t, `gd-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, false))),
-        button(t, `gd-follow-yes-${n}`, "Approve", (cx) => this.act(cx, "follower", () => answerFollower(g.id, r.repo, true)), { kind: "primary" }),
-      ])));
+      .children(groupCallouts(t, g, { act: (cx, what, work) => this.act(cx, what, work), busy: this.busy }));
   }
 
   render(t) {

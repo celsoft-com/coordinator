@@ -87,7 +87,7 @@ function create_({ name, id = null, color = null, icon = null }) {
   if (kept(id)) throw new Refusal(`There's a group ${id} already.`, 4);
   if (color !== null && !(color in GROUP_COLORS)) throw new Refusal(colorWords, 2);
   if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
-  save(id, { name, repos: [], lead: null, created: now(), follower_requests: [], ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
+  save(id, { name, repos: [], lead: null, created: now(), ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
   return show(id);
 }
 export const create = atomic(create_);
@@ -140,7 +140,7 @@ function place_(repo, branch, id = placeId(hubLog().state(), repo, branch)) {
   if (wrong) throw new Refusal(wrong, 2);
   const g = kept(id);
   if (g && (!g.loose || (g.repos ?? []).includes(repo))) throw new Refusal(`${slotName(repo, id)} is taken: place it on another branch.`, 4);
-  save(id, g ? { ...g, repos: [...g.repos, repo] } : { name: branch, repos: [repo], lead: null, created: now(), follower_requests: [], loose: true });
+  save(id, g ? { ...g, repos: [...g.repos, repo] } : { name: branch, repos: [repo], lead: null, created: now(), loose: true });
   branchFor(slotName(repo, id), branch);
   return slotName(repo, id);
 }
@@ -152,7 +152,7 @@ function watcherSlot_(id, repo) {
   hub();
   repoOk(repo);
   const g = kept(id);
-  if (!g) save(id, { name: id, repos: [repo], lead: null, created: now(), follower_requests: [] });
+  if (!g) save(id, { name: id, repos: [repo], lead: null, created: now() });
   else if (!g.repos.includes(repo)) save(id, { ...g, repos: [...g.repos, repo] });
   if (!readSlot(slotName(repo, id)).machine) branchFor(slotName(repo, id), id);
   return slotName(repo, id);
@@ -220,33 +220,16 @@ function setLead_(ref, who) {
 }
 export const setLead = atomic(setLead_);
 
-// A repo asked for by the group's lead, to follow it (on the issue it works on now): kept for the user to answer.
-function requestFollower_(ref, repo, by) {
+// A repo brought into the group to follow its lead: a slot of it placed on its lead's branch (place) and moved into
+// the group, refused when the group has no lead. Says { group, slot }: the group after, and the new slot's address.
+function bringIn_(ref, repo) {
   const g = show(ref);
-  if (!g.lead || by !== g.lead) throw new Refusal(`Only ${g.name}'s lead asks for followers${g.lead ? `: ${g.lead}` : ", and it has none"}.`, 4);
-  if (g.slots.some((x) => x.repo === repo)) throw new Refusal(`${repo} is in ${g.name} already.`, 4);
-  repoOk(repo);
-  const issue = readSlot(by).issue ?? null;
-  const requests = (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo);
-  save(g.id, { ...kept(g.id), follower_requests: [...requests, { repo, by, at: now(), ...(issue ? { issue } : {}) }] });
-  return show(g.id);
-}
-export const requestFollower = atomic(requestFollower_);
-
-// The user's answer to the lead's ask (no: the ask dropped); yes, or the user's own at once (no ask): a slot of the repo
-// placed on its lead's branch (place) and moved into the group. Says { group, issue, slot }: the group after, the issue
-// the lead asked for it on (null for none), and the new slot's address.
-function answerFollower_(ref, repo, { yes = true } = {}) {
-  const g = show(ref);
-  const asked = (g.follower_requests ?? []).find((r) => r.repo === repo) ?? null;
-  if (!yes) return { group: save(g.id, { ...kept(g.id), follower_requests: (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo) }), issue: null };
   if (!g.lead) throw new Refusal(`${g.name} has no lead to follow: make one of its slots lead first.`, 4);
-  save(g.id, { ...kept(g.id), follower_requests: (kept(g.id).follower_requests ?? []).filter((r) => r.repo !== repo) });
   const slot = place_(repo, readSlot(g.lead).branch ?? parseSlot(g.lead).group);
   if (g.id !== DEFAULT_GROUP) moveSlot_(slot, g.id);
-  return { group: show(g.id), issue: asked?.issue ?? null, slot };
+  return { group: show(g.id), slot };
 }
-export const answerFollower = atomic(answerFollower_);
+export const bringIn = atomic(bringIn_);
 
 // What a slot (`repo` in the group `id` of its address) is told of its group's lead: who leads, and what leading or
 // following means ("" when no one leads). Its group is the one it works in (slotGroupOf): the one the user moved it

@@ -1047,7 +1047,7 @@ test("a follower's slot, messaged by its lead, starts on the lead's machine", (t
   hubRun(home, "group", "lead", "Team", "demo");
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini", issue: "demo#t1" } });`);
   // Brought into the group (as the user's Approve does), placed on its lead's branch, put on its repo's issue, not started.
-  hubRun(home, "group", "follower", "Team", "web");
+  node(home, `const groups = await import(mod + "/worker/groups.js"); groups.bringIn("Team", "web"); console.log("{}");`);
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.workOn("web@t1", "web#t1"); console.log("{}");`);
   assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini", issue: "web#t1" });
 });

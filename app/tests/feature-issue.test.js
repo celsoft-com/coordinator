@@ -85,17 +85,6 @@ test("an issue's popup: a slot started whose agent isn't running is stopped, and
   assert.ok(textOf(running).includes("working · t7 · box") && !find(running, "iv-start"), "its agent running: working, nothing to start");
 });
 
-test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {
-  const issues = [{ slug: "t3", title: "Led", leash: "free", repos: ["demo"], slots: [{ repo: "demo", status: "working", lead: true, machine: "box" }], follower_requests: [{ repo: "web", by: "demo@t3" }] }];
-  const { draw, cx, calls } = await issuePopup("t3", issues);
-  const text = textOf(draw());
-  assert.ok(text.includes("demo@t3 asks to bring web into t3, following its lead.") && text.includes("Approve") && text.includes("Decline"));
-  assert.ok(text.includes("working · t3 · box"), "each slot says its branch and machine");
-  find(draw(), "iv-follow-no-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.join(" ").includes("group follower-answer t3 web no")), JSON.stringify(calls));
-});
-
 test("an issue's comments, links, what it waits on, and its order are shown and changed from its view", async () => {
   const issues = [{ slug: "t3", title: "Third", repos: ["demo"], blocked_by: ["first"], blocked: ["first"], links: [{ label: "Ticket", url: "https://x.example.com/9" }], comments: [{ by: "the user", at: "2026-11-12T00:00:00Z", text: "go slow" }] }];
   const { p, draw, cx, calls } = await issuePopup("t3", issues);

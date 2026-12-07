@@ -12,7 +12,8 @@ import { machineLabel, openLink } from "./machine.js";
 import { startIssue, herdrNow, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issueOf, docsOf, actionsOf, approvalOf, groupOf, shownGroupOf } from "./shared/derive.js";
-import { setLead, answerFollower } from "./hub-groups.js";
+import { setLead } from "./hub-groups.js";
+import { groupCallouts } from "./features.js";
 import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
 import { reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
@@ -197,15 +198,8 @@ class IssuePopup {
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
         button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.id, p.name)), { kind: "primary" }),
       ])) : [])
-      // Its group's lead asking to bring another repo in on this issue, its slot following the lead on the lead's machine.
-      .children(live && group ? group.follower_requests.filter((r) => !r.issue || r.issue === i.id).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} into ${group.name}, following its lead.`, [
-        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(group.id, r.repo, false))),
-        button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
-          await answerFollower(group.id, r.repo, true);
-          const leadOn = group.slots.find((x) => x.lead)?.machine ?? null;
-          post({ title: `${r.repo} follows in ${group.name}`, body: `It starts on ${leadOn ?? "the lead's machine"} once the lead messages it its task.`, level: "info" });
-        }), { kind: "primary" }),
-      ])) : [])
+      // What its group's Features show about it on this issue (its lead asking to bring another repo in).
+      .children(live && group ? groupCallouts(t, group, { issue: i, act: (cx, what, work) => this.act(cx, what, work), busy: this.busy }) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(startable, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : owner ? `Start ${owner.slot}` : "Start",

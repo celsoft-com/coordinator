@@ -14,7 +14,7 @@ const TOKEN = "agent-token";
 // known by its token; then each call run in order against its API, in one process: ["user", args] as the user's mod
 // asks (coord args), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
 // agent. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
-// Features' data in State) }.
+// Features' data in State), groups (each group's Features' data, by its id) }.
 export function hubCalls(t, calls, { mod = MOD } = {}) {
   const home = scratch(t);
   makeHub(home);
@@ -42,8 +42,10 @@ export function hubCalls(t, calls, { mod = MOD } = {}) {
     for (const [kind, ...c] of ${JSON.stringify(calls)})
       results.push(kind === "user" ? await post("/coord", made.token, { args: c[0] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : as(c[0], c[1]));
     s.forEach((x) => x.close());
-    const plugins = (await import(mod + "/worker/hub-log.js")).hubLog().state().slots?.[${JSON.stringify(SLOT)}]?.plugins ?? {};
-    console.log(JSON.stringify({ results, sent, plugins }));`));
+    const state = (await import(mod + "/worker/hub-log.js")).hubLog().state();
+    const plugins = state.slots?.[${JSON.stringify(SLOT)}]?.plugins ?? {};
+    const groups = Object.fromEntries(Object.entries(state.groups ?? {}).map(([id, g]) => [id, g.plugins ?? {}]));
+    console.log(JSON.stringify({ results, sent, plugins, groups }));`));
 }
 
 // The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State (and `record`'s fields on

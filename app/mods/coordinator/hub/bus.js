@@ -92,12 +92,6 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "badge", b.name, ...(b.label ? [b.label] : []), "--slot", me, ...(b.tone ? ["--tone", b.tone] : [])],
   },
-  follower: {
-    about: "As your group's lead: asks the user to bring another repo into it, its slot following you on your machine, on the issue you work on.",
-    body: { repo: str("the repo's name") },
-    required: ["repo"],
-    args: (b, me) => ["group", "follower", groupOf(me), b.repo],
-  },
   ask_land: {
     about: "Asks the user to land your committed work (gated): the hub keeps your Landing Ask (these words, and the commit your branch is at) on your slot, where the user lands it from Coordinator with one click; you're told how it went by message. End your turn after asking. A commit after asking needs a new ask, which replaces it; uncommitted changes are refused.",
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
@@ -284,10 +278,11 @@ export const TYPES = {
   },
 };
 
-// Each Feature's bus type (shared/features.js): its body the change, made to the asking slot's own data.
+// Each Feature's bus type (shared/features.js): its body the change, made to the asking slot's own data, or its
+// group's for a Feature kept on groups.
 for (const f of FEATURES.filter((f) => f.bus)) {
   const { type, about, body, required } = f.bus;
-  TYPES[type] = { about, body, required, args: (b, me) => ["feature", f.name, me, "--change", JSON.stringify(b ?? {})] };
+  TYPES[type] = { about, body, required, args: (b, me) => ["feature", f.name, f.on === "groups" ? groupOf(me) : me, "--change", JSON.stringify(b ?? {})] };
 }
 
 // Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
@@ -304,7 +299,7 @@ TYPES.catalog = catalogType(false);
 export const OFF_BUS = {
   feature: "each Feature's own bus type, made from it (shared/features.js)",
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
-  "group follower-answer": "the user's answer", "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
+  "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
   "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines", "machine relogin": "the hub's server",
@@ -403,7 +398,8 @@ export const USER_TYPES = {
     about: "A repo brought into a group to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
     body: { group: str("the group"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
     required: ["group", "repo"],
-    args: (b) => (b.answer ? ["group", "follower-answer", b.group, b.repo, b.answer, "--json"] : ["group", "follower", b.group, b.repo, "--json"]),
+    args: (b) => ["feature", "follower-asks", b.group, "--action", "answer"],
+    input: (b) => JSON.stringify({ repo: b.repo, yes: b.answer !== "no" }),
   },
   docs: asUser("docs", ["slug"]),
   slot: asUser("slot", ["slot"]),
@@ -442,7 +438,6 @@ export const SHORT = {
   plan: "record a plan (a document or URL) on your issue",
   approved: "record the user's approval given in your session",
   badge: "set or clear a label shown on your slot",
-  follower: "as lead, ask to bring a repo into your group",
   ask_land: "ask the user to land your committed work (gated)",
   land: "land your committed work",
   push: "push your branch, landing nothing",

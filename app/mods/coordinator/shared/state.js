@@ -5,7 +5,7 @@
 
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
-import { FEATURES, featureOf, refusal } from "./features.js";
+import { FEATURES, featureOf, refusal, recordsOf, KEY } from "./features.js";
 
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
@@ -33,23 +33,36 @@ function known(name) {
   return f;
 }
 
-// State with a Feature's data on the slot changed by `run(data, { at, slot, refuse })` and kept on its record by
-// `put(record, data)`; a refusal is thrown as the hub appends the Event (strict), and changes nothing otherwise.
-function withFeature(s, { slot, at, by = null }, strict, data, run, put) {
+// The records a Feature keeps its data on (shared/features.js): each one by its key, whether it's there, and State with
+// it put back changed at `at`. A slot's record is made by its first change; a group must be there.
+const RECORDS = {
+  slots: { of: slotOf, there: () => true, put: (s, slot, record, at) => withSlot(s, slot, { ...record, slot, updated: at }) },
+  groups: { of: (s, id) => s.groups?.[id] ?? {}, there: (s, id) => Boolean(s.groups?.[id]), put: (s, id, record) => ({ ...s, groups: { ...(s.groups ?? {}), [id]: record } }) },
+};
+
+// State with a Feature's data on its record (the Event's `slot` or `group`) changed by `run(data, ctx)` and kept on
+// the record by `put(record, data)`; a refusal is thrown as the hub appends the Event (strict), and changes nothing
+// otherwise.
+function withFeature(s, f, e, strict, data, run, put) {
+  const records = recordsOf(f);
+  const R = RECORDS[records];
+  const key = e[KEY[records]];
   let next;
   try {
-    next = run(data, { at, slot, by, refuse: (why) => { throw refusal(why); } });
+    if (!R.there(s, key)) throw refusal(`There's no ${KEY[records]} ${key}.`);
+    next = run(data, { at: e.at, [KEY[records]]: key, by: e.by ?? null, record: R.of(s, key), state: s, refuse: (why) => { throw refusal(why); } });
   } catch (e) {
     if (!e.refused || strict) throw e;
     return s;
   }
-  return withSlot(s, slot, { ...put(slotOf(s, slot), next), slot, updated: at });
+  return R.put(s, key, put(R.of(s, key), next), e.at);
 }
 
-// An Event a Feature had before it was one, replayed on its data's old place (its `from`) on the slot it names.
+// An Event a Feature had before it was one, replayed on its data's old place (its `from`) on the record it names.
 function replayOf(type) {
   const f = FEATURES.find((x) => x.replays?.[type]);
-  return f && ((s, e, { strict }) => withFeature(s, e, strict, slotOf(s, e.slot)[f.from], (data, ctx) => f.replays[type](data, e, ctx), (r, data) => ({ ...r, [f.from]: data })));
+  const at = (s, e) => RECORDS[recordsOf(f)].of(s, e[KEY[recordsOf(f)]]);
+  return f && ((s, e, { strict }) => withFeature(s, f, e, strict, at(s, e)[f.from], (data, ctx) => f.replays[type](data, e, ctx), (r, data) => ({ ...r, [f.from]: data })));
 }
 
 const without = (o, k) => {
@@ -263,22 +276,23 @@ const EVENTS = {
   // A Feature's data on a slot changed by its own rules (shared/features.js): refused as the hub appends it when the
   // Feature refuses, and nothing changed otherwise.
   "plugin.changed": (s, e, { strict }) => {
-    const { feature, slot, change } = e;
-    const f = known(feature);
-    return withFeature(s, e, strict, slotOf(s, slot).plugins?.[feature] ?? f.empty(), (data, ctx) => f.change(data, change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [feature]: data } }));
+    const f = known(e.feature);
+    const data = RECORDS[recordsOf(f)].of(s, e[KEY[recordsOf(f)]]).plugins?.[e.feature] ?? f.empty();
+    return withFeature(s, f, e, strict, data, (data, ctx) => f.change(data, e.change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [e.feature]: data } }));
   },
-  // A Feature's data moved from where it was kept before it was a Feature (its `from` on each slot) under `plugins`,
-  // as its `moved` says, once.
+  // A Feature's data moved from where it was kept before it was a Feature (its `from` on each of its records) under
+  // `plugins`, as its `moved` says, once.
   "plugin.moved": (s, { feature }) => {
     const f = known(feature);
     const mark = `feature:${feature}`;
     if (importedOf(s).includes(mark)) return s;
-    const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => {
+    const records = recordsOf(f);
+    const moved = Object.fromEntries(Object.entries(s[records] ?? {}).map(([k, r]) => {
       if (!(f.from in r)) return [k, r];
       const { [f.from]: old, ...rest } = r;
       return [k, { ...rest, plugins: { ...(rest.plugins ?? {}), [feature]: f.moved ? f.moved(old) : old } }];
     }));
-    return { ...s, slots, imported: [...importedOf(s), mark] };
+    return { ...s, [records]: moved, imported: [...importedOf(s), mark] };
   },
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),

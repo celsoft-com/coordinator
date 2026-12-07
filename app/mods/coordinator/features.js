@@ -10,6 +10,9 @@
 //   message)` its agent as the user, `fail(e)` shown in the view, and `sending()` while a message goes. Its sections
 //   are drawn before the view's own (Plans, Landing), or after them when its class says `static at = "end"`.
 // - `dialogs`: { name: Class } opened with openOverlay's `props.dialog`.
+// - `groupCallouts(t, group, { issue, act, busy })`: callouts of what a Feature shows about a group (derive.js
+//   groupOf's), drawn in the group's dialog, and in an issue's popup for that `issue` (null in the dialog); `act(cx,
+//   what, work)` and `busy` are the host's own.
 
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
@@ -17,10 +20,14 @@ import issue from "./feature-issue.js";
 import feedback from "./feature-feedback.js";
 import tasks from "./feature-tasks.js";
 import properties from "./feature-properties.js";
+import followerAsks from "./feature-follower-asks.js";
 
-export const FEATURES = [close, repoIssues, issue, feedback, tasks, properties];
+// Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
+// opens the group dialog), so this module can load while that Feature's own module is still loading.
+export const features = () => [close, repoIssues, issue, feedback, tasks, properties, followerAsks];
 
-export const featureDialogs = () => Object.assign({}, ...FEATURES.map((f) => f.dialogs ?? {}));
-export const slotButtons = (t, slot) => FEATURES.flatMap((f) => f.slotButtons?.(t, slot) ?? []);
+export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
+export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
 // Each Feature's section of a Slot view, made for that view: { name, section, at } (`at` "start" or "end").
-export const slotSections = (host, cx) => FEATURES.filter((f) => f.slotSection).map((f) => ({ name: f.name, section: new f.slotSection(host, cx), at: f.slotSection.at ?? "start" }));
+export const slotSections = (host, cx) => features().filter((f) => f.slotSection).map((f) => ({ name: f.name, section: new f.slotSection(host, cx), at: f.slotSection.at ?? "start" }));
+export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);

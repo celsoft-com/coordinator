@@ -87,7 +87,7 @@ const issueIds = (state) => Object.entries(state.issues ?? {}).flatMap(([repo, l
 // it; a group made before groups had names is called by its id), its icon's color (a GROUP_COLORS key, or null),
 // whether it's loose (a slot of the default group), its repos, each one's slot (its group's id, its branch, machine,
 // status: working while its agent runs, failed when its last start did, stopped once started, else not started; the
-// issue it works on now), its lead, its lead's asks, and the issues it took on (open ones first). The default group
+// issue it works on now), its lead, its Features' data (shared/features.js), and the issues it took on (open ones first). The default group
 // holds its loose groups' slots and issues with its own. A slot the user moved to another group (its record's
 // `group`) is that group's, keeping its address (`group` on it stays the one in its address).
 export const groupOf = perState((state, id) => groupWorkedOut(state, id));
@@ -109,7 +109,7 @@ function groupWorkedOut(state, id) {
   const issues = [...new Set(slots.map((x) => x.issue).filter(Boolean))].map((ref) => issueOf(state, ref)).filter(Boolean)
     .map((i) => ({ id: i.id, slug: i.slug, repo: i.repo, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.id.localeCompare(b.id));
-  return { id, name: g.name ?? id, color: g.color ?? null, icon: g.icon ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, follower_requests: g.follower_requests ?? [], slots, issues };
+  return { id, name: g.name ?? id, color: g.color ?? null, icon: g.icon ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, plugins: g.plugins ?? {}, slots, issues };
 }
 
 // The groups, by name, the default group first; `live` only those with a slot started or an open issue. Worked out

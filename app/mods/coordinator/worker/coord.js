@@ -324,7 +324,6 @@ function printGroup(g, json) {
   if (json) return print(JSON.stringify(g, null, 2));
   print(`${g.name}${g.name !== g.id ? ` (${g.id})` : ""}: ${g.repos.length} repo${g.repos.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead"}`);
   for (const s of g.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.issue ? `, on ${s.issue}` : ""}${s.lead ? ", leads" : ""}`);
-  for (const r of g.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} in, following it${r.issue ? ` on ${r.issue}` : ""}`);
   for (const i of g.issues) print(`  issue ${i.slug} (${i.state}): ${i.title}`);
 }
 
@@ -369,24 +368,6 @@ async function group(args) {
       if (g.lead && g.lead !== was) {
         const p = parseSlot(g.lead);
         await attempt("send", { from: user, to: g.lead, message: `${groups.leadBrief(p.group, p.repo)}${handlersFor(g.lead, "lead_given")}` });
-      }
-      printGroup(g, f.json);
-    } else if (sub === "follower" || sub === "follower-answer") {
-      // A repo to follow the group's lead: asked by the lead's agent (kept for the user), or added by the user at once
-      // (follower), or the user's answer to the lead's ask (follower-answer <name> <repo> yes|no). Added, it comes onto
-      // the issue the lead asked for it on, so the lead's message starts it there.
-      const asker = me().slot;
-      let g;
-      if (sub === "follower" && asker) {
-        g = groups.requestFollower(name, repo, asker);
-        await attempt("send", { from: me(), to: "user", message: `${asker} asks to bring ${repo} into the group ${g.name} as its follower: answer in Coordinator.` });
-      } else {
-        const yes = sub === "follower" || f.rest[2] === "yes";
-        const r = groups.answerFollower(name, repo, { yes });
-        g = r.group;
-        const on = r.issue ?? (g.lead ? hubLog().state().slots?.[g.lead]?.issue : null);
-        if (g.lead) await attempt("send", { from: user, to: g.lead, message: yes ? `${r.slot} follows you now${on ? `, on ${on}` : ""}: it starts on your machine; give it its task with message.${handlersFor(g.lead, "follower_added")}` : `The user declined bringing ${repo} into ${g.name}.` });
-        g = groups.show(g.id);
       }
       printGroup(g, f.json);
     } else {
@@ -1272,33 +1253,37 @@ else if (command === "send") {
     failed(e);
   }
 } else if (command === "feature") {
-  // A Feature's data on a slot (shared/features.js) changed by --change, its JSON; the user's for any slot its Feature
-  // lets them, an agent's as its Feature's writers say. Anyone but the slot's own agent changing it may be told to that
-  // agent, as the Feature says. Prints the Feature's data after it. With --action, one of its hub side's actions
-  // (hub/features.js) run for the slot instead, its input JSON on stdin, printing what it did.
+  // A Feature's data on its record (shared/features.js: a slot, or a group by its id or name) changed by --change, its
+  // JSON; the user's for any record its Feature lets them, an agent's as its Feature's writers say. Anyone but the
+  // record's owner changing it may be told to that owner, as the Feature says: a slot's agent, or the user, of a group
+  // an agent changed. Prints the Feature's data after it. With --action, one of its hub side's actions
+  // (hub/features.js) run for the record instead, its input JSON on stdin, printing what it did.
   const f = flags(args);
-  const [name, slot = me().slot] = f.rest;
-  if (!name || !slot) fail("coord feature <name> <repo@group> --change <json> | --action <action>", 2);
-  // A Feature's data changed by `by` (an agent's slot, or null for the user), told to the slot's agent as the Feature
-  // says when anyone else changed it: its data after.
+  const [name, ref = me().slot] = f.rest;
+  if (!name || !ref) fail("coord feature <name> <repo@group | group> --change <json> | --action <action>", 2);
+  // A Feature's data changed by `by` (an agent's slot, or null for the user), told as the Feature says when anyone but
+  // its record's owner changed it: its data after.
   const changed = async (feature, change, by) => {
     const { changeFeature } = await import("./records.js");
-    const { featureOf } = await import("../shared/features.js");
-    const { before, after } = changeFeature(slot, feature, change, by);
-    const told = by === slot ? null : featureOf(feature).tell?.(change, before, after);
-    if (told) await attempt("send", { from: { name: "coordinator" }, to: slot, message: told });
+    const { featureOf, recordsOf } = await import("../shared/features.js");
+    const { before, after, key, owner } = changeFeature(ref, feature, change, by);
+    const to = recordsOf(featureOf(feature)) === "groups" ? (by ? "user" : null) : by === owner ? null : key;
+    const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[recordsOf(featureOf(feature))][key] });
+    if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
     return after;
   };
   if (f.action) {
     try {
-      const action = (await import("../hub/features.js")).actionOf(name, f.action);
+      const { actionOf, recordsOfHub } = await import("../hub/features.js");
+      const action = actionOf(name, f.action);
       if (!action) fail(`There's no action ${f.action} of the Feature ${name}.`, 2);
       const { refusedFor } = await import("../shared/features.js");
-      const no = refusedFor(action.writers, io().as(), slot, `run ${name}'s ${f.action}`);
+      const { key, owner, records } = (await import("./records.js")).recordOf(recordsOfHub(name), ref);
+      const no = refusedFor(action.writers, io().as(), owner, `run ${name}'s ${f.action}`, records);
       if (no) fail(no, 2);
-      // What it changes of the slot's Features' data goes the way --change does, as whoever runs it.
-      const ctx = { change: (feature, change) => changed(feature, change, io().as()) };
-      print(JSON.stringify(await action.run(slot, JSON.parse(io().input() || "{}"), ctx), null, 2));
+      // What it changes of its record's Features' data goes the way --change does, as whoever runs it.
+      const ctx = { change: (feature, change) => changed(feature, change, io().as()), send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }) };
+      print(JSON.stringify(await action.run(key, JSON.parse(io().input() || "{}"), ctx), null, 2));
     } catch (e) {
       failed(e);
     }

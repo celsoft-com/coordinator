@@ -10,7 +10,7 @@
 // below. Pure: loaded by Node on the hub and by the mod.
 
 import { DEFAULT_GROUP } from "./shared.js";
-import { FEATURES } from "./features.js";
+import { FEATURES, recordsOf } from "./features.js";
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
 export const SCHEMA = 3;
@@ -57,6 +57,11 @@ const TARGETS = {
 // Every reference: where it is (`at`), what it names (`to`), and what goes when that's gone: the reference itself
 // (a field cleared, a list item or key taken out), or `remove`, what holds it. `observed`: read from the world (a
 // machine, gh), so one naming what isn't there is dropped, never refused.
+// Where a Feature's data is kept on each of its records.
+function pluginsOf(f) {
+  return `${recordsOf(f)}.*.plugins.${f.name}`;
+}
+
 export const REFERENCES = [
   // Machines.
   { at: "hub.last_machine", to: "machine" },
@@ -81,6 +86,7 @@ export const REFERENCES = [
   { at: "errorWatch.queue.[]", to: "issue" },
   { at: "errorWatch.current", to: "issue" },
   { at: "groups.*.repos.[]", to: "repo" },
+  // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].repo", to: "repo", remove: "groups.*.follower_requests.[]" },
   { at: "changes.@", to: "repo" },
   { at: "repoSettings.@", to: "repoAny" },
@@ -94,6 +100,7 @@ export const REFERENCES = [
   { at: "docs.*.@", to: "issueIn" },
   { at: "throttle.machines.*.away.[].start.issue", to: "issue", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "slots.*.issue", to: "issue" },
+  // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].issue", to: "issue" },
   // Groups: the group the user moved a slot to (gone, it's back in its own).
   { at: "slots.*.group", to: "group" },
@@ -109,6 +116,7 @@ export const REFERENCES = [
   { at: "queues.*.turn.slot", to: "slot", remove: "queues.*.turn" },
   { at: "queues.*.waiting.[].slot", to: "slot", remove: "queues.*.waiting.[]" },
   { at: "stuck.*.slot", to: "slot", remove: "stuck.*" },
+  // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].by", to: "slot", remove: "groups.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
   { at: "throttle.machines.*.away.[].slot", to: "slot", remove: "throttle.machines.*.away.[]", observed: true },
@@ -121,6 +129,8 @@ export const REFERENCES = [
   { at: "hub.orgs.*.login", to: "login", remove: "hub.orgs.*" },
   { at: "given.*.accounts.@", to: "login", observed: true },
   { at: "github.orgs.*.login", to: "login", remove: "github.orgs.*", observed: true },
+  // Each Feature's own references, under its data on its records (shared/features.js).
+  ...FEATURES.flatMap((f) => (f.references ?? []).map((r) => ({ ...r, at: `${pluginsOf(f)}.${r.at}`, ...(r.remove ? { remove: `${pluginsOf(f)}.${r.remove}` } : {}) }))),
 ];
 
 // Everything else State holds, as plain data: history (who did what, kept as it was), text, times, settings.
@@ -172,8 +182,8 @@ export const DATA = [
   "agents.*.address", "agents.*.status",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
-  // Each Feature's data on a slot, as it declares it (shared/features.js).
-  ...FEATURES.flatMap((f) => f.fields.map((p) => `slots.*.plugins.${f.name}.${p}`)),
+  // Each Feature's data on its records, as it declares it (shared/features.js).
+  ...FEATURES.flatMap((f) => f.fields.map((p) => `${pluginsOf(f)}.${p}`)),
 ];
 
 const steps = (p) => p.split(".");
