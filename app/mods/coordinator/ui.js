@@ -123,14 +123,16 @@ export function programIcon(t, program) {
 }
 
 // A group heading its slots, as a space heads its worktrees in Herdr's list: its icon in its color (a theme color's
-// key, else full color), its name, what it works on under it; clickable.
-export function groupHeader(t, id, name, title, onClick, right = [], { color = null } = {}) {
-  return surface(h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9), t, "row", { onClick: onClick ? () => onClick() : null })
+// key, else full color), its name, what it works on under it; clickable; given `folded`, a chevron at its end, as
+// Herdr's Spaces draws a machine's heading.
+export function groupHeader(t, id, name, title, onClick, right = [], { color = null, folded = null } = {}) {
+  return surface(h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9), t, "row", { onClick: onClick ? (cx) => onClick(cx) : null })
     .child(icon(t, "mods/coordinator/group.svg", { size: "header", tone: color ?? "foreground" }))
     .child(v_flex().flex_1().min_w(0)
       .child(words(t, name, { size: "body", weight: "bold", truncate: true }))
       .when(Boolean(title), (el) => el.child(words(t, title, { size: "meta", tone: "muted", truncate: true }))))
-    .children(right.filter(Boolean));
+    .children(right.filter(Boolean))
+    .when(folded !== null, (el) => el.child(icon(t, `mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`, { size: "tiny", tone: "dim" })));
 }
 
 // A small, dim group label in a list (spaces that aren't slots).

@@ -47,6 +47,17 @@ const memoryTip = (th) => {
   const where = short.length ? short.map(([name, m]) => `${name || "the hub"} (${m.level === "hard" ? "nearly out" : "short"})`).join(", ") : "a machine";
   return th?.level === "hard" ? `Memory is nearly out on ${where}: working agents there are asked to stop at a safe point; new starts there are held.` : `Memory is short on ${where}: new starts there are held, and idle agents closed, until it's clear.`;
 };
+// The groups folded in the panel, by id: this computer's own, kept in the mod's localStorage as Herdr's Spaces keeps
+// its folded machines, so it holds across restarts.
+const FOLDED = "groups.folded";
+const readFolded = () => {
+  try {
+    const ids = JSON.parse(localStorage.getItem(FOLDED) ?? "[]");
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+};
 const act = (title, work) => work().catch((e) => post({ title, body: String(e?.message ?? e), level: "error" }));
 
 export class PanelView {
@@ -56,6 +67,7 @@ export class PanelView {
     this.stages = {};
     this.hovered = null;
     this.checking = new Set();
+    this.folded = readFolded();
     followSettings(cx, (cx) => this.onHubs(cx));
     follow(cx, () => this.onState());
     this.keepConsole();
@@ -302,9 +314,18 @@ export class PanelView {
       .child(on ? agentStatus(t, agent?.status ?? "idle") : words(t, "stopped", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
+  // A group's heading clicked: its slots hidden, or shown again.
+  fold(id, cx) {
+    if (!this.folded.delete(id)) this.folded.add(id);
+    localStorage.setItem(FOLDED, JSON.stringify([...this.folded]));
+    cx?.notify();
+  }
+
   // The panel's list under the hub: the default group always, first, heading its started slots (its loose groups'),
   // then its other groups at work from the hub's State (a slot started or an open issue), each heading its started
-  // slots and its repos not started yet; then the spaces in this app's Herdr that aren't the hub's slots, under Other.
+  // slots and its repos not started yet (none while it's folded; its heading's click folds and unfolds it, its gear
+  // opens its settings, its + makes a slot in it); then the spaces in this app's Herdr that aren't the hub's slots,
+  // under Other.
   hubRows(t, h, labels, now) {
     const state = hubState() ?? {};
     const issues = new Map(this.issues.map((i) => [i.slug, i]));
@@ -332,17 +353,19 @@ export class PanelView {
       const open = g.issues.filter((i) => i.state === "open").map((i) => issues.get(i.slug)).filter(Boolean);
       const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       const working = g.id === DEFAULT_GROUP ? [] : open.map((i) => i.title);
-      return groupHeader(t, `gr-${g.id}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, () => openGroup(g.id), [
+      return groupHeader(t, `gr-${g.id}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, (cx) => this.fold(g.id, cx), [
         waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.id}`, tooltip: "A plan waits for your approval: open its issue" }),
         h.online && iconButton(t, `gr-new-${g.id}`, "mods/workspace-chrome/plus.svg", `New slot in ${g.name}`, () => openNewSlot(g.id)),
-      ], { color: g.color });
+        iconButton(t, `gr-settings-${g.id}`, "mods/coordinator/gear.svg", `${g.name}'s settings`, () => openGroup(g.id)),
+      ], { color: g.color, folded: this.folded.has(g.id) });
     };
     if (home) {
       rows.push(header(home));
-      for (const x of started(home)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: home }));
+      if (!this.folded.has(home.id)) for (const x of started(home)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: home }));
     }
     for (const g of groups) {
       rows.push(header(g));
+      if (this.folded.has(g.id)) continue;
       for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
       for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(this.unstartedRow(t, h, g, y.repo, issues));
     }

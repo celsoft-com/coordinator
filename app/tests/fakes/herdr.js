@@ -6,6 +6,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Herdr gives every mod a localStorage of its own, kept across restarts: here one Map for the run.
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (stored.has(k) ? stored.get(k) : null),
+  setItem: (k, v) => stored.set(k, String(v)),
+  removeItem: (k) => stored.delete(k),
+  clear: () => stored.clear(),
+};
+
 export const fake = {
   shared: {},
   machines: [{ name: null, layout: "ready" }],

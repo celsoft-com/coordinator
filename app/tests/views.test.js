@@ -152,9 +152,31 @@ test("the default group heads the list below the console, holding every loose sl
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "slot", group: "team" });
   find(tree, "gr-new-default").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "slot", group: "default" });
-  // Its heading opens it, by its id.
-  find(tree, "gr-team").handlers.on_click();
+  // Its gear opens its settings, by its id.
+  find(tree, "gr-settings-team").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "team" });
+  // Its heading folds it: its slots hidden, its chevron turned, kept for the next panel (a restart); clicked again, shown.
+  const opened = fake.overlays.length;
+  assert.equal(find(tree, "gr-team").kids.at(-1).path, "mods/workspace-chrome/chevron-down.svg");
+  find(tree, "gr-team").handlers.on_click(null, cx);
+  assert.equal(fake.overlays.length, opened, "the heading opens nothing");
+  const again = new Coordinator();
+  again.init({}, cx);
+  for (const v of [view, again]) {
+    const folded = v.render(cx);
+    assert.ok(find(folded, "gr-team") && !find(folded, "hs-api@team") && !find(folded, "hs-web@team"), "its slots hidden");
+    assert.ok(find(folded, ROW_ID), "the default group's still shown");
+    assert.equal(find(folded, "gr-team").kids.at(-1).path, "mods/workspace-chrome/chevron-right.svg");
+  }
+  assert.deepEqual(JSON.parse(localStorage.getItem("groups.folded")), ["team"]);
+  find(view.render(cx), "gr-team").handlers.on_click(null, cx);
+  tree = view.render(cx);
+  assert.ok(find(tree, "hs-api@team") && find(tree, "hs-web@team"), "unfolded, its slots shown again");
+  assert.deepEqual(JSON.parse(localStorage.getItem("groups.folded")), []);
+  // The default group folds the same way.
+  find(tree, "gr-default").handlers.on_click(null, cx);
+  assert.ok(!find(view.render(cx), ROW_ID));
+  find(view.render(cx), "gr-default").handlers.on_click(null, cx);
   // Lead on a slot's row, on hover; the hub asked to make that slot lead.
   const calls = [];
   fake.exec = async (_cmd, args) => {
