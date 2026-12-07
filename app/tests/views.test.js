@@ -1478,64 +1478,6 @@ test("a running slot moves into another group from the sidebar: dragged onto its
   await cx.settle();
 });
 
-test("a feature plugged in: the Slot view's Issues for its repo opens a popup of that repo's open issues, the same from every slot of it; a click opens the issue's popup, where its plan is approved and a comment added; New issue there presets the repo", async () => {
-  await hubSlot({ issues: {
-    "herdr-mod": { title: "The rebuild", repos: ["coordinator"], body: "", type: "feature", priority: 2, plans: [{ name: "Plan", doc: true, target: "plan", approved: null }] },
-    "other-repo": { title: "Not ours", repos: ["api"], body: "", priority: 3 },
-    "both": { title: "Shared work", repos: ["api", "coordinator"], body: "", type: "bug", priority: 1 },
-    "done": { title: "Old work", repos: ["coordinator"], body: "", state: "closed", priority: 3 },
-  } });
-  const cx = fakeCx();
-  const slotView = new SlotView(null, cx);
-  const button = find(slotView.render(theme), "slot-repo-issues");
-  assert.equal(button.tooltip, "Issues for coordinator");
-  button.handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "repo-issues", slot: "coordinator@herdr-mod", repo: "coordinator" });
-  fake.props = { dialog: "repo-issues", slot: "coordinator@herdr-mod", repo: "coordinator", overlay: "ov1" };
-  fake.closed = [];
-  const popup = new Coordinator();
-  popup.init({}, cx);
-  const rows = find(popup.render(cx), "ri-list").kids;
-  assert.deepEqual(rows.map((r) => r._id), ["ri-both", "ri-herdr-mod"], "its repo's open issues only, by priority");
-  assert.ok(textOf(find(popup.render(cx), "ri-both")).includes("Shared work"));
-  // Its + adopts it into the slot as a task: a hint of up to three words, then its name; the popup stays.
-  const calls = [];
-  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
-  find(popup.render(cx), "ri-task-both").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes(`feature tasks coordinator@herdr-mod --change ${JSON.stringify({ text: "Shared work: both" })}`)), calls.join("\n"));
-  assert.deepEqual(fake.closed, [], "adding a task opens nothing");
-  // New issue in its header: the issue dialog, its repo preset.
-  find(popup.render(cx), "ri-new").handlers.on_click(null, cx);
-  assert.deepEqual(fake.closed, ["ov1"]);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue", repos: ["coordinator"] });
-  fake.closed = [];
-  find(popup.render(cx), "ri-herdr-mod").handlers.on_click(null, cx);
-  assert.deepEqual(fake.closed, ["ov1"]);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue-show", repo: "coordinator", slug: "herdr-mod" }, "the issue's popup, never a side panel");
-  // The issue's popup, as Herdr opens it: its plan waits, approved there; a comment added there.
-  fake.props = { ...fake.overlays.at(-1).props, overlay: "ov3" };
-  const shown = new Coordinator();
-  shown.init({}, cx);
-  assert.ok(textOf(shown.render(cx)).includes("A plan waits for your approval: Plan"));
-  calls.length = 0;
-  find(shown.render(cx), "iv-plan-approve-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("plan approve Plan --issue coordinator#herdr-mod")), calls.join("\n"));
-  shown.shown.commentInput.set_value("Looks right");
-  find(shown.render(cx), "iv-comment").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("issue comment coordinator#herdr-mod") && c.includes("Looks right")), calls.join("\n"));
-  find(shown.render(cx), "iv-edit").handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue", slug: "coordinator#herdr-mod" }, "Edit opens the issue's dialog");
-  fake.exec = null;
-  fake.props = { dialog: "repo-issues", repo: "nothing", overlay: "ov2" };
-  const empty = new Coordinator();
-  empty.init({}, cx);
-  assert.ok(textOf(empty.render(cx)).includes("No open issues for nothing."));
-  fake.props = {};
-});
-
 test("Repos is an icon alone in the sidebar's header, beside its gear, opening its view; no Issues anywhere; the tab bar has neither", async () => {
   await hubSlot();
   fake.shared.layout = "coordinator";
@@ -3063,31 +3005,6 @@ test("Machines: each machine agents run on, as the hub's throttle reads it: memo
   hubEvent({ type: "hub.settings", change: { machines: ["box"] } });
   await stepHub();
   assert.ok(!textOf(view.render(theme)).includes("far"), "a machine switched off is gone at once");
-});
-
-// The element drawing exactly this text, or null.
-const drawing = (node, text) => (node.texts.includes(text) ? node : node.kids.map((k) => drawing(k, text)).find(Boolean) ?? null);
-
-test("a repo's issues: each row its type as a chip in the type's color, and its priority; Urgent first, move's order kept within a priority", async () => {
-  useIssues([
-    { slug: "m-second", title: "Second medium", type: "chore", order: 1, state: "open", repos: ["demo"], slots: [] },
-    { slug: "low-one", title: "Low one", type: "task", priority: 4, state: "open", repos: ["demo"], slots: [] },
-    { slug: "m-first", title: "First medium", type: "feature", order: 0, state: "open", repos: ["demo"], slots: [] },
-    { slug: "fix-login", title: "Fix login", type: "bug", priority: 1, state: "open", repos: ["demo"], slots: [] },
-    { slug: "high-one", title: "High one", type: "feature", priority: 2, state: "open", repos: ["demo"], slots: [] },
-  ]);
-  await stepHub();
-  fake.props = { dialog: "repo-issues", slot: "demo@t1", repo: "demo", overlay: "ov-ri" };
-  const view = new Coordinator();
-  const cx = fakeCx();
-  view.init({}, cx);
-  const tree = view.render(cx);
-  assert.deepEqual(find(tree, "ri-list").kids.map((r) => r._id), ["ri-fix-login", "ri-high-one", "ri-m-first", "ri-m-second", "ri-low-one"], "Urgent, High, Medium in move's order, then Low");
-  for (const [slug, label, color] of [["fix-login", "Bug", "#ansi1"], ["m-first", "Feature", "#ansi5"], ["low-one", "Task", "#ansi4"], ["m-second", "Chore", "#muted"]])
-    assert.equal(drawing(find(tree, `ri-${slug}`), label)?.color, color, `${slug}: its ${label} chip`);
-  for (const [slug, word, color] of [["fix-login", "Urgent", "#blocked"], ["high-one", "High", "#ansi3"], ["m-first", "Medium", "#dim"], ["low-one", "Low", "#dim"]])
-    assert.equal(drawing(find(tree, `ri-${slug}`), word)?.color, color, `${slug}: ${word}`);
-  fake.props = {};
 });
 
 test("a saved layout's Issues view, which Coordinator no longer has, is taken out of the side panel and its remembered panels; nothing else changes", () => {

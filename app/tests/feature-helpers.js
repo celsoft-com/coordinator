@@ -68,7 +68,7 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
     }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },
-    spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [],
+    spaces: [], agents: [], terminals: [], focused: {}, props: {}, runs: [], overlays: [], closed: [],
     hubState: { seq: (seq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { [SLOT]: { machine: "mini", properties: [], badges: [], plugins, ...record } }, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/demo"], ...state },
     hubEvents: [],
   });
@@ -82,5 +82,13 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
   await cx.settle();
   // Each Feature's section by its name, for what it keeps (its fields, what's being dragged).
   const section = (name) => view.sections.find((x) => x.name === name)?.section ?? null;
-  return { view, cx, calls, section, app, theme: (await import("herdr")).theme() };
+  // A popup as Herdr opens it from openOverlay's props, drawn by the mod's own entry; what it closes is fake.closed.
+  const { default: Coordinator } = await import(join(mod, "main.js"));
+  const popup = (props) => {
+    Object.assign(fake, { props: { ...props, overlay: `ov${(seq += 1)}` }, closed: [] });
+    const p = new Coordinator();
+    p.init({}, cx);
+    return p;
+  };
+  return { view, cx, calls, section, popup, fake, app, theme: (await import("herdr")).theme() };
 }
