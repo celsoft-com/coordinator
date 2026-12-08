@@ -13,6 +13,8 @@
 // - `groupCallouts(t, group, { issue, act, busy })`: callouts of what a Feature shows about a group (derive.js
 //   groupOf's), drawn in the group's dialog, and in an issue's popup for that `issue` (null in the dialog); `act(cx,
 //   what, work)` and `busy` are the host's own.
+// - `slotMenu(t, { name, close })`: rows in the popup a slot's row in the panel opens on a right click (and its Slot
+//   view's Move to group), above the groups to move it into; `close()` closes the popup.
 
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
@@ -20,13 +22,15 @@ import issue from "./feature-issue.js";
 import feedback from "./feature-feedback.js";
 import tasks from "./feature-tasks.js";
 import properties from "./feature-properties.js";
+import lead from "./feature-lead.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, feedback, tasks, properties];
+export const features = () => [close, repoIssues, issue, lead, feedback, tasks, properties];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
 // Each Feature's section of a Slot view, made for that view: { name, section, at } (`at` "start" or "end").
 export const slotSections = (host, cx) => features().filter((f) => f.slotSection).map((f) => ({ name: f.name, section: new f.slotSection(host, cx), at: f.slotSection.at ?? "start" }));
+export const slotMenu = (t, slot) => features().flatMap((f) => f.slotMenu?.(t, slot) ?? []);
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);
