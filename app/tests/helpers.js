@@ -336,12 +336,14 @@ if (a[0] === "run") {
 }
 if (a[0] === "get") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify(t)); process.exit(0); }
 if (a[0] === "read") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify({ text: t.screen ?? "" })); process.exit(0); }
-// As herdr-core: typed in (kept as the terminal's typed), refused while its program is blocked on a prompt, or isn't --if's.
+// As herdr-core: typed in (kept as the terminal's typed), refused while its program is blocked on a prompt, while it's
+// just started and its output hasn't settled (a test's starting), or isn't --if's.
 if (a[0] === "send") {
   const rest = a.slice(1), only = rest[0] === "--if" ? rest.splice(0, 2)[1] : null;
   const t = state.terminals.find((t) => t.address === rest[0]);
   if (!t) { console.error("no terminal " + rest[0]); process.exit(1); }
   if (t.status === "blocked") { console.error(JSON.stringify({ error: { hint: "typing would answer its dialog; read its screen first (hc read " + t.address + "), or --force", kind: "blocked", message: t.address + " is blocked (permission)" } })); process.exit(9); }
+  if (t.starting) { console.error(JSON.stringify({ error: { hint: "nothing was typed; check hc read " + t.address + ", then retry", kind: "unavailable", message: t.address + " is still starting: its output has not settled" } })); process.exit(9); }
   if (only && t.status !== only) { console.error("not " + only); process.exit(1); }
   (t.typed ??= []).push(rest[1]);
   save();

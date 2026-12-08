@@ -275,8 +275,10 @@ function stage({ from, name, text }) {
 export const addressed = (from, agents) => (from?.slot && !from.address ? { ...from, address: agents().find((a) => a.slot === from.slot)?.address ?? null } : from);
 
 // The hub's delivery (messages.js deliver), never holding its server up: hc send waits while the user has an unfinished
-// draft in the agent's terminal, so it runs on its own; it refuses a program blocked on a prompt, which is no error:
-// the message is held until it isn't (messages.js release).
+// draft in the agent's terminal, so it runs on its own; it refuses a program blocked on a prompt, and one just started
+// whose output hasn't settled (unavailable, nothing typed), which are no errors: the message is held and typed in as
+// the hub next reads its agents (messages.js release).
+const HELD_KINDS = ["blocked", "unavailable"];
 const refusalKind = (err) => {
   try {
     return JSON.parse(err).error?.kind ?? null;
@@ -287,7 +289,7 @@ const refusalKind = (err) => {
 export const deliver = (address, text, failed, { only, sent } = {}) =>
   execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
     if (!e) return sent?.();
-    if (!only && refusalKind(err) !== "blocked") report(`delivering to ${address}`, String(err || e.message));
+    if (!only && !HELD_KINDS.includes(refusalKind(err))) report(`delivering to ${address}`, String(err || e.message));
     failed();
   });
 
