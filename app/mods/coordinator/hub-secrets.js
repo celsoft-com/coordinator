@@ -1,9 +1,10 @@
-// A repo's or a slot's .env.secrets on a hub, as the mod reads and sets it: names and states only, never a value.
+// A repo's Repo Secrets on the hub, as the mod reads and sets them: names and states only, never a value.
 
 import { coordJson } from "./install.js";
 
-// { ignored, keys: [{ name, declared, state: "filled" | "empty" | "missing" }] }; target: a repo, or repo@group.
-export const secretsOf = (target) => coordJson(["secrets", target]);
+// { repo, keys: [{ name, declared, state: "filled" | "empty" | "missing" }] }.
+export const secretsOf = (repo) => coordJson(["secrets", repo]);
 
-// Sets values ({ NAME: value }), sent as input, so they never show in any process list.
-export const setSecrets = (target, values) => coordJson(["secrets", "set", target], { input: JSON.stringify(values) });
+// Sets values ({ NAME: value }) and removes names ({ NAME: null }), sent as input, so no value is ever on a command
+// line; the hub gives them to the machines running the repo's slots.
+export const setSecrets = (repo, values) => coordJson(["secrets", "set", repo], { input: JSON.stringify(values) });

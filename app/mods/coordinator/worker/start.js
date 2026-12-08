@@ -1,6 +1,6 @@
 // A slot's start, prepared by the hub for the machine the user picked: everything the hub alone knows (the user's
-// profiles and settings for the repo, who leads its group, the issue it works on, the messages kept for it, the repo's secrets, an agent
-// token of its own) handed to that machine as one launch file, which `coord agent` there runs in the terminal the
+// profiles and settings for the repo, who leads its group, the issue it works on, the messages kept for it, an agent
+// token of its own) handed to that machine as one launch file, the repo's secrets given there beside it, which `coord agent` there runs in the terminal the
 // hub then opens in the slot's space (work.js).
 // Run by Node on the hub and on each machine, never loaded by the mod.
 
@@ -18,7 +18,7 @@ import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";
 import * as machines from "./machines.js";
-import { FILE as SECRETS } from "./secrets.js";
+import { sync as syncSecrets } from "./secrets-store.js";
 import { gather } from "./reminders.js";
 import { execFileSync } from "node:child_process";
 
@@ -37,12 +37,6 @@ export const launchFile = (state, repo, group) => join(state, "launch", repo, gr
 
 // The hub's own clone of a repo, under its development folder.
 const cloneOf = (full) => join(development(), "repos", full);
-
-// The repo's secrets as the hub has them (its own clone's .env.secrets), or null.
-function secretsOf(full) {
-  const f = join(cloneOf(full), SECRETS);
-  return existsSync(f) ? readFileSync(f, "utf8") : null;
-}
 
 // The reminders the slot's profiles give its agent (the user's, and the repo's own from its default branch where the
 // hub has a clone), each text and pace once (reminders.js), which the hub gives with the agent's bus answers as they come due.
@@ -77,6 +71,8 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   writeFileSync(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
   // A start that failed before is cleared as this one begins.
   writeSlot(slot, { machine: on, reminders: remindersFor(s.repo, full), ...(readSlot(slot)?.failed ? { failed: null } : {}) });
+  // The repo's secrets there for its scripts, before its agent starts (only what changed sent).
+  syncSecrets(on);
   const launch = {
     slot: s,
     full,
@@ -88,7 +84,6 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
     // The issue it works on, given to an agent starting afresh (not one carrying its conversation on).
     work: readSlot(slot)?.issue ? workBrief(readSlot(slot).issue, s.repo, task) : "",
     first,
-    secrets: secretsOf(full),
     hub,
     token,
     // Its stage as the hub keeps it, shown on its terminal again at start.

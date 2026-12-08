@@ -23,10 +23,11 @@ test("a message to a stopped slot brings its agent up in herdr-core's terminal, 
   // Claude only where the user's login shell puts it, as on a Mac where it's in ~/.local/bin.
   const claudeBin = join(home, ".login-bin");
   mkdirSync(claudeBin);
-  writeFileSync(join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
+  writeFileSync(join(claudeBin, "claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\nprintf '%s' "$PATH" > "${home}/claude.path"\n`);
   chmodSync(join(claudeBin, "claude"), 0o755);
   const r = await wakeWhileHerdrRuns(t, home, [claudeBin]);
   assert.equal(r.code, 0, r.stderr);
+  assert.equal(readFileSync(join(home, "claude.path"), "utf8").split(":")[0], join(home, ".local/share/coordinator/bin"), "coord-secrets on its PATH, for its scripts");
   assert.match(r.stdout, /started on m/);
   assert.equal(r.tab.code, 0, r.tab.out);
   assert.match(r.tab.args, /Please look at the login page/, "the message is its first task");
@@ -67,7 +68,7 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
 
 test("starting an issue: the hub makes the slot's worktree, prepares it, and opens its space in Herdr by its labels; the mod opens nothing", async (t) => {
   const home = workHub(t);
-  writeFileSync(join(home, "Development/repos/org/demo/.env.secrets"), "TOKEN=abc\n");
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "secrets", "set", "demo"], { cwd: home, env: env(home), input: JSON.stringify({ TOKEN: "tok-s3cret" }) });
   keepProfile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   const sent = [];
@@ -79,7 +80,11 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   const launchFile = join(home, ".local/state/coordinator/launch/demo/t1/launch.json");
   const launch = JSON.parse(readFileSync(launchFile, "utf8"));
   assert.equal(statSync(launchFile).mode & 0o777, 0o600);
-  assert.deepEqual([launch.full, launch.secrets, launch.token.length], ["org/demo", "TOKEN=abc\n", 64], "the hub hands over what only it has");
+  assert.deepEqual([launch.full, launch.token.length], ["org/demo", 64], "the hub hands over what only it has");
+  assert.ok(!readFileSync(launchFile, "utf8").includes("tok-s3cret"), "the launch file holds no secret");
+  const held = join(home, ".local/state/coordinator/secrets/demo.env");
+  assert.equal(readFileSync(held, "utf8"), "TOKEN=tok-s3cret\n", "the repo's secrets given to the slot's machine as it was prepared");
+  assert.equal(statSync(held).mode & 0o777, 0o600);
   assert.ok(![...sent, readFileSync(join(home, "hc.log"), "utf8")].some((r) => r.includes(launch.token)), "the token is never on a command line");
   const [term] = fakeTerminals(home);
   assert.equal(term.cwd, worktree);

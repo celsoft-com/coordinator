@@ -3,7 +3,7 @@
 // Version it had.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MOD, scratch, env } from "./helpers.js";
@@ -61,6 +61,9 @@ test("a whole copy becomes a Version and is current at once; coord runs it throu
   assert.deepEqual(readdirSync(join(coordHome(home), "versions", r.version)).sort(), ["hub", "package.json", "shared", "worker"]);
   assert.equal(readFileSync(join(coordHome(home), "bin/coord"), "utf8"), SHIM);
   assert.match(runs(home), /^ssh-ed25519 /);
+  // coord-secrets beside it, a script's way to its repo's secrets, run by the same Version.
+  const secrets = spawnSync(join(coordHome(home), "bin/coord-secrets"), ["run", "true"], { cwd: home, env: env(home), encoding: "utf8" });
+  assert.match(secrets.stderr, /isn't one with an origin/);
   assert.ok(!readdirSync(coordHome(home)).some((n) => n.startsWith(".staging-")), "nothing staged left behind");
   assert.deepEqual(install(home, stage(home)), { code: 0, version: r.version, changed: false }, "the same copy again: nothing changes");
 });

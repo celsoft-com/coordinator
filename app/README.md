@@ -25,7 +25,7 @@ A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old
 | Tokens | The hub keeps only hashes: the user's (`hub/api.json`, the mod keeps the token on its computer), each agent's (`hub/agents.json`, the token itself only in the slot's launch file on its machine, mode 600), and each paired browser's (`hub/browsers.json`, the secret only in that browser's cookie) | Never |
 | Worktrees (one per slot) | `~/.herdr/worktrees/<repo>/<group>` on the slot's machine, where Herdr's own worktree mod puts them | Git |
 | A slot's launch file | Its machine: `~/.local/state/coordinator/launch/<repo>/<group>/launch.json`, written by the hub at each start and resume | Never |
-| Secrets | A repo's `.env.secrets` in the hub's clone, copied into each slot's worktree on its machine; values only ever written, never read back out | Never |
+| Repo Secrets | The hub: `hub/secrets/<repo>.env` (600, in a 700 folder), set from the mod as input only; a copy on each machine running a slot of the repo, `~/.local/state/coordinator/secrets/<repo>.env`, taken back once none runs there; scripts read them through `coord-secrets run` | Never |
 | GitHub accounts | gh on the hub, signed in from Settings, GitHub; given by the hub to each machine's gh (what a machine got is in its `~/.local/state/coordinator/github.json`) | Never |
 | This computer's own (sidebar lists, Mod sync, the chosen hub and its API token) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
 

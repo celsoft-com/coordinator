@@ -117,12 +117,12 @@ export const TYPES = {
     args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : [])],
   },
   secrets: {
-    about: "The names in your worktree's .env.secrets (and the repo's secrets.tmpl), each filled, empty or missing; never a value. Source the file for commands that need them; never read or print it.",
+    about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. Every slot of the repo, on any machine, has them: run what needs them with `coord-secrets run <command>` (a script, python3, a mise task), which adds them to its environment; never read or print them.",
     body: {},
     args: (_b, me) => ["secrets", me, "--json"],
   },
   secret: {
-    about: "A secret your work needs, added by name, empty, to your worktree's .env.secrets and the repo's; the user is told to fill it. Never ask for a value.",
+    about: "A secret your work needs, added by name, empty, to your repo's secrets; the user is told to give it a value only when it has none. Never ask the user for a value: one already given is yours through `coord-secrets run`.",
     body: { name: str("its name, such as STRIPE_KEY") },
     required: ["name"],
     args: (b, me) => ["secrets", "add", b.name, "--slot", me],
@@ -315,7 +315,7 @@ export const OFF_BUS = {
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "group edit": "the user's groups", "group order": "the user's groups",
   "landings watch": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
-  "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
+  "secrets set": "the user's secret values", "secrets give": "the hub's server", "secrets import": "the hub's server", "secrets run": "a script's, through coord-secrets", "secrets file": "a script's, through coord-secrets", "secrets names": "a script's, through coord-secrets", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
   "errors add": "the mod's own errors", "errors watch": "the Error Watcher's own tab", "errors keep": "the hub's server", "view add": "the mod's own view",
 };
 
@@ -449,7 +449,7 @@ export const SHORT = {
   land: "land your committed work",
   push: "push your branch, landing nothing",
   pr: "open a PR that's part of the work, not a landing",
-  secrets: "your worktree's secret names and whether filled",
+  secrets: "your repo's secret names and whether filled",
   secret: "add a secret your work needs, by name",
   paused: "stop, when the throttle asked",
   edit: "change an issue's title, body, repos, type or priority",

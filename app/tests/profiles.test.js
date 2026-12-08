@@ -75,7 +75,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   const settings = JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8"));
   assert.deepEqual(settings.attribution, { commit: "", pr: "" });
   // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
-  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
+  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/secrets/**)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.

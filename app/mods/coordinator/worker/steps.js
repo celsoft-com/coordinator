@@ -190,10 +190,12 @@ export const here = {
     url ??= run("gh", ["pr", "create", "--base", base ?? main, "--head", branch, "--title", title, "--body", body ?? ""], cwd).split("\n").pop();
     return { url, head: branch, base: base ?? main };
   },
-  // The slot's worktree's .env.secrets: each name and its state, never a value.
-  secrets: ({ name }) => secrets.view(worktree(parseSlot(name))),
-  // Values set in the slot's worktree's .env.secrets ({ NAME: value }, from the hub's input, never an argument).
-  setSecrets: ({ name, values }) => secrets.set(worktree(parseSlot(name)), values),
+  // The copies of Repo Secrets held here: { repo: fingerprint }, never a value.
+  secretsHeld: () => secrets.held(),
+  // A repo's secrets from the hub (its env file's text, on input only) kept here.
+  secretsReceive: ({ repo, text }) => secrets.receive(repo, text),
+  // A repo's copy taken off this machine, or every one (repo null).
+  secretsForget: ({ repo = null }) => secrets.forget(repo),
   // A file or folder on this machine (a path in the slot's worktree, or an absolute one), read for the hub to
   // publish: [{ rel, b64 }], at most 20 MB in all.
   readTree({ name, path }) {
@@ -239,8 +241,26 @@ export const here = {
     renameSync(staged, into);
     return { folder: into };
   },
-  // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
-  addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),
+  // Once, as Repo Secrets came in: each .env.secrets left in the main checkouts and linked worktrees of the
+  // development folder here, with its values and when it last changed, for the hub to move into its store.
+  oldSecrets({ development }) {
+    const root = join(expand(development), "repos");
+    const out = [];
+    const read = (repo, path, kind) => {
+      const file = join(path, ".env.secrets");
+      if (existsSync(file)) out.push({ repo: repo.split("/")[1], path: file, kind, mtime: statSync(file).mtimeMs, values: Object.fromEntries(secrets.parse(readFileSync(file, "utf8"))) });
+    };
+    for (const org of existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()) : [])
+      for (const name of readdirSync(join(root, org.name), { withFileTypes: true }).filter((d) => d.isDirectory()))
+        if (existsSync(join(root, org.name, name.name, ".git"))) read(`${org.name}/${name.name}`, join(root, org.name, name.name), "checkout");
+    for (const w of here.worktrees({ development })) read(w.repo, w.path, "worktree");
+    return out;
+  },
+  // Once: the worktrees' old .env.secrets files whose values the hub's store now holds, deleted.
+  dropOldSecrets: ({ paths }) => {
+    for (const p of paths) if (basename(p) === ".env.secrets") rmSync(p, { force: true });
+    return { dropped: paths.length };
+  },
   // The slot's worktree for `repo` (org/repo) in `group` (WORKTREE), on `branch`, made when it isn't there, origin
   // fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
   // origin's branch, else a new one from origin's default branch, else HEAD. `follow`: origin's branch is the

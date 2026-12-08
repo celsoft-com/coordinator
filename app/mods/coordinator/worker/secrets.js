@@ -1,102 +1,134 @@
-// A checkout's .env.secrets, the one place that reads or writes it: its names and their states (filled, empty, or
-// missing from it though its secrets.tmpl names them) go anywhere; a value is only ever written, never read back
-// out. Every write is refused unless git ignores the file there. Run by Node, never loaded by the mod.
+// Repo Secrets on a machine: the env file format (written by the hub's store, read here), the copies the hub gives
+// this machine (one per repo, kept only while it runs a slot of the repo), and a script run with them. A value
+// arrives only as input and leaves only into a script's environment; names and states go anywhere.
 
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { Refusal } from "./refusal.js";
 
-export const FILE = ".env.secrets";
-const MANIFEST = "secrets.tmpl";
-const LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-// A value written bare when `source` reads it back unchanged; else single-quoted.
+export const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const REPO = /^[A-Za-z0-9._-]+$/;
+// A value written bare when a shell reads it back unchanged; else single-quoted.
 const BARE = /^[A-Za-z0-9_./:@%+=,-]*$/;
-
-const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n") : []);
-const names = (file) => lines(file).map((l) => LINE.exec(l)).filter(Boolean).map((m) => [m[1], m[2].trim()]);
 const quote = (v) => (BARE.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`);
-const empty = (raw) => raw === "" || raw === "''" || raw === '""';
 
-// Whether git ignores the file in that checkout, asked now.
-export function ignored(dir) {
-  try {
-    execFileSync("git", ["check-ignore", "-q", FILE], { cwd: dir, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
+// This machine's copies, one file per repo.
+export const heldDir = () => join(homedir(), ".local/state/coordinator/secrets");
+
+// Each NAME=value in an env file, as sh reads it: bare, 'single' or "double" quoted (several may join), an `export`
+// before it, a `#` comment after it.
+export function parse(text) {
+  const out = new Map();
+  let i = 0;
+  const line = /[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=/y;
+  while (i < text.length) {
+    line.lastIndex = i;
+    const m = line.exec(text);
+    if (!m) {
+      const nl = text.indexOf("\n", i);
+      i = nl < 0 ? text.length : nl + 1;
+      continue;
+    }
+    i = line.lastIndex;
+    let v = "";
+    while (i < text.length && text[i] !== "\n") {
+      const c = text[i];
+      if (c === "'") {
+        const end = text.indexOf("'", i + 1);
+        v += text.slice(i + 1, end < 0 ? text.length : end);
+        i = end < 0 ? text.length : end + 1;
+      } else if (c === '"') {
+        i++;
+        while (i < text.length && text[i] !== '"') {
+          if (text[i] === "\\" && '"\\$`'.includes(text[i + 1])) i++;
+          v += text[i++];
+        }
+        i++;
+      } else if (c === "\\" && i + 1 < text.length) {
+        v += text[i + 1];
+        i += 2;
+      } else if (c === " " || c === "\t") {
+        break;
+      } else {
+        v += c;
+        i++;
+      }
+    }
+    const nl = text.indexOf("\n", i);
+    i = nl < 0 ? text.length : nl + 1;
+    out.set(m[1], v);
   }
+  return out;
 }
 
-// { ignored, keys: [{ name, declared, state }] }: never a value.
-export function view(dir) {
-  const present = new Map(names(join(dir, FILE)));
-  const declared = new Set(names(join(dir, MANIFEST)).map(([n]) => n));
-  const state = (n) => (!present.has(n) ? "missing" : empty(present.get(n)) ? "empty" : "filled");
-  const keys = [...declared].map((name) => ({ name, declared: true, state: state(name) }));
-  for (const name of present.keys()) if (!declared.has(name)) keys.push({ name, declared: false, state: state(name) });
-  return { ignored: ignored(dir), keys };
-}
+export const format = (values) => [...values].map(([n, v]) => `${n}=${quote(String(v))}\n`).join("");
+export const fingerprint = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-function refuseUnlessIgnored(dir) {
-  if (!ignored(dir)) throw new Refusal(`git doesn't ignore ${FILE} in ${dir}, so nothing is written to it: add it to the repo's .gitignore first.`, 4);
-}
-
-function write(dir, text) {
-  const file = join(dir, FILE);
+// A file only its owner reads, in a folder only its owner opens, replaced whole.
+export function writePrivate(file, text) {
+  const dir = join(file, "..");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
   writeFileSync(`${file}.coord`, text, { mode: 0o600 });
   chmodSync(`${file}.coord`, 0o600);
   renameSync(`${file}.coord`, file);
 }
 
-// Each named value set: its last line replaced, or a line added; every other line kept as it was.
-export function set(dir, values) {
-  refuseUnlessIgnored(dir);
-  for (const name of Object.keys(values)) if (!NAME.test(name)) throw new Refusal(`${name} isn't a name a shell takes (letters, digits and _).`, 2);
-  const out = lines(join(dir, FILE));
-  if (out.at(-1) === "") out.pop();
-  for (const [name, value] of Object.entries(values)) {
-    const at = out.findLastIndex((l) => LINE.exec(l)?.[1] === name);
-    const line = `${name}=${quote(String(value))}`;
-    if (at >= 0) out[at] = line;
-    else out.push(line);
-  }
-  write(dir, `${out.join("\n")}\n`);
-  return view(dir);
+function repoOk(repo) {
+  if (!REPO.test(repo ?? "")) throw new Refusal(`${repo} isn't a repo's name.`, 2);
+  return repo;
 }
 
-// A name added, empty, unless a line names it already; says whether it was added.
-export function add(dir, name) {
-  if (!NAME.test(name ?? "")) throw new Refusal(`${name} isn't a name a shell takes (letters, digits and _).`, 2);
-  refuseUnlessIgnored(dir);
-  if (names(join(dir, FILE)).some(([n]) => n === name)) return false;
-  const text = existsSync(join(dir, FILE)) ? readFileSync(join(dir, FILE), "utf8") : "";
-  write(dir, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${name}=\n`);
-  return true;
+// { repo: fingerprint } of the copies held here.
+export function held() {
+  const dir = heldDir();
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".env")).map((f) => [f.slice(0, -4), fingerprint(readFileSync(join(dir, f), "utf8"))]));
 }
 
-// A worktree given the repo's secrets as the hub keeps them, when it has none and git ignores the file there.
-export function give(worktree, text) {
+// The hub's copy of a repo's secrets (input only) kept here.
+export function receive(repo, text) {
+  writePrivate(join(heldDir(), `${repoOk(repo)}.env`), text);
+  return { repo, fp: fingerprint(text) };
+}
+
+// A repo's copy (or every one) taken off this machine.
+export function forget(repo) {
+  if (repo === null) rmSync(heldDir(), { recursive: true, force: true });
+  else rmSync(join(heldDir(), `${repoOk(repo)}.env`), { force: true });
+  return { forgot: repo ?? "all" };
+}
+
+// The repo a folder is in, by its git origin's name, as the hub names repos.
+function repoAt(cwd) {
+  let url;
   try {
-    if (existsSync(join(worktree, FILE)) || !ignored(worktree)) return false;
-    writeFileSync(join(worktree, FILE), text, { mode: 0o600 });
-    chmodSync(join(worktree, FILE), 0o600);
-    return true;
+    url = execFileSync("git", ["remote", "get-url", "origin"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
-    return false;
+    throw new Refusal("coord-secrets runs in a repo's checkout or worktree: this folder isn't one with an origin.", 2);
   }
+  return url.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop();
 }
 
-// A new worktree starts with the main checkout's file, when it has none and git ignores it there; never a reason
-// for an agent's start to fail.
-export function seed(worktree, checkout) {
-  try {
-    if (existsSync(join(worktree, FILE)) || !existsSync(join(checkout, FILE)) || !ignored(worktree)) return false;
-    copyFileSync(join(checkout, FILE), join(worktree, FILE));
-    chmodSync(join(worktree, FILE), 0o600);
-    return true;
-  } catch {
-    return false;
-  }
+// This machine's copy of the secrets of the repo `cwd` is in.
+export function fileFor(cwd) {
+  const repo = repoAt(cwd);
+  const file = join(heldDir(), `${repo}.env`);
+  if (!existsSync(file)) throw new Refusal(`This machine holds no secrets of ${repo}: the hub gives them to each machine running a slot of it, once the user sets them in Coordinator (the repo's Configure, or a slot's Slot view, Secrets).`, 3);
+  return file;
+}
+
+// Each name here and whether it has a value; never a value.
+export const namesFor = (cwd) => [...parse(readFileSync(fileFor(cwd), "utf8"))].map(([name, v]) => ({ name, state: v === "" ? "empty" : "filled" }));
+
+// `argv` run with the repo's secrets added to its environment; its exit status.
+export function run(cwd, argv) {
+  if (!argv.length) throw new Refusal("Name the command to run: coord-secrets run <command> [args...].", 2);
+  const values = Object.fromEntries(parse(readFileSync(fileFor(cwd), "utf8")));
+  const r = spawnSync(argv[0], argv.slice(1), { cwd, stdio: "inherit", env: { ...process.env, ...values } });
+  if (r.error) throw new Refusal(`Couldn't run ${argv[0]}: ${r.error.code === "ENOENT" ? "it isn't on PATH" : r.error.message}.`, 127);
+  return r.status ?? 1;
 }

@@ -1139,7 +1139,7 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
     if (args.includes("repos")) return { code: 0, stdout: JSON.stringify({ repos: ["org/coordinator"] }), stderr: "" };
     if (args.includes("adopt")) return { code: 0, stdout: JSON.stringify({ session: "s1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod" }), stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
-    if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
+    if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ repo: "coordinator", keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ properties: [], badges: [], ...record }), stderr: "" };
   };
   return calls;
@@ -1173,14 +1173,24 @@ test("the Slot view shows the focused space's slot: its facts, landing and badge
   fake.terminals = [{ address: "mini/t2", labels: LABELS }];
   assert.ok(!text.includes("API_KEY"), "secrets stay folded until shown");
   find(view.render(theme), "slot-secrets-toggle").handlers.on_click(null, cx);
-  for (const want of ["Secrets", "API_KEY", "Missing", "Values are written, never shown."]) assert.ok(textOf(view.render(theme)).includes(want), want);
+  for (const want of ["Secrets", "coordinator's, for every slot of it on any machine", "API_KEY", "Missing", "Values are kept by the hub, never shown."]) assert.ok(textOf(view.render(theme)).includes(want), want);
+  assert.ok(calls.some((c) => / secrets coordinator( |$)/.test(c)), "the slot's repo's secrets, read from the hub");
   view.secrets.inputs.API_KEY.set_value("s3cret");
   find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
   await cx.settle();
-  const set = inputs.find((c) => c.args.includes("secrets set coordinator@herdr-mod"));
-  assert.deepEqual(JSON.parse(set.input), { API_KEY: "s3cret" }, "values as input");
+  const set = inputs.find((c) => c.args.includes("secrets set coordinator"));
+  assert.deepEqual(JSON.parse(set.input), { API_KEY: "s3cret" }, "values as input, to the slot's repo");
   assert.ok(!calls.some((c) => c.includes("s3cret") || c.includes(Buffer.from('{"API_KEY":"s3cret"}').toString("base64"))), "never in any argument");
   assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
+  // A name added with its value, and one removed, in one Save.
+  find(view.render(theme), "slot-secrets-remove-API_KEY").handlers.on_click(null, cx);
+  assert.ok(textOf(view.render(theme)).includes("Removing"));
+  view.secrets.newName.set_value("NEW_ONE");
+  view.secrets.newValue.set_value("v2");
+  find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(JSON.parse(inputs.filter((c) => c.args.includes("secrets set coordinator")).at(-1).input), { NEW_ONE: "v2", API_KEY: null });
+  assert.ok(textOf(view.render(theme)).includes("Saved NEW_ONE. Removed API_KEY."));
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
@@ -1423,7 +1433,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
   const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
-  for (const what of ["plan approve Doc plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  for (const what of ["plan approve Doc plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator"]) assert.ok(onHub(what), `${what}, through the hub's API`);
   assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
   fake.exec = answer;
 });
@@ -2300,16 +2310,18 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: { demo: [{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }] }, hub: {}, repos: list };
   fake.hubEvents = [];
   const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
-  fake.exec = async (_cmd, args) => {
+  const sent = [];
+  fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
     calls.push(a);
+    if (opts?.input !== undefined) sent.push({ a, input: opts.input });
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.includes("repos add")) { list = [...list, "org/api"]; return { code: 0, stdout: "{}", stderr: "" }; }
     if (a.includes("repos rm")) { list = list.filter((r) => r !== "org/demo"); return { code: 0, stdout: "{}", stderr: "" }; }
     if (a.includes(" repos tied ")) return { code: 0, stdout: JSON.stringify({ live: [], unreachable: [], slots: [], worktrees: [] }), stderr: "" };
     if (a.includes(" repos ")) return { code: 0, stdout: JSON.stringify({ repos: list }), stderr: "" };
     if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
-    if (a.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [] }), stderr: "" };
+    if (a.includes(" secrets ")) return { code: 0, stdout: JSON.stringify({ repo: "demo", keys: [{ name: "HA_URL", declared: true, state: a.includes(" set ") ? "filled" : "missing" }, { name: "HA_TOKEN", declared: false, state: "filled" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
   };
   const cx = fakeCx();
@@ -2343,6 +2355,15 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   await cx.settle();
   text = textOf(dialog.render(theme));
   for (const want of ["demo", "Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
+  // Its secrets: each name's state; a value sent to the hub as input only, never shown back.
+  assert.ok(calls.some((c) => / secrets demo( |$)/.test(c)), "the repo's names read from the hub");
+  for (const want of ["SECRETS", "demo's, for every slot of it on any machine", "HA_URL", "Missing", "HA_TOKEN", "Filled"]) assert.ok(text.includes(want), want);
+  dialog.secrets.inputs.HA_URL.set_value("http://ha.local:8123");
+  find(dialog.render(theme), "rd-secrets-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(JSON.parse(sent.find((c) => c.a.includes(" secrets set demo")).input), { HA_URL: "http://ha.local:8123" });
+  assert.ok(!calls.some((c) => c.includes("ha.local")), "never in an argument");
+  assert.ok(textOf(dialog.render(theme)).includes("Saved HA_URL."));
   find(dialog.render(theme), "rd-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));

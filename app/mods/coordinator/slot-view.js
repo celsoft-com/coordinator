@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, agents, terminals } from "herdr";
-import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
+import { LABEL, ordinal, slotGroupOf, parseIssue, parseSlot, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -84,8 +84,9 @@ export class SlotView {
     if (c?.name !== this.errorOn) this.error = null;
     this.errorOn = c?.name ?? null;
     if (!c) return cx.notify();
-    // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
-    if (this.secrets.target !== c.name) this.secrets.load(cx, c.name);
+    // Its repo's secrets read once per repo, so values being typed aren't cleared by a message arriving.
+    const repo = parseSlot(c.name)?.repo;
+    if (repo && this.secrets.target !== repo) this.secrets.load(cx, repo);
     cx.notify();
   }
 

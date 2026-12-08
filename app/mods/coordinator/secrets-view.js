@@ -1,11 +1,11 @@
-// A .env.secrets edited from a view (the Slot view, Settings' Repos): each name with its state and a field for a
-// new value, never the old one; Save writes the fields typed in. Reading and writing is hub-secrets.js's.
+// A repo's Repo Secrets edited from a view (a repo's Configure, the Slot view of any of its slots): each name with its
+// state, a field for a new value (never the old one) and a remove, and a row to add a name; Save sends what was typed
+// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's.
 
 import { div } from "gpui-kit";
-import { settings as appSettings } from "herdr";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { secretsOf, setSecrets } from "./hub-secrets.js";
-import { words, button, field, badge } from "./ui-controls.js";
+import { words, button, field, badge, iconButton } from "./ui-controls.js";
 import { sectionHeading, progress, note } from "./ui.js";
 
 const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"] };
@@ -16,21 +16,29 @@ export class SecretsEditor {
     this.target = null;
     this.view = null;
     this.inputs = {};
+    this.removing = new Set();
     this.focused = null;
     this.busy = null;
     this.done = null;
   }
 
-  // Reads a target's names afresh (a repo, or repo@group), with an empty field for each.
-  load(cx, target) {
-    this.target = target;
+  input(key, placeholder, masked = true) {
+    const s = InputState.new({ value: "", placeholder, masked });
+    s.on("focus", (_e, cx) => { this.focused = key; cx.notify(); });
+    s.on("blur", (_e, cx) => { if (this.focused === key) this.focused = null; cx.notify(); });
+    return s;
+  }
+
+  // Reads a repo's names afresh, with an empty field for each.
+  load(cx, repo) {
+    this.target = repo;
     this.view = null;
     this.done = null;
     cx.spawn(async (cx) => {
       try {
-        this.show(await secretsOf(target));
+        this.show(await secretsOf(repo));
       } catch (e) {
-        this.view = { ignored: true, keys: [] };
+        this.view = { keys: [] };
         this.done = { ok: false, message: String(e?.message ?? e) };
       }
       cx.notify();
@@ -39,25 +47,33 @@ export class SecretsEditor {
 
   show(view) {
     this.view = view;
-    this.inputs = {};
-    for (const k of view.keys) {
-      const s = InputState.new({ value: "", placeholder: k.state === "filled" ? "New value (kept as it is when blank)" : "Value" });
-      s.on("focus", (_e, cx) => { this.focused = k.name; cx.notify(); });
-      s.on("blur", (_e, cx) => { if (this.focused === k.name) this.focused = null; cx.notify(); });
-      this.inputs[k.name] = s;
-    }
+    this.removing = new Set();
+    this.inputs = Object.fromEntries(view.keys.map((k) => [k.name, this.input(k.name, k.state === "filled" ? "New value (kept as it is when blank)" : "Value")]));
+    this.newName = this.input("+name", "NEW_NAME", false);
+    this.newValue = this.input("+value", "Its value");
+  }
+
+  changes() {
+    const out = Object.fromEntries(Object.entries(this.inputs).map(([n, s]) => [n, s.value()]).filter(([n, v]) => v !== "" && !this.removing.has(n)));
+    const name = this.newName?.value().trim();
+    if (name) out[name] = this.newValue.value();
+    for (const n of this.removing) out[n] = null;
+    return out;
   }
 
   save(cx) {
-    const values = Object.fromEntries(Object.entries(this.inputs).map(([n, s]) => [n, s.value()]).filter(([, v]) => v !== ""));
-    if (!Object.keys(values).length || this.busy) return;
+    const values = this.changes();
+    const names = Object.keys(values);
+    if (!names.length || this.busy) return;
     this.busy = "Saving…";
     this.done = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         this.show(await setSecrets(this.target, values));
-        this.done = { ok: true, message: `Saved ${Object.keys(values).join(", ")}.` };
+        const set = names.filter((n) => values[n] !== null);
+        const removed = names.filter((n) => values[n] === null);
+        this.done = { ok: true, message: [set.length ? `Saved ${set.join(", ")}.` : "", removed.length ? `Removed ${removed.join(", ")}.` : ""].filter(Boolean).join(" ") };
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };
       }
@@ -66,20 +82,31 @@ export class SecretsEditor {
     });
   }
 
+  toggleRemove(cx, name) {
+    if (this.removing.has(name)) this.removing.delete(name);
+    else this.removing.add(name);
+    cx.notify();
+  }
+
   render(t, { heading = true } = {}) {
     const v = this.view;
     const body = v_flex().w_full().when(heading, (el) => el.child(sectionHeading(t, "Secrets")));
     if (!v) return body.child(note(t, "Reading…"));
     return body
-      .when(!v.ignored, (el) => el.child(note(t, "git doesn't ignore .env.secrets here, so nothing is written to it: add it to the repo's .gitignore.", "blocked")))
-      .when(v.ignored && !v.keys.length, (el) => el.child(note(t, "None yet. Agents add the names their work needs (coord secrets add), and secrets.tmpl names a repo's.")))
+      .child(note(t, `${this.target}'s, for every slot of it on any machine; its scripts run with them through coord-secrets.`))
       .children(v.keys.map((k) => h_flex().w_full().py(4).gap(10).items_center()
         .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
-        .child(div().w(70).flex_none().child(badge(t, ...STATE[k.state])))
-        .child(field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())))
-      .when(v.ignored && v.keys.length > 0, (el) => el.child(h_flex().pt(6).gap(10).items_center()
+        .child(div().w(70).flex_none().child(this.removing.has(k.name) ? badge(t, "Removing", "danger") : badge(t, ...STATE[k.state])))
+        .child(field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())
+        .child(k.state === "missing" ? div().w(24).flex_none() : iconButton(t, `${this.id}-remove-${k.name}`, "mods/coordinator/trash.svg", this.removing.has(k.name) ? "Keep it" : `Remove ${k.name}`, (cx) => this.toggleRemove(cx, k.name)))))
+      .child(h_flex().w_full().py(4).gap(10).items_center()
+        .child(div().w(170).flex_none().child(field(t, Input.new(this.newName), this.focused === "+name")))
+        .child(div().w(70).flex_none())
+        .child(field(t, Input.new(this.newValue), this.focused === "+value").flex_1())
+        .child(div().w(24).flex_none()))
+      .child(h_flex().pt(6).gap(10).items_center()
         .child(button(t, `${this.id}-save`, "Save", (cx) => this.save(cx), { kind: "primary" }))
-        .child(words(t, "Values are written, never shown.", { size: "meta", tone: "dim" }))))
+        .child(words(t, "Values are kept by the hub, never shown.", { size: "meta", tone: "dim" })))
       .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))));
   }
 }

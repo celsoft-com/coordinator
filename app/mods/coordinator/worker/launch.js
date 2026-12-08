@@ -11,7 +11,6 @@ import { HC } from "./hc.js";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "../shared/shared.js";
 import { leadBrief } from "./groups.js";
-import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags } from "./profiles.js";
 import { effective } from "./repo-settings.js";
@@ -74,8 +73,9 @@ function whenFree(id, seconds = 20) {
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
-// file is never read or written with its own tools (it sources it). A deny stops honest mistakes, not a determined
-// agent. Every send on the bus is allowed outright.
+// file, or the Repo Secrets this machine holds, is never read or written with its own tools (its scripts run with them
+// through coord-secrets). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
+// outright.
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
   permissions: {
@@ -87,6 +87,10 @@ const SETTINGS = {
       "Edit(**/.env)",
       "Edit(**/.env.*)",
       "Edit(**/*.secrets)",
+      "Read(~/.local/state/coordinator/secrets/**)",
+      "Edit(~/.local/state/coordinator/secrets/**)",
+      "Read(~/.local/state/coordinator/hub/secrets/**)",
+      "Edit(~/.local/state/coordinator/hub/secrets/**)",
       "Bash(git push *)",
       "Bash(git * push *)",
       "Bash(*gh api *)",
@@ -192,8 +196,6 @@ const claudeHere = () =>
 export function launch(opts) {
   if (!claudeHere()) return cantRun({ code: "ENOENT" });
   const { checkout } = repoOf(opts.cwd);
-  if (opts.handed?.secrets) give(opts.cwd, opts.handed.secrets);
-  else seed(opts.cwd, checkout);
   // Its org's GitHub identity where the repo lacks it: <development>/repos/<org>/<repo>.
   try {
     apply(checkout, dirname(dirname(dirname(checkout))));
@@ -206,7 +208,9 @@ export function launch(opts) {
   if (typeof opts.resume === "string") whenFree(opts.resume);
   // Starting afresh, it's given its issue first; carrying its conversation on, only what's new.
   const fresh = [opts.handed?.work, opts.first].filter(Boolean).join("\n\n");
-  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd });
+  // coord-secrets (beside coord's launcher) on its PATH, for the scripts it runs.
+  const env = { ...process.env, PATH: [join(homedir(), COORD_HOME, "bin"), process.env.PATH].filter(Boolean).join(delimiter) };
+  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd, env });
   let r = run(opts.resume);
   if (r.error) return cantRun(r.error);
   if (opts.resume && r.status !== 0) r = run(false);

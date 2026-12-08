@@ -39,6 +39,7 @@ coord agent [--resume] [--session <id> [--replaces <terminal>]]   start this slo
 coord session <address> --slot <repo@group>   the Claude session running in that terminal here, and the slot's worktree
 coord skills install-here|uninstall-here '<install>'   one of the hub's skill installs, applied on this machine
 coord github accounts | receive <login> | forget <login> | orgs-receive | clone <org/repo>
+coord secrets run <command...> | file | names   the secrets of the repo this folder is in (coord-secrets), for a script
                                gh's accounts here (fingerprints only), one the hub pipes in or signed out, which account
                                acts for each org, and a repo cloned here as its org's account
 coord git-credential get        git's helper for GitHub: the org's account, from gh
@@ -473,7 +474,7 @@ async function views(command, args) {
 
 // What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
 // (for the user's mod through its API, for an agent through the bus) or a process the server starts (hub-run.js).
-const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings", "url"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here"] };
+const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings", "url"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], secrets: ["run", "file", "names"], skills: ["install-here", "uninstall-here"] };
 export const system = ([command, sub]) => Object.hasOwn(SYSTEM, command) && (SYSTEM[command] === null || SYSTEM[command].includes(sub));
 const NOT_HERE = (command) => `coord ${command ?? ""} isn't a coord command: coord does only a machine's system work. Agents: use your bus tool, send(type, body) (its types were listed at your start; send type "catalog" lists them again). The user: Coordinator in Herdr.\n\n${USAGE}`;
 
@@ -1029,44 +1030,55 @@ else if (command === "send") {
     io().out(accounts.credential(io().input(), dev, cwd()));
   }
 } else if (command === "secrets") {
-  // A repo's .env.secrets (its main checkout here), or a slot's (its worktree, on the slot's machine): names and
-  // states, never a value; values set from the user's app, on input only; a name an agent's work needs, added
-  // empty to both and the user told.
-  const secrets = await import("./secrets.js");
-  const { stepsOn, machineOf } = await import("./steps.js");
+  // Repo Secrets. On any machine, for a script (coord-secrets): a command run with the secrets of the repo it's in,
+  // their env file's path, or their names. On the hub: a repo's names and states (a slot names its repo), never a
+  // value; values set or removed from the user's app, on input only; a name an agent's work needs, added empty, the
+  // user told only when it has no value; the machines agents run on given what they should hold; and, once, the old
+  // .env.secrets moved in.
   const f = flags(args);
   const [sub, ...rest] = f.rest;
-  const here = slotOf(cwd());
-  const mine = io().as() || f.slot || (here && slotName(here.repo, here.group)) || null;
-  const repoDir = (repo) => repoSettings.checkoutOf(repo).checkout;
   try {
-    if (sub === "set") {
-      const target = rest[0];
-      const values = JSON.parse(io().input() || "{}");
-      const v = parseSlot(target) ? stepsOn(machineOf(target)).setSecrets({ name: target, values }) : secrets.set(repoDir(target), values);
-      print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
-    } else if (sub === "add") {
-      const name = rest[0];
-      if (!mine) fail("Name the slot (--slot repo@group).", 2);
-      const s = parseSlot(mine);
-      // The repo's file here (the hub's, which every later start hands on), then the slot's worktree.
-      let added = false;
-      if (!f.worktree) {
-        try {
-          added = secrets.add(repoDir(s.repo), name);
-        } catch {}
-      }
-      added = stepsOn(machineOf(mine)).addSecret({ name: mine, secret: name }).added || added;
-      if (added) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name} in its .env.secrets: give it a value (Coordinator, the slot or its repo, Secrets).` });
-      print(added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already.`);
+    if (["run", "file", "names"].includes(sub)) {
+      const here = await import("./secrets.js");
+      if (sub === "run") {
+        const argv = args.slice(args.indexOf("run") + 1);
+        process.exit(here.run(cwd(), argv[0] === "--" ? argv.slice(1) : argv));
+      } else if (sub === "file") print(here.fileFor(cwd()));
+      else for (const k of here.namesFor(cwd())) print(`${k.name}\t${k.state}`);
     } else {
-      const target = sub ?? mine;
-      if (!target) fail("Name a repo or a slot (repo@group), or run it in a slot's worktree.", 2);
-      const v = parseSlot(target) ? stepsOn(machineOf(target)).secrets({ name: target }) : secrets.view(repoDir(target));
-      if (f.json) print(JSON.stringify(v, null, 2));
-      else {
-        if (!v.ignored) print("git doesn't ignore .env.secrets here, so nothing is written to it.");
-        for (const k of v.keys) print(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
+      const store = await import("./secrets-store.js");
+      const repoOf = (target) => parseSlot(target)?.repo ?? target;
+      const here = slotOf(cwd());
+      const mine = io().as() || f.slot || (here && slotName(here.repo, here.group)) || null;
+      if (sub === "set") {
+        if (io().as()) fail("Only the user sets a secret's value.", 2);
+        const v = store.change(repoOf(rest[0]), JSON.parse(io().input() || "{}"));
+        print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
+      } else if (sub === "add") {
+        const name = rest[0];
+        if (!mine) fail("Name the slot (--slot repo@group).", 2);
+        const repo = parseSlot(mine).repo;
+        const r = store.add(repo, name);
+        if (!r.filled) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name}, a secret of ${repo}: give it a value in Coordinator (the repo's Configure, or the slot's Slot view, Secrets).` });
+        print(r.filled ? `${name} has a value already: run what needs it with coord-secrets run <command>.` : r.added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already, waiting for its value; the user was reminded.`);
+      } else if (sub === "give") {
+        const r = store.give(f.repo ?? null);
+        print(JSON.stringify(r, null, 2));
+      } else if (sub === "import") {
+        const { hubSettings } = await import("./hub-settings.js");
+        const r = store.importOld(hubSettings().development ?? "~/Development");
+        if (r.done && (Object.keys(r.repos).length || r.left.length)) {
+          const moved = Object.entries(r.repos).map(([repo, x]) => `${repo} (${x.names.join(", ")}${x.differed.length ? `; ${x.differed.join(", ")} differed between files, the newest kept` : ""})`);
+          const left = r.left.length ? ` These .env.secrets are left for you to delete once your own scripts use coord-secrets: ${r.left.map((l) => `${l.path} on ${l.machine}`).join(", ")}.` : "";
+          await attempt("send", { from: { name: "coordinator" }, to: "user", message: `Your repos' secrets are now kept by the hub and edited in Coordinator (a repo's Configure, or a slot's Slot view, Secrets). Moved in from the old .env.secrets: ${moved.join("; ") || "nothing"}; ${r.dropped} worktree copies deleted.${left}` });
+        }
+        print(JSON.stringify(r, null, 2));
+      } else {
+        const target = sub ?? mine;
+        if (!target) fail("Name a repo or a slot (repo@group), or run it in a slot's worktree.", 2);
+        const v = store.view(repoOf(target));
+        if (f.json) print(JSON.stringify(v, null, 2));
+        else for (const k of v.keys) print(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
       }
     }
   } catch (e) {

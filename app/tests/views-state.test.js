@@ -17,7 +17,7 @@ const ACTIONS = new Set([
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {
-  secretsOf: "a slot's secrets' names, on its machine",
+  secretsOf: "a repo's secret names, read from the hub's secrets store, which State never holds",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
   readStats: "each machine's memory, swap, disk and load, as the hub's throttle last read them",
   whatsTied: "what removing a machine or repo would leave or remove, read by the hub on the machines",

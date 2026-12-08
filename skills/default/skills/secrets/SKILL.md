@@ -1,134 +1,79 @@
 ---
 name: secrets
-description: MUST READ before touching any secret, credential, .env file, or API key. Covers the .env / .env.secrets / secrets.tmpl convention, the rules that keep a value out of git and out of the transcript, how to use a secret inside a script, checking a repo's secrets are filled in, and what to do when one is exposed. Knows nothing about any particular secret manager.
+description: MUST READ before touching any secret, credential, .env file, or API key. Covers where a repo's secrets live (Coordinator's hub keeps them, and every slot of the repo on any machine has them), running a script or Python with them through coord-secrets, the rules that keep a value out of git and out of the transcript, adding a secret your work needs, and what to do when one is exposed.
 ---
 
 # Secrets
 
-Secrets live in files, and this skill owns those files. It is deliberately independent of
-any secret manager: everything here works the same whether values were typed in by hand or
-pulled from a vault. A secret manager's own CLI (such as 1Password's `op inject`) can fill the file
-for you, but nothing in this skill requires one.
+A repo's secrets are kept by Coordinator's hub, one set per repo, never in the repo or your
+worktree. The user gives each value once, in Coordinator (the repo's Configure, or any of its
+slots' Slot view, Secrets), and the hub hands them to every machine running a slot of the repo,
+yours and your followers' included. You never see a value: your scripts run with them.
 
 ## Hard rules
 
-1. **Never read a `.env*` file.** Not with `cat`, `Read`, `Bash`, or any tool. It may hold
-   live credentials, and reading it pulls them into context where they can be logged or
-   cached. This holds even if you expect the file to contain only placeholders.
+1. **Never read a value.** Not the env file holding them, not with `cat`, `Read`, `Bash`, or any
+   tool. Anything a tool returns becomes part of the conversation.
+2. **Never run a command whose output is a secret.** No `env`, `printenv`, `echo $API_KEY`, or a
+   script that prints one, not in error messages, not into a log file.
+3. **Never pass a secret as a command-line argument.** It lands in shell history and process
+   lists. A script reads it from its environment.
+4. **Never commit a secret.** Only names (`secrets.tmpl`) go in git.
+5. **Never ask the user for a value.** One they gave is already yours through `coord-secrets`;
+   a name with no value is added with `secret` on the bus, which tells them.
 
-2. **Never let a secret value reach the transcript.** Stricter than "do not print it", and
-   the rule that actually matters for an agent: anything a tool returns becomes part of the
-   conversation. So never run a command whose *output* is a secret. A secret is only ever
-   touched **inside a script** that consumes it without emitting it, and Claude runs that
-   script.
+## Using them: `coord-secrets`
 
-3. **Never commit a secret file.** `.env` and `.env.secrets` are gitignored. Only the
-   manifest is committed, and it holds no values.
+`coord-secrets run <command> [args...]` runs the command with the secrets of the repo the current
+folder is in added to its environment. It is on your PATH; it prints nothing of them.
 
-4. **Never pass a secret as a command-line argument.** It lands in shell history and in
-   process lists. Read it from the environment inside a script.
+```bash
+coord-secrets run ./scripts/deploy.sh
+coord-secrets run python3 scripts/sync.py      # os.environ["API_KEY"] inside
+coord-secrets run mise run publish
+```
 
-5. **Never print or log a secret value.** No `echo $API_KEY`, not in error messages, not
-   into a log file.
+In a mise task, put it in the task's `run`, so the values exist only in that process:
 
-## The three files
+```toml
+[tasks.deploy]
+run = "coord-secrets run ./scripts/deploy.sh"
+```
 
-| File | Committed | Readable | Holds |
-| --- | --- | --- | --- |
-| `.env` | no | **no** | non-secret configuration |
-| `.env.secrets` | no | **no** | secret values |
-| `secrets.tmpl` | **yes** | yes | names, and where each value comes from |
+- `coord-secrets names`: each name and whether it has a value (`filled` or `empty`), never a value.
+- `coord-secrets file`: the path of the env file (`NAME='value'` lines), for a tool that loads an
+  env file itself, such as python-dotenv's `load_dotenv(path)` inside a script. Never read it
+  yourself.
 
-`.env.example` stays the committed companion to `.env`, documenting non-secret config with
-placeholder values.
+**Never autoload them.** Not in mise's `_.file` or `[env]`, not sourced into your shell: both
+export into every process that follows. Autoloading a plain `.env` of non-secret configuration is
+fine. See the `mise-usage` skill.
 
-**`secrets.tmpl` is the one file here that is safe to read**, and it deliberately does not
-start with `.env` so it never trips rule 1. It is a declaration, not a copy-me template for
-a human: each line names an environment variable and says where its value lives.
+## Which secrets a repo has
+
+`secrets` on the bus lists your repo's names and whether each is filled. A repo may commit a
+`secrets.tmpl` naming the secrets it needs (names only, values never); a name it declares that the
+hub has no value for shows as missing.
 
 ```
 # What this repo needs.
-GITHUB_TOKEN={{ op://Employee/gh-token/password }}
-STRIPE_KEY={{ op://Employee/stripe-live/password }}
+GITHUB_TOKEN=
+STRIPE_KEY=
 ```
 
-**The reference syntax belongs to whatever resolves it**, not to this skill. The example
-above is 1Password's, where `{{ op://vault/item/field }}` is what `op inject` substitutes
-and a bare `op://...` is copied through untouched, producing a file full of reference text
-and no error. Check the manager's own docs for the exact rules.
+## A secret your work needs
 
-Naming a **per-user** vault such as `Employee` is what lets one committed manifest serve
-the whole team: every person resolves their own values from the same file, because the
-resolver authenticates as them.
-
-Because it is per-repo and committed, a checkout tells you exactly which secrets it needs
-without anyone having to ask, and adding a secret is a reviewable diff.
-
-## Filling `.env.secrets`
-
-Two paths, same result. The manifest is the contract; how it gets resolved is not this
-skill's concern.
-
-- **By hand.** Copy the names out of `secrets.tmpl` and fill in real values. The references
-  act as pointers telling you where to look.
-- **With a resolver.** If the repo's references point at a secret manager you use, a single
-  command can materialize the file. For 1Password that is `op inject -i secrets.tmpl -o .env.secrets`.
-
-Either way `.env.secrets` must be gitignored **before** it is filled in. That is the one
-mistake here that cannot be undone by editing a file.
-
-## Using secrets
-
-`.env.secrets` is **sourced inside the task that needs it**, so the values exist only in
-that process:
-
-```bash
-#!/usr/bin/env zsh
-set -euo pipefail
-source .env.secrets
-curl -H "Authorization: Bearer $GITHUB_TOKEN" ...
-```
-
-**Never autoload it.** Do not add it to mise's `_.file`, and do not put its values in
-`[env]`: both export into every interactive shell and every child process in the repo,
-which is precisely the exposure this file exists to avoid. Autoloading plain `.env` is fine
-because `.env` holds no secrets. See the `mise-usage` skill.
-
-**Never build a one-liner that extracts a value**, such as
-`KEY=$(grep KEY .env.secrets | cut -d= -f2) some-command`. That both reads the file and
-risks the value showing up in process state.
-
-## Checking a repo's secrets are filled in
-
-Run this skill's `scripts/secrets-check` from the repo root. It compares the names declared
-in `secrets.tmpl` against what is actually in `.env.secrets` and reports one line per name,
-**never a value**:
-
-```
-GITHUB_TOKEN: PRESENT
-STRIPE_KEY: EMPTY
-OLD_TOKEN: EXTRA
-```
-
-- **`PRESENT`** the name has a non-empty value.
-- **`MISSING`** declared but absent. Fill it in.
-- **`EMPTY`** the name is there with no value. Same fix, different cause.
-- **`EXTRA`** present locally but no longer declared. A stale leftover, not a failure.
-
-Exit is 0 only when every declared name is `PRESENT`. It also warns when `.env.secrets` is
-not gitignored, and prints `NO_MANIFEST` for a repo that declares no secrets.
-
-Use this rather than inspecting the file yourself. It reads `.env.secrets` so that you do
-not have to, which is the whole point.
+Send `secret` on the bus with its name. It is added to your repo's secrets, and the user is told
+to give it a value only when it has none. Then carry on with what doesn't need it, or wait for
+the user's word; never ask for the value.
 
 ## If a secret is exposed
 
 A secret committed to git, printed in logs, or passed as an argument is compromised:
 
-1. **Rotate it at the source immediately.** Revoke and regenerate it at the service that
-   issued it. Removing the commit is not enough: it is in history and may already be cached
-   by the forge, CI, or a mirror.
+1. **Rotate it at the source immediately.** Revoke and regenerate it at the service that issued
+   it. Removing the commit is not enough: it is in history and may already be cached.
 2. **Audit access logs** if the service offers them.
-3. **Update `.env.secrets`** with the new value, and the manifest if the location changed.
+3. **Tell the user**, who sets the new value in Coordinator.
 
 Never quietly delete the exposed value and move on without rotating.
