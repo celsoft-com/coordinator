@@ -1357,6 +1357,9 @@ export async function runProcess(argv, options) {
   };
   process.on("uncaughtException", crash);
   process.on("unhandledRejection", crash);
+  // A reader gone (the hub's server that started this one exited, moving to a new version) leaves no one to answer:
+  // the command's work goes on, its output unread.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", (e) => { if (e.code !== "EPIPE") crash(e); });
   try {
     await main(argv, options);
   } catch (e) {

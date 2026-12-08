@@ -3,12 +3,12 @@
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { fakeCx } from "gpui-kit";
-import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
+import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD, appMods, env } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -51,6 +51,19 @@ test("a bug in a hub command is logged with the command it broke; a refusal isn'
   assert.deepEqual(lines(join(home, LOG)).map((l) => l.message), ["too far"]);
   const read = node(home, `const { readErrors } = await import(mod + "/worker/errors.js"); console.log(JSON.stringify(readErrors({ since: "2001-01-01" })));`);
   assert.deepEqual(read.map((l) => l.message), ["too far"], "since: only those after");
+});
+
+test("a hub command whose reader is gone before it prints (the hub's server moved to a new version meanwhile) finishes its work and logs nothing", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const child = spawn("node", [join(MOD, "hub/hub-run.js"), "hub", "settings"], { cwd: home, env: env(home), stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => child.kill("SIGKILL"));
+  child.stdout.destroy();
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  const code = await new Promise((resolve) => child.on("close", resolve));
+  assert.equal(code, 0, err);
+  assert.deepEqual(lines(join(home, LOG)), []);
 });
 
 test("errors on the hub: the mod's reported errors and the hub's own, with each machine's that runs agents, oldest first, each naming its machine", (t) => {
