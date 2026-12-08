@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
 import { ROW, DOT, CROWN_OUT } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -210,13 +210,13 @@ export function panelRow(t, id, { glyph, name, detail, right, onClick, selected 
 }
 
 // A task in a side panel's list: its number, dim, and its text, which a click edits in place (`editing`, an input
-// state, while it does; Escape cancels), then a trash button removing it, as a task done is. Pressed and dragged onto
-// another (`onPress`, `onOver`, `onDrop`), the one it's over marked (`dropping`), as a group's heading is.
-export const taskRow = (t, id, { number, text, editing = null, focused = false, dropping = false, onEdit, onCancel, onRemove, onPress, onOver, onDrop }) =>
+// state, while it does; Escape cancels), then a trash button removing it, as a task done is. Its grip, first, starts a
+// drag (`onPress`); while one is dragged, the row hears the pointer anywhere in the window with its own box
+// (`onPointer`), and the one it's over is marked (`dropping`).
+export const taskRow = (t, id, { number, text, editing = null, focused = false, dropping = false, onEdit, onCancel, onRemove, onPress, onPointer = null }) =>
   surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { selected: dropping })
-    .on_mouse_down("left", () => onPress?.())
-    .on_mouse_move((_e, cx) => onOver?.(cx))
-    .on_mouse_up("left", (_e, cx) => onDrop?.(cx))
+    .when(Boolean(onPointer), (el) => el.on_window_mouse_move((e, cx) => onPointer(cx, e)))
+    .child(grip(t, `${id}-grip`, onPress))
     .child(words(t, number, { size: "meta", tone: "dim", fixed: true }))
     .child(editing
       ? div().id(`${id}-editing`).flex_1().min_w(0).flex().on_key_down((e, cx) => {

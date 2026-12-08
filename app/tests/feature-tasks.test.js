@@ -139,29 +139,69 @@ test("the Slot view's Tasks has only its box while the slot has none, and no Wor
   assert.ok(!find(tree, "slot-tasks-next") && !find(tree, "slot-tasks-all"));
 });
 
-test("the Slot view's tasks are reordered by dragging one onto another, the one it's over marked; dropped on itself or elsewhere, nothing", async () => {
+test("the Slot view's tasks are reordered by dragging one by its grip onto another, followed with Herdr's window observers: the one it's over marked; pressed anywhere else, let go on itself, outside any task or outside the window, nothing", async () => {
   const tasks = { next: 4, items: [{ id: 1, text: "Write the test", at: "t" }, { id: 2, text: "Build it", at: "t" }, { id: 3, text: "Ship it", at: "t" }] };
   const { view, cx, calls, section, theme } = await slotView({ tasks });
   const s = section("tasks");
   const moved = () => calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4]));
-  const row = (id) => find(view.render(theme), `slot-task-${id}`);
-  row(3).handlers.on_mouse_down_left(null, cx);
-  row(1).handlers.on_mouse_move(null, cx);
-  assert.ok(s.overId === 1 && s.dragging === 3);
-  row(1).handlers.on_mouse_up_left(null, cx);
+  const tree = () => view.render(theme);
+  const row = (id) => find(tree(), `slot-task-${id}`);
+  const grip = (id) => find(tree(), `slot-task-${id}-grip`);
+  // The rows stacked 28px apart, 300px wide, as Herdr lays them out; the pointer at window y, as Herdr reports it to
+  // each row's observer: its position, and where that is in the row's own box.
+  const ROW_H = 28;
+  const pointer = (y, held = true) => {
+    const r = tree();
+    for (const id of [1, 2, 3]) {
+      const top = 100 + (id - 1) * ROW_H;
+      const e = { position: { x: 150, y }, local_position: { x: 150, y: y - top }, bounds: { x: 0, y: top, width: 300, height: ROW_H }, ...(held ? { pressed_button: "left" } : {}) };
+      find(r, `slot-task-${id}`).handlers.on_window_mouse_move?.(e, cx);
+    }
+  };
+  const release = () => find(tree(), "slot-tasks").handlers.on_window_mouse_up_left?.({}, cx);
+  const middle = (id) => 100 + (id - 1) * ROW_H + ROW_H / 2;
+  // Each row shows its grip first, Lucide's grip-vertical, the drag starting there alone; nothing listens to the
+  // window until one is pressed.
+  for (const id of [1, 2, 3]) {
+    assert.equal(grip(id).kids[0].path, "mods/coordinator/grip-vertical.svg");
+    assert.equal(grip(id).tooltip, "Drag to reorder");
+    assert.equal(row(id).kids[0]._id, `slot-task-${id}-grip`, "the grip comes first in its row");
+    assert.ok(!row(id).handlers.on_mouse_down_left, "a press on the row itself starts nothing");
+    assert.ok(!row(id).handlers.on_window_mouse_move, "no window observer while nothing is dragged");
+  }
+  assert.ok(!find(tree(), "slot-tasks").handlers.on_window_mouse_up_left);
+  let stopped = 0;
+  grip(3).handlers.on_mouse_down_left(null, { ...cx, stop_propagation: () => stopped++ });
+  assert.equal(stopped, 1, "the grip keeps its press from what's under it");
+  assert.equal(s.dragging, 3);
+  // Dragged up over T1: T1 marked, and only it.
+  pointer(middle(3));
+  pointer(middle(2));
+  pointer(middle(1));
+  assert.equal(s.overId, 1);
+  release();
   await cx.settle();
-  assert.deepEqual(moved(), [{ id: 3, to: 1 }]);
+  assert.deepEqual(moved(), [{ id: 3, to: 1 }], "released over T1: T3 takes its place");
   assert.equal(s.dragging, null, "let go");
-  // Pressed and let go on itself (a click): nothing moves.
-  row(2).handlers.on_mouse_down_left(null, cx);
-  row(2).handlers.on_mouse_up_left(null, cx);
-  // Let go outside any task: nothing.
-  row(2).handlers.on_mouse_down_left(null, cx);
-  row(1).handlers.on_mouse_move(null, cx);
-  find(view.render(theme), "slot-tasks").handlers.on_mouse_up_left(null, cx);
+  assert.ok(!row(1).handlers.on_window_mouse_move, "the observers gone once let go");
+  // Let go on itself: nothing moves.
+  grip(2).handlers.on_mouse_down_left(null, cx);
+  pointer(middle(2));
+  release();
+  // Let go below every task: nothing.
+  grip(2).handlers.on_mouse_down_left(null, cx);
+  pointer(middle(1));
+  pointer(100 + 3 * ROW_H + 40);
+  assert.equal(s.overId, null, "out of T1's box: no longer marked");
+  release();
+  // Let go outside the window: the next move has no button held, and the drag ends there.
+  grip(2).handlers.on_mouse_down_left(null, cx);
+  pointer(middle(1));
+  pointer(middle(1), false);
+  assert.equal(s.dragging, null);
+  release();
   await cx.settle();
   assert.equal(moved().length, 1);
-  assert.equal(s.dragging, null);
 });
 
 test("the Tasks header tells the slot's agent, as the user, to work its top task or every task in order", async () => {

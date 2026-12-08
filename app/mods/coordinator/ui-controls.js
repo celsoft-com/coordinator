@@ -68,6 +68,17 @@ export const iconButton = (t, id, path, tooltip, onClick) =>
     }))
     .child(svg(path).size(ICON.tiny));
 
+// A handle a row is dragged by (Lucide's grip-vertical), with the grab cursor: pressed, `onPress` starts the drag, the
+// press kept from what's under it.
+export const grip = (t, id, onPress, tooltip = "Drag to reorder") =>
+  div().id(id).flex_none().py(2).cursor_grab().text_color(t.dim).tooltip(tooltip)
+    .hover((s) => s.text_color(t.foreground))
+    .on_mouse_down("left", guarded(`press ${id}`, (_e, cx) => {
+      cx.stop_propagation();
+      onPress(cx);
+    }))
+    .child(svg("mods/coordinator/grip-vertical.svg").size(ICON.tiny));
+
 // Esc, which closes a dialog.
 export const escKey = (t, onClose) =>
   div().id("dlg-esc").px(6).py(2).rounded(RADIUS.key).text_size(TYPE.tiny).text_color(t.dim).cursor_pointer()

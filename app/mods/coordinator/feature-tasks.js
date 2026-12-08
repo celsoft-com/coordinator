@@ -1,6 +1,6 @@
 // Tasks, its UI side: the Slot view's Tasks section, the slot's task list (its data side is shared/feature-tasks.js):
-// each task with its number, its text edited in place, and its trash (a task done is removed); a task dragged onto
-// another takes its place; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
+// each task with its grip, its number, its text edited in place, and its trash (a task done is removed); a task dragged
+// by its grip onto another takes its place; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
 // work its top task or every task in order.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
@@ -60,18 +60,32 @@ class TasksSection {
     if (text && text !== e.text) this.ask(cx, e.slot, { id: e.id, text });
   }
 
-  // A task dragged onto another, as a group's heading is in the panel: pressed, the one it's over marked, and released
-  // there, it takes that one's place; released anywhere else, nothing.
-  over(cx, id) {
-    if (!this.dragging || this.overId === id) return;
-    this.overId = id;
+  // A task dragged by its grip onto another: released over it, it takes that one's place; anywhere else, nothing. The
+  // drag follows the pointer with Herdr's window observers, as its own drags do (AGENTS.md), heard only while one is
+  // dragged: each row says whether the pointer is in its box, and the list hears the release wherever it happens.
+  press(cx, id) {
+    this.dragging = id;
+    this.overId = null;
     cx.notify();
   }
 
-  drop(cx, slot, id) {
+  pointer(cx, id, e) {
+    if (!this.dragging) return;
+    // Let go where no element heard it (outside the window): the next move has no button held.
+    if (!e.pressed_button) return this.release(cx);
+    const { x, y } = e.local_position;
+    const inside = x >= 0 && y >= 0 && x < e.bounds.width && y < e.bounds.height;
+    if (inside === (this.overId === id)) return;
+    if (inside) this.overId = id;
+    else this.overId = null;
+    cx.notify();
+  }
+
+  drop(cx, slot) {
     const from = this.dragging;
+    const to = this.overId;
     this.release(cx);
-    if (from && from !== id) this.ask(cx, slot, { id: from, to: id });
+    if (from && to && from !== to) this.ask(cx, slot, { id: from, to });
   }
 
   release(cx) {
@@ -105,14 +119,13 @@ class TasksSection {
         onCancel: (cx) => { this.editing = null; cx.notify(); },
         onRemove: (cx) => this.ask(cx, name, { id: x.id, remove: true }),
         dropping: Boolean(this.dragging) && this.dragging !== x.id && this.overId === x.id,
-        onPress: () => { this.dragging = x.id; this.overId = null; },
-        onOver: (cx) => this.over(cx, x.id),
-        onDrop: (cx) => this.drop(cx, name, x.id),
+        onPress: (cx) => this.press(cx, x.id),
+        onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
       });
     });
     return [
       panelSection(t, "Tasks", this.buttons(t, name, items)),
-      v_flex().id("slot-tasks").w_full().on_mouse_up("left", (_e, cx) => this.release(cx)).children(rows),
+      v_flex().id("slot-tasks").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name))).children(rows),
       h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedNew })),
     ];
   }
