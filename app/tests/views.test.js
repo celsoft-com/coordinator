@@ -2222,12 +2222,12 @@ test("Start or Save with no repos picked says so and saves nothing; Save closes 
   find(dialog.render(theme), "is-start").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(dialog.error, "Pick the repos it touches.");
-  assert.ok(!calls.some((c) => c.includes("issue")), "nothing saved");
+  assert.ok(!calls.some((c) => /hub-run\.js issue\b/.test(c)), "nothing saved");
   assert.equal(dialog.slug, null);
   find(dialog.render(theme), "is-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(dialog.error, "Pick the repos it touches.");
-  assert.ok(!calls.some((c) => c.includes("issue")), "nothing saved: an issue is a repo's");
+  assert.ok(!calls.some((c) => /hub-run\.js issue\b/.test(c)), "nothing saved: an issue is a repo's");
   dialog.chosen.add("demo");
   find(dialog.render(theme), "is-leash-free").handlers.on_click(null, cx);
   find(dialog.render(theme), "is-save").handlers.on_click(null, cx);
