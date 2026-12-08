@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 // Herdr gives every mod a localStorage of its own, kept across restarts: here one Map for the run.
 const stored = new Map();
@@ -60,13 +59,12 @@ export function realExec(cmd, args = [], { on = null, timeout = 30000, input, en
   }
 }
 
-// A machine whose coord is already the mod's: asked for its version (bootstrap.js installCoord), it answers the mod's
-// own, intact, so nothing is sent.
-const MOD_VERSION = join(dirname(fileURLToPath(import.meta.url)), "../../mods/coordinator/shared/version.json");
+// A machine whose coord is already the mod's: asked for its version (bootstrap.js installCoord), it answers the app's
+// own mod's, intact, so nothing is sent.
 // machine.js sh runs its script as `sh -c <wrapper> sh <PATH> <script> …`: the script, not a file's text given to one.
 const asksVersion = (args) => String(args?.[4] ?? "").includes('install-code.js" --check "$c"');
 export const exec = async (cmd, args, opts) => {
-  if (fake.coordCurrent.includes(opts?.on) && asksVersion(args)) return { code: 0, stdout: `${readFileSync(MOD_VERSION, "utf8")}\n--\ncurrent\n`, stderr: "" };
+  if (fake.coordCurrent.includes(opts?.on) && asksVersion(args)) return { code: 0, stdout: `${readFileSync(join(fake.appHome, "mods/coordinator/shared/version.json"), "utf8")}\n--\ncurrent\n`, stderr: "" };
   return (fake.exec ?? realExec)(cmd, args, opts ?? {});
 };
 export const hc = async (args) => (fake.hc ? fake.hc(args) : { code: 0, stdout: "", stderr: "" });

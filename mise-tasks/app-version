@@ -1,4 +1,4 @@
 #!/usr/bin/env zsh
-#MISE description="Record the coordinator mod's one version in app/mods/coordinator/shared/version.json: the hashes of its files and coord's folders, the number raised when any changed (--check: fail while it's stale)"
+#MISE description="Record the coordinator mod's one version in app/mods/coordinator/shared/version.json by hand, only in a checkout Mod sync syncs from: a landing records it (app/pre-land.mjs), and a branch never changes it"
 set -euo pipefail
 exec node "$MISE_PROJECT_ROOT/app/mod-version.mjs" "$@"

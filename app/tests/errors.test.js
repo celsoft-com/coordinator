@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, existsS
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { fakeCx } from "gpui-kit";
-import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD } from "./helpers.js";
+import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -111,7 +111,7 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.bin = standIns(home);
   fake.props = {};
   fake.spaces = [{ id: "sp1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod", machine: "m", name: "herdr-mod", status: "working" }];
@@ -178,7 +178,7 @@ test("a draw Herdr interrupts, which nothing catches, is reported by the next ti
   fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.bin = standIns(home);
   fake.props = {};
   t.after(() => { fake.bin = null; });
@@ -211,7 +211,7 @@ test("Mod sync reports only a bug in its own code to the hub's log: a line to it
   fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.bin = standIns(home);
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }] }), stderr: "" });
   // Herdr's exec on another machine, its line cut mid-call: rejected as Herdr rejects it, a plain Error.

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, readFileSy
 import { RUN_INSTALL } from "../mods/coordinator/shared/shared.js";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, node, standIns } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, appMods, API, fakeHubApi, slotRecord, setHub, keepProfile, node, standIns } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -25,7 +25,7 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   fake.homes = { a: scratch(t), b: scratch(t) };
   fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   assert.deepEqual((await boot.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
   await boot.switchHub("a", true);
   fakeHubApi(fake);
@@ -155,8 +155,8 @@ test("opening a document opens it live on the hub, newest or a version, asking f
   execFileSync("node", [coordJs, "repos", "add", "org/demo"], { env: env(home) });
   execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login", "--repos", "demo"], { env: env(home) });
   execFileSync("node", [coordJs, "doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"], { env: env(home) });
-  // The mod installs coord on the hub from its own folder: this checkout's.
-  execFileSync("sh", ["-c", `mkdir -p "${app}/mods" && ln -s "${MOD}" "${app}/mods/coordinator"`]);
+  // The mod installs coord on the hub from the app's own mods.
+  execFileSync("ln", ["-s", appMods(), join(app, "mods")]);
   const opened = [];
   fake.exec = (cmd, args, opts) => {
     if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
@@ -288,7 +288,7 @@ test("GitHub on the mod: the hub's accounts, how giving them to its machines wen
   // A hub of its own name, so its copy of State is this test's alone.
   fake.shared = { "coordinator.settings": { seen: { machine: "gh-hub", online: true } } };
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.coordCurrent = ["mini"];
   const state = { seq: 7, github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "broken", fp: null, active: false }], orgs: {} }, given: { box: { at: "x", error: null, accounts: { alice: { state: "ok" } } } } };
   let events = [{ seq: 8, type: "github.signIn", signIn: { state: "waiting", code: "AB12-CD34", login: null, error: null, at: 1 } }];
@@ -338,7 +338,7 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   fake.coordCurrent = ["hub"];
   // An app folder with this mod in it, so coord's files can be installed from it.
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args, opts) => {
     const a = (args ?? []).join(" ");
     runs.push(a);
@@ -372,7 +372,7 @@ test("the hub's server gone (the hub rebooted, its terminal ended) while this ap
   fake.shared = { "coordinator.settings": { seen: { machine: "rebooted", development: "~/Development", online: true }, api: { rebooted: { url: "https://rebooted.tail.ts.net:7787", token: "tok" } } } };
   fake.coordCurrent = ["rebooted"];
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
     runs.push(a);
@@ -419,7 +419,7 @@ test("the hub's address moved: the mod, not reached at the address it kept, asks
   fake.shared = { "coordinator.settings": { seen: { machine: "hub", development: "~/Development", online: true }, api: { hub: { url: "http://100.64.0.9:7787", token: "tok" } } } };
   fake.coordCurrent = ["hub"];
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   let where = "https://hub.tail.ts.net:7787";
   fake.exec = async (cmd, args) => {
     const a = (args ?? []).join(" ");
@@ -480,7 +480,7 @@ function hubThroughHerdr(t, machine, hub, answer = () => ({ code: 0, stdout: "fi
   fake.homes[machine ?? ""] = hub;
   fake.shared = { "coordinator.settings": { seen: { machine, development: "~/Development", online: true }, api: { [machine ?? ""]: { url: `http://${machine ?? "localhost"}:7787`, token: "t" } } } };
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.exec = async (cmd, args, opts) => {
     // machine.js sh runs its script as `sh -c <wrapper> sh <PATH> <script> …`.
     const script = String(args?.[4] ?? "");
@@ -550,7 +550,7 @@ test("a hub on a newer version than this mod's is left alone: nothing is sent, a
   const { checksOf } = await import(join(MOD, "check.js"));
   const hub = scratch(t);
   const order = hubThroughHerdr(t, "newer", hub);
-  const mine = JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8"));
+  const mine = JSON.parse(readFileSync(join(appMods(), "coordinator/shared/version.json"), "utf8"));
   mkdirSync(join(hubCoord(hub), "versions/x/shared"), { recursive: true });
   writeFileSync(join(hubCoord(hub), "versions/x/shared/version.json"), JSON.stringify({ ...mine, version: mine.version + 1 }));
   execFileSync("ln", ["-s", "versions/x", join(hubCoord(hub), "current")]);
@@ -604,7 +604,7 @@ test("a copy read while Mod sync writes it, part old and part new, is refused by
   rmSync(join(fake.appHome, "mods"));
   const mine = join(fake.appHome, "mods/coordinator");
   mkdirSync(mine, { recursive: true });
-  for (const f of ["shared", "worker", "hub"]) execFileSync("cp", ["-R", join(MOD, f), join(mine, f)]);
+  for (const f of ["shared", "worker", "hub"]) execFileSync("cp", ["-R", join(appMods(), "coordinator", f), join(mine, f)]);
   const steps = join(mine, "worker/steps.js");
   const whole = readFileSync(steps, "utf8");
   writeFileSync(steps, `${whole}\n// newer\n`);
@@ -620,7 +620,7 @@ test("Mod sync keeps the mod's copy of State just before it reloads the coordina
   const { Syncer } = await import(join(MOD, "sync.js"));
   const hs = await import(join(MOD, "hub-state.js"));
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.shared["coordinator.settings"] = { seen: { machine: "keep", online: true } };
   const state = { seq: 7, seen: { "api@fix": "1" } };
   await hs.followHub(() => {}, { get: async (path) => (path === "/state" ? { seq: 7, state } : { events: [] }) });
@@ -656,7 +656,7 @@ test("a hub whose server isn't answering is started through Herdr, once; one res
   fake.shared = { "coordinator.settings": { seen: { machine: "down", development: "~/Development", online: true }, api: { down: { url: "http://down:7787", token: "t" } } } };
   fake.coordCurrent = ["down"];
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   let up = false;
   let restarting = 1;
   fake.exec = async (cmd, args) => {

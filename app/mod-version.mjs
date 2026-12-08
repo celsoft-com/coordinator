@@ -1,6 +1,7 @@
 // The coordinator mod's one version (app/mods/coordinator/shared/version.json): the hashes of its own files and
-// coord's folders, its number raised when any changed (`mise run app-version`, `--check`), and raised past origin's
-// default branch as each landing pushes (app/pre-land.mjs, the repo's Before landing script).
+// coord's folders and its number, raised past origin's default branch only as each landing pushes (app/pre-land.mjs,
+// the repo's Before landing script), so branches never change it and never clash on it as they rebase. Work in a
+// worktree leaves it stale; `mise run app-version` records it by hand, only for a checkout Mod sync syncs from.
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,13 +25,19 @@ const recorded = (root) => (existsSync(join(root, FILE)) ? JSON.parse(readFileSy
 const write = (root, version, hashes) => writeFileSync(join(root, FILE), JSON.stringify({ version, hashes }, null, 2) + "\n");
 const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-// version.json brought up to the files: { version, changed }.
-export async function record(root) {
+// What version.json would hold brought up to the files ({ version, hashes }), or null while it already matches them.
+export async function due(root) {
   const was = recorded(root);
   const now = await hashes(root);
-  if (same(now, was.hashes)) return { version: was.version, changed: false };
-  write(root, was.version + 1, now);
-  return { version: was.version + 1, changed: true };
+  return same(now, was.hashes) ? null : { version: was.version + 1, hashes: now };
+}
+
+// version.json brought up to the files: { version, changed }.
+export async function record(root) {
+  const next = await due(root);
+  if (!next) return { version: recorded(root).version, changed: false };
+  write(root, next.version, next.hashes);
+  return { version: next.version, changed: true };
 }
 
 // At landing, on top of origin's default branch: when the mod differs from origin's, its version raised above
@@ -51,15 +58,6 @@ export async function raise(root) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = dirname(dirname(fileURLToPath(import.meta.url)));
-  if (process.argv[2] === "--check") {
-    if (!same(await hashes(root), recorded(root).hashes)) {
-      console.error("app: the coordinator mod changed since its version was recorded: run mise run app-version");
-      process.exit(1);
-    }
-    console.log(`app: the coordinator mod is version ${recorded(root).version}`);
-  } else {
-    const { version, changed } = await record(root);
-    console.log(changed ? `the coordinator mod is version ${version}` : `the coordinator mod is version ${version}, unchanged`);
-  }
+  const { version, changed } = await record(dirname(dirname(fileURLToPath(import.meta.url))));
+  console.log(changed ? `the coordinator mod is version ${version}` : `the coordinator mod is version ${version}, unchanged`);
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
-import { MOD, API, fakeHubApi, scratch } from "./helpers.js";
+import { MOD, appMods, API, fakeHubApi, scratch } from "./helpers.js";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -35,7 +35,7 @@ const LABELS = { "coord.stage": "building", "coord.stage_text": "adding the badg
 fakeHubApi(fake);
 // The app folder holds this mod, and the hub's coord is already the mod's.
 const APP = scratch();
-execFileSync("ln", ["-s", join(MOD, ".."), join(APP, "mods")]);
+execFileSync("ln", ["-s", appMods(), join(APP, "mods")]);
 
 beforeEach(() => {
   Object.assign(fake, {
@@ -1808,7 +1808,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   const kept = { settings: fake.shared["coordinator.settings"], appHome: fake.appHome };
   t.after(() => Object.assign(fake, { appHome: kept.appHome, exec: null }) && (fake.shared["coordinator.settings"] = kept.settings));
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   // This computer's API, as it answers once it's the hub.
   fake.shared["coordinator.settings"] = { ...kept.settings, api: { ...kept.settings.api, "": API("local") } };
   const current = fake.coordCurrent;
@@ -2685,8 +2685,8 @@ test("Settings shows the code the hub runs beside Mod sync's Synced, and each ma
   });
   // This app's mod, as the app holds it.
   fake.appHome = scratch();
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
-  const mine = JSON.parse(readFileSync(join(MOD, "shared/version.json"), "utf8"));
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
+  const mine = JSON.parse(readFileSync(join(appMods(), "coordinator/shared/version.json"), "utf8"));
   const v = mine.version;
   const older = { version: v - 1, hashes: { ...mine.hashes, shared: "old" } };
   const reading = { memory: { total: 16, available: 4 }, swap: 0 };

@@ -7,7 +7,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fake } from "herdr";
 import { fakeCx } from "gpui-kit";
-import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD } from "./helpers.js";
+import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -22,7 +22,7 @@ test("a request to the hub that never answers marks the view behind after a minu
   fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.bin = standIns(home);
   fake.hubState = { seq: 5, slots: {}, groups: {}, issues: {} };
   fake.hubEvents = [];

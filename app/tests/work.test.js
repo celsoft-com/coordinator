@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node, loseProgram, placeOn } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, appMods, API, fakeHubApi, slotRecord, setHub, keepProfile, standIns, fakeTerminals, putTerminal, putMachine, node, loseProgram, placeOn } from "./helpers.js";
 
 const slots = await import(join(MOD, "slots.js"));
 const close = await import(join(MOD, "feature-close.js"));
@@ -35,7 +35,7 @@ function workHub(t, { machines = ["m"] } = {}) {
   fake.shared["coordinator.settings"] = { seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } };
   fake.coordCurrent = ["m"];
   fake.appHome = scratch(t);
-  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
   fake.shared["coordinator.checks"] = Object.fromEntries(machines.map((m) => [m, { problems: [], at: 0 }]));
   fake.bin = standIns(home);
   for (const m of machines.filter((m) => m !== "m")) putMachine(home, m);

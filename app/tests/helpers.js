@@ -1,6 +1,6 @@
 // Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 process.env.COORD_START_WAIT_MS ??= "0";
 
 export const MOD = join(dirname(fileURLToPath(import.meta.url)), "../mods/coordinator");
+const { due } = await import(join(MOD, "../../mod-version.mjs"));
+const DUE = await due(join(MOD, "../../.."));
 const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 
 // A home of its own in the system's temp folder, removed after its test (`t`), else when the run ends. What the test
@@ -21,6 +23,20 @@ export function scratch(t) {
   if (t?.after) t.after(() => endHome(home));
   else unowned.push(home);
   return home;
+}
+
+// The mods folder a test's app holds: this checkout's, or, while its coordinator mod has changed since its
+// version.json was recorded (only a landing records it, app/pre-land.mjs), a copy made once per process with
+// version.json brought up to its files, as the checkout Mod sync syncs from always has it, so the hub's installer
+// takes what's copied from it.
+let mods = null;
+export function appMods() {
+  if (mods) return mods;
+  if (!DUE) return (mods = join(MOD, ".."));
+  mods = join(scratch(), "mods");
+  cpSync(join(MOD, ".."), mods, { recursive: true });
+  writeFileSync(join(mods, "coordinator/shared/version.json"), JSON.stringify(DUE, null, 2) + "\n");
+  return mods;
 }
 
 async function endHome(home) {
