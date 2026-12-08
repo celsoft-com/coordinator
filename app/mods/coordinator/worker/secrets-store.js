@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
 import { HUB } from "./issues.js";
 import { hubState } from "./hub-log.js";
-import { agentMachines, isSelf, selfName } from "./machines.js";
+import { agentMachines } from "./machines.js";
 import { stepsOn } from "./steps.js";
 import { lockedSync } from "./lock.js";
 import { checkoutOf } from "./repo-settings.js";
@@ -134,55 +134,4 @@ export function give(repo = null) {
 // A machine's every copy taken off it, as it's switched off.
 export function forgetOn(machine) {
   stepsOn(machine).secretsForget({});
-}
-
-// Once, as Repo Secrets came in: every .env.secrets left in the hub's repos' main checkouts and worktrees, here and on
-// each machine agents run on, moved into the store, the newest file's non-empty value winning for each name and a value
-// the store has already kept. Then each worktree's copy whose every value the store now holds is deleted; main
-// checkouts' are left for the user. { done: false } once it has run.
-const IMPORTED = () => join(dir(), ".imported");
-export function importOld(development) {
-  if (existsSync(IMPORTED())) return { done: false };
-  const places = [null, ...agentMachines().filter((m) => !isSelf(m))];
-  const found = [];
-  const failed = [];
-  for (const m of places) {
-    try {
-      for (const f of stepsOn(m).oldSecrets({ development })) if (repoList.byName(f.repo)) found.push({ ...f, machine: m ?? (selfName() || "the hub"), on: m });
-    } catch (e) {
-      failed.push({ machine: m, error: String(e?.message ?? e).trim().split("\n").pop() });
-    }
-  }
-  if (failed.length) throw new Refusal(`Couldn't read the old .env.secrets on ${failed.map((f) => `${f.machine} (${f.error})`).join(", ")}; nothing was moved, and it's tried again at the hub's next start.`, 3);
-  found.sort((a, b) => a.mtime - b.mtime);
-  const repos = {};
-  for (const f of found) {
-    const r = (repos[f.repo] ??= { values: new Map(), seen: new Map() });
-    for (const [n, v] of Object.entries(f.values)) {
-      if (v === "") {
-        if (!r.values.has(n)) r.values.set(n, "");
-        continue;
-      }
-      r.values.set(n, v);
-      (r.seen.get(n) ?? r.seen.set(n, new Set()).get(n)).add(v);
-    }
-  }
-  const out = { repos: {}, left: [], dropped: 0 };
-  for (const [repo, r] of Object.entries(repos)) {
-    edit(repo, (values) => {
-      for (const [n, v] of r.values) if (!values.has(n) || (values.get(n) === "" && v !== "")) values.set(n, v);
-    });
-    out.repos[repo] = { names: [...r.values.keys()], differed: [...r.seen].filter(([, s]) => s.size > 1).map(([n]) => n) };
-  }
-  const byPlace = new Map();
-  for (const f of found) {
-    const kept = read(f.repo);
-    const lossless = Object.entries(f.values).every(([n, v]) => kept.has(n) && (v === "" || kept.get(n) === v));
-    if (f.kind === "worktree" && lossless) (byPlace.get(f.on) ?? byPlace.set(f.on, []).get(f.on)).push(f.path);
-    else out.left.push({ machine: f.machine, path: f.path });
-  }
-  for (const [m, paths] of byPlace) out.dropped += stepsOn(m).dropOldSecrets({ paths }).dropped;
-  writePrivate(IMPORTED(), `${new Date().toISOString()}\n`);
-  give();
-  return { done: true, ...out };
 }

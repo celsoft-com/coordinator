@@ -495,10 +495,6 @@ export function serve(path) {
     spawn(process.execPath, [live("hub/hub-run.js"), "secrets", "give"], { detached: true, stdio: "ignore" }).unref();
   };
   setInterval(giveSecrets, GIVE_MS);
-  // Once: the old .env.secrets moved into the hub's store (it does nothing once it has run), then each machine given.
-  setTimeout(() => {
-    if (existsSync(HUB)) spawn(process.execPath, [live("hub/hub-run.js"), "secrets", "import"], { detached: true, stdio: "ignore" }).unref();
-  }, 40_000).unref?.();
   recordCode(hubLog);
   dropReceived(hubLog);
   // A GitHub sign-in a server before this one was running ended with it.

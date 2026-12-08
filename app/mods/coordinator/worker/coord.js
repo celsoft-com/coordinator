@@ -1033,8 +1033,7 @@ else if (command === "send") {
   // Repo Secrets. On any machine, for a script (coord-secrets): a command run with the secrets of the repo it's in,
   // their env file's path, or their names. On the hub: a repo's names and states (a slot names its repo), never a
   // value; values set or removed from the user's app, on input only; a name an agent's work needs, added empty, the
-  // user told only when it has no value; the machines agents run on given what they should hold; and, once, the old
-  // .env.secrets moved in.
+  // user told only when it has no value; and the machines agents run on given what they should hold.
   const f = flags(args);
   const [sub, ...rest] = f.rest;
   try {
@@ -1063,15 +1062,6 @@ else if (command === "send") {
         print(r.filled ? `${name} has a value already: run what needs it with coord-secrets run <command>.` : r.added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already, waiting for its value; the user was reminded.`);
       } else if (sub === "give") {
         const r = store.give(f.repo ?? null);
-        print(JSON.stringify(r, null, 2));
-      } else if (sub === "import") {
-        const { hubSettings } = await import("./hub-settings.js");
-        const r = store.importOld(hubSettings().development ?? "~/Development");
-        if (r.done && (Object.keys(r.repos).length || r.left.length)) {
-          const moved = Object.entries(r.repos).map(([repo, x]) => `${repo} (${x.names.join(", ")}${x.differed.length ? `; ${x.differed.join(", ")} differed between files, the newest kept` : ""})`);
-          const left = r.left.length ? ` These .env.secrets are left for you to delete once your own scripts use coord-secrets: ${r.left.map((l) => `${l.path} on ${l.machine}`).join(", ")}.` : "";
-          await attempt("send", { from: { name: "coordinator" }, to: "user", message: `Your repos' secrets are now kept by the hub and edited in Coordinator (a repo's Configure, or a slot's Slot view, Secrets). Moved in from the old .env.secrets: ${moved.join("; ") || "nothing"}; ${r.dropped} worktree copies deleted.${left}` });
-        }
         print(JSON.stringify(r, null, 2));
       } else {
         const target = sub ?? mine;

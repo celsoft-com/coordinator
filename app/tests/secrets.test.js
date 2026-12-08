@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hubHome, makeRepo, startSlot, placeOn, putMachine, setHub, coord, json, node, sh, env, MOD } from "./helpers.js";
 
@@ -117,29 +117,9 @@ test("the hub gives a machine only the repos it runs slots of, only when changed
   assert.equal(existsSync(HELD(home, "box")), false);
 });
 
-test("once, the old .env.secrets are moved in: newest value wins, lossless worktree copies deleted, main checkouts left", (t) => {
-  const { home, lead, follower } = twoMachines(t);
-  const old = (file, text, secondsAgo) => {
-    writeFileSync(file, text);
-    const at = new Date(Date.now() - secondsAgo * 1000);
-    utimesSync(file, at, at);
-  };
-  const checkout = join(home, "Development/repos/org/demo/.env.secrets");
-  old(checkout, "export API_KEY=old\nDB_URL=\"postgres://u:p w@h/db\" # the db\nEMPTY=\n", 300);
-  old(join(lead, ".env.secrets"), "API_KEY='new one'\nDB_URL=\"postgres://u:p w@h/db\"\n", 100);
-  const boxTree = join(home, "m/box/.herdr/worktrees/demo/t2/.env.secrets");
-  old(boxTree, "API_KEY=old\nONLY_BOX=b\n", 200);
-  const r = json(home, ["secrets", "import"]);
-  assert.equal(r.done, true);
-  assert.deepEqual(r.repos.demo.names.sort(), ["API_KEY", "DB_URL", "EMPTY", "ONLY_BOX"]);
-  assert.deepEqual(r.repos.demo.differed, ["API_KEY"]);
-  const kept = node(home, `const { parse } = await import(mod + "/worker/secrets.js"); const fs = await import("node:fs"); console.log(JSON.stringify(Object.fromEntries(parse(fs.readFileSync(${JSON.stringify(join(STORE(home), "demo.env"))}, "utf8")))));`);
-  assert.deepEqual(kept, { API_KEY: "new one", DB_URL: "postgres://u:p w@h/db", EMPTY: "", ONLY_BOX: "b" });
-  assert.equal(existsSync(join(lead, ".env.secrets")), false, "a worktree copy the store holds whole is deleted");
-  assert.equal(existsSync(boxTree), true, "box's held an older API_KEY, so it's left");
-  assert.equal(existsSync(checkout), true, "the user's main checkout's is left");
-  assert.deepEqual(r.left.map((l) => l.path).sort(), [boxTree, checkout].sort());
-  assert.equal(r.dropped, 1);
-  assert.deepEqual(json(home, ["secrets", "import"]), { done: false }, "only once");
-  void follower;
+test("nothing in the mod or the skills it ships reads or writes a .env.secrets", () => {
+  const files = (dir) => readdirSync(dir, { recursive: true }).map((f) => join(dir, f)).filter((f) => statSync(f).isFile());
+  const root = join(MOD, "../../..");
+  const named = [...files(MOD), ...files(join(root, "skills/default")), ...files(join(root, "skills/extra"))].filter((f) => readFileSync(f, "utf8").includes(".env.secrets"));
+  assert.deepEqual(named, []);
 });
