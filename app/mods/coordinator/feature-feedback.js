@@ -1,7 +1,7 @@
 // Feedback, its UI side (its hub side is hub/feature-feedback.js): a button in the Slot view opening a popup for filing
-// an issue for the slot to work on, quickly: what's wrong or wanted, and the image on the clipboard as it opens (pasted
-// again to replace it, × to take it out). Send has Claude draft it as an issue of the slot's repo on the hub, the
-// screenshot its document, and adds it to the slot's tasks.
+// an issue for the slot to work on, quickly: what's wrong or wanted, and screenshots, the clipboard's image as it opens
+// and each one pasted after it (× takes one out). Send has Claude draft it as an issue of the slot's repo on the hub,
+// the screenshots its document, and adds it to the slot's tasks.
 
 import { v_flex, h_flex, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
@@ -20,9 +20,9 @@ export class FeedbackDialog {
     this.text.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.text.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
     this.text.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
-    // A paste with no text: the clipboard's image, in place of the one here.
+    // A paste with no text: the clipboard's image, added to those here.
     this.text.on("paste_other", (_e, cx) => this.paste(cx));
-    this.shot = null;
+    this.shots = [];
     this.reading = false;
     this.busy = false;
     this.error = null;
@@ -31,7 +31,7 @@ export class FeedbackDialog {
     this.paste(cx);
   }
 
-  // The clipboard's image, replacing the one shown; one with none leaves it.
+  // The clipboard's image, added after those shown; one already here (the same bytes) isn't added again.
   paste(cx) {
     if (this.reading) return;
     this.reading = true;
@@ -39,10 +39,12 @@ export class FeedbackDialog {
     cx.spawn(async (cx) => {
       try {
         const got = await clipboardImage();
-        if (got) {
-          forget(this.shot);
-          this.shot = got;
-        } else if (this.shot) this.error = "The clipboard holds no image now.";
+        const data = got && (await imageData(got));
+        if (got && this.shots.some((s) => s.data.b64 === data.b64)) {
+          forget(got);
+          this.error = "That image is here already.";
+        } else if (got) this.shots.push({ ...got, data });
+        else if (this.shots.length) this.error = "The clipboard holds no image now.";
       } catch (e) {
         this.error = String(e?.message ?? e);
         reportError("feedback", e);
@@ -52,14 +54,14 @@ export class FeedbackDialog {
     });
   }
 
-  remove(cx) {
-    forget(this.shot);
-    this.shot = null;
+  remove(shot, cx) {
+    forget(shot);
+    this.shots = this.shots.filter((s) => s !== shot);
     cx.notify();
   }
 
   close() {
-    forget(this.shot);
+    this.shots.forEach(forget);
     closeOverlay(props().overlay);
   }
 
@@ -77,8 +79,8 @@ export class FeedbackDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const image = this.shot ? await imageData(this.shot) : null;
-        const issue = await featureAction("feedback", slot, "send", { text, image }, { timeout: 200000 });
+        const images = this.shots.map((s) => s.data);
+        const issue = await featureAction("feedback", slot, "send", { text, images }, { timeout: 200000 });
         post({ title: `Filed ${issue.slug}`, body: `${issue.title}: T${issue.task} on ${slot}.`, level: "info" });
         this.close();
       } catch (e) {
@@ -103,10 +105,11 @@ export class FeedbackDialog {
       .child(v_flex().id("fb-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(label(t, "What's it about?"))
         .child(textArea(t, this.text, this.focused))
-        .child(label(t, "Screenshot"))
-        .child(this.shot
-          ? h_flex().gap(10).items_end().child(screenshot(t, "fb-shot", this.shot.path, (cx) => this.remove(cx)))
-            .child(button(t, "fb-paste", this.reading ? "Reading…" : "Replace from clipboard", (cx) => this.paste(cx), { size: "dialog" }))
+        .child(label(t, "Screenshots"))
+        .child(this.shots.length
+          ? h_flex().gap(10).items_end().flex_wrap()
+            .children(this.shots.map((s, i) => screenshot(t, `fb-shot-${i + 1}`, s.path, (cx) => this.remove(s, cx))))
+            .child(button(t, "fb-paste", this.reading ? "Reading…" : "Add from clipboard", (cx) => this.paste(cx), { size: "dialog" }))
           : h_flex().gap(10).items_center()
             .child(words(t, this.reading ? "Reading the clipboard…" : "None: the clipboard held no image. Copy one, then paste it here.", { grow: true, size: "small", tone: "dim" }))
             .child(button(t, "fb-paste", "Paste from clipboard", (cx) => this.paste(cx), { size: "dialog" }))))
