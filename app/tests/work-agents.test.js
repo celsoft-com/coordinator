@@ -1,0 +1,261 @@
+// The hub's machine work for slots (agents kept in State, approvals and messages reaching them, and the throttle),
+// as the mod asks for it: each action goes from the mod through the hub's API to the hub, which does it on the
+// slot's machine with real git in scratch homes and opens or closes the slot's space in the user's Herdr through
+// herdr-core (a stand-in that keeps its terminals), by the labels the Herdr app places terminals by. The mod itself
+// opens and closes nothing.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { makeRepo, setHub, fakeTerminals, node, placeOn } from "./helpers.js";
+import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE } from "./work-helpers.js";
+
+beforeEach(resetFake);
+
+test("the hub keeps each slot's agent in its State as herdr-core reports it: started, its status changing, and gone when it ends", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  const file = join(home, ".fake-hc.json");
+  const status = (s) => {
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    kept.terminals[0].status = s;
+    writeFileSync(file, JSON.stringify(kept));
+  };
+  const address = fakeTerminals(home)[0].address;
+  assert.match(address, /^mini\//);
+  // A terminal with no agent reporting yet: nothing kept.
+  assert.deepEqual(keepAgents(home), { agents: null, appended: 0 });
+  status("working");
+  assert.deepEqual(keepAgents(home), { agents: { "demo@t1": { machine: "mini", address, status: "working" } }, appended: 1 });
+  assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots[0].status, "working");
+  assert.equal(keepAgents(home).appended, 0, "unchanged: nothing appended");
+  status("idle");
+  assert.deepEqual(keepAgents(home), { agents: { "demo@t1": { machine: "mini", address, status: "idle" } }, appended: 1 });
+  status(null);
+  assert.deepEqual(keepAgents(home), { agents: {}, appended: 1 });
+  assert.equal(JSON.parse(hubRun(home, "issue", "t1", "--json")).slots[0].status, "stopped", "started, with no agent running");
+});
+
+test("the user's approval reaches the agent: typed in when it can take it, held while it's blocked on a prompt and typed in once it isn't, kept for the next agent when it ended", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  for (const name of ["plan", "next", "last"]) {
+    writeFileSync(join(home, name + ".html"), "<p>" + name + "</p>");
+    hubRun(home, "doc", "publish", join(home, name + ".html"), "--name", name, "--issue", "t1");
+  }
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = onHub(home, `
+    const status = (s) => { hcEdit((k) => { k.terminals[0].status = s; }); keep(); };
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const methods = { send: async (p) => mail.send(p) };
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const s = await a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    status("idle");
+    for (const [doc, name] of [["plan", "Plan"], ["next", "Next"], ["last", "Last"]]) await runHere(["plan", doc, "--issue", "t1", "--name", name], { as: "demo@t1", methods });
+    const out = {};
+    // Clicked on the plan's page while the agent waits, idle: typed in.
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const html = await (await fetch(made.url + "/docs/t1/plan/", { headers: { cookie } })).text();
+    const seen = { version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] };
+    out.click = (await fetch(made.url + "/docs/t1/plan/approve", { method: "POST", headers: { cookie, origin: made.url, "content-type": "application/json" }, body: JSON.stringify(seen) })).status;
+    await until(() => typed().length === 1);
+    out.idle = { typed: typed(), sent: sent("demo@t1") };
+    // Approved from the bus while the agent is blocked on a prompt: hc send refuses it, so it's held for that
+    // agent, and a message after it waits behind it.
+    status("blocked");
+    await runHere(["plan", "approve", "Next", "--issue", "t1", "--json"], { methods });
+    await until(() => sent("demo@t1").some(([, st]) => st === "held"));
+    mail.send({ from: { name: "the user" }, to: "demo@t1", message: "and this" });
+    keep();
+    await new Promise((d) => setTimeout(d, 300));
+    out.blocked = { typed: typed().length, sent: sent("demo@t1"), peek: mail.peek({ slot: "demo@t1" }) };
+    // The prompt closed: typed in, in order, once each.
+    status("idle");
+    await until(() => typed().length === 3);
+    keep();
+    await new Promise((d) => setTimeout(d, 300));
+    out.released = { typed: typed(), sent: sent("demo@t1") };
+    // Held while its agent ended: kept for the slot's next agent.
+    status("blocked");
+    await runHere(["plan", "approve", "Last", "--issue", "t1", "--json"], { methods });
+    await until(() => sent("demo@t1").some(([, st]) => st === "held"));
+    status(null);
+    out.ended = { sent: sent("demo@t1").at(-1), peek: mail.peek({ slot: "demo@t1" }) };
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
+  const said = (x) => x.replace(/ on .*$/, "");
+  assert.equal(r.click, 200);
+  assert.deepEqual(r.idle.typed.map(said), ['From the user, about t1: Your plan "Plan"']);
+  assert.deepEqual(r.idle.sent, [['Your plan "Plan"', "delivered"]]);
+  assert.equal(r.blocked.typed, 1, "nothing typed into a program blocked on a prompt");
+  assert.deepEqual(r.blocked.sent.slice(1), [['Your plan "Next"', "held"], ["and this", "held"]]);
+  assert.equal(r.blocked.peek, "", "held for the agent that runs, not kept for a next one");
+  assert.deepEqual(r.released.typed.map(said), ['From the user, about t1: Your plan "Plan"', 'From the user, about t1: Your plan "Next"', "From the user: and this"]);
+  assert.deepEqual(r.released.sent.map(([, st]) => st), ["delivered", "delivered", "delivered"]);
+  assert.deepEqual(r.ended.sent, ['Your plan "Last"', "queued"]);
+  assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" on t1 is approved/);
+});
+
+test("the console starts an issue's slot through the hub, its agent opening with the task; on a running slot the task goes to it as a message", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  // As the hub's /mcp runs it for the console: the start type, its task as input, never an argument.
+  const r = node(home, `const { handleUser } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
+    const seen = [];
+    const out = await handleUser("start", { slug: "t1", machine: "m", task: "Make login work with SSO." }, (args, env, input) => (seen.push(args), answer(args, input, null, null)));
+    console.log(JSON.stringify({ ...out, seen }));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /demo@t1: started on m/);
+  assert.ok(!r.seen.flat().some((a) => a.includes("SSO")), "the task never on a command line");
+  const [term] = fakeTerminals(home);
+  assert.equal(term.labels["coord.slot"], "demo@t1");
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
+  assert.equal(launch.first, "Your first task, from the user:\n\nMake login work with SSO.");
+  // Its agent running, as the hub has it: the next task is a message to it, and nothing more opens.
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: "m", address: "${term.address}", status: "idle" } } });`);
+  const again = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
+    const out = await runHere(["issue", "start", "t1", "--task"], { input: "Also fix logout.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(again.stdout, /demo@t1: running, given the task as a message/);
+  assert.deepEqual(again.sent.map((m) => [m.to, m.message, m.from.name]), [["demo@t1", "Also fix logout.", "the user"]]);
+  assert.equal(fakeTerminals(home).length, 1);
+});
+
+test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  placeOn(home, "demo", "t1");
+  node(home, `const issues = await import(mod + "/worker/issues.js"); issues.workOn("demo@t1", "demo#t1"); console.log("{}");`);
+  const wakeFor = (slot) => node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor(${JSON.stringify(slot)})));`);
+  // Not started, and two machines run agents: none is picked for the user, whatever the last pick was.
+  setHub(home, { last_machine: "mini" });
+  assert.deepEqual(wakeFor("demo@t1"), { why: "it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues" });
+  const kept = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.equal(kept.stdout.trim(), "demo@t1 has no agent running: kept for its next one; it hasn't started and more than one machine runs agents (m or mini): start it with start, naming one, or from Issues.");
+  await new Promise((res) => setTimeout(res, 500));
+  assert.equal(fakeTerminals(home).length, 0, "nothing started");
+  // One machine runs agents: it starts there.
+  setHub(home, { machines: ["m"] });
+  assert.deepEqual(wakeFor("demo@t1"), { how: "start", on: "m", issue: "demo#t1" }, "not started: on the one machine that runs agents");
+  assert.equal(wakeFor("demo@nothing"), null, "no open issue: nothing starts it");
+  // Sent as an agent or the console sends it: answered at once, the start done in a process of its own.
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(["send", "demo@t1", "Please look at the login page."], { methods: { send: (p) => ({ ...p, at: "t", state: "queued" }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message; you're told if it fails to start.");
+  for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
+  setHub(home, { machines: ["m", "mini"] });
+  // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).
+  const woke = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+    hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini" } });
+    const out = await runHere(["slot", "wake", "demo@t1"], { methods: { peek: () => "Messages came for this slot while no agent was running here:\\n\\nFrom the user: Please look at the login page.", take: () => {}, admit: () => ({ held: false }) } });
+    console.log(JSON.stringify(out));`);
+  assert.equal(woke.code, 0, woke.stderr);
+  assert.match(woke.stdout, /resumed on mini/, "started before: resumed on its own machine");
+  const launch = JSON.parse(readFileSync(join(home, "m/mini/.local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
+  assert.match(launch.first, /Please look at the login page/);
+  // Away for the throttle, or its issue closed: nothing starts it, and the answer says why or just keeps it.
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "soft", away: [{ slot: "demo@t1", why: "idle", at: "t" }] } } } });`);
+  assert.match(wakeFor("demo@t1").why, /memory is short/);
+  hubRun(home, "issue", "close", "demo#t1");
+  assert.equal(wakeFor("demo@t1"), null);
+});
+
+test("a follower's slot, messaged by its lead, starts on the lead's machine", (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  makeRepo(home, "web");
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo,web");
+  placeOn(home, "demo", "t1", "Team");
+  hubRun(home, "group", "lead", "Team", "demo");
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "slot.set", slot: "demo@t1", fields: { machine: "mini", issue: "demo#t1" } });`);
+  // Brought into the group (as the user's Approve does), placed on its lead's branch, put on its repo's issue, not started.
+  node(home, `const groups = await import(mod + "/worker/groups.js"); groups.bringIn("Team", "web"); console.log("{}");`);
+  node(home, `const issues = await import(mod + "/worker/issues.js"); issues.workOn("web@t1", "web#t1"); console.log("{}");`);
+  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); console.log(JSON.stringify(wakeFor("web@t1")));`), { how: "start", on: "mini", issue: "web#t1" });
+});
+
+test("a slot the throttle closed comes back by the hub once memory clears, with no mod running; a message to it meanwhile waits", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
+  // The throttle closed its agent for memory: its terminal is gone, the slot away on m.
+  const file = join(home, ".fake-hc.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  kept.terminals = [];
+  writeFileSync(file, JSON.stringify(kept));
+  const r = node(home, `${SERVER_THROTTLE}
+    log.append({ type: "throttle.saved", throttle: { machines: { m: { level: "soft", asked: {}, away: [{ slot: "demo@t1", why: "idle", at: 1 }], ready: [] } } } });
+    throttle.all = new Throttles(log.state().throttle, throttle.d).all;
+    clear(1e12);
+    const readied = ready().map((x) => x.slot);
+    const wake = work.wakeFor("demo@t1");
+    bring(throttle.status().ready);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ readied, wake, out, ready: ready(), away: away(), told }));`);
+  assert.deepEqual(r.readied, ["demo@t1"], "ready once memory cleared");
+  assert.match(r.wake.why, /bringing it back/, "a message meanwhile waits for the bring, starting nothing");
+  assert.equal(r.out.length, 1, "brought once, however often the server ticks while it's coming back");
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  assert.match(JSON.parse(r.out[0].stdout).said, /resumed on m/);
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "its agent opened by the hub");
+  assert.deepEqual([r.ready, r.away, r.told], [[], [], []], "recorded done");
+});
+
+test("a start the throttle held is kept in State and runs by the hub once memory clears", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t3", "Held", "--repos", "demo");
+  const r = node(home, `${SERVER_THROTTLE}
+    available = 0.5 * GB;
+    for (const now of [1e12, 1e12 + 1]) throttle.tick(now);
+    const held = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods });
+    const kept = away();
+    clear(1e12 + 100_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ held, kept, out, ready: ready(), away: away() }));`);
+  assert.match(JSON.parse(r.held.stdout).said, /^demo@t3: held: memory is short on m/);
+  assert.deepEqual(r.kept.map((x) => [x.slot, x.why, x.start.issue]), [["demo@t3", "held", "demo#t3"]], "the held start stays in State");
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  assert.match(JSON.parse(r.out[0].stdout).said, /demo@t3: started on m/);
+  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
+  assert.deepEqual([r.ready, r.away], [[], []]);
+});
+
+test("a ready slot with nothing to bring back is recorded done; one that can't start tells the user why", (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t4", "Closed", "--repos", "demo");
+  hubRun(home, "issue", "new", "t5", "First", "--repos", "demo");
+  hubRun(home, "issue", "new", "t6", "Waits", "--repos", "demo");
+  placeOn(home, "demo", "t4");
+  placeOn(home, "demo", "t6");
+  node(home, `const issues = await import(mod + "/worker/issues.js"); issues.workOn("demo@t4", "demo#t4"); issues.workOn("demo@t6", "demo#t6"); console.log("{}");`);
+  hubRun(home, "issue", "close", "t4");
+  hubRun(home, "issue", "block", "t6", "t5");
+  const r = node(home, `${SERVER_THROTTLE}
+    log.append({ type: "throttle.saved", throttle: { machines: { m: { level: "soft", asked: {}, away: [{ slot: "demo@t4", why: "idle", at: 1 }, { slot: "demo@t6", why: "held", at: 2, start: { slot: "demo@t6", issue: "demo#t6", on: "m" } }], ready: [] } } } });
+    throttle.all = new Throttles(log.state().throttle, throttle.d).all;
+    clear(1e12);
+    clear(1e12 + 200_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ out, ready: ready(), away: away(), told }));`);
+  assert.deepEqual(r.out.map((o) => o.code), [0, 2]);
+  assert.equal(JSON.parse(r.out[0].stdout).said, null, "its issue closed: nothing brought back");
+  assert.deepEqual(r.told, ["Couldn't bring demo@t6 back now memory is clear: demo#t6 waits on demo#t5: it starts once that has landed."]);
+  assert.deepEqual([r.ready, r.away], [[], []], "both recorded done");
+  assert.deepEqual(fakeTerminals(home), [], "nothing started");
+});
