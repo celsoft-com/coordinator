@@ -677,6 +677,56 @@ test("clicking a slot in the panel focuses its agent and opens its Slot view", a
   await cx.settle();
 });
 
+test("one click on a slot in another space opens its Slot view, and it stays open through Herdr's tab bar restoring that space's panel; once that's settled, closing it is the user's", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  await hubSlot({ slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, agents: {}, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });
+  fake.spaces = [SPACE, { ...SPACE, id: "sp2", folder: "/Users/u/.herdr/worktrees/api/herdr-mod", name: "api" }, { ...SPACE, id: "sp4", folder: "/Users/u/scratch", name: "scratch" }];
+  fake.agents = [AGENT, { ...AGENT, address: "mini/t3", space: "sp2", pane: "p2" }];
+  fake.focused = { space: "sp1" };
+  fake.layout = { id: "root", children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "slot", children: [] }] }] };
+  // Herdr applying the layout commands run, as it does before its next draw.
+  const herdr = () => {
+    const panel = fake.layout.children[0];
+    for (const [n, a] of fake.runs) {
+      if (n === "layout.select") panel.children[0].active = a.child;
+      if (n === "layout.show") panel.hidden = false;
+      if (n === "layout.hide") panel.hidden = true;
+    }
+    fake.runs = [];
+  };
+  const open = () => !fake.layout.children[0].hidden && fake.layout.children[0].children[0].active === "slot";
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  // The user closed the panel in coordinator@herdr-mod's space, then clicks api@herdr-mod's row once.
+  view.render(cx);
+  herdr();
+  fake.layout.children[0].hidden = true;
+  find(view.render(cx), "hs-api@herdr-mod").handlers.on_click();
+  assert.deepEqual(fake.runs.find(([n]) => n === "pane.focus"), ["pane.focus", { pane: "p2" }]);
+  herdr();
+  fake.focused = { space: "sp2" };
+  view.render(cx);
+  herdr();
+  assert.ok(open(), "open as focus arrives");
+  // Herdr's tab bar sees the space switch and restores the panel api's space last had: none, so closed.
+  fake.layout.children[0].hidden = true;
+  view.render(cx);
+  herdr();
+  assert.ok(open(), "shown again over the tab bar's restore");
+  view.render(cx);
+  herdr();
+  assert.ok(open(), "still open after a short wait");
+  // A second later the tab bar has settled: the user closing the panel stays closed.
+  t.mock.timers.tick(1001);
+  fake.layout.children[0].hidden = true;
+  view.render(cx);
+  herdr();
+  assert.ok(!open(), "the user's close kept");
+  await cx.settle();
+});
+
 test("the Slot view follows the sidebar's selection: each slot selected opens in it, anything else closes it, and the tab bar has no Slot button", async () => {
   const SLOT = { machine: "mini", properties: [], badges: [] };
   await hubSlot({ slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": SLOT }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } });

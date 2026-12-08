@@ -51,6 +51,8 @@ const memoryTip = (th) => {
 // The groups folded in the panel, by id: this computer's own, kept in the mod's localStorage as Herdr's Spaces keeps
 // its folded machines, so it holds across restarts.
 const FOLDED = "groups.folded";
+// How long Herdr's tab bar holds the side panel it restores as focus moves to a space, in ms.
+const TAB_BAR_RESTORE = 1000;
 const readFolded = () => {
   try {
     const ids = JSON.parse(localStorage.getItem(FOLDED) ?? "[]");
@@ -371,7 +373,9 @@ export class PanelView {
   // The Slot view follows the sidebar's selection (`slots.js` `selected`; Herdr draws again whenever focus or its shared
   // notes change): a slot the hub's State has opens in it, anything else (nothing, the console, a space that isn't a
   // slot, a slot State doesn't have) closes it. Acted on only as the selection changes, and not before this copy has
-  // State.
+  // State. Herdr's tab bar remembers the side panel per space and, as focus moves to a space, restores that space's
+  // (closed if it never had one) in a draw after this one, holding its restore for a second (`tabs`, `sheet-tabs`
+  // `syncPanel`): for that second the Slot view opened on a slot is shown again over it.
   followSelection(now) {
     dropMovedPick();
     this.selection = selected(now);
@@ -379,9 +383,12 @@ export class PanelView {
     if (!state) return;
     const name = this.selection?.name ?? null;
     const slot = name && state.slots?.[name] ? name : null;
-    if (slot === this.following) return;
-    this.following = slot;
-    followSlot(slot);
+    if (slot !== this.following) {
+      this.following = slot;
+      this.holding = slot ? Date.now() + TAB_BAR_RESTORE : 0;
+      return followSlot(slot);
+    }
+    if (slot && Date.now() < this.holding && !panelShown("slot")) showSlot();
   }
 
   render(t) {
