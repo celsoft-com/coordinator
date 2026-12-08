@@ -175,19 +175,31 @@ export const swatches = (t, id, choices, current, onPick) =>
 
 // An icon picked from many, as swatches pick a color: [[key, name, path], ...] in rows across, drawn only as they
 // scroll into sight (Herdr's uniform_list), each in the theme's color by `color` (null: the plain foreground), the one
-// picked on a selected square.
+// picked on a selected square. Herdr refuses a handler inside a lazy list's rows (the list then draws none), so the
+// list's own on_item_click names the row and the press on the grid, a width of whole cells, says which cell in it.
+const pressedCell = new Map();
 export function iconGrid(t, id, choices, current, color, onPick) {
   const { columns, rows, gap } = ICON_GRID;
+  const step = SWATCH.cell + gap;
   const cell = ([key, name, path]) =>
     h_flex().id(`${id}-${key ?? "none"}`).size(SWATCH.cell).flex_none().items_center().justify_center().rounded(SWATCH.cellRadius)
       .tooltip(name).cursor_pointer().hover((s) => s.bg(t.hover))
       .when(current === key, (el) => el.bg(t.selected))
-      .on_click(guarded(`click ${id}-${key ?? "none"}`, (_e, cx) => onPick(key, cx)))
       .child(svg(path).size(ICON.row).flex_none().text_color(t[color ?? "foreground"] ?? t.foreground));
   const row = (i) => choices.slice(i * columns, (i + 1) * columns);
-  return div().w_full().h(rows * (SWATCH.cell + gap)).flex_none()
+  return div().id(`${id}-grid`).w(columns * step).h(rows * step).flex_none()
+    .on_mouse_down("left", (e) => {
+      const at = e.local_position && e.bounds ? (e.local_position.x / e.bounds.width) * columns : -1;
+      pressedCell.set(id, at >= 0 && at % 1 < SWATCH.cell / step ? Math.floor(at) : null);
+    })
     .child(uniform_list(id, Math.ceil(choices.length / columns), (i) => row(i).map(([key]) => key ?? "none").join(","), ({ start, end }) =>
-      Array.from({ length: end - start }, (_, n) => h_flex().gap(gap).pb(gap).children(row(start + n).map(cell)))).h_full());
+      Array.from({ length: end - start }, (_, n) => h_flex().gap(gap).pb(gap).children(row(start + n).map(cell))))
+      .on_item_click(guarded(`click ${id}`, (rowKey, cx) => {
+        const key = rowKey.split(",")[pressedCell.get(id)];
+        pressedCell.delete(id);
+        if (key !== undefined) onPick(key === "none" ? null : key, cx);
+      }))
+      .h_full());
 }
 
 // A choice that's on or off among several, as a pill.

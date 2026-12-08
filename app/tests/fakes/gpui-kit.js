@@ -1,10 +1,20 @@
 // A fake of gpui-kit: every element takes any style call and keeps its children, so a test can read the
 // text a view draws (textOf) and press what it can click (press).
+
+// What Herdr refuses inside a lazy list's item renderer (its quickjs engine): every handler, since the rows are rebuilt
+// each frame. The list's own on_item_click and on_item_secondary_click are registered from render(), outside it.
+const HANDLERS = new Set(["on_click", "on_link_click", "on_selection_change", "on_resize", "on_size_change", "on_change", "on_token_click",
+  "on_token_hover", "on_open_change", "on_confirm", "on_dismiss", "on_step", "on_item_click", "on_item_secondary_click", "on_mouse_move",
+  "on_window_mouse_move", "on_hover", "on_key_down", "on_key_up", "on_modifiers_changed", "on_mouse_down_out", "on_drop", "on_scroll_wheel",
+  "on_pinch", "on_action", "on_mouse_down", "on_mouse_up", "on_window_mouse_up"]);
+let inRows = false;
+
 export function el() {
-  const node = { texts: [], kids: [], handlers: {}, _id: null, truncated: false };
+  const node = { texts: [], kids: [], handlers: {}, _id: null, truncated: false, error: null, rowKey: null };
   const proxy = new Proxy(node, {
     get(target, k) {
       if (k in target) return target[k];
+      if (inRows && HANDLERS.has(k)) throw new TypeError(`\`${k}\` cannot be registered from a virtual list's item renderer`);
       if (k === "child") return (c) => (c == null ? proxy : (typeof c === "object" ? target.kids.push(c) : target.texts.push(String(c)), proxy));
       if (k === "children") return (list) => {
         if (!Array.isArray(list)) throw new Error("children() takes an array");
@@ -17,9 +27,9 @@ export function el() {
       if (k === "tooltip") return (v) => ((target.tooltip = v), proxy);
       if (k === "opacity") return (v) => ((target.opacity = v), proxy);
       if (k === "truncate") return () => ((target.truncated = true), proxy);
-      if (k === "on_click" || k === "on_hover" || k === "on_key_down" || k === "on_mouse_move" || k === "on_window_mouse_move") return (fn) => ((target.handlers[k] = fn), proxy);
       // A press or release of one button, kept by it: handlers.on_mouse_down_left, handlers.on_window_mouse_up_left...
       if (k === "on_mouse_down" || k === "on_mouse_up" || k === "on_window_mouse_up") return (button, fn) => ((target.handlers[`${k}_${button}`] = fn), proxy);
+      if (HANDLERS.has(k)) return (fn) => ((target.handlers[k] = fn), proxy);
       return () => proxy;
     },
   });
@@ -39,11 +49,23 @@ export const image = (path) => {
   e.path = path;
   return e;
 };
-// A lazy list draws every item here, so a test reads them all.
-export const uniform_list = (id, count, _key, render) => {
+// A lazy list draws every item here, so a test reads them all, each row keeping its key (rowKey). As in Herdr, its
+// renderer runs during layout: a handler there, or cx.notify(), throws, and the list draws no rows at all (Herdr logs
+// it), its error kept for the test.
+export const uniform_list = (id, count, key, render) => {
   const e = el();
   e.id(id);
-  e.children(render({ start: 0, end: count }, fakeCx()));
+  const cx = { ...fakeCx(), notify() { throw new Error("cx.notify() is refused in a virtual list's item renderer"); } };
+  inRows = true;
+  try {
+    const rows = render({ start: 0, end: count }, cx);
+    rows.forEach((row, i) => (row.rowKey = key(i)));
+    e.children(rows);
+  } catch (err) {
+    e.error = err;
+  } finally {
+    inRows = false;
+  }
   return e;
 };
 export class View {}

@@ -24,6 +24,20 @@ const { SettingsDialog } = await import(join(MOD, "settings-dialog.js"));
 const { CheckDialog } = await import(join(MOD, "check-view.js"));
 const { NOTICES } = await import(join(MOD, "notices.js"));
 const { ICONS_VERSION, iconNames, matchIcons } = await import(join(MOD, "shared/icons.js"));
+const { SWATCH, ICON_GRID } = await import(join(MOD, "ui-scale.js"));
+
+// An icon picked in a grid as Herdr delivers it: a press on the grid where its cell is (Herdr's px at a zoom of 1.25,
+// `dx` into the cell), then the lazy list's on_item_click with its row's key. Herdr gives a row's cells no handlers.
+function pickIcon(tree, id, key, cx, dx = SWATCH.cell / 2) {
+  const list = find(tree, id);
+  assert.ok(!list.error, `the grid draws its rows: ${list.error?.message}`);
+  const row = list.kids.find((r) => r.rowKey.split(",").includes(key ?? "none"));
+  const step = SWATCH.cell + ICON_GRID.gap;
+  const zoom = 1.25;
+  const x = (row.rowKey.split(",").indexOf(key ?? "none") * step + dx) * zoom;
+  find(tree, `${id}-grid`).handlers.on_mouse_down_left({ local_position: { x, y: 4 }, bounds: { width: ICON_GRID.columns * step * zoom, height: 100 } }, cx);
+  list.handlers.on_item_click(row.rowKey, cx);
+}
 // The notices Coordinator posted, oldest first, as Herdr's notify was called.
 const notes = () => [...(fake.shared[NOTICES] ?? [])].reverse().map(({ at, ...n }) => n);
 
@@ -259,7 +273,7 @@ test("a group made from the header's +, named and colored; an open group renamed
   assert.equal(find(d.render(theme), "gd-icon-none").kids[0].path, "mods/coordinator/group.svg", "the plain people icon first");
   assert.equal(find(d.render(theme), "gd-icon-house").kids[0].color, "#ansi2", "each icon in the color picked");
   assert.equal(find(d.render(theme), "gd-icon-house").kids[0].path, `coordinator/icons/${ICONS_VERSION}/house.svg`);
-  find(d.render(theme), "gd-icon-house").handlers.on_click(null, cx);
+  pickIcon(d.render(theme), "gd-icon", "house", cx);
   find(d.render(theme), "gd-create").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("group new Backend --color ansi2 --icon house")), calls.join("\n"));
@@ -284,7 +298,7 @@ test("a group made from the header's +, named and colored; an open group renamed
   assert.ok(calls.some((c) => c.includes("group edit team --name Frontend")), calls.join("\n"));
   assert.ok(calls.some((c) => c.includes("group edit team --color ansi1")), calls.join("\n"));
   assert.ok(!calls.some((c) => c.includes("group edit team --color none")), "its plain color already: nothing to change");
-  find(d.render(theme), "gd-icon-leaf").handlers.on_click(null, cx);
+  pickIcon(d.render(theme), "gd-icon", "leaf", cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("group edit team --icon leaf")), calls.join("\n"));
   assert.ok(find(d.render(theme), "gd-remove"), "a group the user made can go");
@@ -2917,7 +2931,11 @@ test("a group's icon is picked from Lucide's whole library: the picker shows eve
   d.filterInput.set_value("database");
   tree = d.render(theme);
   assert.ok(cells(tree).includes("database-zap") && !cells(tree).includes("flask-round"));
-  find(tree, "gd-icon-database-zap").handlers.on_click(null, cx);
+  // A press in the gap after a cell picks nothing.
+  pickIcon(tree, "gd-icon", "database-zap", cx, SWATCH.cell + 1);
+  await cx.settle();
+  assert.ok(!calls.some((c) => c.includes("--icon")), calls.join("\n"));
+  pickIcon(tree, "gd-icon", "database-zap", cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("group edit team --icon database-zap")), calls.join("\n"));
   d.filterInput.set_value("zzqqxx");
