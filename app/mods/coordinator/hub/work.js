@@ -281,16 +281,19 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
   // A group named that isn't there yet is made, named so.
   const into = group && !groups.idOf(group) ? groups.create({ name: group }).id : group;
-  const slot = named ?? issue.slots.find((x) => x.status !== "landed")?.slot ?? keptFollower(issue.repo, into) ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? issue.slug);
+  const had = named ?? issue.slots.find((x) => x.status !== "landed")?.slot ?? keptFollower(issue.repo, into);
+  const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? issue.slug);
+  // A new slot's answer names the group it went into, since its address is its branch's and never says so.
+  const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
   issues.workOn(slot, issue.id);
   setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
   const at = readSlot(slot)?.machine ?? (sync && agentMachines().includes(sync) ? sync : machineFor(picked));
   ready(at);
-  if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear.`;
+  if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear${placed}.`;
   const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
-  return `${slot}: ${how}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
+  return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
 }
 
 // The group's free Kept Follower of `repo` (the group `ref` names, the default group when none): one its lead keeps for

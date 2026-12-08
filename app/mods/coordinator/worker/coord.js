@@ -295,7 +295,9 @@ async function issue(args) {
       // --keep yes: a Kept Follower, left for the repo's next issue as it lands; no: one-off again.
       const keep = f.keep === undefined ? null : f.keep === "yes";
       const i = issues.show(slug);
-      const group = f.group || (me().slot ? slotGroupOf(hubLog().state(), me().slot) : null);
+      // No group named: the group the calling slot works in, when State has that slot.
+      const state = hubLog().state();
+      const group = f.group || (state.slots?.[me().slot] ? slotGroupOf(state, me().slot) : null);
       const at = f.slot || i.slots.find((x) => x.status !== "landed")?.slot || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
       let said;
       if (task && at && hubLog().state().agents?.[at]) {

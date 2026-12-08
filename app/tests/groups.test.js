@@ -263,7 +263,7 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.match(r.prompt, /You lead the group team: its other slots follow you \(api@t9\)/);
   leadsByTheGuidelines(r.prompt);
   assert.match(r.prompt, /You're the group's task tracker, never a worker: don't build, fix or plan a task yourself\./, "the lead never works a task itself");
-  assert.match(r.prompt, /hand it to a slot with `start`, naming no slot: it gets a new one-off follower of its own/, "each task goes to a slot");
+  assert.match(r.prompt, /hand it to a slot with `start`, naming no slot and no group: it gets a new one-off follower of its own in your group .*addressed by its repo and its branch \(the issue's name\), never by the group, so it never takes your address/, "each task goes to a new slot in the lead's group, which can't take its address");
   assert.match(r.prompt, /Start every ready task at once, so as many slots work in parallel as there are tasks ready/, "in parallel");
   assert.doesNotMatch(r.prompt, /at most one follower/, "no cap on followers of a repo");
   assert.match(r.prompt, /Keep a task on your list for every follower of the group that's pending or working, naming the issue it works on \(a hint of up to three words, then its slug/, "a task per follower at work");

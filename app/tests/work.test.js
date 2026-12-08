@@ -183,7 +183,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   const sent = [];
   fake.exec = async (cmd, args, opts) => (sent.push([cmd, ...(args ?? [])].join(" ")), realExec(cmd, args, opts));
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: started on m");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: started on m, a new slot in the group Default");
   fake.exec = null;
   const worktree = join(home, ".herdr/worktrees/demo/t1");
   assert.ok(existsSync(join(worktree, ".git")));
@@ -218,7 +218,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
 test("localhost alone: the hub's own computer the only machine agents run on (as when localhost is the hub) starts a slot reached directly, lands it, and keeps it through a new name for that computer", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: started on m");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: started on m, a new slot in the group Default");
   const calls = readFileSync(join(home, "hc.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(calls.some((a) => a[0] === "run") && !calls.some((a) => a.includes("--on")), "its terminal started on the hub's own herdr-core, no other machine asked");
   const worktree = join(home, ".herdr/worktrees/demo/t1");
@@ -253,7 +253,7 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "local only"], { cwd: checkout, env: env(home) });
   const originMain = execFileSync("git", ["rev-parse", "origin/main"], { cwd: checkout, encoding: "utf8" }).trim();
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo@t2: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo@t2: started on mini, a new slot in the group Default");
   const mini = join(home, "m/mini");
   const worktree = join(mini, ".herdr/worktrees/demo/t2");
   assert.ok(existsSync(join(mini, "Development/repos/org/demo/.git")), "cloned on mini");
@@ -366,7 +366,7 @@ test("an issue's slot on a machine starts there again, whatever machine a start 
   const home = workHub(t, { machines: ["m", "mini"] });
   makeRepo(home, "web");
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo,web");
-  assert.equal(await slots.startIssue("~/Development", { id: "demo#t2" }, { on: "mini" }), "demo@t2: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { id: "demo#t2" }, { on: "mini" }), "demo@t2: started on mini, a new slot in the group Default");
   // Its agent ended; the slot stays on mini.
   const file = join(home, ".fake-hc.json");
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), terminals: [] }));
@@ -377,7 +377,7 @@ test("an issue's slot on a machine starts there again, whatever machine a start 
   assert.equal(r.code, 0, r.err);
   assert.equal(JSON.parse(r.out).said, "demo@t2: resumed on mini");
   r = start("web#t2");
-  assert.equal(JSON.parse(r.out).said, "web@t2: started on m");
+  assert.equal(JSON.parse(r.out).said, "web@t2: started on m, a new slot in the group Default");
   assert.deepEqual(r.asked.map((s) => [s.slot, s.on]), [["web@t2", "m"]], "its machine's throttle asked");
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t2")), "no second worktree of demo on m");
   assert.deepEqual([slotRecord(home, "demo@t2").machine, slotRecord(home, "web@t2").machine], ["mini", "m"]);
@@ -1209,7 +1209,7 @@ test("a start on a machine whose login has ended restarts its herdr-core first, 
   const home = workHub(t, { machines: ["m", "mini"] });
   loginLost(home, "mini");
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
-  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo@t2: started on mini");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["demo"] }, { on: "mini" }), "demo@t2: started on mini, a new slot in the group Default");
   assert.deepEqual(hcLog(join(home, "m/mini")).filter((a) => a[0] === "server"), [["server", "restart"]]);
   assert.ok(!stateOf(home).checks.mini.problems.some((p) => p.id === "login"));
 });
@@ -1433,6 +1433,32 @@ test("a lead starts a follower kept or one-off: a Kept Follower stays as it land
   // keep false makes it one-off again.
   hubRun(home, "issue", "start", "k2", "--keep", "no");
   assert.equal(slotRecord(home, "demo@k1").keep, null);
+});
+
+test("a slot's start with no group puts a new slot in the caller's group, addressed by its branch, never the caller's address; a group named is used instead; the answer names the group", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "group", "new", "Other");
+  for (const [slug, repos] of [["more", "api"], ["elsewhere", "demo"]]) hubRun(home, "issue", "new", slug, `Work ${slug}`, "--repos", repos);
+  const members = (id) => JSON.parse(hubRun(home, "group", id, "--json")).slots.map((x) => x.slot);
+  // The lead's own repo, no group named: a new slot beside it in team, its address its branch's.
+  const blank = asAgent(home, "api@lead", "start", { slug: "more", machine: "m" });
+  assert.equal(blank.code, 0, blank.stderr);
+  assert.equal(blank.stdout.trim(), "api@more: started on m, a new slot in the group team");
+  assert.deepEqual(members("team"), ["api@lead", "api@more"]);
+  // A group named: that one, not the caller's.
+  const named = asAgent(home, "api@lead", "start", { slug: "elsewhere", group: "Other", machine: "m" });
+  assert.equal(named.code, 0, named.stderr);
+  assert.equal(named.stdout.trim(), "demo@elsewhere: started on m, a new slot in the group Other");
+  assert.deepEqual(members("other"), ["demo@elsewhere"]);
+  assert.deepEqual(members("team"), ["api@lead", "api@more"]);
+  // Started again: its slot already, so nothing new said.
+  assert.equal(asAgent(home, "api@lead", "start", { slug: "more", machine: "m" }).stdout.trim(), "api@more: resumed");
+  // A caller State has no slot for: the default group, no group made from its address.
+  hubRun(home, "issue", "new", "loose", "Work loose", "--repos", "demo");
+  const ghost = asAgent(home, "demo@ghost", "start", { slug: "loose", machine: "m" });
+  assert.equal(ghost.stdout.trim(), "demo@loose: started on m, a new slot in the group Default", ghost.stderr);
+  assert.ok(!JSON.parse(hubRun(home, "group", "ls", "--all", "--json")).some((g) => g.id === "ghost"), "no group made from the caller's address");
 });
 
 test("a lead hands each ready task to a slot of its own: two issues of one repo started back to back, no slot named, run in parallel", async (t) => {
