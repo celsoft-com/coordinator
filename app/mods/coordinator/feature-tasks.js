@@ -1,11 +1,18 @@
 // Tasks, its UI side: the Slot view's Tasks section, the slot's task list (its data side is shared/feature-tasks.js):
 // each task with its grip, its number, its text edited in place, and its trash (a task done is removed); a task dragged
 // by its grip onto another takes its place, faded while it's dragged, a line showing where it will land; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
-// work its top task or every task in order.
+// work its top task, or every task by priority, in parallel where safe.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { button, inputField, dropLine } from "./ui-controls.js";
 import { panelSection, taskRow } from "./ui.js";
+
+// Work all's message: the list's order is priority, and every task safe to run alongside the others starts at once.
+// How is the agent's judgment; nothing enforces it.
+const workAll = (items) => `Work all your tasks, as fast as you can. Their order is their priority: ${items.map((x) => `T${x.id}: ${x.text}`).join("; ")}. `
+  + "Start every task that's safe to run alongside the others at the same time (as a lead, each in a follower's slot with start; otherwise each in a subagent of its own), "
+  + "holding back only a task that conflicts with or depends on another until what it waits on is done, and taking them up in priority order. "
+  + "Remove each task once it's done, and carry on until the list is empty.";
 import { changeFeature } from "./hub-features.js";
 
 class TasksSection {
@@ -105,14 +112,14 @@ class TasksSection {
     return to > from ? to + 1 : to;
   }
 
-  // The header's buttons: the agent told to work its top task, or all of them in order.
+  // The header's buttons: the agent told to work its top task, or all of them by priority, in parallel where safe.
   buttons(t, slot, items) {
     if (!items.length) return null;
     const top = items[0];
     const sending = this.host.sending();
     return h_flex().gap(6).items_center()
       .child(button(t, "slot-tasks-next", "Work next", (cx) => this.host.tell(cx, slot, `Work on your next task, T${top.id}: ${top.text}. Remove it from your task list once it's done.`), { kind: "quiet", disabled: sending, tooltip: `Tell its agent to work T${top.id}` }))
-      .child(button(t, "slot-tasks-all", "Work all", (cx) => this.host.tell(cx, slot, `Work through every task in your task list, top to bottom, starting with T${top.id}: ${top.text}. Remove each once it's done, and carry on until the list is empty.`), { kind: "quiet", disabled: sending, tooltip: "Tell its agent to work through every task" }));
+      .child(button(t, "slot-tasks-all", "Work all", (cx) => this.host.tell(cx, slot, workAll(items)), { kind: "quiet", disabled: sending, tooltip: "Tell its agent to work every task, in parallel where safe" }));
   }
 
   render(t, { name, data }) {

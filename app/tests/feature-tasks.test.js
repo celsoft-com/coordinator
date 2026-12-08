@@ -250,7 +250,8 @@ test("while a task is dragged its row is faded and one line shows exactly where 
   assert.deepEqual(up.items.map((x) => x.id), [1, 4, 2, 3]);
 });
 
-test("the Tasks header tells the slot's agent, as the user, to work its top task or every task in order", async () => {
+// Work all only tells the agent; which tasks are safe to run together is its own judgment (Tenet 5), so the message is tested.
+test("the Tasks header tells the slot's agent, as the user, to work its top task, or every task by priority, in parallel where safe", async () => {
   const tasks = { next: 4, items: [{ id: 3, text: "Ship it", at: "t" }, { id: 1, text: "Write the test", at: "t" }] };
   const { view, cx, calls, theme } = await slotView({ tasks }, { answer: (args) => (args[0] === "send" ? { state: "delivered", at: "t" } : {}) });
   const sent = () => calls.filter((c) => c[0] === "send" && c[1] === SLOT).map((c) => c[2]);
@@ -260,6 +261,11 @@ test("the Tasks header tells the slot's agent, as the user, to work its top task
   assert.ok(!sent().at(-1).includes("Write the test"), "the top task alone");
   find(view.render(theme), "slot-tasks-all").handlers.on_click(null, cx);
   await cx.settle();
-  assert.match(sent().at(-1), /every task in your task list, top to bottom, starting with T3: Ship it/);
+  const all = sent().at(-1);
+  assert.match(all, /Their order is their priority: T3: Ship it; T1: Write the test\./);
+  assert.match(all, /safe to run alongside the others at the same time/);
+  assert.match(all, /as a lead, each in a follower's slot with start; otherwise each in a subagent/);
+  assert.match(all, /holding back only a task that conflicts with or depends on another/);
+  assert.match(all, /Remove each task once it's done, and carry on until the list is empty\./);
   assert.equal(sent().length, 2);
 });
