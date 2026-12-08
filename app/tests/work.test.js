@@ -1345,7 +1345,7 @@ test("a Lost Agent on a machine short of memory is held by the throttle, not sta
   assert.equal(fakeTerminals(home).length, before, "nothing opened");
 });
 
-test("a one-off follower that lands its issue for good is closed completely (its space's terminals ended, its worktree and landed branch removed, the slot out of State), the user told; its lead landing keeps its slot", async (t) => {
+test("a one-off follower that lands its issue for good is closed completely (its space's terminals ended, its worktree and landed branch removed, the slot out of State), its lead told and not the user; its lead landing keeps its slot", async (t) => {
   const home = workHub(t);
   makeRepo(home, "api");
   hubRun(home, "issue", "new", "t1", "Work together", "--repos", "demo,api");
@@ -1363,7 +1363,7 @@ test("a one-off follower that lands its issue for good is closed completely (its
   assert.ok(ours("demo@t1").length && ours("api@t1").length, "both agents run");
   const follower = land("demo@t1");
   assert.equal(follower.method, "push");
-  assert.ok(follower.told.includes("user: demo@t1 landed and is closed: a one-off follower is done once it lands."), follower.told.join("\n"));
+  assert.deepEqual(follower.told, [`api@t1: demo@t1 landed demo#t1 as ${follower.commit}; demo#t1 is closed. demo@t1 is closed: a one-off follower is done once it lands.`], "one message, to its lead alone");
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/t1")), "its worktree removed");
   assert.ok(!branches(home).includes("t1"), "its landed branch deleted");
   assert.equal(ours("demo@t1").length, 0, "its agent ended");
@@ -1371,7 +1371,7 @@ test("a one-off follower that lands its issue for good is closed completely (its
   assert.deepEqual(JSON.parse(hubRun(home, "group", "Team", "--json")).slots.map((x) => x.slot), ["api@t1"]);
   const lead = land("api@t1");
   assert.equal(lead.method, "push");
-  assert.ok(!lead.told.some((x) => x.includes("closed: a follower")), lead.told.join("\n"));
+  assert.ok(!lead.told.some((x) => x.includes("a one-off follower is done")), lead.told.join("\n"));
   assert.ok(existsSync(join(home, ".herdr/worktrees/api/t1")), "a lead keeps its worktree");
   assert.equal(slotRecord(home, "api@t1").machine, "m");
   assert.ok(ours("api@t1").length, "and its agent");
@@ -1382,12 +1382,12 @@ const asAgent = (home, slot, type, body) =>
   node(home, `const { handle } = await import(mod + "/hub/bus.js"); const { answer } = await import(mod + "/hub/api.js");
     console.log(JSON.stringify(await handle(${JSON.stringify(slot)}, ${JSON.stringify(type)}, ${JSON.stringify(body)}, (args, env, input) => answer(args, input, ${JSON.stringify(slot)}, null))));`);
 
-// A slot's work committed and landed as the hub lands it: { method, told, ... }.
-function landSlot(home, slot) {
+// A slot's work committed and landed as the hub lands it (`more`: a piece, not the end): { method, told, ... }.
+function landSlot(home, slot, more = false) {
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `work in ${slot}`], { cwd: join(home, ".herdr/worktrees", ...slot.split("@")), env: env(home) });
   return node(home, `const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
-    const r = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)} });
+    const r = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)}, more: ${more} });
     console.log(JSON.stringify({ ...r, told }));`);
 }
 
@@ -1424,8 +1424,16 @@ test("a lead starts a follower kept or one-off: a Kept Follower stays as it land
   assert.equal(oneOff.code, 0, oneOff.stderr);
   assert.match(oneOff.stdout, /^demo@o1: started on m/);
   assert.deepEqual(demoSlots(home), ["demo@k1", "demo@o1"]);
+  // A piece landed with more: nothing told, the follower kept.
+  const piece = landSlot(home, "demo@o1", true);
+  assert.equal(piece.method, "push");
+  assert.deepEqual(piece.told, []);
+  assert.ok(existsSync(join(home, ".herdr/worktrees/demo/o1")));
+  // Landed for good: its lead told, with a profile's follower_landed words, and the user told nothing.
+  keepProfile(home, "team", { on_for: ["*"], handlers: { follower_landed: ["Start the next ready task."] } });
   const gone = landSlot(home, "demo@o1");
-  assert.ok(gone.told.includes("user: demo@o1 landed and is closed: a one-off follower is done once it lands."), gone.told.join("\n"));
+  assert.equal(gone.told.length, 1, gone.told.join("\n"));
+  assert.match(gone.told[0], new RegExp(`^api@lead: demo@o1 landed demo#o1 as ${gone.commit}; demo#o1 is closed\\. demo@o1 is closed: a one-off follower is done once it lands\\.[\\s\\S]*Start the next ready task\\.`));
   assert.ok(!existsSync(join(home, ".herdr/worktrees/demo/o1")));
   assert.ok(!branches(home).includes("o1"));
   assert.ok(!slotsOf(home).groups.includes("o1"), "its loose group out of State with it");

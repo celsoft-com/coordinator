@@ -16,7 +16,7 @@ import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { report } from "../worker/errors.js";
-import { shownGroupOf } from "../shared/derive.js";
+import { shownGroupOf, issueOf } from "../shared/derive.js";
 import { close } from "./work.js";
 
 const STAGE = LABEL.stage;
@@ -87,19 +87,26 @@ export class Landings {
   // A one-off follower (a slot of a group with a lead, not the lead, nor a Kept Follower) done once it lands for good:
   // closed completely as Close does (its space's terminals ended, its agent's included, its worktree and landed branch
   // removed, the slot out of State), last, after everything else its landing does. A worktree holding anything more
-  // (uncommitted files) is left, saying why. A lead and a Kept Follower never close so.
-  done(name, more) {
+  // (uncommitted files) is left, saying why, to the user too, since only their Close loses work. A lead and a Kept
+  // Follower never close so. Its lead is told (`commit`, the one it landed), since its agent is ended before it can say so.
+  done(name, more, commit) {
     if (more || readSlot(name).keep) return;
     const state = hubLog().state();
     const s = parseSlot(name);
     const lead = s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
     if (!lead || lead === name) return;
+    const id = readSlot(name).landing?.issue ?? null;
+    const issue = id ? issueOf(state, id) : null;
+    const landed = `${name} landed${id ? ` ${id}` : ""}${commit ? ` as ${commit}` : ""}${issue ? `; ${id} ${issue.state === "closed" ? "is closed" : "stays open for its other slots"}` : ""}.`;
+    let closed;
     try {
       this.closeSlot(name);
-      this.tell("user", `${name} landed and is closed: a one-off follower is done once it lands.`);
+      closed = `${name} is closed: a one-off follower is done once it lands.`;
     } catch (e) {
+      closed = `${name} wasn't closed: ${e.message}`;
       this.tell("user", `${name} landed, but wasn't closed: ${e.message}`);
     }
+    this.tell(lead, `${landed} ${closed}${handlersFor(lead, "follower_landed")}`);
   }
 
   queue(repo) {
@@ -338,7 +345,7 @@ export class Landings {
       this.release(slot.repo, name);
       this.after(machine, name, w.post_land, w.checkout);
       const then = more ? "" : handlersFor(name, "landed").trim();
-      this.done(name, more);
+      this.done(name, more, w.commit);
       return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then };
     }
     // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
@@ -396,7 +403,7 @@ export class Landings {
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
       this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
       this.after(machine, name, settings.post_land, l.checkout);
-      this.done(name, l.more);
+      this.done(name, l.more, pr.mergeCommit?.oid?.slice(0, 7) ?? null);
     } else if (pr.state === "CLOSED") {
       this.stage(name, "");
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });

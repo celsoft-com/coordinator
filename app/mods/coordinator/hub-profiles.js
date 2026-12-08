@@ -18,6 +18,7 @@ export const EVENTS = [
   ["lead_given", "Lead set", "With the message that its issue has a lead: who leads, who follows."],
   ["lead_cleared", "Lead cleared", "With the message that no one leads its issue now."],
   ["follower_added", "Follower added", "To a lead, with the message that a repo follows it now."],
+  ["follower_landed", "Follower landed", "To a lead, with the message that a one-off follower landed and is closed."],
   ["follower_removed", "Follower removed", "To a lead, with the message that a follower is off its issue."],
 ];
 

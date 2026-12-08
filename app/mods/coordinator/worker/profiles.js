@@ -29,6 +29,7 @@ export const EVENTS = {
   lead_given: "when a lead is set on its issue (with who leads and who follows)",
   lead_cleared: "when its issue's lead is cleared",
   follower_added: "when it leads and a repo comes on to follow it",
+  follower_landed: "when it leads and a one-off follower lands for good and is closed",
   follower_removed: "when it leads and a follower is taken off its issue",
 };
 const SETUP = ["model", "permission_mode", "effort", "tools"];
