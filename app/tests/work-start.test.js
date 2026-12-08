@@ -197,3 +197,32 @@ test("the default group: an issue started with no group named goes into it on a 
   assert.notEqual(as.status, 0);
   assert.match(as.stderr, /Only the user makes a slot/);
 });
+
+test("an issue names no group: two slots in two groups start it and both run, each listed with its group, and it closes once both have landed", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "alpha" }), "demo@t1: started on m, a new slot in the group alpha");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "beta" }), "demo@t1-2: started on m, a new slot in the group beta");
+  // Both run, each in a worktree of its own on a branch of its own.
+  assert.deepEqual(fakeTerminals(home).map((x) => x.labels["coord.slot"]).sort(), ["demo@t1", "demo@t1-2"]);
+  assert.deepEqual([slotRecord(home, "demo@t1").branch, slotRecord(home, "demo@t1-2").branch], ["t1", "t1-2"]);
+  const issue = () => JSON.parse(hubRun(home, "issue", "demo#t1", "--json"));
+  let i = issue();
+  assert.deepEqual(i.slots.map((x) => [x.slot, x.group, x.status]), [["demo@t1", "alpha", "stopped"], ["demo@t1-2", "beta", "stopped"]]);
+  assert.ok(!("group" in i) && !("lead" in i) && !("owner" in i), "an issue names no group, lead or owner of its own");
+  assert.equal(i.state, "held");
+  // Started again in alpha: alpha's own slot on it, never a new one.
+  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "alpha" }), "demo@t1: resumed");
+  const landOne = (slot) => {
+    const cwd = join(home, ".herdr/worktrees/demo", slot.split("@")[1]);
+    execFileSync("git", ["fetch", "-q", "origin"], { cwd, env: env(home) });
+    execFileSync("git", ["rebase", "-q", "origin/main"], { cwd, env: env(home) });
+    execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `Work of ${slot}`], { cwd, env: env(home) });
+    return JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "land", "--summary", "Fixes it", "--json"], { cwd: home, env: { ...env(home), COORD_AS_SLOT: slot }, encoding: "utf8" }));
+  };
+  assert.match(landOne("demo@t1").issue, /^demo#t1 stays open: demo@t1-2 still works on it\./);
+  assert.equal(issue().state, "held", "open while beta's slot still works on it");
+  assert.match(landOne("demo@t1-2").issue, /^demo#t1 is closed: demo@t1-2 landed it\./);
+  i = issue();
+  assert.deepEqual([i.state, i.closed.how, i.slots.map((x) => x.status)], ["closed", "landed", ["landed", "landed"]]);
+});

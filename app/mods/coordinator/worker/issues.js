@@ -1,9 +1,9 @@
 // Issues: the hub's own tracker, the record of each piece of work. Each repo has its own list of issues, each named by
 // its slug, unique in that repo; elsewhere an issue is named by its id, repo#slug (a bare slug names the one issue by
-// it in the repo given, else in any repo when only one has it). A slot of its repo works on it (its record's `issue`,
-// records.js) and owns it while it does; the issue keeps its history (plans, documents, comments, landings) whoever
-// worked on it, and any slot of its repo can take it up after. Open until a slot works on it, held while one does,
-// closed once that slot lands for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read
+// it in the repo given, else in any repo when only one has it). Slots of its repo work on it (each record's `issue`,
+// records.js), any number at once, in any groups; an issue names no group or lead of its own. It keeps its history
+// (plans, documents, comments, landings) whoever worked on it. Open until a slot works on it, held while one does,
+// closed once each slot that worked on it has landed for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read
 // and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
@@ -13,7 +13,7 @@ import { slugError, titleError, priorityError, PRIORITY, parseIssue, issueId, pa
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
-import { issueOf, issuesOf, issueRefOf } from "../shared/derive.js";
+import { issueOf, issuesOf, issueRefOf, workingOn } from "../shared/derive.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 // Where coord keeps its state on a machine, and the hub's server's socket there.
@@ -53,7 +53,7 @@ const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
 // reopening change whether it's closed: any other save keeps what State has as it saves, so an edit made while
 // its last slot lands never reopens it.
 function save(issue, { changesState = false } = {}) {
-  const { id: _id, repo, slug, body, slots, state, record, blocked, lead, owner, group, repos: _repos, ...meta } = issue;
+  const { id: _id, repo, slug, body, slots, state, record, blocked, repos: _repos, ...meta } = issue;
   let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
   const was = hubLog().state().issues?.[repo]?.[slug];
   if (!changesState && was) kept = { state: was.state === "closed" ? "closed" : "open", closed: was.closed ?? null };
@@ -126,14 +126,14 @@ function reopen_(ref) {
 }
 export const reopen = atomic(reopen_);
 
-// After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes, landed by it.
-// Nothing when the slot works on no open issue. Says the issue as it stands after.
+// After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes, landed by it,
+// once no other slot still works on it. Nothing when the slot works on no open issue. Says the issue as it stands after.
 function settleLanding_(slot, id = readSlot(slot).issue) {
   if (!id || !existsSync(HUB)) return null;
   const issue = read(id);
   const mine = issue?.slots.find((s) => s.slot === slot);
   if (!issue || !mine || issue.state === "closed") return null;
-  if (mine.status === "landed") return close(issue.id, { how: "landed", note: `${slot}: ${mine.landed?.note ?? "landed"}` });
+  if (mine.status === "landed" && !workingOn(issue).length) return close(issue.id, { how: "landed", note: `${slot}: ${mine.landed?.note ?? "landed"}` });
   return issue;
 }
 export const settleLanding = atomic(settleLanding_);
@@ -141,13 +141,11 @@ export const settleLanding = atomic(settleLanding_);
 // Every issue's name on this hub, in any repo.
 export const takenNames = () => new Set(Object.values(hubLog().state().issues ?? {}).flatMap((list) => Object.keys(list ?? {})));
 
-// The slot's issue: the one it works on now (an issue of its repo, by its id or name), set as it starts on one. It owns
-// the issue while it does: refused while another slot of the repo on a machine works on it.
+// The slot's issue: the one it works on now (an issue of its repo, by its id or name), set as it starts on one. Any
+// number of slots, in any groups, work on one issue at once.
 export function workOn(slot, ref) {
   const id = idOf(ref, parseSlot(slot)?.repo);
   if (parseIssue(id).repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id).repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
-  const other = read(id).slots.find((s) => s.slot !== slot && ["working", "stopped", "failed"].includes(s.status));
-  if (other) throw new Refusal(`${other.slot} works on ${id} now; it's one slot's at a time.`, 4);
   if (readSlot(slot).issue !== id) writeSlot(slot, { issue: id });
   return id;
 }

@@ -35,9 +35,6 @@ function slotOn(state, slot, id) {
   return { r, landed, failed, status };
 }
 
-// The issue as it stands, or null, by its id (repo#slug; a bare name when only one repo has an issue by it): its repo
-// and name, the slots of its repo working on it or landed for it (at most one owns it at a time: the one working on it
-// now), its owner's group and that group's lead, and the state they give it.
 // Every slot State has, by its repo.
 const slotsByRepo = perState((state) => {
   const by = {};
@@ -48,7 +45,13 @@ const slotsByRepo = perState((state) => {
   return by;
 });
 
+// The issue as it stands, or null, by its id (repo#slug; a bare name when only one repo has an issue by it): its repo
+// and name, the slots of its repo working on it or landed for it (any number, each with the group it works in), and
+// the state they give it. An issue names no group or lead of its own: groups hold slots, and a slot's `issue` is the
+// only link between them.
 export const issueOf = perState((state, ref) => issueWorkedOut(state, ref));
+// The slots of an issue (issueOf's) working on it now: started on it and not landed for it.
+export const workingOn = (issue) => issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status));
 function issueWorkedOut(state, ref) {
   const id = issueRefOf(state, ref);
   const p = parseIssue(id);
@@ -58,15 +61,11 @@ function issueWorkedOut(state, ref) {
   const slots = (slotsByRepo(state, null)[p.repo] ?? []).flatMap((slot) => {
     const { r, landed, failed, status } = slotOn(state, slot, id);
     if (status === "not started" && !(r.issue === id)) return [];
-    return [{ repo: p.repo, slot, status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) }];
+    return [{ repo: p.repo, slot, group: slotGroupOf(state, slot), status, ...(r.machine ? { machine: r.machine } : {}), ...(r.branch ? { branch: r.branch } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(failed && status === "failed" ? { failed } : {}) }];
   });
-  const owner = slots.find((x) => ["working", "stopped", "failed"].includes(x.status))?.slot ?? null;
-  const group = owner ? slotGroupOf(state, owner) : null;
-  const lead = group ? state.groups?.[shownGroupOf(state, group)]?.lead ?? null : null;
-  for (const x of slots) if (x.slot === lead) x.lead = true;
-  // Held while a slot owns it until it closes; open otherwise.
-  const st = meta.state === "closed" ? "closed" : owner ? "held" : "open";
-  const issue = { slug: p.slug, title: meta.title, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, id, repo: p.repo, repos: [p.repo], group, owner, lead, state: st, slots, body };
+  // Held while a slot works on it until it closes; open otherwise.
+  const st = meta.state === "closed" ? "closed" : workingOn({ slots }).length ? "held" : "open";
+  const issue = { slug: p.slug, title: meta.title, links: meta.links ?? [], plans: [], leash: "gated", priority: PRIORITY, created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, id, repo: p.repo, repos: [p.repo], state: st, slots, body };
   return { ...issue, blocked: (meta.blocked_by ?? []).filter((d) => !landedIssue(state, d)) };
 }
 

@@ -27,10 +27,10 @@ test("an issue is one repo's: made in each repo named, owned by the slot working
   assert.deepEqual(json(home, ["issue", "ls"]).map((i) => i.id).sort(), ["demo#t1", "other#t1"], "one in each repo's own list");
   assert.match(coord(home, ["issue", "t1"]).err, /2 repos have an issue t1 \(demo#t1, other#t1\): name one as repo#t1/);
   let i = json(home, ["issue", "demo#t1"]);
-  assert.deepEqual([i.state, i.owner, i.slots], ["open", null, []], "no slot has worked on it");
+  assert.deepEqual([i.state, i.slots], ["open", []], "no slot has worked on it");
   const demo = startSlot(home, "demo", "t1");
   i = json(home, ["issue", "t1"], demo);
-  assert.deepEqual([i.id, i.state, i.owner, i.slots.map((s) => [s.slot, s.status])], ["demo#t1", "held", "demo@t1", [["demo@t1", "stopped"]]], "a bare name, the slot's own repo's");
+  assert.deepEqual([i.id, i.state, i.slots.map((s) => [s.slot, s.group, s.status])], ["demo#t1", "held", [["demo@t1", "default", "stopped"]]], "a bare name, the slot's own repo's");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const first = land(home, demo);
   assert.match(first.issue, /demo#t1 is closed: demo@t1 landed it/);
@@ -42,7 +42,7 @@ test("an issue is one repo's: made in each repo named, owned by the slot working
   assert.equal(json(home, ["issue", "ls", "--all"]).length, 2);
 });
 
-test("a slot owns its issue while it's on a machine; gone, it leaves the issue for another slot, which carries its history on", (t) => {
+test("any number of slots work on one issue at once, each carrying its history on; another repo's slot is refused it", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -52,12 +52,11 @@ test("a slot owns its issue while it's on a machine; gone, it leaves the issue f
   startSlot(home, "demo", "next");
   const take = () => node(home, `const issues = await import(mod + "/worker/issues.js");
     try { console.log(JSON.stringify(issues.workOn("demo@next", "t2"))); } catch (e) { console.log(JSON.stringify(e.message)); }`);
-  assert.match(take(), /demo@t2 works on demo#t2 now; it's one slot's at a time/);
-  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot("demo@t2", { machine: null }); console.log("{}");`);
-  assert.equal(json(home, ["issue", "demo#t2"]).state, "open", "its slot gone: unowned");
-  assert.equal(take(), "demo#t2");
+  assert.equal(take(), "demo#t2", "taken while demo@t2 still works on it");
   const i = json(home, ["issue", "demo#t2"]);
-  assert.deepEqual([i.state, i.owner, i.comments.map((c) => c.text)], ["held", "demo@next", ["where it stands"]]);
+  assert.deepEqual([i.state, i.slots.map((s) => [s.slot, s.status]), i.comments.map((c) => c.text)], ["held", [["demo@t2", "stopped"], ["demo@next", "stopped"]], ["where it stands"]]);
+  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot("demo@t2", { machine: null }); writeSlot("demo@next", { machine: null }); console.log("{}");`);
+  assert.equal(json(home, ["issue", "demo#t2"]).state, "open", "no slot on a machine: open");
   assert.match(node(home, `const issues = await import(mod + "/worker/issues.js");
     try { issues.workOn("other@x", "demo#t2"); } catch (e) { console.log(JSON.stringify(e.message)); }`), /isn't a slot|demo's issue/);
 });

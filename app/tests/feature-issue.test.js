@@ -41,13 +41,17 @@ test("an issue's popup shows its slots, leash, plans and documents", async () =>
     slots: { "demo@old": { machine: "mini", properties: [], badges: [], issue: "t1", landing: { state: "landed", note: "abc123", at: "t" } } },
   } });
   const detail = textOf(draw());
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start demo@t1", "demo@t1 works on it, in the group", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead"]) assert.ok(detail.includes(want), want);
+  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start demo@t1", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it."]) assert.ok(detail.includes(want), want);
+  for (const gone of ["Lead", "Make lead", "No lead", "works on it, in the group"]) assert.ok(!detail.includes(gone), `no ${gone}: an issue names no group or lead`);
   assert.ok(!detail.includes("other@t1"), "other's t1 is other's own issue");
   assert.ok(!detail.includes("plan · version 2"), "a plan's document is listed once, as the plan");
   const said = () => calls.map((c) => c.join(" "));
-  find(draw(), "iv-lead-demo@t1").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(said().some((c) => c.includes("group lead t1 none")), said().join("\n"));
+  // Each slot names the group it works in, opened from it.
+  const group = find(draw(), "iv-group-demo@t1");
+  assert.ok(group, "its slot's group, named on its row");
+  assert.ok(detail.includes(textOf(group)));
+  group.handlers.on_click(null, cx);
+  assert.equal(fake.overlays.at(-1).props.dialog, "group");
   find(draw(), "iv-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(said().some((c) => c.includes("plan approve Phase 1 --issue demo#t1")));
@@ -77,7 +81,7 @@ test("an issue's popup: a slot started whose agent isn't running is stopped, and
   assert.ok(!find(tree, "iv-on"), "no machine to pick: it starts where it was");
   find(tree, "iv-start").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some(([, a]) => a.includes("issue start demo#t7 --on box")), JSON.stringify(calls));
+  assert.ok(calls.some(([, a]) => a.includes("issue start demo#t7 --slot demo@t7 --on box")), JSON.stringify(calls));
   assert.ok(!fake.runs.some(([n]) => n === "space.new"), "the hub opens its space, never the mod");
   // Its agent running, as the hub read it from herdr-core (not this app's Herdr, which shows no space for it).
   await event({ type: "agents.read", agents: { "demo@t7": { machine: "box", address: "box/t1", status: "working" } } });
@@ -144,4 +148,22 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
   find(tree, "iv-action-1").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.join(" ").includes("send demo@t5 Review: Review the work.")), JSON.stringify(calls));
+});
+
+test("an issue's popup lists slots of two groups working on it at once, each with its own group, and offers no lead action", async () => {
+  const issues = [{ slug: "t1", title: "Shared", repos: ["demo"], slots: [] }];
+  const at = { machine: "mini", properties: [], badges: [], issue: "t1" };
+  const { draw, cx, fake } = await issuePopup("t1", issues, { state: {
+    repos: ["org/demo"],
+    groups: { alpha: { name: "Alpha", repos: [], lead: "demo@a" }, beta: { name: "Beta", repos: [], lead: null } },
+    slots: { "demo@a": { ...at, group: "alpha" }, "demo@b": { ...at, group: "beta" } },
+  } });
+  const tree = draw();
+  assert.equal(textOf(find(tree, "iv-group-demo@a")), "Alpha");
+  assert.equal(textOf(find(tree, "iv-group-demo@b")), "Beta");
+  const text = textOf(tree);
+  for (const gone of ["Lead", "Make lead", "No lead"]) assert.ok(!text.includes(gone), gone);
+  assert.ok(!find(tree, "iv-lead-demo@a") && !find(tree, "iv-lead-demo@b"));
+  find(tree, "iv-group-demo@b").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "beta" });
 });

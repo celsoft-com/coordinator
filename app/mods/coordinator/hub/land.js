@@ -16,7 +16,7 @@ import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { report } from "../worker/errors.js";
-import { shownGroupOf, issueOf } from "../shared/derive.js";
+import { shownGroupOf, issueOf, workingOn } from "../shared/derive.js";
 import { close } from "./work.js";
 
 const STAGE = LABEL.stage;
@@ -262,7 +262,9 @@ export class Landings {
       const i = issues.settleLanding(name, issue);
       if (!i) return null;
       if (i.state === "closed") for (const ready of issues.readied(i.id)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.id} last.`);
-      return i.state === "closed" ? `${i.id} is closed: ${name} landed it.` : null;
+      if (i.state === "closed") return `${i.id} is closed: ${name} landed it.`;
+      const others = workingOn(i).map((x) => x.slot);
+      return others.length ? `${i.id} stays open: ${others.join(", ")} still ${others.length > 1 ? "work" : "works"} on it.` : null;
     } catch (e) {
       return `(the issue wasn't updated: ${e.message})`;
     }

@@ -1,9 +1,10 @@
-// An issue, new or open: its slug (its name, set once), title, type, repos, the group that takes it on and description;
-// Save writes it on the hub, Start has the group take it on (made when it's new) and puts an agent in each of its
-// repos' slots there on the machine picked, Close opens the Close Prompt and Reopen reopens it.
+// An issue, new or open: its slug (its name, set once), title, type, repos and description, and the group Start puts
+// its slot in; Save writes it on the hub, Start puts an agent on it in a slot of the group named (made when it's new) on
+// the machine picked, Close opens the Close Prompt and Reopen reopens it. An issue names no group of its own: slots
+// in any groups work on it.
 
 import { hubState, follow } from "./hub-state.js";
-import { issueOf, groupIdOf, groupOf, groupNameOf } from "./shared/derive.js";
+import { issueOf, groupIdOf, groupOf, groupNameOf, workingOn } from "./shared/derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { openOverlay, closeOverlay, props, theme, settings as appSettings } from "herdr";
@@ -40,7 +41,7 @@ export class IssueDialog {
     this.error = null;
     this.busy = null;
     this.slugInput = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
-    // The group that takes it on: its own once taken, else typed (a new one or one there is).
+    // The group Start puts its slot in, typed (a new one or one there is).
     this.groupInput = InputState.new({ value: p.group ? groupNameOf(hubState(), p.group) : "", placeholder: "the default group" });
     this.groupInput.on("change", (_e, cx) => cx.notify());
     this.title = InputState.new({ placeholder: "What it's about, in a line" });
@@ -89,7 +90,6 @@ export class IssueDialog {
       this.priority = issue.priority ?? PRIORITY;
       this.leash = issue.leash ?? "gated";
       this.chosen = new Set([issue.repo]);
-      if (issue.group) this.groupInput.set_value(groupNameOf(hubState(), issue.group));
       this.body = this.editor(issue.body);
       cx.notify();
     };
@@ -161,11 +161,11 @@ export class IssueDialog {
   }
 
   // Everything checked first (nothing saved when something's missing), then saved, then each issue made (one per repo
-  // checked) started: in the slot working on it already, else a new slot in the group named (none: the default
+  // checked) started: in the group named's slot working on it already, else a new slot in that group (none: the default
   // group); closed once they're starting.
   async start() {
     const group = this.groupInput.value().trim();
-    const wrong = this.problem() ?? (group ? groupNameError(group) : null) ?? ((this.issue?.slots ?? []).some((x) => x.status === "working") ? "A slot works on it already." : null);
+    const wrong = this.problem() ?? (group ? groupNameError(group) : null);
     if (wrong) throw new Error(wrong);
     await this.write();
     const named = group ? groupIdOf(hubState() ?? {}, group) ?? group : DEFAULT_GROUP;
@@ -227,10 +227,9 @@ export class IssueDialog {
     const slugWrong = !this.slug && this.slugInput.value() ? slugError(this.slugInput.value()) : null;
     const typedGroup = this.groupInput.value().trim();
     const groupWrong = typedGroup ? groupNameError(typedGroup) : null;
-    const taken = Boolean(this.issue?.owner);
     const typedId = !groupWrong && typedGroup ? groupIdOf(hubState() ?? {}, typedGroup) : null;
     const g = typedId ? groupOf(hubState(), typedId) : null;
-    const its = this.issue?.group ? groupNameOf(hubState(), this.issue.group) : null;
+    const on = this.issue ? workingOn(this.issue).map((x) => x.slot) : [];
     const titleWrong = this.title.value() ? titleError(this.title.value()) : null;
     return dialogFrame(v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
@@ -242,7 +241,7 @@ export class IssueDialog {
         closed ? badge(t, "Closed", "neutral") : null))
       .child(intro(t,
         !this.hub ? "No hub yet: choose one in Coordinator's Settings."
-        : this.slug ? `${this.slug}${this.issue?.owner ? `, worked on by ${this.issue.owner} in the group ${its}` : ""}. Start puts an agent on it in the slot working on it, else in a new slot in the group named below, on the machine picked below.`
+        : this.slug ? `${this.slug}${on.length ? `, worked on by ${on.join(", ")}` : ""}. Start puts an agent on it in the slot of the group named below working on it, else in a new slot there, on the machine picked below.`
         : "Made in each repo checked, its own issue there. Start puts an agent on each in a new slot in the group named below (none: the default group), on the machine picked below."))
       .child(v_flex().id("is-body").flex_1().min_h(0).overflow_y_scrollbar()
         // A new issue starts from what it's about; Claude drafts the rest from that.
@@ -270,11 +269,9 @@ export class IssueDialog {
         .child(field(t, Input.new(this.filter), this.focused === "repos"))
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
         .child(label(t, "Group"))
-        .when(Boolean(taken), (el) => el.child(words(t, `${its}: ${this.issue?.owner} works on it there.`, { size: "small", tone: "dim" })))
-        .when(!taken, (el) => el
-          .child(field(t, Input.new(this.groupInput), this.focused === "group"))
-          .when(Boolean(groupWrong), (el) => el.child(warning(t, groupWrong)))
-          .when(!groupWrong && Boolean(typedGroup), (el) => el.child(words(t, g ? `Group ${g.name}${g.id === DEFAULT_GROUP ? "" : `: ${g.repos.join(", ") || "no repos yet"}`}${g.lead ? `, led by ${g.lead}` : ""}.` : `A new group, ${typedGroup}, made as it starts.`, { size: "small", tone: "dim" }))))
+        .child(field(t, Input.new(this.groupInput), this.focused === "group"))
+        .when(Boolean(groupWrong), (el) => el.child(warning(t, groupWrong)))
+        .when(!groupWrong && Boolean(typedGroup), (el) => el.child(words(t, g ? `Group ${g.name}${g.id === DEFAULT_GROUP ? "" : `: ${g.repos.join(", ") || "no repos yet"}`}${g.lead ? `, led by ${g.lead}` : ""}.` : `A new group, ${typedGroup}, made as it starts.`, { size: "small", tone: "dim" })))
         .child(label(t, "Runs on"))
         .child(agentMachines(this.hub).length
           ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, machineLabel(m)]), this.machineOn(), (v, cx) => { this.on = v; cx.notify(); })

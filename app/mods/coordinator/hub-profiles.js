@@ -3,6 +3,7 @@
 import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
 import { sendToSlot } from "./hub-messages.js";
+import { workingOn } from "./shared/derive.js";
 
 export const saveProfile = (name, profile) => coordJson(["profiles", "save", name, JSON.stringify(profile)]);
 export const deleteProfile = (name) => coordJson(["profiles", "delete", name]);
@@ -30,10 +31,11 @@ export const TEMPLATE = {
   reminders: [{ every: 15, text: "Check your work still matches the plan, and tell the user if it's drifted." }],
 };
 
-// An action pressed on an issue: the slot working on it given the action's task, or, with none, one started on it
+// An action pressed on an issue: each slot working on it given the action's task, or, with none, one started on it
 // opening with the task.
 export async function runAction(development, issue, action) {
   const task = `${action.label}: ${action.task}`;
-  if (issue.owner) await sendToSlot(issue.owner, task);
+  const on = workingOn(issue);
+  if (on.length) for (const x of on) await sendToSlot(x.slot, task);
   else await startIssue(development, issue, { task });
 }

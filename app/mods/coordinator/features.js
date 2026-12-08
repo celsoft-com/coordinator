@@ -10,9 +10,8 @@
 //   message)` its agent as the user, `fail(e)` shown in the view, and `sending()` while a message goes. Its sections
 //   are drawn before the view's own (Plans, Landing), or after them when its class says `static at = "end"`.
 // - `dialogs`: { name: Class } opened with openOverlay's `props.dialog`.
-// - `groupCallouts(t, group, { issue, act, busy })`: callouts of what a Feature shows about a group (derive.js
-//   groupOf's), drawn in the group's dialog, and in an issue's popup for that `issue` (null in the dialog); `act(cx,
-//   what, work)` and `busy` are the host's own.
+// - `groupCallouts(t, group, { act, busy })`: callouts of what a Feature shows about a group (derive.js groupOf's),
+//   drawn in the group's dialog; `act(cx, what, work)` and `busy` are the host's own.
 // - `slotMenu(t, { name, close })`: rows in the popup a slot's row in the panel opens on a right click (and its Slot
 //   view's Move to group), above the groups to move it into; `close()` closes the popup.
 

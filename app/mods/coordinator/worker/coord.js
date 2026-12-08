@@ -243,8 +243,7 @@ function printIssue(i, json) {
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  print(i.owner ? `  ${i.owner} works on it, in the group ${i.group}` : "  no slot works on it now");
-  for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.on ? ` (working on ${s.on})` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.group ? `, in the group ${s.group}` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) print("  no slot has worked on it yet");
   print(`\n${i.body.trim() || "(no description)"}`);
 }
@@ -287,8 +286,9 @@ async function issue(args) {
       printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) }), f.json);
     }
     else if (sub === "start") {
-      // The issue started in a slot of its repo (--slot; else the one on it already; else a new one in --group, the
-      // default group when none, on --branch, else its name), on the machine picked (--on, else the preset); --task:
+      // The issue started in a slot of its repo (--slot; else one on it already, of --group when one is named or the
+      // caller works in one, work.js onIssueIn; else a new one in --group, the default group when none, on --branch,
+      // else its name), on the machine picked (--on, else the preset); --task:
       // the user's first task, on stdin, given as a message when that slot's agent already runs.
       const work = await import("../hub/work.js");
       const task = f.task ? io().input().trim() : "";
@@ -298,7 +298,7 @@ async function issue(args) {
       // No group named: the group the calling slot works in, when State has that slot.
       const state = hubLog().state();
       const group = f.group || (state.slots?.[me().slot] ? slotGroupOf(state, me().slot) : null);
-      const at = f.slot || i.slots.find((x) => x.status !== "landed")?.slot || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
+      const at = f.slot || work.onIssueIn(i, group, state) || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
       let said;
       if (task && at && hubLog().state().agents?.[at]) {
         issues.workOn(at, i.id);

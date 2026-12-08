@@ -1,6 +1,6 @@
 // Groups on a hub: the user makes and names a group, which holds slots (each placed as every slot is, its address and
 // worktree named for its branch), never repos or a branch; makes one slot its lead (the rest follow it, each told in
-// its brief); and has it take on issues, one or more.
+// its brief); its slots work on issues, an issue naming no group of its own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -126,7 +126,7 @@ test("the default group: an issue taken on into it is a loose group of its own, 
   assert.match(r.told["demo@fix-b"], /^You lead the group Default: its other slots follow you \(demo@fix-a\)/);
   leadsByTheGuidelines(r.told["demo@fix-b"]);
   assert.equal(r.told["demo@fix-a"], undefined, "a follower isn't told; it reads its group when it needs to");
-  assert.equal(json(home, ["issue", "fix-a"]).lead, "demo@fix-b", "a loose slot follows the default group's lead");
+  assert.ok(!("lead" in json(home, ["issue", "fix-a"])), "an issue names no lead: its slots' groups do");
   r = lead("demo@fix-a");
   assert.match(r.told["demo@fix-b"], /^You no longer lead the group Default\./, "the lead before told it leads no more");
   assert.match(r.told["demo@fix-a"], /^You lead the group Default/);
@@ -200,7 +200,7 @@ test("the user moves a slot into another group, running: its address, branch, wo
   assert.deepEqual(r.told, {});
 });
 
-test("a group works on more than one issue; each slot works on one at a time, lands for it, and an issue is one live slot's", (t) => {
+test("a group works on more than one issue; each slot works on one at a time and lands for it, and slots of two groups work on one issue at once", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -212,7 +212,7 @@ test("a group works on more than one issue; each slot works on one at a time, la
   assert.equal(onIssue(home, "api", "second", "team"), "api@second");
   assert.deepEqual(json(home, ["group", "team"]).issues.map((i) => i.id).sort(), ["api#second", "demo#first"]);
   // demo works on first: landed for it, first closes; demo's second is its own issue, still open.
-  assert.equal(json(home, ["issue", "demo#first"]).owner, "demo@first");
+  assert.deepEqual(json(home, ["issue", "demo#first"]).slots.map((x) => [x.slot, x.group]), [["demo@first", "team"]]);
   sh(home, "git commit -q --allow-empty -m work", demo);
   assert.match(land(home, demo).issue, /demo#first is closed/);
   assert.equal(json(home, ["issue", "demo#first"]).state, "closed");
@@ -225,10 +225,13 @@ test("a group works on more than one issue; each slot works on one at a time, la
   assert.match(land(home, demo).issue, /demo#second is closed/);
   assert.equal(slotRecord(home, "demo@first").branch, "second", "the branch it landed from, recorded on its slot");
   assert.equal(json(home, ["issue", "api#second"]).state, "open", "api's second is api's own");
-  // An issue is one live slot's: api@second, started, holds api#second; another slot is refused it.
+  // api@second, started, holds api#second; a slot of another group works on it beside it.
   node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot("api@second", { machine: "hub" }); console.log("{}");`);
   assert.equal(json(home, ["issue", "api#second"]).state, "held");
-  assert.throws(() => onIssue(home, "api", "second", "other"), /api@second works on api#second now/);
+  assert.equal(onIssue(home, "api", "second", "other", "second-b"), "api@second-b");
+  const i = json(home, ["issue", "api#second"]);
+  assert.deepEqual(i.slots.map((x) => [x.slot, x.group]), [["api@second", "team"], ["api@second-b", "other"]]);
+  assert.ok(!("group" in i) && !("lead" in i) && !("owner" in i), "an issue names no group, lead or owner");
 });
 
 // The three guidelines every lead is given, wherever it's told it leads (its start's brief, or the message making it lead).
@@ -249,7 +252,7 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   const demo = startSlot(home, "demo", "t9", "team");
   placeOn(home, "api", "t9", "team");
   coord(home, ["group", "lead", "team", "demo"]);
-  assert.equal(json(home, ["issue", "demo#t9"]).lead, "demo@t9", "an issue's lead is its owner's group's");
+  assert.ok(!("lead" in json(home, ["issue", "demo#t9"])), "an issue names no lead; its slot's group does");
   const r = node(home, `
     const { launchArgs } = await import(mod + "/worker/launch.js");
     const { leadBrief } = await import(mod + "/worker/groups.js");
@@ -275,7 +278,7 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.deepEqual(r.waiting, { "api@t9": 1 });
   assert.match(r.refused, /There's no slot web@t9/);
   coord(home, ["group", "lead", "team", "none"]);
-  assert.equal(json(home, ["issue", "demo#t9"]).lead, null);
+  assert.equal(json(home, ["group", "team"]).lead, null);
 });
 
 test("a profile's words for the lead events reach the slot made lead or no longer leading, and the lead as a follower is added", (t) => {

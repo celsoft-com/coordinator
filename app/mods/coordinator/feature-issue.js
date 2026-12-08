@@ -1,7 +1,7 @@
 // An issue's details, in a popup opened from wherever an issue is named (a repo's issues, a slot's issue, a group,
-// the panel, a notice): what waits on the user (a plan to approve, what blocks it), Start and the
-// repos' actions, its slots in its group, its description, documents, links, what it waits on and its comments, with
-// Edit, Close or Reopen and its place among the open ones in its header. Opened with { repo, slug }: the repo it was
+// the panel, a notice): what waits on the user (a plan to approve, what blocks it), Start and the repos' actions, its
+// slots (each in the group it works in: an issue names no group or lead of its own), its description, documents,
+// links, what it waits on and its comments, with Edit, Close or Reopen and its place among the open ones in its header. Opened with { repo, slug }: the repo it was
 // named from (an issue's first repo when it has several), since a slug is its repo's alone.
 
 import { div } from "gpui-kit";
@@ -11,9 +11,7 @@ import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, herdrNow, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issueOf, docsOf, actionsOf, approvalOf, groupOf, shownGroupOf } from "./shared/derive.js";
-import { setLead } from "./hub-groups.js";
-import { groupCallouts } from "./features.js";
+import { issueOf, docsOf, actionsOf, approvalOf, groupNameOf, shownGroupOf, workingOn } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
 import { reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
@@ -162,21 +160,21 @@ class IssuePopup {
     return true;
   }
 
-  // Started by the hub in the slot that owns it (on its own machine), else in a new slot of its repo on the machine
-  // picked.
-  async start(i, hub) {
-    const owner = i.slots.find((x) => x.slot === i.owner);
-    return startIssue(hub?.development ?? "~/Development", i, { on: owner?.machine ?? this.on ?? presetMachine(hub, [i.repo]) });
+  // Started by the hub in `slot` (a slot on it with no agent, on its own machine), else in a new slot of its repo in
+  // the default group, on the machine picked.
+  async start(i, hub, slot) {
+    return startIssue(hub?.development ?? "~/Development", i, { ...(slot ? { slot: slot.slot } : {}), on: slot?.machine ?? this.on ?? presetMachine(hub, [i.repo]) });
   }
 
   // Each slot's status is the hub's (derive.js, from its State): stopped when started with no agent running.
   detail(t, i) {
     const hub = chosenHub();
     const live = i.state !== "closed";
-    // Startable unless a slot works on it now; with no slot owning it, a new one on the machine picked (else the preset).
-    const owner = i.slots.find((x) => x.slot === i.owner) ?? null;
-    const startable = live && owner?.status !== "working";
-    const fresh = !owner;
+    // Start resumes a slot on it with no agent running; with no slot on it, it puts a new one on it on the machine picked
+    // (else the preset). Another slot, in a group named, starts from its dialog's Start.
+    const resumable = workingOn(i).find((x) => x.status !== "working") ?? null;
+    const startable = live && (Boolean(resumable) || !workingOn(i).length);
+    const fresh = !resumable;
     const on = this.on ?? presetMachine(hub, [i.repo]);
     const offsync = startable && fresh ? offSync([i.repo], on) : null;
     const landed = i.slots.filter((x) => x.status === "landed").length;
@@ -188,8 +186,6 @@ class IssuePopup {
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
     const leash = i.leash ?? "gated";
-    // Its group as the panel shows it: the default group for a loose one.
-    const group = i.group && hubState() ? groupOf(hubState(), shownGroupOf(hubState(), i.group)) : null;
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().pt(6).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
@@ -198,13 +194,11 @@ class IssuePopup {
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
         button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.id, p.name)), { kind: "primary" }),
       ])) : [])
-      // What its group's Features show about it on this issue (its lead asking to bring another repo in).
-      .children(live && group ? groupCallouts(t, group, { issue: i, act: (cx, what, work) => this.act(cx, what, work), busy: this.busy }) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
-        .when(startable, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : owner ? `Start ${owner.slot}` : "Start",
+        .when(startable, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : resumable ? `Start ${resumable.slot}` : "Start",
           (cx) => this.act(cx, "start", async () => {
-            const said = await this.start(i, hub);
+            const said = await this.start(i, hub, resumable);
             if (said) post({ title: `${i.slug} started`, body: said, level: "info" });
           }), { kind: "primary" })))
         .when(startable && fresh && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, machineLabel(m)]), on, (v, cx) => { this.on = v; cx.notify(); })))
@@ -217,17 +211,12 @@ class IssuePopup {
 
       .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.id, leash === "gated" ? "free" : "gated"))) : null))
       .when(live, (el) => el.child(div().px(2).pb(4).child(words(t, leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.", { size: "meta", tone: "dim" }))))
-      .child(h_flex().px(2).pb(4).gap(6).items_center()
-        .child(words(t, i.owner ? `${i.owner} works on it, in the group` : "No slot works on it now: Start puts a new one on it.", { size: "meta", tone: "dim" }))
-        .when(Boolean(group), (el) => el.child(link(t, "iv-group", group.name, () => openGroup(group.id), { tone: "dim", tooltip: "Open its group" }))))
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.slot}`, {
         glyph: slotGlyph(t, x.status),
         name: x.slot,
         detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? (x.on ? `on ${x.on}` : "not started") : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.branch, x.machine].filter(Boolean).join(" · "),
-        right: [
-          x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs its group's other slots, and can bring another repo into it." }),
-          live && group && x.slot === i.owner && group.slots.length > 1 && link(t, `iv-lead-${x.slot}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(group.id, x.lead ? null : x.slot)); }),
-        ],
+        // The group it works in, as the panel shows it (the default group for a loose one).
+        right: x.group && hubState() ? link(t, `iv-group-${x.slot}`, groupNameOf(hubState(), x.group), (_e, cx) => { cx.stop_propagation(); openGroup(shownGroupOf(hubState(), x.group)); }, { tone: "dim", tooltip: "Open its group" }) : null,
         onClick: x.status !== "not started" ? () => this.goTo(x.slot) : null,
       })) : [note(t, "No slot has worked on it yet.")])
 

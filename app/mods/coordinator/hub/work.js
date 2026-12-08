@@ -270,9 +270,10 @@ export function joinWatcher({ machine }, agent, label) {
   return true;
 }
 
-// An issue started in a slot of its repo, working on it from now: the slot named, else the one working on it already
-// (or held to start on it), else a new one in group `group` (the default group when none) on branch `branch` (else
-// the issue's name), made as a group's + makes one (placeSlot). On the slot's own machine when it has one, else on
+// An issue started in a slot of its repo, working on it from now: the slot named, else one already on it (onIssueIn),
+// else a new one in group `group` (the default group when none) on branch `branch` (else the issue's name, or a
+// numbered one while another slot is on that, freeBranch), made as a group's + makes one (placeSlot), working on it
+// beside any other group's. On the slot's own machine when it has one, else on
 // machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor); held
 // while memory is short there unless `admitted`. Says what happened, warning of Mod sync's repo started elsewhere.
 export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null }) {
@@ -281,8 +282,9 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
   // A group named that isn't there yet is made, named so.
   const into = group && !groups.idOf(group) ? groups.create({ name: group }).id : group;
-  const had = named ?? issue.slots.find((x) => x.status !== "landed")?.slot ?? keptFollower(issue.repo, into);
-  const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? issue.slug);
+  const state = hubLog().state();
+  const had = named ?? onIssueIn(issue, into, state) ?? keptFollower(issue.repo, into);
+  const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
   issues.workOn(slot, issue.id);
@@ -294,6 +296,22 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear${placed}.`;
   const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
+}
+
+// The slot already on `issue` (issueOf's) that a start with no slot named takes: with no group named, any one not
+// landed for it; with one, only a slot of that group (as the panel shows it), since slots in any groups work on one
+// issue at once. Null for none.
+export function onIssueIn(issue, group, state = hubLog().state()) {
+  const shown = group ? shownGroupOf(state, groups.idOf(group) ?? group) : null;
+  return issue.slots.find((x) => x.status !== "landed" && (!shown || shownGroupOf(state, x.group) === shown))?.slot ?? null;
+}
+
+// A branch for a new slot of `repo` named for `name`: that name, else, while another slot of the repo is on it (one
+// working on the same issue in another group), the numbered id its slot is placed at, since a branch is checked out in
+// one worktree at a time.
+function freeBranch(state, repo, name) {
+  const taken = Object.entries(state.slots ?? {}).some(([k, r]) => parseSlot(k)?.repo === repo && r?.branch === name);
+  return taken ? groups.placeId(state, repo, name) : name;
 }
 
 // The group's free Kept Follower of `repo` (the group `ref` names, the default group when none): one its lead keeps for

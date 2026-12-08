@@ -10,7 +10,7 @@ import { groupNameError, slugError, branchError, DEFAULT_GROUP } from "./shared/
 import { agentMachines, presetMachine, offSync, startIssue, placeOf } from "./slots.js";
 import { createIssue } from "./hub-issues.js";
 import { createGroup, newSlot } from "./hub-groups.js";
-import { issueOf, groupIdOf, groupOf, newGroupId, placeId } from "./shared/derive.js";
+import { issueOf, groupIdOf, groupOf, newGroupId, placeId, workingOn } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
@@ -168,7 +168,7 @@ export class StartDialog {
     const kept = repo && g && id !== DEFAULT_GROUP ? state.slots?.[`${repo}@${id}`]?.branch : null;
     return [
       !group ? "In the default group." : groupNameError(group) ? null : g ? `Group ${g.name}${id === DEFAULT_GROUP ? "" : `: ${g.repos.join(", ") || "no repos yet"}`}.` : `A new group, ${group}.`,
-      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${i.owner ? `, worked on by ${i.owner}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
+      slug && !slugError(slug) ? (i ? `On issue ${slug}: ${i.title}${workingOn(i).length ? `, worked on by ${workingOn(i).map((x) => x.slot).join(", ")}` : ""}.` : `A new issue, ${slug}, titled by its first task.`) : null,
       kept ? `Its slot is on ${kept} already.` : null,
     ].filter(Boolean).join(" ");
   }
