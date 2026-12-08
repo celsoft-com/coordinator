@@ -50,6 +50,9 @@ export const CHECK = { box: 16, icon: 11 };
 // A color swatch, as Herdr's space menu draws them: its cell, the color's square in it, their rounding.
 export const SWATCH = { cell: 28, mark: 16, cellRadius: 5, markRadius: 4, icon: 11 };
 
+// A grid of icons to pick from: cells across a dialog's width, rows shown before it scrolls, and the gap between cells.
+export const ICON_GRID = { columns: 16, rows: 6, gap: 3 };
+
 // Hover: a filled control fades, an outlined or quiet one takes the hover color.
 export const FADE = 0.88;
 

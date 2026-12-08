@@ -23,6 +23,7 @@ const issuePopup = (slug, cx, repo = "coordinator") => {
 const { SettingsDialog } = await import(join(MOD, "settings-dialog.js"));
 const { CheckDialog } = await import(join(MOD, "check-view.js"));
 const { NOTICES } = await import(join(MOD, "notices.js"));
+const { ICONS_VERSION, iconNames, matchIcons } = await import(join(MOD, "shared/icons.js"));
 // The notices Coordinator posted, oldest first, as Herdr's notify was called.
 const notes = () => [...(fake.shared[NOTICES] ?? [])].reverse().map(({ at, ...n }) => n);
 
@@ -168,7 +169,13 @@ test("the default group heads the list below the console, holding every loose sl
   assert.ok(list.indexOf("gr-team") > list.indexOf(ROW_ID), "after the default group's slots");
   assert.ok(textOf(find(tree, "gr-team")).includes("Web team"), "its name, not its id");
   assert.equal(find(tree, "gr-team").kids[0].color, "#ansi4", "its icon in its color");
-  assert.equal(find(tree, "gr-team").kids[0].path, "mods/coordinator/group-rocket.svg", "the icon picked for it");
+  assert.equal(find(tree, "gr-team").kids[0].path, "mods/coordinator/group.svg", "the plain people icon until its own is unpacked");
+  // As State changes, the panel unpacks each group's icon into the app's folder and draws it from there.
+  cx.tick();
+  await cx.settle();
+  tree = view.render(cx);
+  assert.equal(find(tree, "gr-team").kids[0].path, `coordinator/icons/${ICONS_VERSION}/rocket.svg`, "the icon picked for it");
+  assert.ok(existsSync(join(fake.appHome, find(tree, "gr-team").kids[0].path)), "unpacked where Herdr draws it from");
   assert.equal(find(tree, "gr-default").kids[0].color, "#foreground", "the default group's, plain");
   assert.deepEqual(find(tree, "hs-api@team").kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["api", "mini api-work"]);
   // Its +: a new slot in it, its repo and branch picked there.
@@ -241,6 +248,9 @@ test("a group made from the header's +, named and colored; an open group renamed
   let cx = fakeCx();
   let d = new GroupDialog(null, cx);
   let tree = d.render(theme);
+  assert.ok(textOf(tree).includes("Unpacking Lucide's icons…"), "the library unpacked the first time a picker opens");
+  await cx.settle();
+  tree = d.render(theme);
   assert.ok(!find(tree, "gd-repos"), "no repos to pick: its + makes its slots");
   d.nameInput.set_value("web team");
   assert.ok(textOf(d.render(theme)).includes("Another group answers to web team already."), "a name another group answers to");
@@ -248,6 +258,7 @@ test("a group made from the header's +, named and colored; an open group renamed
   find(d.render(theme), "gd-color-ansi2").handlers.on_click(null, cx);
   assert.equal(find(d.render(theme), "gd-icon-none").kids[0].path, "mods/coordinator/group.svg", "the plain people icon first");
   assert.equal(find(d.render(theme), "gd-icon-house").kids[0].color, "#ansi2", "each icon in the color picked");
+  assert.equal(find(d.render(theme), "gd-icon-house").kids[0].path, `coordinator/icons/${ICONS_VERSION}/house.svg`);
   find(d.render(theme), "gd-icon-house").handlers.on_click(null, cx);
   find(d.render(theme), "gd-create").handlers.on_click(null, cx);
   await cx.settle();
@@ -256,6 +267,7 @@ test("a group made from the header's +, named and colored; an open group renamed
   fake.props = { dialog: "group", id: "team" };
   cx = fakeCx();
   d = new GroupDialog(null, cx);
+  await cx.settle();
   tree = d.render(theme);
   assert.equal(d.nameInput.value(), "Web team");
   assert.ok(!find(tree, "gd-rename"), "nothing to rename until the name changes");
@@ -2786,3 +2798,39 @@ test("the bell's list holds every notice, however many and of whatever height, a
   assert.equal(rows().filter((r) => find(r, `${r._id}-read`)).length, 0, "nothing hovered once the last is read");
 });
 
+
+test("a group's icon is picked from Lucide's whole library: the picker shows every icon, a filter narrows it, and an icon found is picked; one saved before shows picked", async (t) => {
+  const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
+  t.after(() => { fake.exec = null; fake.props = {}; });
+  await hubWith({ repos: ["org/web"], hub: { machines: ["mini"] }, groups: { team: { name: "Web team", icon: "flask", repos: [], lead: null, created: "t", follower_requests: [] } } });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return { code: 0, stdout: JSON.stringify({ id: "team", name: "Web team", repos: [], slots: [] }), stderr: "" };
+  };
+  fake.props = { dialog: "group", id: "team" };
+  const cx = fakeCx();
+  const d = new GroupDialog(null, cx);
+  await cx.settle();
+  const cells = (tree) => find(tree, "gd-icon").kids.flatMap((row) => row.kids.map((c) => c._id.slice("gd-icon-".length)));
+  let tree = d.render(theme);
+  assert.deepEqual(cells(tree), ["none", ...iconNames()], "People, then every one of Lucide's icons");
+  assert.ok(textOf(tree).includes(`${iconNames().length} icons from Lucide.`), textOf(tree));
+  assert.equal(find(tree, "gd-icon-flask-conical").kids[0].path, `coordinator/icons/${ICONS_VERSION}/flask-conical.svg`);
+  // Typing narrows it to what matches, People gone with it.
+  d.filterInput.set_value("flask");
+  tree = d.render(theme);
+  assert.deepEqual(cells(tree), matchIcons("flask"));
+  assert.ok(cells(tree).length < 10 && cells(tree).includes("flask-round"), cells(tree).join(", "));
+  assert.ok(textOf(tree).includes(`${matchIcons("flask").length} of ${iconNames().length} icons match.`), textOf(tree));
+  d.filterInput.set_value("database");
+  tree = d.render(theme);
+  assert.ok(cells(tree).includes("database-zap") && !cells(tree).includes("flask-round"));
+  find(tree, "gd-icon-database-zap").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("group edit team --icon database-zap")), calls.join("\n"));
+  d.filterInput.set_value("zzqqxx");
+  tree = d.render(theme);
+  assert.deepEqual(cells(tree), []);
+  assert.ok(textOf(tree).includes("No icon matches zzqqxx."), textOf(tree));
+});

@@ -79,8 +79,6 @@ export const DEFAULT_GROUP = "default";
 
 // The colors a group's icon takes, as Herdr's spaces have them: the theme's own, by its key; none is its plain color.
 export const GROUP_COLORS = { ansi6: "Cyan", ansi3: "Yellow", ansi4: "Blue", ansi5: "Magenta", ansi2: "Green", ansi1: "Red" };
-// The icons a group's heading takes besides its plain people icon, by key (the mod's group-<key>.svg), with their names.
-export const GROUP_ICONS = { house: "Home", code: "Code", rocket: "Rocket", wrench: "Tools", server: "Servers", globe: "Web", flask: "Lab", book: "Docs", bot: "Bot", zap: "Fast", star: "Star", leaf: "Leaf", heart: "Heart" };
 
 // A branch a slot's worktree is made on: what's wrong with its name, or null.
 export function branchError(text) {

@@ -36,7 +36,8 @@ import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
 import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph } from "./ui.js";
-import { guarded } from "./errors.js";
+import { guarded, reportError } from "./errors.js";
+import { ensureIcons, iconsWanted } from "./icons.js";
 
 // Landing's own stages, shown as a badge.
 
@@ -72,7 +73,7 @@ export class PanelView {
     this.pressed = null;
     this.over = null;
     followSettings(cx, (cx) => this.onHubs(cx));
-    follow(cx, () => this.onState());
+    follow(cx, (cx) => this.onState(cx));
     this.keepConsole();
   }
 
@@ -102,8 +103,8 @@ export class PanelView {
   }
 
   // State changed: a plan newly waiting, a message newly to the user and a hub page newly asking for a pairing code
-  // each told once (none for what was there when State first came).
-  onState() {
+  // each told once (none for what was there when State first came); groups' icons unpacked to be drawn.
+  onState(cx) {
     if (hub() && hubState()) {
       const asked = hubState().pairingAsked ?? null;
       if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
@@ -123,6 +124,15 @@ export class PanelView {
         for (const n of newForUser(this.mailSeen, inbox))
           post({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
       this.mailSeen = lastSeenTimes(inbox);
+      const keys = Object.values(hubState().groups ?? {}).map((g) => g.icon).filter(Boolean);
+      if (iconsWanted(keys))
+        cx.spawn(async (cx) => {
+          try {
+            if (await ensureIcons(keys)) cx.notify();
+          } catch (e) {
+            reportError("group icons", e);
+          }
+        });
     }
     this.keepConsole();
   }

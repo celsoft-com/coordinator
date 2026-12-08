@@ -6,7 +6,8 @@
 // read and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
 import { existsSync } from "node:fs";
-import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "../shared/shared.js";
+import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, DEFAULT_GROUP } from "../shared/shared.js";
+import { isIcon } from "../shared/icons.js";
 import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, placeId, shownGroupOf } from "../shared/derive.js";
 export { placeId };
 import { Refusal } from "./refusal.js";
@@ -68,7 +69,8 @@ function branchFor(slot, branch) {
   if (readSlot(slot).branch !== branch) writeSlot(slot, { branch });
 }
 
-const iconWords = `A group's icon is one of ${Object.keys(GROUP_ICONS).join(", ")}, or none.`;
+// A group's icon: any Lucide icon, by its name (https://lucide.dev/icons), or none.
+const iconWrong = (icon) => (icon !== null && !isIcon(icon) ? `No Lucide icon is named ${icon}: a group's icon is a Lucide icon's name (https://lucide.dev/icons), such as house or rocket, or none.` : null);
 const colorWords = `A group's color is one of ${Object.keys(GROUP_COLORS).join(", ")} (${Object.values(GROUP_COLORS).join(", ")}), or none.`;
 
 // The default group's own slots come only as loose groups of their own: refused for it.
@@ -86,14 +88,14 @@ function create_({ name, id = null, color = null, icon = null }) {
   if (wrong) throw new Refusal(wrong, 2);
   if (kept(id)) throw new Refusal(`There's a group ${id} already.`, 4);
   if (color !== null && !(color in GROUP_COLORS)) throw new Refusal(colorWords, 2);
-  if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
+  if (iconWrong(icon)) throw new Refusal(iconWrong(icon), 2);
   save(id, { name, repos: [], lead: null, created: now(), ...(color ? { color } : {}), ...(icon ? { icon } : {}) });
   return show(id);
 }
 export const create = atomic(create_);
 
 // The group renamed (`name`), its icon's color changed (`color`: a GROUP_COLORS key, or none for its plain color) or
-// its icon (`icon`: a GROUP_ICONS key, or none for its plain people icon);
+// its icon (`icon`: a Lucide icon's name, or none for its plain people icon);
 // nothing else changes: its id, and so its slots' addresses, branches and worktrees, stay.
 function edit_(ref, { name = null, color, icon } = {}) {
   const g = show(ref);
@@ -108,7 +110,7 @@ function edit_(ref, { name = null, color, icon } = {}) {
     else next.color = color;
   }
   if (icon !== undefined) {
-    if (icon !== null && !(icon in GROUP_ICONS)) throw new Refusal(iconWords, 2);
+    if (iconWrong(icon)) throw new Refusal(iconWrong(icon), 2);
     if (icon === null) delete next.icon;
     else next.icon = icon;
   }

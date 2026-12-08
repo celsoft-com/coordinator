@@ -87,8 +87,10 @@ test("a group's name is only what the user calls it: renamed and recolored, its 
   assert.equal(json(home, ["group", "edit", "web-team", "--icon", "rocket"]).icon, "rocket", "an icon picked");
   assert.equal(json(home, ["group", "web-team"]).color, null, "its color untouched");
   assert.equal(json(home, ["group", "edit", "web-team", "--icon", "none"]).icon, null, "back to the plain people icon");
-  assert.match(coord(home, ["group", "edit", "web-team", "--icon", "unicorn"]).err, /A group's icon is one of house, code/);
-  assert.equal(json(home, ["group", "new", "Lab", "--icon", "flask"]).icon, "flask", "picked as it's made");
+  assert.match(coord(home, ["group", "edit", "web-team", "--icon", "unicorn"]).err, /No Lucide icon is named unicorn/);
+  assert.equal(json(home, ["group", "edit", "web-team", "--icon", "database-zap"]).icon, "database-zap", "any of Lucide's icons");
+  assert.match(coord(home, ["group", "new", "Lab", "--icon", "../../x"]).err, /No Lucide icon is named/, "never a path");
+  assert.equal(json(home, ["group", "new", "Lab", "--icon", "flask-conical"]).icon, "flask-conical", "picked as it's made");
   assert.match(coord(home, ["group", "edit", "web-team", "--name", "Default"]).err, /answers to Default already/);
   // A message still reaches its slot by its address.
   const r = node(home, `

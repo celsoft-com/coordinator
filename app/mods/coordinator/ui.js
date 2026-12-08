@@ -3,7 +3,8 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid } from "./ui-controls.js";
+import { iconPath } from "./icons.js";
 import { ROW, DOT, CROWN_OUT } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -136,18 +137,23 @@ export function programIcon(t, program) {
 // A group heading its slots, as a space heads its worktrees in Herdr's list: its icon in its color (a theme color's
 // key, else full color; its own icon, else the plain people icon), its name, what it works on under it; clickable; given `folded`, a chevron at its end, as
 // Herdr's Spaces draws a machine's heading; `dropping`, marked as where a dragged slot would go.
-// The path of a group's icon: its GROUP_ICONS key's, else the plain people icon.
-export const groupIcon = (key) => `mods/coordinator/${key ? `group-${key}` : "group"}.svg`;
-
 export function groupHeader(t, id, name, title, onClick, right = [], { color = null, icon: picked = null, folded = null, dropping = false } = {}) {
   return surface(h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9), t, "row", { onClick: onClick ? (cx) => onClick(cx) : null, selected: dropping })
-    .child(icon(t, groupIcon(picked), { size: "header", tone: color ?? "foreground" }))
+    .child(icon(t, iconPath(picked), { size: "header", tone: color ?? "foreground" }))
     .child(v_flex().flex_1().min_w(0)
       .child(words(t, name, { size: "body", weight: "bold", truncate: true }))
       .when(Boolean(title), (el) => el.child(words(t, title, { size: "meta", tone: "muted", truncate: true }))))
     .children(right.filter(Boolean))
     .when(folded !== null, (el) => el.child(icon(t, `mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`, { size: "tiny", tone: "dim" })));
 }
+
+// Icons picked from a library: a filter field (`input`, an Input) over a grid of what it finds, and a line saying how
+// many that is, or what's happening while there's nothing to show yet.
+export const iconPicker = (t, id, { input, focused, choices, current, color, onPick, note }) =>
+  v_flex().gap(8)
+    .child(field(t, input, focused))
+    .child(iconGrid(t, id, choices, current, color, onPick))
+    .child(words(t, note, { size: "small", tone: "muted" }));
 
 // A small, dim group label in a list (spaces that aren't slots).
 export const groupLabel = (t, s) => h_flex().px(8).mt(6).h(ROW.slot).flex_none().items_center().child(words(t, s, { size: "tiny", tone: "dim", weight: "medium" }));

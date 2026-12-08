@@ -39,6 +39,13 @@ export const image = (path) => {
   e.path = path;
   return e;
 };
+// A lazy list draws every item here, so a test reads them all.
+export const uniform_list = (id, count, _key, render) => {
+  const e = el();
+  e.id(id);
+  e.children(render({ start: 0, end: count }, fakeCx()));
+  return e;
+};
 export class View {}
 
 export function textOf(node) {

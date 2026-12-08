@@ -23,7 +23,7 @@ export const fake = {
   terminals: [],
   layout: { id: "root", children: [] },
   homes: {},
-  appHome: "/tmp/fake-app-home",
+  appHome: join(process.env.HOME, "fake-app-home"),
   runs: [],
   notes: [],
   overlays: [],

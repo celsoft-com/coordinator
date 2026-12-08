@@ -102,11 +102,11 @@ const ask = (me, told) => {
 export function follow(cx, changed) {
   const me = { cx, at: clock, seen: version };
   followers.add(me);
-  // The view that asked runs its own `changed()` as its answer comes; the rest at their next tick.
+  // The view that asked runs its own `changed(cx)` as its answer comes; the rest at their next tick.
   const tell = () => {
     if (me.seen === version) return;
     me.seen = version;
-    changed?.();
+    changed?.(me.cx);
     me.cx.notify();
   };
   cx.timer.every(1000, (now) => {

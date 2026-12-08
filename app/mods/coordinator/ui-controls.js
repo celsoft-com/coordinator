@@ -1,10 +1,10 @@
 // The UI's second layer: the controls every view and piece is made of, each drawn from ui-scale.js's measures
 // alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
 
-import { div, svg, image } from "gpui-kit";
+import { div, svg, image, uniform_list } from "gpui-kit";
 import { h_flex, Input, Textarea } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, AREA, SHOT } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -173,15 +173,22 @@ export const swatches = (t, id, choices, current, onPick) =>
       .child(h_flex().size(SWATCH.mark).items_center().justify_center().rounded(SWATCH.markRadius).bg(t[key ?? "foreground"])
         .when(current === key, (el) => el.child(svg("frame/settings/check.svg").size(SWATCH.icon).text_color(t.chrome))))));
 
-// An icon picked from several, as swatches pick a color: [[key, name, path], ...], each drawn in the theme's color by
-// `color` (null: the plain foreground), the one picked on a selected square.
-export const iconPicks = (t, id, choices, current, color, onPick) =>
-  h_flex().gap(3).items_center().flex_wrap().children(choices.map(([key, name, path]) =>
+// An icon picked from many, as swatches pick a color: [[key, name, path], ...] in rows across, drawn only as they
+// scroll into sight (Herdr's uniform_list), each in the theme's color by `color` (null: the plain foreground), the one
+// picked on a selected square.
+export function iconGrid(t, id, choices, current, color, onPick) {
+  const { columns, rows, gap } = ICON_GRID;
+  const cell = ([key, name, path]) =>
     h_flex().id(`${id}-${key ?? "none"}`).size(SWATCH.cell).flex_none().items_center().justify_center().rounded(SWATCH.cellRadius)
       .tooltip(name).cursor_pointer().hover((s) => s.bg(t.hover))
       .when(current === key, (el) => el.bg(t.selected))
       .on_click(guarded(`click ${id}-${key ?? "none"}`, (_e, cx) => onPick(key, cx)))
-      .child(svg(path).size(ICON.row).flex_none().text_color(t[color ?? "foreground"] ?? t.foreground))));
+      .child(svg(path).size(ICON.row).flex_none().text_color(t[color ?? "foreground"] ?? t.foreground));
+  const row = (i) => choices.slice(i * columns, (i + 1) * columns);
+  return div().w_full().h(rows * (SWATCH.cell + gap)).flex_none()
+    .child(uniform_list(id, Math.ceil(choices.length / columns), (i) => row(i).map(([key]) => key ?? "none").join(","), ({ start, end }) =>
+      Array.from({ length: end - start }, (_, n) => h_flex().gap(gap).pb(gap).children(row(start + n).map(cell)))).h_full());
+}
 
 // A choice that's on or off among several, as a pill.
 export const chip = (t, id, label, on, onClick) =>

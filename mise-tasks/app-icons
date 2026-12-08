@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+//MISE description="Make app/mods/coordinator/shared/lucide.js, the Lucide icons group icons are picked from, from lucide-static at the version named here (or given)"
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+const VERSION = process.argv[2] ?? "1.89.0";
+const root = process.env.MISE_PROJECT_ROOT ?? process.cwd();
+const out = join(root, "app/mods/coordinator/shared/lucide.js");
+mkdirSync(join(root, "tmp"), { recursive: true });
+const dir = mkdtempSync(join(root, "tmp/lucide-"));
+try {
+  execFileSync("npm", ["pack", `lucide-static@${VERSION}`, "--silent", "--pack-destination", dir], { stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync("tar", ["xzf", `lucide-static-${VERSION}.tgz`], { cwd: dir });
+  const pkg = join(dir, "package");
+  const nodes = JSON.parse(readFileSync(join(pkg, "icon-nodes.json"), "utf8"));
+  const tags = JSON.parse(readFileSync(join(pkg, "tags.json"), "utf8"));
+  const body = (node) => node.map(([tag, attrs]) => `<${tag}${Object.entries(attrs).map(([k, v]) => ` ${k}="${v}"`).join("")}/>`).join("");
+  // Each icon: its SVG body and the words it's found by beyond its own name's.
+  const icons = {};
+  for (const name of Object.keys(nodes).sort()) {
+    const words = new Set((tags[name] ?? []).join(" ").toLowerCase().split(/\s+/).filter(Boolean));
+    for (const part of name.split("-")) words.delete(part);
+    icons[name] = [body(nodes[name]), [...words].join(" ")];
+  }
+  const license = readFileSync(join(pkg, "LICENSE"), "utf8").trimEnd().split("\n").map((l) => `// ${l}`.trimEnd()).join("\n");
+  const data = gzipSync(JSON.stringify(icons), { level: 9 }).toString("base64");
+  writeFileSync(out, `// Lucide's icons (https://lucide.dev), lucide-static ${VERSION}: each icon's name, its SVG body and the words it's found
+// by, as gzipped JSON in base64, read by icons.js. Made by \`mise run app-icons\`; never edited by hand.
+//
+${license}
+
+export const LUCIDE_VERSION = "${VERSION}";
+export const LUCIDE = "${data}";
+`);
+  console.log(`app: ${Object.keys(icons).length} Lucide icons (lucide-static ${VERSION}) in ${out}`);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -1,5 +1,5 @@
-// A group, new or open: the user names a new one and picks its icon's color and icon; an open one is renamed and
-// recolored here (its id never changing) and shows what Features say of it; Remove takes the group out. A
+// A group, new or open: the user names a new one and picks its icon's color and its icon, any of Lucide's, found with
+// a filter; an open one is renamed and recolored here (its id never changing) and shows what Features say of it; Remove takes the group out. A
 // group holds slots, never repos or a branch: its slots come in by its +, Move to group and start, and show in the
 // panel and the issue popup, not here. The default group always exists, so it has no Remove.
 
@@ -7,21 +7,23 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
-import { groupNameError, GROUP_COLORS, GROUP_ICONS, DEFAULT_GROUP } from "./shared/shared.js";
+import { groupNameError, GROUP_COLORS, DEFAULT_GROUP } from "./shared/shared.js";
+import { matchIcons, iconNames, iconName } from "./shared/icons.js";
+import { iconPath, unpackAll, unpackedAll } from "./icons.js";
 import { createGroup, editGroup, removeGroup } from "./hub-groups.js";
 import { groupCallouts } from "./features.js";
-import { words, button, field, swatches, iconPicks } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, warning, groupIcon } from "./ui.js";
+import { words, button, field, swatches } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, warning, iconPicker } from "./ui.js";
 import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 // The colors a group's icon takes, its plain color first.
 const COLORS = [[null, "Plain"], ...Object.entries(GROUP_COLORS)];
-// The icons it takes, its plain people icon first.
-const ICONS = [[null, "People"], ...Object.entries(GROUP_ICONS)].map(([key, name]) => [key, name, groupIcon(key)]);
+// Its plain people icon, first among the icons it takes while nothing is filtered.
+const PEOPLE = [null, "People", iconPath(null)];
 
 // `id`: an open group, by its id; none: a new one.
-export const openGroup = (id = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: id ? 0.8 : 360, props: { dialog: "group", ...(id ? { id } : {}) } });
+export const openGroup = (id = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.8, props: { dialog: "group", ...(id ? { id } : {}) } });
 
 export class GroupDialog {
   constructor(_view, cx) {
@@ -39,8 +41,41 @@ export class GroupDialog {
     this.nameInput.on("change", (_e, cx) => cx.notify());
     this.nameInput.on("focus", (_e, cx) => { this.focused = "name"; cx.notify(); });
     this.nameInput.on("blur", (_e, cx) => { if (this.focused === "name") this.focused = null; cx.notify(); });
+    this.filterInput = InputState.new({ placeholder: "Filter icons: rocket, home, database…" });
+    this.filterInput.on("change", (_e, cx) => cx.notify());
+    this.filterInput.on("focus", (_e, cx) => { this.focused = "filter"; cx.notify(); });
+    this.filterInput.on("blur", (_e, cx) => { if (this.focused === "filter") this.focused = null; cx.notify(); });
+    this.found = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    // Every icon unpacked to be drawn (once, the first time a picker opens), the grid showing them once it is.
+    cx.spawn(async (cx) => {
+      try {
+        if (await unpackAll()) cx.notify();
+      } catch (e) {
+        this.error = `Couldn't unpack the icons: ${e?.message ?? e}`;
+        reportError("group dialog icons", e);
+        cx.notify();
+      }
+    });
+  }
+
+  // The icons the filter finds, worked out again only when it changes or they're unpacked: [[key, name, path], ...],
+  // People first while nothing is filtered.
+  icons() {
+    const filter = this.filterInput.value().trim();
+    if (this.found?.filter !== filter || this.found.unpacked !== unpackedAll()) {
+      const names = matchIcons(filter);
+      this.found = { filter, unpacked: unpackedAll(), names, choices: [...(filter ? [] : [PEOPLE]), ...names.map((n) => [n, n, iconPath(n)])] };
+    }
+    return this.found;
+  }
+
+  // What the picker says under its grid.
+  iconNote({ filter, names }) {
+    if (!unpackedAll()) return "Unpacking Lucide's icons…";
+    if (!filter) return `${names.length} icons from Lucide.`;
+    return names.length ? `${names.length} of ${iconNames().length} icons match.` : `No icon matches ${filter}.`;
   }
 
   get group() {
@@ -122,13 +157,27 @@ export class GroupDialog {
         if (color !== g.color) this.act(cx, "color", () => editGroup(g.id, { color }));
       }))
       .child(label(t, "Icon"))
-      .child(iconPicks(t, "gd-icon", ICONS, g ? g.icon : this.icon, g ? g.color : this.color, (icon, cx) => {
+      .child(this.picker(t, g));
+  }
+
+  // Its icon, picked from every icon the filter finds: shown once they're unpacked, People alone until then.
+  picker(t, g) {
+    const found = this.icons();
+    return iconPicker(t, "gd-icon", {
+      input: Input.new(this.filterInput),
+      focused: this.focused === "filter",
+      choices: unpackedAll() ? found.choices : [PEOPLE],
+      current: iconName(g ? g.icon : this.icon),
+      color: g ? g.color : this.color,
+      note: this.iconNote(found),
+      onPick: (icon, cx) => {
         if (!g) {
           this.icon = icon;
           return cx.notify();
         }
-        if (icon !== g.icon) this.act(cx, "icon", () => editGroup(g.id, { icon }));
-      }));
+        if (icon !== iconName(g.icon)) this.act(cx, "icon", () => editGroup(g.id, { icon }));
+      },
+    });
   }
 
   // An open group: its look, and what its Features show about it (a lead's asks).

@@ -349,7 +349,7 @@ export const USER_TYPES = {
     args: (b) => ["group", "new", b.group, "--json"],
   },
   group_edit: {
-    about: "A group renamed, its icon's color changed (ansi6 cyan, ansi3 yellow, ansi4 blue, ansi5 magenta, ansi2 green, ansi1 red, or none) or its icon (house, code, rocket, wrench, server, globe, flask, book, bot, zap, star, leaf, heart, or none for people), as the user asks; its id, and so its slots' addresses, branches and worktrees, stay.",
+    about: "A group renamed, its icon's color changed (ansi6 cyan, ansi3 yellow, ansi4 blue, ansi5 magenta, ansi2 green, ansi1 red, or none) or its icon (any Lucide icon's name, https://lucide.dev/icons, such as house, rocket or database, or none for people), as the user asks; its id, and so its slots' addresses, branches and worktrees, stay.",
     body: { group: str("the group, by its id or its name"), name: str("its new name (optional)"), color: str("its icon's color, or none (optional)"), icon: str("its icon, or none (optional)") },
     required: ["group"],
     args: (b) => ["group", "edit", b.group, ...(b.name ? ["--name", b.name] : []), ...(b.color ? ["--color", b.color] : []), ...(b.icon ? ["--icon", b.icon] : []), "--json"],

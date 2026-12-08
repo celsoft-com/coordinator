@@ -9,7 +9,7 @@ import { post } from "./notices.js";
 // A group made and named, its icon's color (a GROUP_COLORS key, or null) and its icon. The group as made, its id with it.
 export const createGroup = (name, { color = null, icon = null } = {}) => coordJson(["group", "new", name, ...(color ? ["--color", color] : []), ...(icon ? ["--icon", icon] : [])]);
 // A group renamed (`name`), its icon's color changed (`color`: a GROUP_COLORS key, or null for its plain color) or its
-// icon (`icon`: a GROUP_ICONS key, or null for its plain people icon).
+// icon (`icon`: a Lucide icon's name, or null for its plain people icon).
 export const editGroup = (id, { name, color, icon } = {}) => coordJson(["group", "edit", id, ...(name !== undefined ? ["--name", name] : []), ...(color !== undefined ? ["--color", color ?? "none"] : []), ...(icon !== undefined ? ["--icon", icon ?? "none"] : [])]);
 // A new slot of `repo` (short) on `branch`, working in the group `id`, its agent started on machine `on`: { slot, said }.
 export const newSlot = (repo, id, branch, on) => coordJson(["slot", "new", repo, "--group", id, "--branch", branch, ...(on ? ["--on", on] : [])], { timeout: 300000 });
