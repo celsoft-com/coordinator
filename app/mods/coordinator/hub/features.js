@@ -4,13 +4,16 @@
 // it runs for as a Feature's data says them ("slots", the default, or "groups"), `writers` as a Feature's data says
 // them (a group's own agent being its lead), `run` given the record's key (the slot, or the group's id), its input
 // (JSON), `change(feature, change)`, which changes a Feature's data on that record as `--change` does (told as that
-// Feature says), and `send(to, message)`, a message from whoever runs it, and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its
-// input on stdin. Run by Node on the hub, never loaded by the mod.
+// Feature says), `send(to, message)`, a message from whoever runs it, and `by`, the agent's slot running it (null for
+// the user), and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its
+// input on stdin. Optionally `bus`, a bus type for agents running one of its actions for their own slot (or their
+// group, `on: "groups"`): `{ type, action, about, short, body, required }`, the body its input (bus.js). Run by Node on
+// the hub, never loaded by the mod.
 
 import feedback from "./feature-feedback.js";
-import followerAsks from "./feature-follower-asks.js";
+import followers from "./feature-followers.js";
 
-export const HUB_FEATURES = [feedback, followerAsks];
+export const HUB_FEATURES = [feedback, followers];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

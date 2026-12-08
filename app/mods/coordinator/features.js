@@ -20,11 +20,10 @@ import issue from "./feature-issue.js";
 import feedback from "./feature-feedback.js";
 import tasks from "./feature-tasks.js";
 import properties from "./feature-properties.js";
-import followerAsks from "./feature-follower-asks.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, feedback, tasks, properties, followerAsks];
+export const features = () => [close, repoIssues, issue, feedback, tasks, properties];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);

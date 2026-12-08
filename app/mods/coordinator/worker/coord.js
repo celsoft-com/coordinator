@@ -1282,7 +1282,7 @@ else if (command === "send") {
       const no = refusedFor(action.writers, io().as(), owner, `run ${name}'s ${f.action}`, records);
       if (no) fail(no, 2);
       // What it changes of its record's Features' data goes the way --change does, as whoever runs it.
-      const ctx = { change: (feature, change) => changed(feature, change, io().as()), send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }) };
+      const ctx = { change: (feature, change) => changed(feature, change, io().as()), send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }), by: io().as() };
       print(JSON.stringify(await action.run(key, JSON.parse(io().input() || "{}"), ctx), null, 2));
     } catch (e) {
       failed(e);

@@ -284,7 +284,7 @@ export async function listen(log = () => {}, current = () => true, methods = () 
       if (agent) {
         // The Port's own ask, as its agent starts: the types its tool is described with.
         if (call.type === "tool") return reply(200, { code: 0, stdout: JSON.stringify(AGENT_TOOL()), stderr: "" });
-        const r = await ask(agent, call.type, call.body, (args, env) => answer(args, undefined, env.COORD_AS_SLOT, methods()));
+        const r = await ask(agent, call.type, call.body, (args, env, input) => answer(args, input, env.COORD_AS_SLOT, methods()));
         // The reminders due for its slot, given with this answer (never typed into its terminal).
         const due = takeDue(REMINDING, agent);
         return reply(200, due.length ? { ...r, stdout: [String(r.stdout ?? "").trim(), ...due].filter(Boolean).join("\n\n") } : r);

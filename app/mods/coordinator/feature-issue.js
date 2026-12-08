@@ -1,5 +1,5 @@
 // An issue's details, in a popup opened from wherever an issue is named (a repo's issues, a slot's issue, a group,
-// the panel, a notice): what waits on the user (a plan to approve, a follower ask, what blocks it), Start and the
+// the panel, a notice): what waits on the user (a plan to approve, what blocks it), Start and the
 // repos' actions, its slots in its group, its description, documents, links, what it waits on and its comments, with
 // Edit, Close or Reopen and its place among the open ones in its header. Opened with { repo, slug }: the repo it was
 // named from (an issue's first repo when it has several), since a slug is its repo's alone.

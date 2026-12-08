@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
 import { FEATURES } from "../shared/features.js";
+import { HUB_FEATURES } from "./features.js";
 import { hubState } from "../worker/hub-log.js";
 import { compactTool } from "../worker/port.js";
 
@@ -284,6 +285,12 @@ for (const f of FEATURES.filter((f) => f.bus)) {
   const { type, about, body, required } = f.bus;
   TYPES[type] = { about, body, required, args: (b, me) => ["feature", f.name, f.on === "groups" ? groupOf(me) : me, "--change", JSON.stringify(b ?? {})] };
 }
+// Each hub side's bus type (hub/features.js): one of its actions run for the asking slot, or its group for a Feature
+// kept on groups, the body its input.
+for (const f of HUB_FEATURES.filter((f) => f.bus)) {
+  const { type, action, about, body, required } = f.bus;
+  TYPES[type] = { about, body, required, input: (b) => JSON.stringify(b ?? {}), args: (b, me) => ["feature", f.name, f.on === "groups" ? groupOf(me) : me, "--action", action] };
+}
 
 // Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
 // only at its start.
@@ -395,11 +402,11 @@ export const USER_TYPES = {
     args: (b) => ["land", "update", b.slot, "--json"],
   },
   follower: {
-    about: "A repo brought into a group to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
-    body: { group: str("the group"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
+    about: "A repo brought into a group to follow its lead, at once: a slot of it placed on the lead's branch and moved into the group, and the lead told to give it work.",
+    body: { group: str("the group"), repo: str("the repo") },
     required: ["group", "repo"],
-    args: (b) => ["feature", "follower-asks", b.group, "--action", "answer"],
-    input: (b) => JSON.stringify({ repo: b.repo, yes: b.answer !== "no" }),
+    args: (b) => ["feature", "followers", b.group, "--action", "bring"],
+    input: (b) => JSON.stringify({ repo: b.repo }),
   },
   docs: asUser("docs", ["slug"]),
   slot: asUser("slot", ["slot"]),
@@ -474,7 +481,7 @@ export const SHORT = {
   catalog: "every type in full as it is now, or one's",
 };
 
-for (const f of FEATURES.filter((f) => f.bus)) SHORT[f.bus.type] = f.bus.short;
+for (const f of [...FEATURES, ...HUB_FEATURES].filter((f) => f.bus)) SHORT[f.bus.type] = f.bus.short;
 
 // The tools' descriptions, short: each type on one line, its full description from `catalog`.
 export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. Send catalog for any type's full description before you first use it.");
@@ -510,7 +517,7 @@ export const USER_SHORT = {
   approve: "approve a plan, only when the user says so",
   approve_land: "land a slot's asked work, only when the user says so",
   update_pr: "update a slot's landing PR with its base, only when the user says so",
-  follower: "bring a repo into a group, or answer a lead's ask (yes or no)",
+  follower: "bring a repo into a group, following its lead",
   docs: "an issue's documents, or one's files",
   slot: "a slot's record",
   agents: "the agents running, by slot",
@@ -556,7 +563,7 @@ const joined = (t, body = {}) => Object.fromEntries(Object.entries(body).map(([k
 // The issue a slot works on now, as the hub's State has it (its record's).
 const issueOfSlot = (slot) => hubState().slots?.[slot]?.issue ?? "";
 
-// One request from `slot`'s agent: run as that slot by `run(args, env)` (a coord command), answered as
+// One request from `slot`'s agent: run as that slot by `run(args, env, input)` (a coord command), answered as
 // { code, stdout, stderr }. `issue`: the issue it works on (default: its record's).
 export async function handle(slot, type, body, run, issue = issueOfSlot(slot)) {
   const bad = wrong(type, body);
@@ -573,7 +580,7 @@ export async function handle(slot, type, body, run, issue = issueOfSlot(slot)) {
     writeFileSync(file, text, { mode: 0o600 });
   }
   try {
-    return await run(t.args(body ?? {}, slot, issue, file), { COORD_AS_SLOT: slot });
+    return await run(t.args(body ?? {}, slot, issue, file), { COORD_AS_SLOT: slot }, t.input?.(body ?? {}));
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }

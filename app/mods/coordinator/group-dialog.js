@@ -1,5 +1,5 @@
 // A group, new or open: the user names a new one and picks its icon's color and icon; an open one is renamed and
-// recolored here (its id never changing) and shows its lead's asks to bring a repo in; Remove takes the group out. A
+// recolored here (its id never changing) and shows what Features say of it; Remove takes the group out. A
 // group holds slots, never repos or a branch: its slots come in by its +, Move to group and start, and show in the
 // panel and the issue popup, not here. The default group always exists, so it has no Remove.
 

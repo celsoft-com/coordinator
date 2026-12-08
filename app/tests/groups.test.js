@@ -292,7 +292,7 @@ test("a profile's words for the lead events reach the slot made lead or no longe
   const given = run(["group", "lead", "team", "demo"]);
   assert.equal(given.code, 0, given.err);
   assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true]], "only the slot made lead told");
-  const added = run(["feature", "follower-asks", "team", "--action", "answer"], JSON.stringify({ repo: "web" }));
+  const added = run(["feature", "followers", "team", "--action", "bring"], JSON.stringify({ repo: "web" }));
   assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
   const cleared = run(["group", "lead", "team", "none"]);
   assert.deepEqual(cleared.sent.map((m) => [m.to, m.message]), [["demo@t7", "You no longer lead the group team.\n\nCarry on as peers."]]);
