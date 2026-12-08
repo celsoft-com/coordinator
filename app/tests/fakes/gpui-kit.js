@@ -15,6 +15,7 @@ export function el() {
       if (k === "id") return (v) => ((target._id = v), proxy);
       if (k === "text_color") return (v) => ((target.color = v), proxy);
       if (k === "tooltip") return (v) => ((target.tooltip = v), proxy);
+      if (k === "opacity") return (v) => ((target.opacity = v), proxy);
       if (k === "truncate") return () => ((target.truncated = true), proxy);
       if (k === "on_click" || k === "on_hover" || k === "on_key_down" || k === "on_mouse_move" || k === "on_window_mouse_move") return (fn) => ((target.handlers[k] = fn), proxy);
       // A press or release of one button, kept by it: handlers.on_mouse_down_left, handlers.on_window_mouse_up_left...

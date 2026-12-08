@@ -53,6 +53,10 @@ export const SWATCH = { cell: 28, mark: 16, cellRadius: 5, markRadius: 4, icon: 
 // Hover: a filled control fades, an outlined or quiet one takes the hover color.
 export const FADE = 0.88;
 
+// A row being dragged: how far it fades while it's lifted; and the line marking where it will land, its thickness.
+export const LIFTED = 0.4;
+export const DROP_LINE = 2;
+
 // Text colors by name, from the theme: what each tone means.
 export const TONES = ["foreground", "muted", "dim", "blocked", "accent", "done", "working"];
 

@@ -1,10 +1,10 @@
 // Tasks, its UI side: the Slot view's Tasks section, the slot's task list (its data side is shared/feature-tasks.js):
 // each task with its grip, its number, its text edited in place, and its trash (a task done is removed); a task dragged
-// by its grip onto another takes its place; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
+// by its grip onto another takes its place, faded while it's dragged, a line showing where it will land; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
 // work its top task or every task in order.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { button, inputField } from "./ui-controls.js";
+import { button, inputField, dropLine } from "./ui-controls.js";
 import { panelSection, taskRow } from "./ui.js";
 import { changeFeature } from "./hub-features.js";
 
@@ -95,6 +95,16 @@ class TasksSection {
     cx.notify();
   }
 
+  // Where the dragged task would land, as the place among the rows its line goes: dropped on a task, it takes that one's
+  // place (shared/feature-tasks.js `to`), so just after it when it's below the dragged one and just before it when
+  // above; over itself or no task, nowhere.
+  landing(items) {
+    const from = items.findIndex((x) => x.id === this.dragging);
+    const to = items.findIndex((x) => x.id === this.overId);
+    if (from < 0 || to < 0 || from === to) return null;
+    return to > from ? to + 1 : to;
+  }
+
   // The header's buttons: the agent told to work its top task, or all of them in order.
   buttons(t, slot, items) {
     if (!items.length) return null;
@@ -118,11 +128,13 @@ class TasksSection {
         onEdit: (cx) => this.edit(cx, name, x),
         onCancel: (cx) => { this.editing = null; cx.notify(); },
         onRemove: (cx) => this.ask(cx, name, { id: x.id, remove: true }),
-        dropping: Boolean(this.dragging) && this.dragging !== x.id && this.overId === x.id,
+        dragged: this.dragging === x.id,
         onPress: (cx) => this.press(cx, x.id),
         onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
       });
     });
+    const line = this.landing(items);
+    if (line !== null) rows.splice(line, 0, dropLine(t, "slot-tasks-drop"));
     return [
       panelSection(t, "Tasks", this.buttons(t, name, items)),
       v_flex().id("slot-tasks").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name))).children(rows),

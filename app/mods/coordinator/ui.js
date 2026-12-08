@@ -212,9 +212,9 @@ export function panelRow(t, id, { glyph, name, detail, right, onClick, selected 
 // A task in a side panel's list: its number, dim, and its text, which a click edits in place (`editing`, an input
 // state, while it does; Escape cancels), then a trash button removing it, as a task done is. Its grip, first, starts a
 // drag (`onPress`); while one is dragged, the row hears the pointer anywhere in the window with its own box
-// (`onPointer`), and the one it's over is marked (`dropping`).
-export const taskRow = (t, id, { number, text, editing = null, focused = false, dropping = false, onEdit, onCancel, onRemove, onPress, onPointer = null }) =>
-  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { selected: dropping })
+// (`onPointer`), and the one dragged is faded (`dragged`).
+export const taskRow = (t, id, { number, text, editing = null, focused = false, dragged = false, onEdit, onCancel, onRemove, onPress, onPointer = null }) =>
+  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { dragged })
     .when(Boolean(onPointer), (el) => el.on_window_mouse_move((e, cx) => onPointer(cx, e)))
     .child(grip(t, `${id}-grip`, onPress))
     .child(words(t, number, { size: "meta", tone: "dim", fixed: true }))

@@ -4,7 +4,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Input, Textarea } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, METER, CHECK, DOT, SWATCH, AREA, SHOT } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, AREA, SHOT } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -78,6 +78,12 @@ export const grip = (t, id, onPress, tooltip = "Drag to reorder") =>
       onPress(cx);
     }))
     .child(svg("mods/coordinator/grip-vertical.svg").size(ICON.tiny));
+
+// Where a dragged row will land: an accent line between two rows, in a holder of no height so the rows never move
+// under the pointer as it shows.
+export const dropLine = (t, id) =>
+  div().id(id).relative().w_full().h(0).flex_none()
+    .child(div().absolute().left(0).right(0).top(-DROP_LINE / 2).h(DROP_LINE).rounded(DROP_LINE / 2).bg(t.accent));
 
 // Esc, which closes a dialog.
 export const escKey = (t, onClose) =>
@@ -231,8 +237,8 @@ export const spinner = (t, size = "small") => svg("mods/workspace-chrome/spinner
 // A surface: what a container looks like, given to an element the caller lays out. `frame` a panel or view,
 // `dialog` a dialog's body, `chrome` the sidebar, `card` a raised box, `inset` a box sunk into the background (a
 // command), `warn` and `info` something waiting on the user, `row` a list's row (hover
-// when it has `onClick`, highlighted when `selected`), `line` a row that's a list's divided line.
-export function surface(el, t, kind, { selected = false, onClick, hover = Boolean(onClick) } = {}) {
+// when it has `onClick`, highlighted when `selected`, faded while `dragged`), `line` a row that's a list's divided line.
+export function surface(el, t, kind, { selected = false, dragged = false, onClick, hover = Boolean(onClick) } = {}) {
   switch (kind) {
     case "frame":
       return el.rounded(RADIUS.frame).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(TYPE.body);
@@ -261,6 +267,7 @@ export function surface(el, t, kind, { selected = false, onClick, hover = Boolea
     case "row":
       return el.rounded(RADIUS.row)
         .when(selected, (e) => e.bg(t.selected))
+        .when(dragged, (e) => e.opacity(LIFTED))
         .when(hover, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
         .when(Boolean(onClick), (e) => e.on_click(guarded(`click a ${kind} row`, (ev, cx) => onClick(cx, ev))));
     default:

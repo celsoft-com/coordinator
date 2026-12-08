@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, node } from "./helpers.js";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
+import tasksFeature from "../mods/coordinator/shared/feature-tasks.js";
 
 const user = (change) => ["user", ["feature", "tasks", SLOT, "--change", JSON.stringify(change), "--json"]];
 const tasksOf = (r) => JSON.parse(r.stdout);
@@ -202,6 +203,51 @@ test("the Slot view's tasks are reordered by dragging one by its grip onto anoth
   release();
   await cx.settle();
   assert.equal(moved().length, 1);
+});
+
+test("while a task is dragged its row is faded and one line shows exactly where it will land, moving as the pointer crosses rows; dropped, it lands there", async () => {
+  const tasks = { next: 5, items: [1, 2, 3, 4].map((id) => ({ id, text: `Task ${id}`, at: "t" })) };
+  const { view, cx, calls, theme } = await slotView({ tasks });
+  const moved = () => calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4]));
+  const tree = () => view.render(theme);
+  const ROW_H = 28;
+  const over = (id) => {
+    const r = tree();
+    const y = 100 + (id - 1) * ROW_H + ROW_H / 2;
+    for (const n of [1, 2, 3, 4]) {
+      const top = 100 + (n - 1) * ROW_H;
+      find(r, `slot-task-${n}`).handlers.on_window_mouse_move({ position: { x: 150, y }, local_position: { x: 150, y: y - top }, bounds: { x: 0, y: top, width: 300, height: ROW_H }, pressed_button: "left" }, cx);
+    }
+  };
+  // The list as drawn: each task by its number, the line as |, the dragged one in brackets.
+  const drawn = () => find(tree(), "slot-tasks").kids.map((k) => (k._id === "slot-tasks-drop" ? "|" : k.opacity < 1 ? `[${k._id.slice(10)}]` : k._id.slice(10))).join(" ");
+  assert.equal(drawn(), "1 2 3 4", "nothing marked while nothing is dragged");
+  find(tree(), "slot-task-1-grip").handlers.on_mouse_down_left(null, cx);
+  assert.equal(drawn(), "[1] 2 3 4", "pressed: faded, no line while over nothing");
+  over(1);
+  assert.equal(drawn(), "[1] 2 3 4", "over itself: no line");
+  over(2);
+  assert.equal(drawn(), "[1] 2 | 3 4", "dragged down onto T2: just after it");
+  over(3);
+  assert.equal(drawn(), "[1] 2 3 | 4", "the line follows the pointer down");
+  find(tree(), "slot-tasks").handlers.on_window_mouse_up_left({}, cx);
+  await cx.settle();
+  assert.deepEqual(moved(), [{ id: 1, to: 3 }]);
+  assert.equal(drawn(), "1 2 3 4", "let go: neither mark remains");
+  // Where the line stood is where the reducer puts it: after T3.
+  const after = tasksFeature.change(tasks, { id: 1, to: 3 }, { at: "t", slot: SLOT, refuse: (m) => { throw new Error(m); } });
+  assert.deepEqual(after.items.map((x) => x.id), [2, 3, 1, 4]);
+  // Dragged up: the line goes just before the task it's over, where the reducer puts it.
+  find(tree(), "slot-task-4-grip").handlers.on_mouse_down_left(null, cx);
+  over(3);
+  assert.equal(drawn(), "1 2 | 3 [4]");
+  over(2);
+  assert.equal(drawn(), "1 | 2 3 [4]");
+  find(tree(), "slot-tasks").handlers.on_window_mouse_up_left({}, cx);
+  await cx.settle();
+  assert.deepEqual(moved().at(-1), { id: 4, to: 2 });
+  const up = tasksFeature.change(tasks, { id: 4, to: 2 }, { at: "t", slot: SLOT, refuse: (m) => { throw new Error(m); } });
+  assert.deepEqual(up.items.map((x) => x.id), [1, 4, 2, 3]);
 });
 
 test("the Tasks header tells the slot's agent, as the user, to work its top task or every task in order", async () => {
