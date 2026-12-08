@@ -235,6 +235,18 @@ async function here() {
     return [...shape(r, { text: "string" }), ...(r.text.includes("state=working") ? [] : ["what was sent isn't in its text"])];
   });
 
+  await check("hc send while blocked: refused, its kind on stderr as JSON", "server.js deliver: a blocked agent's message held, never logged as an error", async () => {
+    hc(["send", t, "state=blocked"]);
+    await pause(500);
+    const r = hc(["send", t, `not-typed-${ID}`]);
+    let kind = null;
+    try {
+      kind = JSON.parse(r.err).error?.kind;
+    } catch {}
+    hc(["send", "--force", t, "state=done"]);
+    return [...(r.code === 0 ? ["it typed into a blocked program"] : []), ...(kind === "blocked" ? [] : [`its refusal's kind is ${JSON.stringify(kind)}, not blocked: ${r.err.trim()}`])];
+  });
+
   await check("hc keys esc", "throttle.js", () => {
     const r = hc(["keys", t, "esc"]);
     return r.code === 0 ? [] : [`exited ${r.code}: ${(r.err || r.out).trim()}`];

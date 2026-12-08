@@ -325,7 +325,7 @@ if (a[0] === "send") {
   const rest = a.slice(1), only = rest[0] === "--if" ? rest.splice(0, 2)[1] : null;
   const t = state.terminals.find((t) => t.address === rest[0]);
   if (!t) { console.error("no terminal " + rest[0]); process.exit(1); }
-  if (t.status === "blocked") { console.error("blocked: its program is waiting on a dialog (--force types anyway)"); process.exit(1); }
+  if (t.status === "blocked") { console.error(JSON.stringify({ error: { hint: "typing would answer its dialog; read its screen first (hc read " + t.address + "), or --force", kind: "blocked", message: t.address + " is blocked (permission)" } })); process.exit(9); }
   if (only && t.status !== only) { console.error("not " + only); process.exit(1); }
   (t.typed ??= []).push(rest[1]);
   save();

@@ -1,7 +1,7 @@
 // Messages on a hub: delivered to a running agent, kept for a slot's next agent, and kept for the user.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scratch, node, sh } from "./helpers.js";
+import { scratch, node, sh, standIns, putTerminal } from "./helpers.js";
 
 // The messages module on a hub with this home: one running agent (demo@t1 at t5); every hc call recorded.
 const run = (home, code) =>
@@ -96,4 +96,22 @@ test("delivery never waits on the agent's terminal; one that fails is kept for t
   assert.deepEqual(r.sent, [{ address: "box/t4", text: "From the user: hi" }]);
   assert.equal(r.before, "");
   assert.match(r.after, /From the user: hi/, "kept for its next agent");
+});
+
+test("the hub's delivery to an agent blocked on a prompt fails without logging an error (it's held); any other refusal is logged", async (t) => {
+  const home = scratch(t);
+  standIns(home);
+  putTerminal(home, { address: "t4", status: "blocked" });
+  const r = node(home, `
+    const { deliver } = await import(mod + "/hub/server.js");
+    const { readErrors } = await import(mod + "/worker/errors.js");
+    const tried = (address) => new Promise((resolve) => deliver(address, "hi", () => resolve("failed"), { sent: () => resolve("sent") }));
+    const blocked = await tried("t4");
+    const afterBlocked = readErrors().length;
+    const gone = await tried("t9");
+    console.log(JSON.stringify({ blocked, afterBlocked, gone, errors: readErrors().map((e) => e.source) }));`);
+  assert.equal(r.blocked, "failed");
+  assert.equal(r.afterBlocked, 0, "a blocked agent isn't an error");
+  assert.equal(r.gone, "failed");
+  assert.deepEqual(r.errors, ["delivering to t9"]);
 });
