@@ -313,6 +313,29 @@ test("a group made from the header's +, named and colored; an open group renamed
   assert.ok(calls.some((c) => c.includes("slot new web --group team --branch web-work --on mini")), calls.join("\n"));
 });
 
+test("a group's dialog, open as the group is removed elsewhere, says so and offers nothing to act on it", async (t) => {
+  const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
+  t.after(() => { fake.exec = null; fake.props = {}; });
+  await hubWith({ repos: ["org/web"], hub: { machines: ["mini"] }, groups: { team: { name: "Web team", repos: [], lead: null, created: "t" } } });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  fake.props = { dialog: "group", id: "team" };
+  const cx = fakeCx();
+  const d = new GroupDialog(null, cx);
+  await cx.settle();
+  assert.ok(find(d.render(theme), "gd-remove"), "Remove while it's there");
+  // The console (or another computer) removes it while its dialog stays open.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), groups: {} };
+  await stepHub();
+  const tree = d.render(theme);
+  assert.ok(textOf(tree).includes("Web team was removed."), textOf(tree));
+  assert.ok(!find(tree, "gd-remove") && !find(tree, "gd-rename") && !find(tree, "gd-color-ansi1") && !find(tree, "gd-icon-none"), "nothing left to act on");
+  assert.ok(!calls.some((c) => c.includes("group rm") || c.includes("group edit")), calls.join("\n"));
+});
+
 test("the Slot view links its group to the group, and the title of the issue it works on to the issue's popup; with no issue, only its group", async () => {
   await hubSlot();
   const cx = fakeCx();

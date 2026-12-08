@@ -82,6 +82,11 @@ export class GroupDialog {
     return this.id && hubState() ? groupOf(hubState(), this.id) : null;
   }
 
+  // An open group State no longer has (removed elsewhere, by the console or another computer): nothing is left to act on.
+  get gone() {
+    return Boolean(this.id && hubState() && !hubState().groups?.[this.id]);
+  }
+
   close() {
     closeOverlay(props().overlay);
   }
@@ -192,6 +197,7 @@ export class GroupDialog {
     const typed = this.nameInput.value().trim();
     const making = !this.id;
     // An open group's name shows once State has it, until the user types another.
+    if (g) this.shownName = g.name;
     if (g && !this.named) {
       this.named = true;
       if (!typed) this.nameInput.set_value(g.name);
@@ -202,9 +208,10 @@ export class GroupDialog {
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, making ? "New group" : `Group ${g?.name ?? this.id}`, () => this.close()))
+      .child(dialogHeader(t, making ? "New group" : `Group ${g?.name ?? this.shownName ?? this.id}`, () => this.close()))
       .child(intro(t, making
         ? "A group holds slots that work on things together, each on a branch of its own. Its + makes a slot in it, and Move to group moves one in; make one of its slots lead, and the rest follow it."
+        : this.gone ? `${this.shownName ?? this.id} was removed.`
         : !g ? "Reading the group…"
         : g.id === DEFAULT_GROUP ? `${g.slots.length} slot${g.slots.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ""}: every slot not put in another group, any number of one repo, each on its own worktree.`
         : `${g.slots.length} slot${g.slots.length === 1 ? "" : "s"}${g.lead ? `, led by ${g.lead}` : ", no lead yet"}.`))
@@ -213,7 +220,7 @@ export class GroupDialog {
         .when(!making && Boolean(g), (el) => el.child(this.openBody(t, g))))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
-        .when(!making && g?.id !== DEFAULT_GROUP, (el) => el.child(button(t, "gd-remove", this.busy === "remove" ? "Removing…" : "Remove group", (cx) => this.act(cx, "remove", () => this.remove()), { size: "dialog" })))
+        .when(Boolean(g) && g.id !== DEFAULT_GROUP, (el) => el.child(button(t, "gd-remove", this.busy === "remove" ? "Removing…" : "Remove group", (cx) => this.act(cx, "remove", () => this.remove()), { size: "dialog" })))
         .when(making, (el) => el.child(button(t, "gd-create", this.busy === "create" ? "Making…" : "Make group", (cx) => this.act(cx, "create", () => this.create()), { size: "dialog", kind: "primary", disabled: !typed || Boolean(groupNameError(typed)) || Boolean(this.nameWrong()) }))));
   }
 }
