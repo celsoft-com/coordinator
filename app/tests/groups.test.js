@@ -240,6 +240,7 @@ function leadsByTheGuidelines(text) {
   assert.match(text, /\n- Leaders decide\. Make the calls your followers would otherwise wait on.*Ask the user only what only the user can decide\./, "leaders decide");
   assert.match(text, /\n- Leaders move their followers forward, proactively\..*Never leave a follower sitting unattended/, "leaders move followers forward");
   assert.match(text, /\n- Leaders keep things clean\. When a follower's work is done, its slot goes completely, worktree and all/, "leaders keep things clean");
+  assert.match(text, /\nKeep the group moving with your wake-up: while followers work, send `wake` on the bus.*Turn it off \(`wake` with off true\) once nothing is in flight\./, "leads know their wake-up");
   assert.doesNotMatch(text, /\b(wait for|ask) the user (before|to approve)/i, "nothing tells a lead to hold its decisions for the user");
 }
 

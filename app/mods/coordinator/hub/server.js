@@ -30,6 +30,7 @@ import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machine
 import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf, LABEL as WATCHER } from "./watcher.js";
+import { HUB_FEATURES } from "./features.js";
 import { createInterface } from "node:readline";
 
 import { STATE, SOCKET } from "../worker/issues.js";
@@ -293,6 +294,22 @@ export const deliver = (address, text, failed, { only, sent } = {}) =>
     failed();
   });
 
+// The Features' hooks on each read of the slots' agents (hub/features.js `watchAgents`), each made once, each failing
+// alone.
+export function agentWatchers(features = HUB_FEATURES, send = deliver, clock = Date.now) {
+  const watchers = features.filter((f) => f.watchAgents).map((f) => ({ name: f.name, watch: f.watchAgents() }));
+  return (log) => {
+    const ctx = { state: log.state(), now: clock(), deliver: (address, text, { only } = {}) => send(address, text, () => {}, { only }) };
+    for (const w of watchers) {
+      try {
+        w.watch(ctx);
+      } catch (e) {
+        report(`the ${w.name} Feature`, e);
+      }
+    }
+  };
+}
+
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
 export function serve(path) {
   if (path) process.env.PATH = path;
@@ -360,6 +377,7 @@ export function serve(path) {
     }
   };
   const withAddress = (from) => addressed(from, agents);
+  const watchAgents = agentWatchers();
   const landingStore = logStore();
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
@@ -477,7 +495,10 @@ export function serve(path) {
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });
   setInterval(readMachines, READ_MS);
   readMachines();
-  const keeper = agentKeeper(hubLog, undefined, () => mail.release(), { label: labelAgent, lost: recoverLost });
+  const keeper = agentKeeper(hubLog, undefined, () => {
+    mail.release();
+    watchAgents(hubLog);
+  }, { label: labelAgent, lost: recoverLost });
   setInterval(keeper.read, AGENTS_MS);
   keeper.read();
   followTurns(keeper.soon);
