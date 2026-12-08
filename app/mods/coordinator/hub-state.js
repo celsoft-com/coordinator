@@ -45,7 +45,10 @@ export const hubReturned = () => returned;
 // (its task's owner gone), so once that view's timer has stopped for GONE_MS another view asks again at once; a view
 // whose timer stopped is dropped. A request out across AWAY_MS with no tick (the computer asleep, or the app
 // suspended) went on a connection that may have died meanwhile, and one waiting to receive never fails on its own, so
-// it's asked again at once. A request out STUCK_MS while its view still ticks is the hub not answering.
+// it's asked again at once. A request out STUCK_MS while its view still ticks marks the copy behind, so the panel says
+// so, and is asked again; it's never logged: every host call Herdr makes is bounded (its fetch times out at 30 seconds,
+// an exec at its timeout), and hubGet retries a hub out of reach (another address, its server started) for longer than
+// that, so a request that slow is the hub out of reach, which the hub's error log never holds.
 const STUCK_MS = 60_000;
 const GONE_MS = 10_000;
 const AWAY_MS = 10_000;
@@ -69,15 +72,6 @@ function redrawAll() {
     }
   }
 }
-// When requests to the hub began going unanswered past STUCK_MS (its connection dead), on the views' clock, or null:
-// the copy is marked behind meanwhile, so the panel says so, and the stall is reported once the hub answers again.
-let stalled = null;
-function answered() {
-  if (stalled === null) return;
-  const minutes = Math.max(1, Math.round((clock - stalled) / 60_000));
-  reportError("hub State", new Error(`a request to the hub went unanswered for ${minutes} minute${minutes === 1 ? "" : "s"}; the view was behind meanwhile`));
-  stalled = null;
-}
 const ask = (me, told) => {
   const now = Date.now();
   if (now - lastTick > AWAY_MS) asking = null;
@@ -86,7 +80,6 @@ const ask = (me, told) => {
   me.at = clock;
   if (asking && clock - asking.by.at <= GONE_MS) {
     if (clock - asking.at < STUCK_MS) return;
-    stalled ??= asking.at;
     if (held && !held.behind) {
       held = { ...held, behind: true };
       redrawAll();
@@ -142,7 +135,6 @@ export function followHub(changed, { get = hubGet } = {}) {
   const load = async (key, h) => {
     const r = await timed("State from the hub", () => request("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
-    answered();
     updating = false;
     if (shared(KEPT)) setShared(KEPT, null);
     changed();
@@ -167,7 +159,6 @@ export function followHub(changed, { get = hubGet } = {}) {
       const moved = events.length > 0;
       const was = held.behind;
       held = { ...held, state, seq: state.seq, at: Date.now(), behind: false };
-      answered();
       if (moved || was) changed();
     } catch (e) {
       // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and, but for

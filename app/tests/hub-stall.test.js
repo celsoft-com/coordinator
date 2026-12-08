@@ -1,4 +1,6 @@
-// The mod's copy of State when a request to the hub never answers (a dead connection): in a file of its own, since
+// The mod's copy of State when a request to the hub is out past a minute: every host call Herdr makes is bounded (its
+// fetch times out at 30 seconds, an exec at its timeout), and hubGet retries the hub out of reach (another address, its
+// server started), so a request that slow was the hub out of reach, never a fault to log. In a file of its own, since
 // the request it follows with is one per loaded module.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +14,7 @@ import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } fro
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-test("a request to the hub that never answers marks the view behind after a minute of the views' ticks, and the stall is logged once the hub answers again; a computer asleep is no stall", async (t) => {
+test("a request to the hub out for a minute of the views' ticks marks the view behind and is asked again, and nothing is logged once the hub answers: it was the hub out of reach; a computer asleep is no stall", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -30,10 +32,11 @@ test("a request to the hub that never answers marks the view behind after a minu
   const real = Date.now;
   let now = real();
   let hang = false;
-  let drop = null;
+  let drops = [];
+  const drop = () => { for (const d of drops.splice(0)) d(); };
   t.after(() => { fake.bin = null; globalThis.fetch = served; Date.now = real; });
-  // A dead connection: the request for Events never answers (until `drop` fails it).
-  globalThis.fetch = (url, init) => (hang && String(url).includes("/events") ? new Promise((_, no) => (drop = () => no(new TypeError("connection reset")))) : served(url, init));
+  // The hub out of reach: each request for State or Events fails, but only once `drop` is called (Herdr's timeout).
+  globalThis.fetch = (url, init) => (hang && /\/(state|events)/.test(String(url)) ? new Promise((_, no) => drops.push(() => no(new TypeError("connection timed out")))) : served(url, init));
   Date.now = () => now;
   const { follow, hubStatus } = await import(join(MOD, "hub-state.js"));
   const cx = fakeCx();
@@ -57,23 +60,30 @@ test("a request to the hub that never answers marks the view behind after a minu
     await new Promise((r) => setTimeout(r, 50));
   }
   assert.equal(lines(join(home, LOG)).filter((l) => l.source === "hub State").length, 0, "no stall logged for a sleep");
-  // A minute of ticks with the request out is a stall.
+  // A minute of ticks with the request out marks the view behind, and the request is asked again.
   hang = true;
-  now += 1000;
-  cx.tick();
-  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 2; i++) {
+    now += 1000;
+    cx.tick();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.ok(drops.length > 0, "a slow request is out");
   for (let i = 0; i < 31; i++) {
     now += 2000;
     cx.tick();
   }
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(hubStatus().behind, true, "behind while no answer came for a minute");
+  // The requests out fail as Herdr's timeout ends them, and the next step is answered.
   hang = false;
-  cx.tick();
-  for (let i = 0; i < 20 && hubStatus().behind; i++) await new Promise((r) => setTimeout(r, 10));
-  let got = [];
-  for (let i = 0; i < 100 && !got.some((l) => l.source === "hub State"); i++) {
+  drop();
+  for (let i = 0; i < 5; i++) {
+    now += 1000;
+    cx.tick();
     await new Promise((r) => setTimeout(r, 50));
-    got = lines(join(home, LOG));
   }
-  assert.equal(got.find((l) => l.source === "hub State")?.message, "a request to the hub went unanswered for 1 minute; the view was behind meanwhile");
+  for (let i = 0; i < 40 && hubStatus().behind; i++) await new Promise((r) => setTimeout(r, 25));
   assert.equal(hubStatus().behind, false, "caught up from the hub once it answered");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(lines(join(home, LOG)).filter((l) => l.source === "hub State").length, 0, "the hub out of reach is never logged");
 });
