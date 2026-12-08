@@ -40,15 +40,22 @@ const tryGit = (cwd, ...args) => {
 };
 
 
-// The main checkout brought up to the landed default branch, when it sits there with nothing uncommitted.
 // The main checkout brought up to the landed default branch: null when it is, else why it can't be (it isn't on
-// that branch, it has uncommitted changes, or git refuses the fast-forward).
+// that branch, it has uncommitted changes to tracked files, naming them, or git refuses the fast-forward, saying why).
+// Untracked files never stop it (Claude Code's own .claude/worktrees/ among them): git refuses by itself, naming
+// them, only when the merge would overwrite one.
 function fastForward(checkout, base) {
   tryGit(checkout, "fetch", "-q", "origin");
   const on = tryGit(checkout, "branch", "--show-current");
   if (on !== base) return `it's on ${on || "no branch"}, not ${base}`;
-  if (tryGit(checkout, "status", "--porcelain")) return "it has uncommitted changes";
-  return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) === null ? `git won't fast-forward it to origin/${base}` : null;
+  const changed = (tryGit(checkout, "status", "--porcelain", "--untracked-files=no") ?? "").split("\n").filter(Boolean).map((l) => l.replace(/^\s*\S+\s+/, ""));
+  if (changed.length) return `it has uncommitted changes (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? `, and ${changed.length - 5} more` : ""})`;
+  try {
+    git(checkout, "merge", "--ff-only", "-q", `origin/${base}`);
+    return null;
+  } catch (e) {
+    return `git won't fast-forward it to origin/${base}: ${e.message.replace(/^git merge failed: (error: )?/, "").replace(/\s*\n\s*/g, " ")}`;
+  }
 }
 
 const expand = (p) => p.replace(/^~(?=$|\/)/, homedir());

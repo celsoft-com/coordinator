@@ -2104,6 +2104,24 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   fake.exec = null;
 });
 
+test("the panel's header: a main checkout a landing left behind is a Checkout behind note, which and why in its tooltip, gone once it's current", async () => {
+  fake.shared["coordinator.settings"] = { seen: HUB, github: { home: "mini" }, hub: "mini", api: { mini: API("mini") } };
+  fake.props = {};
+  const key = "mini:/u/Development/repos/org/demo";
+  await hubWith({ stuck: { [key]: { machine: "mini", checkout: "/u/Development/repos/org/demo", base: "main", why: "it has uncommitted changes (a.txt)", since: "t", slot: "demo@t1" } } });
+  const cx = fakeCx();
+  const panel = new Coordinator();
+  panel.init({}, cx);
+  const note = find(panel.render(cx), "hub-stuck");
+  assert.ok(note, "the note");
+  assert.ok(textOf(note).includes("Checkout behind"));
+  assert.equal(note.tooltip, "/u/Development/repos/org/demo on mini isn't up to origin/main: it has uncommitted changes (a.txt). It's retried each minute.");
+  hubEvent({ type: "watch.put", kind: "stuck", key, value: null });
+  await stepHub();
+  assert.ok(!find(panel.render(cx), "hub-stuck"), "gone once it's current");
+  await cx.settle();
+});
+
 test("an account lacking a scope Coordinator needs: Settings, GitHub says what it stops with Grant, the Hub's line and the panel's header say so, and Grant signs that account in again", async () => {
   fake.props = { dialog: "settings", section: "github" };
   fake.shared["coordinator.settings"] = { seen: HUB, github: { home: "mini" }, api: { mini: API("mini") } };

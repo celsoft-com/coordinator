@@ -92,8 +92,7 @@ export class Landings {
   done(name, more, commit) {
     if (more || readSlot(name).keep) return;
     const state = hubLog().state();
-    const s = parseSlot(name);
-    const lead = s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
+    const lead = this.leadOf(name);
     if (!lead || lead === name) return;
     const id = readSlot(name).landing?.issue ?? null;
     const issue = id ? issueOf(state, id) : null;
@@ -199,8 +198,9 @@ export class Landings {
     }
   }
 
-  // A main checkout left behind after a landing: kept to retry each minute, the user told once it's stuck and
-  // again once it's current.
+  // A main checkout left behind after a landing: kept to retry each minute (outliving the slot that landed), the user
+  // and the landing slot's group's lead told once it's stuck, and the user again once it's current. Says why it's
+  // stuck, else null.
   keepCurrent(machine, checkout, base, name) {
     const key = machine ? `${machine}:${checkout}` : checkout;
     const why = this.stepsFor(machine).fastForward({ checkout, base });
@@ -211,13 +211,23 @@ export class Landings {
         this.store.put("stuck", key, undefined);
         this.tell("user", `${checkout}${where} is current again with origin/${base}.`);
       }
-      return true;
+      return null;
     }
     if (!stuck[key]) {
       this.store.put("stuck", key, { machine, checkout, base, why, since: new Date().toISOString(), slot: name });
-      this.tell("user", `${checkout}${where} couldn't be brought up to origin/${base} after ${name} landed: ${why}. It's retried each minute.`);
+      const said = `${checkout}${where} couldn't be brought up to origin/${base} after ${name} landed: ${why}. It's retried each minute.`;
+      this.tell("user", said);
+      const lead = this.leadOf(name);
+      if (lead && lead !== name) this.tell(lead, said);
     }
-    return false;
+    return why;
+  }
+
+  // The lead of the group a slot works in, or null.
+  leadOf(name) {
+    const state = hubLog().state();
+    const s = parseSlot(name);
+    return s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
   }
 
   // The landing's Change Summary, once its work is on the default branch.
@@ -340,7 +350,7 @@ export class Landings {
     if (w.branch && readSlot(name).branch !== w.branch) writeSlot(name, { branch: w.branch });
     const by = approved ? { approved } : {};
     if (w.method === "push") {
-      const current = this.keepCurrent(machine, w.checkout, w.base, name);
+      const stuck = this.keepCurrent(machine, w.checkout, w.base, name);
       const change = this.remember(slot.repo, { slot: name, issue: readSlot(name).issue ?? null, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
@@ -348,7 +358,7 @@ export class Landings {
       this.after(machine, name, w.post_land, w.checkout);
       const then = more ? "" : handlersFor(name, "landed").trim();
       this.done(name, more, w.commit);
-      return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then };
+      return { slot: name, method: "push", commit: w.commit, checkout: stuck ? `left as it was: ${stuck}; it's retried each minute` : "fast-forwarded", issue, change, then };
     }
     // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
     const before = this.store.get().landings[name];
@@ -399,11 +409,11 @@ export class Landings {
     const repo = l.repo ?? name.split("@")[0];
     const settings = at.settings({ repo, checkout: l.checkout, base: l.base, mine: own(repo) }) ?? { post_land: null, during_land: null, during_every: 2 };
     if (pr.state === "MERGED") {
-      const current = this.keepCurrent(machine, l.checkout, l.base, name);
+      const stuck = this.keepCurrent(machine, l.checkout, l.base, name);
       if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
-      this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
+      this.tell(name, `${l.url} merged: ${name} has landed${stuck ? ` (the main checkout wasn't fast-forwarded: ${stuck}; it's retried each minute)` : ""}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
       this.after(machine, name, settings.post_land, l.checkout);
       this.done(name, l.more, pr.mergeCommit?.oid?.slice(0, 7) ?? null);
     } else if (pr.state === "CLOSED") {

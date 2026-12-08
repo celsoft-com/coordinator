@@ -66,18 +66,54 @@ test("a main checkout that can't be brought up is told once, retried, and told a
   const demo = startSlot(home, "demo", "t3");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const r = withLandings(home, `
-    l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     const stuck = Object.values(store.stuck).map((s) => s.why);
     l.watch();
     const told = [...arguments].length;
     (await import("node:child_process")).execFileSync("git", ["reset", "-q", "--hard"], { cwd: ${JSON.stringify(checkout)} });
     l.watch();
-    console.log(JSON.stringify({ stuck, after: Object.keys(store.stuck), told: told }));`.replace("const told = [...arguments].length;", "").replace("told: told", "told"));
-  assert.deepEqual(r.stuck, ["it has uncommitted changes"]);
+    console.log(JSON.stringify({ landed, stuck, after: Object.keys(store.stuck), told: told }));`.replace("const told = [...arguments].length;", "").replace("told: told", "told"));
+  assert.deepEqual(r.stuck, ["it has uncommitted changes (dirty.txt)"]);
+  assert.equal(r.landed.checkout, "left as it was: it has uncommitted changes (dirty.txt); it's retried each minute", "the land answer says why");
   assert.deepEqual(r.after, []);
   assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 2);
-  assert.match(r.told[0], /couldn't be brought up to origin\/main after demo@t3 landed: it has uncommitted changes/);
+  assert.match(r.told[0], /couldn't be brought up to origin\/main after demo@t3 landed: it has uncommitted changes \(dirty\.txt\)/);
   assert.match(r.told[1], /is current again/);
+});
+
+test("untracked files in the main checkout (Claude Code's own .claude/worktrees/) never stop a push landing fast-forwarding it", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const checkout = makeRepo(home, "demo");
+  sh(home, "mkdir -p .claude/worktrees/agent-1 && echo x > .claude/worktrees/agent-1/file.txt && echo y > notes.txt", checkout);
+  const demo = startSlot(home, "demo", "t5");
+  sh(home, "echo z > thing.txt && git add thing.txt && git commit -q -m 'Add the thing'", demo);
+  const r = withLandings(home, `
+    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    console.log(JSON.stringify({ landed, stuck: store.stuck, told }));`);
+  assert.equal(r.landed.checkout, "fast-forwarded");
+  assert.ok(sh(home, "git rev-parse HEAD", checkout).startsWith(r.landed.commit), "the main checkout is at what landed");
+  assert.deepEqual(r.stuck, {});
+  assert.ok(!r.told.some((x) => x.startsWith("user:")), r.told.join("\n"));
+});
+
+test("an untracked file a landing would overwrite leaves the main checkout as it was, git's reason in the land answer, and it's retried", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const checkout = makeRepo(home, "demo");
+  sh(home, "echo mine > thing.txt", checkout);
+  const demo = startSlot(home, "demo", "t6");
+  sh(home, "echo theirs > thing.txt && git add thing.txt && git commit -q -m 'Add the thing'", demo);
+  const r = withLandings(home, `
+    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const stuck = Object.values(store.stuck).map((s) => s.why);
+    (await import("node:fs")).rmSync(${JSON.stringify(checkout)} + "/thing.txt");
+    l.watch();
+    console.log(JSON.stringify({ landed, stuck, after: store.stuck, told }));`);
+  assert.match(r.landed.checkout, /^left as it was: git won't fast-forward it to origin\/main: .*thing\.txt[\s\S]*; it's retried each minute$/);
+  assert.match(r.stuck[0], /thing\.txt/);
+  assert.deepEqual(r.after, {}, "current once the file's gone");
+  assert.match(r.told.at(-1), /^user: .* is current again with origin\/main\.$/);
 });
 
 test("push pushes the slot's own branch, never the default one; a work PR is recorded on its slot", (t) => {

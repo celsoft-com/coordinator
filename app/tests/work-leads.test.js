@@ -12,6 +12,34 @@ import { resetFake, slots, hubRun, workHub, slotsOf, branches, asAgent, landSlot
 
 beforeEach(resetFake);
 
+test("a one-off follower whose landing leaves the main checkout behind: its lead is told with the user, and the checkout is still retried after the follower is closed", async (t) => {
+  const home = workHub(t);
+  makeRepo(home, "api");
+  hubRun(home, "issue", "new", "t1", "Work together", "--repos", "demo,api");
+  for (const repo of ["demo", "api"]) await slots.startIssue("~/Development", { id: `${repo}#t1` }, { on: "m", group: "Team" });
+  hubRun(home, "group", "lead", "Team", "api@t1");
+  const checkout = join(home, "Development/repos/org/demo");
+  execFileSync("sh", ["-c", "git checkout -q -b elsewhere"], { cwd: checkout, env: env(home) });
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "work"], { cwd: join(home, ".herdr/worktrees/demo/t1"), env: env(home) });
+  const r = node(home, `const { Landings, logStore } = await import(mod + "/hub/land.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const told = [];
+    const l = new Landings(logStore(), { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null });
+    const landed = l.land({ slot: "demo@t1" });
+    const stuck = Object.values(hubLog().state().stuck);
+    (await import("node:child_process")).execFileSync("git", ["checkout", "-q", "main"], { cwd: ${JSON.stringify(checkout)} });
+    l.watch();
+    console.log(JSON.stringify({ landed, stuck, after: hubLog().state().stuck, told }));`);
+  assert.equal(r.landed.checkout, "left as it was: it's on elsewhere, not main; it's retried each minute");
+  const said = /couldn't be brought up to origin\/main after demo@t1 landed: it's on elsewhere, not main\. It's retried each minute\./;
+  assert.ok(r.told.some((x) => x.startsWith("user: ") && said.test(x)), r.told.join("\n"));
+  assert.ok(r.told.some((x) => x.startsWith("api@t1: ") && said.test(x)), "its lead told too");
+  assert.equal(r.stuck.length, 1);
+  assert.ok(!slotsOf(home).slots.includes("demo@t1"), "the follower closed");
+  assert.deepEqual(r.after, {}, "the checkout retried after its follower closed, and current now");
+  assert.match(r.told.at(-1), /^user: .* is current again with origin\/main\.$/);
+});
+
 test("a one-off follower that lands its issue for good is closed completely (its space's terminals ended, its worktree and landed branch removed, the slot out of State), its lead told and not the user; its lead landing keeps its slot", async (t) => {
   const home = workHub(t);
   makeRepo(home, "api");

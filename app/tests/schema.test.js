@@ -39,6 +39,7 @@ const full = () => ({
   pending: { "api@fix": ["t"], "web@fix": ["t"] },
   seen: { "api@fix": "t", "": "t" },
   landings: { "web@fix": { url: "u", machine: "far", repo: "web", behind: true } },
+  stuck: { "far:/u/web": { machine: "far", checkout: "/u/web", base: "main", why: "it has uncommitted changes (a.txt)", since: "t", slot: "web@fix" } },
   queues: {
     api: { turn: { slot: "api@fix", since: "t", step: "rebase", pid: null, land: { summary: "s" } }, waiting: [{ slot: "api@other", at: "t", land: { summary: "o", more: true } }] },
     web: { turn: null, waiting: [{ slot: "web@fix", at: "t", land: { summary: "w" } }] },
@@ -110,6 +111,15 @@ test("a machine removed, a profile deleted, an install removed, an account signe
   s = next(full(), { type: "github.read", github: { accounts: [{ login: "other", fp: "b", active: true }], orgs: {} } });
   assert.deepEqual(s.hub.orgs, {}, "an org's choice of a signed-out account");
   assert.deepEqual(Object.keys(s.given.box.accounts), ["other"]);
+});
+
+test("a stuck checkout outlives the slot whose landing left it (a one-off follower closes as it lands), and goes with its machine", () => {
+  let s = next(full(), { type: "group.saved", name: "fix", group: { ...full().groups.fix, repos: ["api"] } });
+  assert.deepEqual(Object.keys(s.stuck), ["far:/u/web"], "still retried");
+  assert.equal(s.stuck["far:/u/web"].slot, undefined, "naming no slot now");
+  s = next(full(), { type: "machine.removed", machine: "far" });
+  assert.deepEqual(s.stuck, {}, "gone with its machine");
+  assert.throws(() => next(full(), { type: "watch.put", kind: "stuck", key: "x", value: { machine: "nope", checkout: "/x", base: "main", why: "w", since: "t", slot: null } }), /nope/);
 });
 
 test("a slot moved into another group: its record names the group, which it leads only there; the group it led loses it as lead, and that group gone, it's back in its own", () => {

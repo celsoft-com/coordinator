@@ -13,7 +13,7 @@ import { DEFAULT_GROUP } from "./shared.js";
 import { FEATURES, recordsOf } from "./features.js";
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
-export const SCHEMA = 3;
+export const SCHEMA = 4;
 
 const short = (r) => r.split("/").pop();
 
@@ -115,7 +115,8 @@ export const REFERENCES = [
   { at: "landings.@", to: "slot" },
   { at: "queues.*.turn.slot", to: "slot", remove: "queues.*.turn" },
   { at: "queues.*.waiting.[].slot", to: "slot", remove: "queues.*.waiting.[]" },
-  { at: "stuck.*.slot", to: "slot", remove: "stuck.*" },
+  // A stuck checkout outlives the slot whose landing left it behind (a one-off follower closes as it lands).
+  { at: "stuck.*.slot", to: "slot" },
   // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].by", to: "slot", remove: "groups.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
