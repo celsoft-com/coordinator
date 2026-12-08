@@ -17,8 +17,10 @@ Whether the user approves it before anything is built is your issue's leash (The
    as `store-design`, a title, and the page's HTML or the path of its file or folder): the hub keeps
    it for good, after your slot lands and the issue closes, and the user reads it live in their
    browser from Coordinator. That is the better home for a plan than a Claude artifact; use an
-   artifact only off the bus, or when the user asks for one. On a free leash, publish one whenever
-   it helps the user follow the work; a one-line fix needs none.
+   artifact only off the bus, or when the user asks for one. On a free leash, publish one only when
+   it helps the user follow the work: one whose approach, data model or UI they would want to see
+   or redirect. A small change whose approach is plain (a fix, a tweak, a few files the issue
+   already describes) needs no page: state the approach in a line and build.
 3. **Record it:** on the bus, send `plan` with the document's name (or a link) as soon as you first
    publish it, naming its part of the work (`Phase 2: the page`). Elsewhere, comment the link on
    the repo's issue tracker.

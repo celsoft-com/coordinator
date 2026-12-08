@@ -95,7 +95,9 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.match(planSkill, /\*\*Free:\*\* never ask for approval and never message that the plan waits[\s\S]*?build on at once/, "free builds on");
   assert.match(planSkill, /^description: .*gated \(and off the bus\) waits .*; free builds on at once, never waiting\./m, "the description Claude reads first says so");
   assert.ok(!/every change gets a plan the user approves/.test(planSkill), "no line says every plan waits");
-  assert.ok(prompt.includes("Free: plan as you see fit (a plan you publish is for the user to follow, not to approve: never message that it waits, build on)"), "the brief's free rule");
+  assert.ok(prompt.includes("Free: plan as you see fit (a small change whose approach is plain needs no plan page; a plan you publish is for the user to follow, not to approve: never message that it waits, build on)"), "the brief's free rule");
+  assert.match(planSkill, /On a free leash, publish one only when\s+it helps the user follow the work[\s\S]*?A small change whose approach is plain[\s\S]*?needs no page/, "a small free change needs no page");
+  assert.ok(prompt.includes("- Tests: while building, run only the tests for what you changed. Run the repo's full suite once, just before you land or ask to, after your last rebase onto the default branch;"), "the brief's one full run");
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
   assert.ok(!existsSync(join(plugins[1], "skills/plan")), "only what its profiles pick");
   assert.deepEqual(a.slice(-3), ["--name", "demo@t1", "From the user: hi"]);
