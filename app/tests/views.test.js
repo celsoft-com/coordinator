@@ -2340,7 +2340,7 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   for (const want of ["demo", "Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
   // Its secrets: each name's state; a value sent to the hub as input only, never shown back.
   assert.ok(calls.some((c) => / secrets demo( |$)/.test(c)), "the repo's names read from the hub");
-  for (const want of ["SECRETS", "demo's, for every slot of it on any machine", "HA_URL", "Missing", "HA_TOKEN", "Filled"]) assert.ok(text.includes(want), want);
+  for (const want of ["SECRETS", "demo's, kept by the hub: no agent is ever given a value", "MANAGED SCRIPTS", "HA_URL", "Missing", "HA_TOKEN", "Filled"]) assert.ok(text.includes(want), want);
   dialog.secrets.inputs.HA_URL.set_value("http://ha.local:8123");
   find(dialog.render(theme), "rd-secrets-save").handlers.on_click(null, cx);
   await cx.settle();
