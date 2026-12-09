@@ -41,23 +41,47 @@ the user's word; never ask for the value.
 
 ## Running work that needs them: managed scripts
 
-Work that needs a secret runs only as one of the repo's **managed scripts**: a named script in the
-repo that the user read and approved, exactly as it is.
+Work that needs a secret runs only as a **managed script**: a named, self-contained script the
+user read and approved, exactly as it is. Every repo's approved scripts are one pool any slot may
+run; the approval is about the code, and the secrets always come from the slot that runs it.
 
-- **Run one:** `script` on the bus, with its `name` and optional `args` (a list of words). The hub
-  runs it from the repo's default branch as the main checkout on your machine has it (never your
-  worktree), with the repo's secrets in that one process's environment, and answers its exit
-  status and output with each value replaced by its name (`[API_KEY]`).
-- **Propose one:** write the script in your worktree (a `.mjs` or `.js` runs with Node, anything
-  else as a program), then send `script_propose` with its `name` and `path`. Its exact content
-  goes to the user for review; it runs with the secrets only once they approve it and it has
-  landed on the default branch.
-- **Any change waits again.** A script whose file differs from what the user approved doesn't run;
-  its new content waits for their review. Keep a managed script small and self-contained, read its
-  secrets from its environment, and print only what you need to see.
+- **Run one:** `script` on the bus, with its `name` (`repo/name`, or a bare name for your own
+  repo's) and optional `args` (a list of words). The hub runs the exact content the user approved
+  (never a file of a checkout or your worktree) in a private folder of its own on your machine,
+  with **your repo's** secrets in that one process's environment, never the script's repo's, and
+  answers its exit status and output with each value replaced by its name (`[API_KEY]`).
+- **A secret your repo lacks:** a secret the script uses that your repo doesn't have (or has
+  empty) is simply absent, so the script fails on its own; the answer names those in `missing`.
+  Add each with `secret`, and the user gives its value. Never ask for a value.
+- **Find one before writing one:** `scripts` lists your repo's scripts and those on its visible
+  list, each with what it does, its arguments and the secret names it uses; `scripts` with `find`
+  searches every repo's by name, description and secret names. A script another repo has runs for
+  you with your repo's secrets, so search before proposing.
+- **Keep the visible list minimal:** `script_list` with a `repo/name` puts another repo's script
+  on your repo's visible list (no approval), and with `remove` takes it off. Put scripts used often
+  there; find rare ones with `find`.
+- **Propose one:** write it in your worktree as **one self-contained file**: a shell script, a Node
+  script importing only Node's own modules (`node:...`), or a Python script declaring its packages
+  inline with uv's `# /// script` header (run with `uv run --script`). Then send `script_propose`
+  with its `name`, `path`, a one-line `description` (how others find it) and, when it takes any,
+  `args` (its usage). Anything else is refused, and so is content the user already approved as
+  another script, naming that one. Its exact content waits for the user's review; once approved,
+  any slot runs it, before it lands or after.
+- **Any change waits again.** A change to its file is a new proposal; until the user approves it,
+  what runs is what they approved. Keep a managed script small, read its secrets from its
+  environment, and print only what you need to see.
 
-Landing scripts (Before, During and After landing) get the secrets the same way: only while the
-user has approved their content as a managed script at the same path.
+## Naming a secret a script needs
+
+Name it so other repos' scripts can share it, in this order of preference:
+
+1. The tool's own standard environment variable: `AWS_ACCESS_KEY_ID`, `CLOUDFLARE_API_TOKEN`,
+   `TF_VAR_<name>`, `GITHUB_TOKEN`.
+2. A name other repos already use for the same thing (search the pool with `scripts` and `find`).
+3. Only then a new name, in that style.
+
+Landing scripts (Before, During and After landing) get their own repo's secrets, only while the
+user has approved their content as a managed script of that repo at the same path.
 
 ## If a secret is exposed
 

@@ -71,7 +71,7 @@ test("a managed script waiting for review is shown whole in the Secrets popup wi
     return { code: 1, stdout: "", stderr: "not in this test" };
   };
   const repoPlugins = { demo: { plugins: { scripts: { items: [
-    { name: "deploy", proposed: { path: "tools/deploy.mjs", hash, content, by: "demo@t1", at: "t" } },
+    { name: "deploy", proposed: { path: "tools/deploy.mjs", hash, content, description: "Deploys the site", args: "<env>", by: "demo@t1", at: "t" } },
     { name: "check", approved: { path: "tools/check.mjs", hash: "d".repeat(64), content: "x", at: "t" } },
   ] } } } };
   const { cx, fake, theme } = await slotView({}, { exec, state: { repoPlugins } });
@@ -80,8 +80,8 @@ test("a managed script waiting for review is shown whole in the Secrets popup wi
   const dialog = new Secrets(null, cx);
   await cx.settle();
   const text = textOf(dialog.render(theme));
-  for (const want of ["MANAGED SCRIPTS", "deploy", "Waits for you", "tools/deploy.mjs", "Proposed by demo@t1", "It names API_KEY.", content.trim(), "check", "Approved", "tools/check.mjs"]) assert.ok(text.includes(want), `${want} in ${text}`);
-  assert.ok(!text.includes("It names API_KEY, OTHER"), "only the names its content uses");
+  for (const want of ["MANAGED SCRIPTS", "deploy", "Waits for you", "tools/deploy.mjs", "Proposed by demo@t1", "Deploys the site", "It uses API_KEY.", "It takes <env>.", "any repo's slot run it with that repo's secrets", content.trim(), "check", "Approved", "tools/check.mjs"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(!text.includes("It uses API_KEY, OTHER"), "only the names its content uses");
   find(dialog.render(theme), "slot-secrets-script-approve-deploy").handlers.on_click(null, cx);
   await cx.settle();
   const sent = calls.find((c) => / feature scripts demo --change /.test(c));

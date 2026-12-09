@@ -1,8 +1,9 @@
 // A repo's Repo Secrets edited from a view (a repo's Configure, the Slot view of any of its slots): each name with its
 // state, a field for a new value (never the old one) and a remove, and a row to add a name; Save sends what was typed
-// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's. Then its managed
-// scripts (shared/feature-scripts.js, from State), the only scripts that run with them: each one waiting for review
-// shown whole, with the secrets it names, for the user to approve exactly that content or decline it.
+// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's. Then the managed scripts
+// it owns (shared/feature-scripts.js, from State), the only scripts that run with secrets, any repo's slot running one
+// with its own repo's: each one waiting for review shown whole, with what it does, the arguments it takes and the
+// secret names it uses, for the user to approve exactly that content or decline it.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -109,7 +110,7 @@ export class SecretsEditor {
     const items = hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? [];
     const names = (this.view?.keys ?? []).map((k) => k.name);
     const body = v_flex().w_full().pt(16).child(sectionHeading(t, "Managed scripts"))
-      .child(note(t, "The only scripts that run with these secrets, each only as the content you approved: an agent proposes one, and any change to it waits for you again."));
+      .child(note(t, "This repo's, the only scripts that run with secrets: any repo's slot runs one, exactly as the content you approved, with that repo's own secrets and any arguments. An agent proposes one, and any change to it waits for you again."));
     if (!items.length) return body.child(note(t, "None yet."));
     return body.children(items.map((s) => {
       const p = s.proposed;
@@ -118,10 +119,12 @@ export class SecretsEditor {
         .child(div().w(110).flex_none().child(p ? badge(t, s.approved ? "Change waits" : "Waits for you", "warning") : badge(t, "Approved", "success")))
         .child(words(t, (p ?? s.approved).path, { grow: true, truncate: true, mono: true, size: "small", tone: "dim" }))
         .when(!p, (el) => el.child(iconButton(t, `${this.id}-script-remove-${s.name}`, "mods/coordinator/trash.svg", `Remove ${s.name}`, (cx) => this.decide(cx, `Removing ${s.name}`, { remove: s.name }))));
-      if (!p) return head;
-      const uses = usesOf(p.content, names);
+      const what = (p ?? s.approved).description;
+      if (!p) return what ? v_flex().w_full().child(head).child(words(t, what, { size: "small", tone: "dim" })) : head;
+      const uses = usesOf(p.content, names, p.path);
       return v_flex().w_full().gap(6).pb(8).child(head)
-        .child(words(t, `Proposed by ${p.by ?? "the user"}${s.approved ? `, replacing what you approved (${s.approved.path})` : ""}. ${uses.length ? `It names ${uses.join(", ")}.` : "It names none of these secrets."} Approving lets it run with every secret here.`, { size: "small", tone: "dim" }))
+        .when(Boolean(what), (el) => el.child(words(t, what, { size: "small" })))
+        .child(words(t, `Proposed by ${p.by ?? "the user"}${s.approved ? `, replacing what you approved (${s.approved.path})` : ""}. ${uses.length ? `It uses ${uses.join(", ")}.` : "It uses no secrets."} ${p.args ? `It takes ${p.args}.` : "It names no arguments."} Approving lets any repo's slot run it with that repo's secrets and any arguments.`, { size: "small", tone: "dim" }))
         .child(command(t, `${this.id}-script-content-${s.name}`, p.content))
         .child(h_flex().gap(8)
           .child(button(t, `${this.id}-script-approve-${s.name}`, "Approve", (cx) => this.decide(cx, `Approving ${s.name}`, { approve: { name: s.name, hash: p.hash } }), { kind: "primary" }))
