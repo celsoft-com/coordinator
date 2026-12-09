@@ -20,7 +20,7 @@ This is a working record agents keep up to date, not a list of the user's decisi
 4. **Slot:** one repo's place in a group: its own branch, its worktree on a machine, the issue it works on now, its current agent, shown as a space in the user's Herdr. Addressed `repo@group`, never by its machine (the machine is a property of the slot), so moving it renames nothing. On one machine until it's moved; the user picks the machine at start (preset to their last pick).
 5. **Plan:** made by one slot's agent, kept on the hub with its issue; belongs to that slot. Its approval is told to that slot alone.
 6. **Profile:** global on the hub, switched on for chosen repos: skills, agent setup, what agents are told at each event, actions, reminders.
-7. **Repo Secrets:** a repo's env file of secrets, kept by the hub, given (as input, only when changed) to each machine running a slot of the repo, before its agent starts and whenever the user changes one; scripts there run with them through `coord-secrets run`. No other ignored file is moved.
+7. **Repo Secrets:** a repo's env file of secrets, kept by the hub alone; a managed script whose exact content the user approved runs with them, handed as input to its process on the slot's machine, its output masked. No other ignored file is moved.
 8. **Account:** a GitHub login, kept by the hub, given to machines.
 9. **Throttle:** one per machine agents run on, kept by the hub from that machine's own readings of its memory and its agents': when a machine runs short, starts there are held and agents there closed or asked to stop.
 

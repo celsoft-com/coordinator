@@ -44,14 +44,14 @@ machine. `latest` is acceptable only where drift genuinely does not matter.
 shell in the repo and every child process, so anything there is far more widely visible
 than it looks: a token in `[env]` can shadow an unrelated tool's own credential. Keep
 `[env]` to identifiers such as account ids, bucket names, and hostnames. Secrets are
-Coordinator's: a task that needs them runs its command through `coord-secrets run`, so they
-exist only in that process; they are never autoloaded and never declared here. See `secrets`.
+Coordinator's: work that needs them runs only as a managed script the user approved, with the
+values in that one process; they are never autoloaded and never declared here. See `secrets`.
 
 ## .env autoloading
 
 Declare `_.file = ".env"` in the `[env]` block and mise loads it automatically for every `mise run` invocation. Never manually source `.env` before running commands. Gitignore `.env`; commit `.env.example` with placeholder values.
 
-**Never autoload secrets.** Autoloading is safe for `.env` precisely because `.env` holds no secrets. Secrets are different: a task that needs them runs `coord-secrets run <command>`, so the values exist only in that process and never reach an interactive shell. Never add their file to `_.file`.
+**Never autoload secrets.** Autoloading is safe for `.env` precisely because `.env` holds no secrets. Secrets are different: they reach only a managed script the user approved (`script` on Coordinator's bus), so the values exist only in that process and never reach an interactive shell. Never add a file of them to `_.file`.
 
 ## .venv management
 
