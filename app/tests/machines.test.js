@@ -45,8 +45,13 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   // Another version there: rsynced to the hub's, a file the hub's copy doesn't have deleted.
   older(there, "shared.js");
   writeFileSync(join(there, "code/worker/stray.js"), "x");
+  // What a version before managed scripts left there: the coord-secrets launcher and a copy of a repo's secrets.
+  writeFileSync(join(there, "bin/coord-secrets"), "#!/bin/sh\n");
+  mkdirSync(join(home, "m/box/.local/state/coordinator/secrets"), { recursive: true });
+  writeFileSync(join(home, "m/box/.local/state/coordinator/secrets/demo.env"), "TOKEN=x\n");
   assert.deepEqual(json(home, ["machine", "update"]), { box: { updated: true } });
   assert.ok(!existsSync(join(there, "code/worker/stray.js")), "deleted");
+  assert.ok(!existsSync(join(there, "bin/coord-secrets")) && !existsSync(join(home, "m/box/.local/state/coordinator/secrets")), "no coord-secrets, no copy of Repo Secrets left there");
   assert.equal(readFileSync(join(there, "current/shared/shared.js"), "utf8"), readFileSync(join(MOD, "shared/shared.js"), "utf8"));
 
   // The same version there but coord unable to start: copied at once, and the command runs.
