@@ -87,64 +87,105 @@ test("no agent has a way to run a command with the secrets: no coord-secrets, no
   assert.ok(!Object.keys(TYPES).some((k) => /approve|scripts?_(set|add|change)/.test(k) && k !== "approved"), "no bus type approves or changes a managed script");
 });
 
-test("a managed script runs with the secrets only as the user approved it, from the main checkout on the slot's machine, its output masked", (t) => {
+test("managed scripts are one pool: any repo's slot runs the approved content itself with its own repo's secrets, masked, the ones it lacks named", (t) => {
   const { home, follower, worktree } = twoMachines(t);
-  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE, DB_URL: "postgres://h/db" }));
   node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot(${JSON.stringify(follower)}, { machine: "box" }); console.log("{}");`);
-  const main = join(home, "m/box/Development/repos/org/demo");
+  makeRepo(home, "other");
+  const bTree = startSlot(home, "other", "b1");
+  const b = "other@b1";
+  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE, DB_URL: "postgres://h/db" }));
+  coord(home, ["secrets", "set", "other"], home, JSON.stringify({ API_KEY: "other-key-1" }));
   mkdirSync(join(worktree, "tools"));
-  writeFileSync(join(worktree, "tools/show.mjs"), `console.log("key", process.env.API_KEY, "args", process.argv.slice(2).join(","), "cwd", process.cwd());\nconsole.error("db", process.env.DB_URL);\n`);
-  // Not declared: refused, naming none.
-  assert.match(script(home, follower, { name: "show" }).err, /There's no managed script show of demo; it has none/);
-  // Proposed from the worktree: its exact content kept for the user, who's told.
-  let r = propose(home, follower, { name: "show", path: "tools/show.mjs" });
+  const content = `console.log("key", process.env.API_KEY, "db", process.env.DB_URL ?? "none", "args", process.argv.slice(2).join(","), "cwd", process.cwd());\n`;
+  writeFileSync(join(worktree, "tools/show.mjs"), content);
+  assert.match(script(home, follower, { name: "show" }).err, /There's no managed script show of demo/);
+  // Proposed from the worktree with what it does; one that isn't one self-contained file is refused, saying why.
+  assert.match(propose(home, follower, { name: "show", path: "tools/show.mjs" }).err, /Say what the script does/);
+  writeFileSync(join(worktree, "tools/bad.mjs"), `import x from "lodash";\nimport { join } from "node:path";\n`);
+  assert.match(propose(home, follower, { name: "bad", path: "tools/bad.mjs", description: "x" }).err, /It imports lodash: A managed script is one self-contained file/);
+  writeFileSync(join(worktree, "tools/bad.py"), "print(1)\n");
+  assert.match(propose(home, follower, { name: "bad", path: "tools/bad.py", description: "x" }).err, /Python without uv's inline/);
+  assert.match(propose(home, follower, { name: "x", path: "../outside.mjs", description: "x" }).err, /isn't a file's path in the repo/);
+  let r = propose(home, follower, { name: "show", path: "tools/show.mjs", description: "Shows its environment", args: "[words...]" });
   assert.equal(r.code, 0, r.err);
   let s = scriptsOf(home).items[0];
-  assert.equal(s.proposed.content, readFileSync(join(worktree, "tools/show.mjs"), "utf8"));
-  assert.equal(s.proposed.by, follower);
-  assert.equal(s.approved, undefined);
-  assert.match(propose(home, follower, { name: "x", path: "../outside.mjs" }).err, /isn't a file's path in the repo/);
-  // Waiting, it doesn't run; an agent can't approve it, by --change or any bus type.
-  assert.match(script(home, follower, { name: "show" }).err, /waits for the user's review/);
+  assert.deepEqual([s.proposed.content, s.proposed.description, s.proposed.args, s.proposed.by, s.approved], [content, "Shows its environment", "[words...]", follower, undefined]);
+  // Waiting, it runs for no caller; an agent can't approve it; the user approves exactly what they read.
+  for (const [slot, name] of [[follower, "show"], [b, "demo/show"]]) assert.match(script(home, slot, { name }).err, /waits for the user's review/);
   assert.match(asAgent(home, follower, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: s.proposed.hash } })]).err, /Only the user/);
-  assert.match(script(home, follower, { name: "nope" }).err, /There's no managed script nope of demo; there are show/);
-  // The user approves exactly what they read: a stale hash refused.
   assert.match(coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: "0".repeat(64) } })]).err, /changed since it was shown/);
   assert.equal(approve(home, "show").code, 0);
-  assert.equal(scriptsOf(home).items[0].approved.content, s.proposed.content);
-  // Only in the worktree, it isn't in the main checkout: nothing runs.
-  r = script(home, follower, { name: "show" });
-  assert.match(r.out, /There's no tools\/show.mjs in the repo/);
-  // Landed: it runs there, in the main checkout, with the secrets in its environment, its output masked.
-  sh(home, `git add tools && git commit -q -m show && git push -q origin HEAD:main && git -C "${main}" pull -q`, worktree);
+  assert.equal(scriptsOf(home).items[0].approved.description, "Shows its environment");
+  // Approved, it runs as its content, landed or not, in a folder of its own removed after, its output masked.
   r = script(home, follower, { name: "show", args: ["a b", "c"] });
   assert.equal(r.code, 0, r.err);
-  const out = JSON.parse(r.out);
+  let out = JSON.parse(r.out);
   assert.equal(out.ok, true, JSON.stringify(out));
-  assert.equal(out.output, `key [API_KEY] args a b,c cwd ${main}\ndb [DB_URL]`);
-  // A change made only in the worktree never runs: the main checkout's approved file does.
-  writeFileSync(join(worktree, "tools/show.mjs"), `console.log(JSON.stringify(process.env));\n`);
-  assert.match(JSON.parse(script(home, follower, { name: "show" }).out).output, /^key \[API_KEY\]/);
-  // The main checkout's file changed: refused, run with nothing, and its new content waits for the user.
-  writeFileSync(join(main, "tools/show.mjs"), `console.log("changed", process.env.API_KEY);\n`);
-  r = script(home, follower, { name: "show" });
-  assert.match(r.err, /isn't what the user approved, so it didn't run/);
-  s = scriptsOf(home).items[0];
-  assert.equal(s.proposed.content, `console.log("changed", process.env.API_KEY);\n`);
-  assert.ok(s.approved, "what was approved stays approved until the user decides");
-  assert.equal(approve(home, "show").code, 0);
-  assert.equal(JSON.parse(script(home, follower, { name: "show" }).out).output, "changed [API_KEY]");
+  assert.match(out.output, /^key \[API_KEY\] db \[DB_URL\] args a b,c cwd (\S*coord-script-\S*)$/);
+  assert.equal(existsSync(/cwd (\S+)$/.exec(out.output)[1]), false, "its folder is gone");
+  assert.equal(out.missing, undefined);
+  // The repo's file changed: what runs is still what the user approved.
+  writeFileSync(join(worktree, "tools/show.mjs"), "console.log(JSON.stringify(process.env));\n");
+  assert.match(JSON.parse(script(home, follower, { name: "show" }).out).output, /^key \[API_KEY\] db \[DB_URL\]/);
+  // A slot of another repo runs it by repo/name with its own repo's secrets, never demo's: DB_URL, which other lacks,
+  // is absent and named; masking uses other's value.
+  r = script(home, b, { name: "demo/show" });
+  assert.equal(r.code, 0, r.err);
+  out = JSON.parse(r.out);
+  assert.match(out.output, /^key \[API_KEY\] db none args/);
+  assert.deepEqual(out.missing, ["DB_URL"]);
+  assert.match(out.said, /other has no value for DB_URL.*`secret`/);
+  assert.ok(!r.out.includes("other-key-1") && !r.out.includes("p@ss"));
+  assert.match(script(home, b, { name: "show" }).err, /There's no managed script show of other/, "a bare name is the caller's repo's");
+  // Listing: a repo's own, then its visible list; a search covers every repo's.
+  const list = (slot, body = {}) => JSON.parse(asAgent(home, slot, ["feature", "scripts", slot, "--action", "list"], JSON.stringify(body)).out);
+  const visible = (slot, body) => asAgent(home, slot, ["feature", "scripts", slot, "--action", "visible"], JSON.stringify(body));
+  assert.deepEqual(list(follower).scripts, [{ script: "demo/show", description: "Shows its environment", args: "[words...]", uses: ["API_KEY", "DB_URL"], missing: [] }]);
+  assert.deepEqual(list(b).scripts, []);
+  for (const find of ["environment", "db_url", "demo/sh"]) assert.deepEqual(list(b, { find }).scripts.map((x) => [x.script, x.missing]), [["demo/show", ["DB_URL"]]], find);
+  assert.deepEqual(list(b, { find: "nothing like it" }).scripts, []);
+  assert.equal(visible(b, { name: "demo/show" }).code, 0);
+  assert.deepEqual(list(b).scripts.map((x) => [x.script, x.visible]), [["demo/show", true]]);
+  assert.equal(visible(b, { name: "demo/show", remove: true }).code, 0);
+  assert.deepEqual(list(b).scripts, []);
+  assert.match(visible(b, { name: "demo/nope" }).err, /no managed script nope of demo/);
+  // An approved script's content proposed again, under another name or repo, is refused, naming it.
+  writeFileSync(join(bTree, "dup.mjs"), content);
+  assert.match(propose(home, b, { name: "dup", path: "dup.mjs", description: "x" }).err, /same content as demo\/show, approved already/);
   // A value is never in State, the hub's log, a launch file, or anything herdr-core or ssh was given.
   const seen = [everything(join(home, ".local/state/coordinator/hub/log")), everything(join(home, "m/box/.local/state/coordinator")),
     readFileSync(join(home, "hc.log"), "utf8"), existsSync(join(home, "ssh.log")) ? readFileSync(join(home, "ssh.log"), "utf8") : ""].join("\n");
-  for (const v of ["p@ss", "postgres://h"]) assert.ok(!seen.includes(v), `${v} never kept or passed`);
+  for (const v of ["p@ss", "postgres://h", "other-key-1"]) assert.ok(!seen.includes(v), `${v} never kept or passed`);
   // Declined, a waiting change goes and what was approved stays; removed, it's gone.
-  writeFileSync(join(main, "tools/show.mjs"), "console.log(1);\n");
-  script(home, follower, { name: "show" });
+  propose(home, follower, { name: "show", path: "tools/show.mjs", description: "Shows it all" });
+  assert.ok(scriptsOf(home).items[0].proposed);
   coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ decline: "show" })]);
   assert.equal(scriptsOf(home).items[0].proposed, undefined);
+  assert.ok(scriptsOf(home).items[0].approved);
   coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ remove: "show" })]);
   assert.deepEqual(scriptsOf(home).items, []);
+});
+
+test("a managed script's kind comes from its file alone, and a shell one runs by its #! line with only the secrets handed it", (t) => {
+  const home = realpathSync(hubHome(t));
+  const run = (path, content, more = {}) => node(home, `const { runContent, hashOf } = await import(mod + "/worker/scripts.js");
+    const content = ${JSON.stringify(content)};
+    console.log(JSON.stringify(runContent({ path: ${JSON.stringify(path)}, content, hash: hashOf(Buffer.from(content)), slot: "demo@t1", ...${JSON.stringify(more)} })));`, { STRAY: "from-the-machine" });
+  assert.deepEqual(run("t.sh", '#!/bin/sh\necho "k=$API_KEY s=${STRAY:-none} $1"\n', { values: { API_KEY: "v1" }, unset: ["STRAY"], args: ["x"] }), { ok: true, status: 0, output: "k=[API_KEY] s=none x" });
+  assert.deepEqual(run("t", 'echo plain "$STRAY"\n'.replace("echo", "#!/bin/sh\necho")), { ok: true, status: 0, output: "plain from-the-machine" });
+  assert.throws(() => run("t.txt", "hello"), /one self-contained file/);
+  assert.throws(() => node(home, `const { runContent } = await import(mod + "/worker/scripts.js"); runContent({ path: "a.sh", content: "echo", hash: "0".repeat(64), slot: "demo@t1" });`), /isn't what was approved/);
+});
+
+test("which secrets a script uses: the names it mentions and those it reads from its environment", async () => {
+  const { usesOf, kindOf } = await import(join(MOD, "shared/feature-scripts.js"));
+  assert.deepEqual(usesOf('const a = process.env.CF_TOKEN; process.env["B_KEY"]; process.env.HOME; process.env.COORD_SLOT; // API_KEY', ["API_KEY", "OTHER"], "x.mjs"), ["API_KEY", "CF_TOKEN", "B_KEY"]);
+  assert.deepEqual(usesOf('# /// script\n# ///\nimport os\nos.environ["AWS_ACCESS_KEY_ID"]\nos.getenv("TF_VAR_x")\n', [], "x.py"), ["AWS_ACCESS_KEY_ID", "TF_VAR_x"]);
+  assert.deepEqual(usesOf('#!/bin/bash\ncurl -H "$GITHUB_TOKEN" ${CLOUDFLARE_API_TOKEN} $HOME $x', [], "x.sh"), ["GITHUB_TOKEN", "CLOUDFLARE_API_TOKEN"]);
+  assert.deepEqual(kindOf("a.py", "#!/usr/bin/env -S uv run --script\n# /// script\n# dependencies = [\"httpx\"]\n# ///\n"), { kind: "uv" });
+  assert.deepEqual(kindOf("deploy", "#!/usr/bin/env zsh\n"), { kind: "shell" });
+  assert.deepEqual(kindOf("a.mjs", 'import { x } from "node:fs";\nconst y = await import("node:path");\n'), { kind: "node" });
+  assert.match(kindOf("a.js", 'const z = require("./z");\n').why, /It imports \.\/z/);
 });
 
 test("a landing script gets the secrets only while the user's approval holds, its output masked", (t) => {

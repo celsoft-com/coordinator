@@ -1,14 +1,18 @@
-// A repo's scripts, run on a slot's machine: its landing scripts and its managed scripts (hub/feature-scripts.js). A
-// path in the repo, run with Node when it's .mjs or .js and as a program otherwise, told what it runs for (COORD_SLOT,
-// COORD_ISSUE, COORD_REPO, COORD_PHASE), and stopped after 30 minutes. The repo's secrets reach it only as input from
-// the hub, put only into its own environment, and only while the file hashes to what the user approved; its output
-// then has each value replaced by its name. Run by Node, never loaded by the mod.
+// Scripts run on a slot's machine: a repo's landing scripts and the managed scripts (hub/feature-scripts.js), each
+// told what it runs for (COORD_SLOT, COORD_ISSUE, COORD_REPO, COORD_PHASE) and stopped after 30 minutes. A landing
+// script is a path in the repo, run with Node when it's .mjs or .js and as a program otherwise, given the repo's
+// secrets only while the file hashes to what the user approved. A managed script is the exact content the user
+// approved, written into a private folder of its own for the run and removed after, never a file of a checkout. The
+// secrets reach either only as input from the hub, put only into its own environment, and its output has each value
+// replaced by its name. Run by Node, never loaded by the mod.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, relative, resolve } from "node:path";
 import { Refusal } from "./refusal.js";
+import { kindOf } from "../shared/feature-scripts.js";
 
 const LIMIT_MS = 30 * 60_000;
 // What a script's content may weigh to be reviewed.
@@ -41,26 +45,45 @@ export function readForReview(full, path) {
   return { content, hash: hashOf(bytes) };
 }
 
-// { ok, status, output (its last `lines` lines) } of a script at `path` (in `root`, the repo), run in `cwd` with `args`.
-// `issue`: the issue the slot works on, or none. `secret`: { path, hash, values } from the hub, added to its
-// environment only when it names this path and the file hashes to `hash`; `require`: refused ({ changed }) instead of
-// running without them when it doesn't.
-export function runScript({ path, root, cwd, slot, phase, issue = null, args = [], secret = null, require = false, lines = 40 }) {
-  const full = join(root, path);
-  if (!existsSync(full)) return { ok: false, output: `There's no ${path} in the repo.` };
-  const hash = hashOf(readFileSync(full));
-  const values = secret && secret.path === path && secret.hash === hash ? secret.values ?? {} : null;
-  if (require && !values) return { changed: readForReview(full, path) };
-  const [repo] = slot.split("@");
-  const node = /\.(mjs|js)$/.test(path);
-  const r = spawnSync(node ? process.execPath : full, node ? [full, ...args] : args, {
-    cwd,
-    encoding: "utf8",
-    timeout: LIMIT_MS,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...(values ?? {}), COORD_SLOT: slot, COORD_ISSUE: issue ?? "", COORD_REPO: repo, COORD_PHASE: phase },
-  });
+// { ok, status, output (its last `lines` lines) } of a process, its output masked with `values`.
+function spawned(cmd, args, { cwd, env, values, lines }) {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: LIMIT_MS, maxBuffer: 64 * 1024 * 1024, env });
   const output = mask(`${r.stdout ?? ""}${r.stderr ?? ""}`, values).trim().split("\n").slice(-lines).join("\n");
   if (r.error) return { ok: false, status: null, output: `${r.error.code === "ETIMEDOUT" ? "It ran past 30 minutes" : mask(r.error.message, values)}\n${output}`.trim() };
   return { ok: r.status === 0, status: r.status, output };
+}
+
+const told = ({ slot, issue, phase }) => ({ COORD_SLOT: slot, COORD_ISSUE: issue ?? "", COORD_REPO: slot.split("@")[0], COORD_PHASE: phase });
+
+// A landing script at `path` (in `root`, the repo), run in `cwd` with `args`. `issue`: the issue the slot works on, or
+// none. `secret`: { path, hash, values } from the hub, added to its environment only when it names this path and the
+// file hashes to `hash`.
+export function runScript({ path, root, cwd, slot, phase, issue = null, args = [], secret = null, lines = 40 }) {
+  const full = join(root, path);
+  if (!existsSync(full)) return { ok: false, output: `There's no ${path} in the repo.` };
+  const values = secret && secret.path === path && secret.hash === hashOf(readFileSync(full)) ? secret.values ?? {} : null;
+  const node = /\.(mjs|js)$/.test(path);
+  return spawned(node ? process.execPath : full, node ? [full, ...args] : args, { cwd, env: { ...process.env, ...(values ?? {}), ...told({ slot, issue, phase }) }, values, lines });
+}
+
+// A managed script run as the exact `content` the user approved (refused unless it hashes to `hash`), with `values` (the
+// calling slot's repo's secrets) in its environment alone, in a private folder made for the run and removed after,
+// `unset`: the names it uses that the calling repo lacks, kept out of its environment even when this machine's has
+// them. The file is named as at `path`: a Node script with this Node, a uv script with `uv run --script` (no uv
+// config read), a shell script by its #! line, else sh.
+export function runContent({ path, content, hash, values = {}, unset = [], args = [], slot, issue = null, lines = 400 }) {
+  if (hashOf(Buffer.from(content ?? "", "utf8")) !== hash) throw new Refusal("The script's content isn't what was approved.", 3);
+  const { kind, why } = kindOf(path, content);
+  if (!kind) throw new Refusal(why, 3);
+  const dir = mkdtempSync(join(tmpdir(), "coord-script-"));
+  try {
+    const file = join(dir, basename(path));
+    writeFileSync(file, content, { mode: 0o700 });
+    const [cmd, first] = kind === "node" ? [process.execPath, [file]] : kind === "uv" ? ["uv", ["run", "--no-config", "--script", file]] : content.startsWith("#!") ? [file, []] : ["sh", [file]];
+    const env = { ...process.env, ...values, ...told({ slot, issue, phase: "script" }) };
+    for (const n of unset) delete env[n];
+    return spawned(cmd, [...first, ...args], { cwd: dir, env, values, lines });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

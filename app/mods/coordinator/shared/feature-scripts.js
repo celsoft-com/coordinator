@@ -1,52 +1,100 @@
 // Managed scripts, their data side (shared/features.js; the hub side is hub/feature-scripts.js): a repo's named
-// scripts that may run with its Repo Secrets, each kept as { name, approved: { path, hash, content, at }, proposed:
-// { path, hash, content, by, at } }, either missing. A script runs with the secrets only while its file hashes to
-// what the user approved; a proposal (the hub's, reading the file itself) waits for the user, who approves exactly the
-// content they read (its hash) or declines it. The user's alone: no agent can approve, decline or remove one, and no
-// bus type changes it. Pure: loaded by Node and by the mod.
+// scripts, each kept as { name, approved: { path, hash, content, description, args, at }, proposed: { path, hash,
+// content, description, args, by, at } }, either missing, and the repo's visible list (`shown`, { repo, name } of any
+// repo's scripts its agents want listed). Together every repo's are one pool: any slot runs any approved one, as the
+// exact content the user approved, with its own repo's secrets. A proposal (the hub's, reading the file itself) waits
+// for the user, who approves exactly the content they read (its hash) or declines it. Approving, declining and
+// removing are the user's alone, and no bus type does them; the hub keeps proposals and the visible list for agents.
+// Pure: loaded by Node and by the mod.
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const HASH = /^[0-9a-f]{64}$/;
 
 const without = (items, name) => items.filter((x) => x.name !== name);
 const put = (items, item) => (items.some((x) => x.name === item.name) ? items.map((x) => (x.name === item.name ? item : x)) : [...items, item]);
+const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 // The managed script `name` of a repo's data, or null.
 export const scriptOf = (data, name) => (data?.items ?? []).find((x) => x.name === name) ?? null;
 
-// Each repo secret name a script's content uses, of `names`.
-export const usesOf = (content, names) => names.filter((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(content ?? ""));
+// Every name in `content` that's a variable its environment gives: one of `names` (secret names) it mentions, and those
+// it reads from its environment by name (process.env, os.environ, os.getenv; ${NAME} in a shell script), but for the
+// environment's own and Coordinator's.
+const OWN = new Set(["PATH", "HOME", "USER", "SHELL", "TMPDIR", "PWD", "LANG", "TERM", "NODE_ENV"]);
+const READS = [/process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g, /process\.env\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\]/g, /os\.environ\s*\[\s*["']([A-Za-z_][A-Za-z0-9_]*)["']\s*\]/g, /os\.(?:environ\.get|getenv)\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/g];
+export function usesOf(content, names = [], path = "") {
+  const c = content ?? "";
+  const named = names.filter((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(c));
+  const patterns = kindOf(path, c).kind === "shell" ? [...READS, /\$\{?([A-Z][A-Z0-9]*_[A-Z0-9_]+)/g] : READS;
+  const read = patterns.flatMap((p) => [...c.matchAll(p)].map((m) => m[1])).filter((n) => !OWN.has(n) && !n.startsWith("COORD_"));
+  return [...new Set([...named, ...read])];
+}
+
+// How a script runs, from its path and content: { kind: "node" | "uv" | "shell" }, or { why } it isn't one
+// self-contained file Coordinator can run: a shell script, a Node script importing only Node's own modules (node:...),
+// or a Python script declaring its dependencies inline with uv's `# /// script` header.
+const ONE_FILE = "A managed script is one self-contained file: a shell script, a Node script importing only Node's own modules (node:...), or a Python script with uv's inline `# /// script` header.";
+export function kindOf(path, content) {
+  const c = content ?? "";
+  const bang = /^#!(.*)/.exec(c)?.[1] ?? "";
+  const ext = /\.([a-z]+)$/i.exec(path ?? "")?.[1]?.toLowerCase() ?? "";
+  if (["mjs", "js", "cjs"].includes(ext) || /\bnode\b/.test(bang)) {
+    const imports = [/\bimport\s+(?:[^'"`;]*?\bfrom\s+)?["']([^"']+)["']/g, /\bimport\s*\(\s*["']([^"']+)["']/g, /\brequire\s*\(\s*["']([^"']+)["']/g]
+      .flatMap((p) => [...c.matchAll(p)].map((m) => m[1]))
+      .filter((s) => !s.startsWith("node:"));
+    if (imports.length) return { why: `It imports ${[...new Set(imports)].join(", ")}: ${ONE_FILE}` };
+    return { kind: "node" };
+  }
+  if (ext === "py" || /\b(python[0-9.]*|uv)\b/.test(bang)) {
+    if (!/^# \/\/\/ script\s*$/m.test(c)) return { why: `It's Python without uv's inline \`# /// script\` header (an empty one when it needs no packages): ${ONE_FILE}` };
+    return { kind: "uv" };
+  }
+  if (["sh", "bash", "zsh"].includes(ext) || /\b(sh|bash|zsh|dash)\b/.test(bang)) return { kind: "shell" };
+  return { why: ONE_FILE };
+}
 
 export default {
   name: "scripts",
   on: "repos",
   fields: [
     "items.[].name",
-    "items.[].approved.path", "items.[].approved.hash", "items.[].approved.content", "items.[].approved.at",
-    "items.[].proposed.path", "items.[].proposed.hash", "items.[].proposed.content", "items.[].proposed.by", "items.[].proposed.at",
+    "items.[].approved.path", "items.[].approved.hash", "items.[].approved.content", "items.[].approved.description", "items.[].approved.args", "items.[].approved.at",
+    "items.[].proposed.path", "items.[].proposed.hash", "items.[].proposed.content", "items.[].proposed.description", "items.[].proposed.args", "items.[].proposed.by", "items.[].proposed.at",
+    "shown.[].repo", "shown.[].name",
   ],
+  references: [{ at: "shown.[].repo", to: "repo", remove: "shown.[]" }],
   empty: () => ({ items: [] }),
-  change: ({ items }, change, { at, refuse }) => {
+  change: (data, change, { at, refuse }) => {
+    const { items } = data;
+    const shown = data.shown ?? [];
+    const ref = change.show ?? change.hide;
+    if (ref) {
+      if (typeof ref.repo !== "string" || !ref.repo || typeof ref.name !== "string" || !NAME.test(ref.name)) refuse("A script on the visible list is named by its repo and its name.");
+      const rest = shown.filter((x) => x.repo !== ref.repo || x.name !== ref.name);
+      return { ...data, shown: change.show ? [...rest, { repo: ref.repo, name: ref.name }] : rest };
+    }
     const name = change.propose?.name ?? change.approve?.name ?? change.decline ?? change.remove;
     if (typeof name !== "string" || !NAME.test(name)) refuse("A managed script's name is letters, digits, - and _.");
     const was = scriptOf({ items }, name);
+    const keep = (item) => ({ ...data, items: put(items, item) });
     if (change.propose) {
       const { path, hash, content, by } = change.propose;
       if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..")) refuse("A managed script's path is a file's in the repo.");
       if (!HASH.test(hash ?? "") || typeof content !== "string") refuse("A proposal carries its content and its hash.");
-      if (was?.approved?.path === path && was.approved.hash === hash) return { items: put(items, { name, approved: was.approved }) };
-      return { items: put(items, { name, ...(was?.approved ? { approved: was.approved } : {}), proposed: { path, hash, content, by: by ?? null, at } }) };
+      if (was?.approved?.path === path && was.approved.hash === hash) return keep({ name, approved: was.approved });
+      const said = { description: text(change.propose.description), args: text(change.propose.args) };
+      return keep({ name, ...(was?.approved ? { approved: was.approved } : {}), proposed: { path, hash, content, ...said, by: by ?? null, at } });
     }
     if (!was) refuse(`There's no managed script ${name}.`);
     if (change.approve) {
       if (!was.proposed) refuse(`${name} has nothing waiting for review.`);
       if (was.proposed.hash !== change.approve.hash) refuse(`${name} changed since it was shown: read it again.`);
-      const { path, hash, content } = was.proposed;
-      return { items: put(items, { name, approved: { path, hash, content, at } }) };
+      const { path, hash, content, description = null, args = null } = was.proposed;
+      return keep({ name, approved: { path, hash, content, description, args, at } });
     }
-    if (change.decline !== undefined) return { items: was.approved ? put(items, { name, approved: was.approved }) : without(items, name) };
-    if (change.remove !== undefined) return { items: without(items, name) };
-    return refuse("A change proposes, approves, declines or removes a managed script.");
+    if (change.decline !== undefined) return was.approved ? keep({ name, approved: was.approved }) : { ...data, items: without(items, name) };
+    if (change.remove !== undefined) return { ...data, items: without(items, name) };
+    return refuse("A change proposes, approves, declines or removes a managed script, or shows or hides one on the visible list.");
   },
   writers: "user",
 };

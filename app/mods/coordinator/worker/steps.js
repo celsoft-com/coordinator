@@ -14,7 +14,7 @@ import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
 import { coordOn, isSelf } from "./machines.js";
-import { runScript, inRepo, readForReview } from "./scripts.js";
+import { runScript, runContent, inRepo, readForReview } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import { WORKTREES } from "../shared/checks.js";
 import { STATE } from "./issues.js";
@@ -140,16 +140,9 @@ export const here = {
     if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
     return readForReview(inRepo(cwd, path), path);
   },
-  // An approved managed script run from the repo's main checkout here (never the slot's worktree), with the repo's
-  // secrets (`values`, input only) in its environment alone, only while it hashes to `hash`: { ok, status, output }
-  // (each value masked), or { changed: { content, hash } } when it doesn't, run with nothing.
-  scriptRun({ name, path, hash, values, args = [], issue = null }) {
-    const cwd = worktree(parseSlot(name));
-    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
-    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-    inRepo(checkout, path);
-    return runScript({ path, root: checkout, cwd: checkout, slot: name, phase: "script", issue, args, secret: { path, hash, values }, require: true, lines: 400 });
-  },
+  // A managed script run here as the exact content the user approved, with the calling slot's repo's secrets (`values`,
+  // input only) in its environment alone: { ok, status, output }, each value masked (scripts.js runContent).
+  scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue }),
   // The landing PR as gh sees it, or null when gh can't say.
   pr({ url, checkout }) {
     try {
