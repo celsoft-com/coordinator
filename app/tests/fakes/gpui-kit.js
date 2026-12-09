@@ -24,6 +24,7 @@ export function el() {
       if (k === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       if (k === "id") return (v) => ((target._id = v), proxy);
       if (k === "text_color") return (v) => ((target.color = v), proxy);
+      if (k === "text_size") return (v) => ((target.size = v), proxy);
       if (k === "tooltip") return (v) => ((target.tooltip = v), proxy);
       if (k === "opacity") return (v) => ((target.opacity = v), proxy);
       if (k === "truncate") return () => ((target.truncated = true), proxy);

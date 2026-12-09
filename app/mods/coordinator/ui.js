@@ -233,6 +233,13 @@ export const taskRow = (t, id, { number, text, editing = null, focused = false, 
       : div().flex_1().min_w(0).child(link(t, `${id}-text`, text, (_e, cx) => onEdit(cx), { size: "body", tone: "foreground", truncate: true, tooltip: "Click to edit" })))
     .child(iconButton(t, `${id}-remove`, "mods/coordinator/trash.svg", "Remove", onRemove));
 
+// A slot as the user knows it, on one line at body size: its repo in `tone`, then its worktree's name set apart in
+// `worktreeTone`. The repo truncates first; the worktree's name keeps its width.
+export const slotName = (t, repo, worktree, { tone, worktreeTone }) =>
+  h_flex().min_w(0).gap(6).overflow_hidden()
+    .child(words(t, repo, { size: "body", truncate: true, tone }))
+    .when(Boolean(worktree), (el) => el.child(words(t, worktree, { size: "body", truncate: true, fixed: true, tone: worktreeTone })));
+
 // A slot's status as a glyph: working spins, landed is a check, one not started a dim ring.
 export function slotGlyph(t, status) {
   if (status === "working") return spinner(t);

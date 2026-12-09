@@ -10,7 +10,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { terminals, run } from "herdr";
-import { LABEL } from "./shared/shared.js";
+import { LABEL, parseSlot } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
@@ -35,7 +35,7 @@ import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph, slotName } from "./ui.js";
 import { guarded, reportError } from "./errors.js";
 import { ensureIcons, iconsWanted } from "./icons.js";
 
@@ -211,19 +211,20 @@ export class PanelView {
       .when(Boolean(agent), (el) => el.child(agentStatus(t, space?.status || "idle")));
   }
 
-  // A repo of a group whose slot isn't started yet: dim; a click opens where it's started, the open issue of the group
-  // it's on, else Start an agent, preset to the group.
-  unstartedRow(t, group, repo, issues) {
+  // A repo of a group whose slot isn't started yet: dim, its worktree's name beside it; a click opens where it's
+  // started, the open issue of the group it's on, else Start an agent, preset to the group.
+  unstartedRow(t, group, repo, slot, issues) {
     const id = `ns-${group.id}-${repo}`;
     const issue = group.issues.filter((i) => i.state !== "closed").map((i) => issues.get(i.id)).find((i) => i?.repo === repo) ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? openIssue({ repo, slug: issue.slug }) : openStart(repo, null, group.name)) })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
-      .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
+      .child(div().flex_1().min_w(0).child(slotName(t, repo, parseSlot(slot)?.group, { tone: "dim", worktreeTone: "muted" })))
       .child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
-  // A slot the hub manages, as its State has it: its repo on its first line and the machine it runs on and its
-  // worktree's branch on its second, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
+  // A slot the hub manages, as its State has it: its repo and its worktree's name (its address after the @, what the
+  // user knows it by) on its first line, and the machine it runs on on its second, with its branch when that isn't
+  // the worktree's name, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
   // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
   // status chip or word, which only the Slot view shows; no action on it, which the Slot view and its group's
   // settings have; a click selects it (`select`).
@@ -235,6 +236,7 @@ export class PanelView {
     const leads = Boolean(group && group.lead === x.slot);
     const chosen = this.selection?.name === x.slot;
     const tone = chosen || (agent && agent.status !== "idle") ? "foreground" : "muted";
+    const worktree = parseSlot(x.slot)?.group ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: chosen, hover: true })
       .on_click(guarded("click a panel row", () => this.select(x.slot, local)))
       .on_mouse_down("left", () => this.press(x.slot))
@@ -242,10 +244,10 @@ export class PanelView {
       .on_mouse_down("right", () => openMoveGroup(x.slot))
       .child(crowned(t, `crown-${id}`, agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)), leads ? `It leads ${group.name}: its other slots follow it.` : null))
       .child(v_flex().flex_1().min_w(0)
-        .child(words(t, x.repo, { size: "body", truncate: true, tone }))
+        .child(slotName(t, x.repo, worktree, { tone, worktreeTone: "accent" }))
         .child(h_flex().gap(6).min_w(0)
           .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))
-          .when(Boolean(x.branch), (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
+          .when(Boolean(x.branch) && x.branch !== worktree, (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you, in the bell; cleared as its Slot view opens" })))
       .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
   }
@@ -363,9 +365,9 @@ export class PanelView {
       rows.push(header(g));
       if (this.folded.has(g.id)) continue;
       for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
-      // A slot with a record (moved in, or started once) is its own row, its branch telling it from others of its repo.
+      // A slot with a record (moved in, or started once) is its own row, its worktree's name telling it from others of its repo.
       if (g.id === DEFAULT_GROUP) continue;
-      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(state.slots?.[y.slot] ? this.hubSlotRow(t, { h, x: y, local: now.slots.get(y.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, y.repo, issues));
+      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(state.slots?.[y.slot] ? this.hubSlotRow(t, { h, x: y, local: now.slots.get(y.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, y.repo, y.slot, issues));
     }
     if (others.length) {
       rows.push(groupLabel(t, "Other"));
