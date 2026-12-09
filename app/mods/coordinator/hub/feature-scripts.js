@@ -7,18 +7,20 @@
 // itself and keeps its exact content and hash for the user's review, which is the user's alone, refusing one that
 // isn't a self-contained file or that's an approved script's content already. An agent lists its repo's scripts and
 // those on its repo's visible list (`scripts`), searches the whole pool (`scripts` with `find`), and adds to or takes
-// from that list (`script_list`). Landing scripts get their own repo's secrets (secretFor, land.js). Run by Node on
-// the hub, never loaded by the mod.
+// from that list (`script_list`). Landing scripts get their own repo's secrets (secretFor, land.js). The slots a
+// user's approval, decline or removal concerns are told of it (`changed`). Run by Node on the hub, never loaded by
+// the mod.
 
 import { parseSlot } from "../shared/shared.js";
 import { scriptOf, usesOf, kindOf } from "../shared/feature-scripts.js";
-import { repoSettingsOf } from "../shared/derive.js";
+import { repoSettingsOf, slotsOfRepo } from "../shared/derive.js";
 import { Refusal } from "../worker/refusal.js";
 import { hubState } from "../worker/hub-log.js";
 import { changeFeature, readSlot } from "../worker/records.js";
 import { stepsOn } from "../worker/steps.js";
 import { values, view } from "../worker/secrets-store.js";
 import * as repoList from "../worker/repo-list.js";
+import { handlersFor } from "../worker/profiles.js";
 
 const dataOf = (repo) => hubState().repoPlugins?.[repo]?.plugins?.scripts ?? { items: [] };
 const short = (full) => full.split("/").pop();
@@ -109,8 +111,46 @@ async function run(slot, { name, args = [] }) {
   return { script: idOf(s), ...r, ...(missing.length ? { missing, said: `${repo} has no value for ${missing.join(", ")}, which it uses: add each with \`secret\`, and the user gives its value.` } : {}) };
 }
 
+// Who's told of a change to the managed script `name` of `repo`: the slot that proposed it (`by`), and every slot of
+// its repo and of each repo whose visible list holds it, running or not (a message waits for a slot's next agent).
+function concerned(state, repo, name, by) {
+  const repos = [repo, ...Object.entries(state.repoPlugins ?? {}).filter(([r, x]) => r !== repo && (x.plugins?.scripts?.shown ?? []).some((v) => v.repo === repo && v.name === name)).map(([r]) => r)];
+  return [...new Set([...(by ? [by] : []), ...repos.flatMap((r) => slotsOfRepo(state, r))])].filter((s) => state.slots?.[s]);
+}
+
+// The user approved, declined or removed a managed script: the slots it concerns are told, each with its profiles'
+// handlers of the event; a decline only its proposer, since nothing changed for anyone else. Never a value: only the
+// names of the secrets it uses.
+async function changed(repo, change, before, after, { state, send }) {
+  const name = change.approve?.name ?? change.decline ?? change.remove;
+  if (typeof name !== "string") return;
+  const id = `${repo}/${name}`;
+  const was = scriptOf(before, name);
+  const now = scriptOf(after, name);
+  const by = was?.proposed?.by ?? null;
+  const tell = (slots, event, say) => Promise.all(slots.map((slot) => send(slot, `${say(slot)}${handlersFor(slot, event)}`)));
+  if (change.approve && now?.approved) {
+    const { content, path, args } = now.approved;
+    const uses = usesOf(content, allNames(), path);
+    const lacks = (slot) => {
+      const of = parseSlot(slot).repo;
+      const have = values(of);
+      const missing = uses.filter((n) => !(n in have));
+      return missing.length ? ` ${of} has no value for ${missing.join(", ")}: add each with \`secret\`, and the user gives its value.` : "";
+    };
+    await tell(concerned(state, repo, name, by), "script_approved", (slot) =>
+      `The user approved ${slot === by ? "the managed script you proposed, " : "the managed script "}${id}${was?.approved ? " (a new version)" : ""}: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${lacks(slot)}`);
+  } else if (change.decline !== undefined && was?.proposed && by) {
+    await tell([by], "script_declined", () => `The user declined what you proposed for the managed script ${id}: ${now?.approved ? "what they approved before still runs, unchanged" : "it can't run, since none of it is approved"}.`);
+  } else if (change.remove !== undefined && was) {
+    const slots = was.approved ? concerned(state, repo, name, by) : by ? [by] : [];
+    await tell(slots, "script_removed", () => `The user removed the managed script ${id}: it can't run now (\`script\` refuses it). If your work needs it, propose it again with \`script_propose\`.`);
+  }
+}
+
 export default {
   name: "scripts",
+  changed,
   actions: { propose: { writers: "own", run: propose }, run: { writers: "own", run }, list: { writers: "own", run: list }, visible: { writers: "own", run: visible } },
   bus: [
     {

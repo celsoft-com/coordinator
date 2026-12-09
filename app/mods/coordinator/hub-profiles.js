@@ -21,6 +21,11 @@ export const EVENTS = [
   ["follower_added", "Follower added", "To a lead, with the message that a repo follows it now."],
   ["follower_landed", "Follower landed", "To a lead, with the message that a one-off follower landed and is closed."],
   ["follower_removed", "Follower removed", "To a lead, with the message that a follower is off its issue."],
+  ["script_approved", "Script approved", "With the message that a managed script it proposed or its repo sees is approved: its arguments and secrets."],
+  ["script_declined", "Script declined", "With the message that a managed script it proposed was declined."],
+  ["script_removed", "Script removed", "With the message that a managed script it proposed or its repo sees was removed."],
+  ["secret_given", "Secret given", "With the message that one of its repo's secrets has a value now, by name."],
+  ["secret_removed", "Secret removed", "With the message that one of its repo's secrets lost its value, by name."],
 ];
 
 export const TEMPLATE = {

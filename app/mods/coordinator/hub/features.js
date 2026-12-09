@@ -11,8 +11,10 @@
 // `watchAgents()`, made once per hub server, giving a function called after each read of the slots' agents (every 10
 // seconds, and soon after herdr-core reports a change) with { state, deliver(address, text, { only }), now }: State
 // as it is (its `agents` just read), and the hub's delivery into a terminal (hc send, never waiting; `only` a status
-// it must still have). It keeps its own memory and runs quick, in the server, writing nothing unless it must. Run by
-// Node on the hub, never loaded by the mod.
+// it must still have). It keeps its own memory and runs quick, in the server, writing nothing unless it must.
+// Optionally `changed(key, change, before, after, { state, by, send })`, run on the hub after its Feature's data on a
+// record changed by `coord feature --change` (or an action's change): what to tell whom, sent with `send(to, message)`
+// (from the user when the user changed it), State as it is after. Run by Node on the hub, never loaded by the mod.
 
 import feedback from "./feature-feedback.js";
 import followers from "./feature-followers.js";
@@ -22,6 +24,9 @@ import wake from "./feature-wake.js";
 export const HUB_FEATURES = [feedback, followers, scripts, wake];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
+
+// The hub side's hook on its data changing, or null.
+export const changedOf = (name) => hubFeatureOf(name)?.changed ?? null;
 
 export const actionOf = (name, action) => hubFeatureOf(name)?.actions?.[action] ?? null;
 

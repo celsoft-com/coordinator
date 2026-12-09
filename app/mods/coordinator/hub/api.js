@@ -69,7 +69,7 @@ export function allowed(header) {
 // The commands the hub's server answers itself: quick, and only this machine's own files and herdr-core. The
 // rest (landing, reaching machines, gh, Claude drafting an issue, installing skills) run in a process of their
 // own, so a slow one never holds up the server.
-const QUICK = new Set(["catalog", "send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused", "feature"]);
+const QUICK = new Set(["catalog", "send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused", "feature", "secrets"]);
 export const quick = (args) =>
   QUICK.has(args[0]) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&

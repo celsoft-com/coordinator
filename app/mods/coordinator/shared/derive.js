@@ -353,3 +353,6 @@ export function codeLine(code, mine) {
   if (code.version === mine.version && JSON.stringify(code.hashes) === JSON.stringify(mine.hashes)) return `Runs version ${code.version}, this app's.`;
   return `Runs version ${code.version}; this app has ${mine.version}${code.version < mine.version ? ", not there yet" : ""}.`;
 }
+
+// Every slot of `repo` State keeps, running or not (a message to one with no agent waits for its next).
+export const slotsOfRepo = (state, repo) => Object.keys(state.slots ?? {}).filter((s) => parseSlot(s)?.repo === repo && !state.slots[s].closed);

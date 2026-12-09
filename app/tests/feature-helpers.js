@@ -12,24 +12,29 @@ const TOKEN = "agent-token";
 
 // A hub holding the repo demo, its slot demo@t1 placed on branch t1 as the hub places every slot, with demo@t1's agent
 // known by its token; then each call run in order against its API, in one process: ["user", args] as the user's mod
-// asks (coord args), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
+// asks (coord args, and its input when given), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
 // agent. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
-// Features' data in State), groups (each group's Features' data, by its id) }.
-export function hubCalls(t, calls, { mod = MOD } = {}) {
+// Features' data in State), groups (each group's Features' data, by its id) }. `setup`, a snippet run after demo@t1 is
+// placed (with `mod`); `mail`, messages delivered by the hub's own (hub/messages.js, no agent running), and `kept`, the
+// text each slot's next agent would start with.
+export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {}) {
   const home = scratch(t);
   makeHub(home);
   const run = (code) => execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(mod)}; ${code}`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop();
   const port = freePort();
   run(`(await import(mod + "/worker/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });
     const { placeSlot } = await import(mod + "/hub/work.js");
-    if (placeSlot("demo", "default", "t1") !== ${JSON.stringify(SLOT)}) throw new Error("demo@t1 wasn't placed");`);
+    if (placeSlot("demo", "default", "t1") !== ${JSON.stringify(SLOT)}) throw new Error("demo@t1 wasn't placed");
+    ${setup}`);
   const hash = execFileSync("sh", ["-c", `printf ${TOKEN} | shasum -a 256 | cut -d' ' -f1`], { encoding: "utf8" }).trim();
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ [SLOT]: hash }));
   return JSON.parse(run(`
     const { execFileSync } = await import("node:child_process");
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const sent = [];
-    const s = await a.listen(() => {}, () => true, () => ({ send: (m) => sent.push(m) }));
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const mail = ${mail} ? (await import(mod + "/hub/messages.js")).messages({ log: hubLog(), agents: () => [], hc: () => {} }) : null;
+    const s = await a.listen(() => {}, () => true, () => ({ send: (m) => (sent.push(m), mail?.send(m)) }));
     const post = (path, token, body) => fetch(made.url + path, { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then((r) => r.json());
     const as = (slot, args) => {
       try {
@@ -40,12 +45,13 @@ export function hubCalls(t, calls, { mod = MOD } = {}) {
     };
     const results = [];
     for (const [kind, ...c] of ${JSON.stringify(calls)})
-      results.push(kind === "user" ? await post("/coord", made.token, { args: c[0] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : as(c[0], c[1]));
+      results.push(kind === "user" ? await post("/coord", made.token, { args: c[0], input: c[1] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : as(c[0], c[1]));
     s.forEach((x) => x.close());
-    const state = (await import(mod + "/worker/hub-log.js")).hubLog().state();
+    const state = hubLog().state();
+    const kept = mail ? Object.fromEntries(Object.keys(state.slots ?? {}).map((x) => [x, mail.peek({ slot: x })])) : undefined;
     const plugins = state.slots?.[${JSON.stringify(SLOT)}]?.plugins ?? {};
     const groups = Object.fromEntries(Object.entries(state.groups ?? {}).map(([id, g]) => [id, g.plugins ?? {}]));
-    console.log(JSON.stringify({ results, sent, plugins, groups }));`));
+    console.log(JSON.stringify({ results, sent, plugins, groups, kept }));`));
 }
 
 // The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State (and `record`'s fields on

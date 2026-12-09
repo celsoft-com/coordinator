@@ -1041,7 +1041,17 @@ else if (command === "send") {
     const mine = io().as() || f.slot || (here && slotName(here.repo, here.group)) || null;
     if (sub === "set") {
       if (io().as()) fail("Only the user sets a secret's value.", 2);
-      const v = store.change(repoOf(rest[0]), JSON.parse(io().input() || "{}"));
+      const repo = repoOf(rest[0]);
+      const before = store.view(repo);
+      const v = store.change(repo, JSON.parse(io().input() || "{}"));
+      // Every slot of the repo told, by name alone, of a secret given a value it lacked or whose value went.
+      const { given, removed } = store.difference(before, v);
+      const { slotsOfRepo } = await import("../shared/derive.js");
+      const both = (names) => (names.length > 1 ? `the secrets ${names.join(", ")}` : `the secret ${names[0]}`);
+      for (const slot of slotsOfRepo(hubLog().state(), repo)) {
+        if (given.length) await attempt("send", { from: { name: "the user" }, to: slot, message: `The user gave ${both(given)} of ${repo} a value: a managed script that uses ${given.length > 1 ? "them" : "it"} runs with ${given.length > 1 ? "them" : "it"} now (\`script\`).${handlersFor(slot, "secret_given")}` });
+        if (removed.length) await attempt("send", { from: { name: "the user" }, to: slot, message: `The user removed the value of ${both(removed)} of ${repo}: a managed script that uses ${removed.length > 1 ? "them" : "it"} runs without ${removed.length > 1 ? "them" : "it"} now.${handlersFor(slot, "secret_removed")}` });
+      }
       print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
     } else if (sub === "add") {
       const name = rest[0];
@@ -1049,7 +1059,7 @@ else if (command === "send") {
       const repo = parseSlot(mine).repo;
       const r = store.add(repo, name);
       if (!r.filled) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name}, a secret of ${repo}: give it a value in Coordinator (the repo's Configure, or the slot's Slot view, Secrets).` });
-      print(r.filled ? `${name} has a value already: only a managed script the user approved runs with it (\`script\`).` : r.added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already, waiting for its value; the user was reminded.`);
+      print(r.filled ? `${name} has a value already: only a managed script the user approved runs with it (\`script\`).` : r.added ? `Added ${name}; the user was told it needs a value, and every slot of ${repo} is told once it has one.` : `${name} is there already, waiting for its value; the user was reminded, and every slot of ${repo} is told once it has one.`);
     } else {
       const target = sub ?? mine;
       if (!target) fail("Name a repo or a slot (repo@group), or run it in a slot's worktree.", 2);
@@ -1261,6 +1271,8 @@ else if (command === "send") {
     const to = records === "slots" ? (by === owner ? null : key) : by ? "user" : null;
     const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key] });
     if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
+    const heard = (await import("../hub/features.js")).changedOf(feature);
+    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }) });
     return after;
   };
   if (f.action) {

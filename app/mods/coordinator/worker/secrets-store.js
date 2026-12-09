@@ -83,3 +83,11 @@ export function values(repo) {
   known(repo);
   return Object.fromEntries([...read(repo)].filter(([, v]) => v !== ""));
 }
+
+// What a change did that agents care about, from the repo's view before and after: the names given a value where they
+// had none (missing or empty became filled), and those whose value went. One filled value for another is neither.
+export function difference(before, after) {
+  const filled = (v) => new Set(v.keys.filter((k) => k.state === "filled").map((k) => k.name));
+  const [was, now] = [filled(before), filled(after)];
+  return { given: [...now].filter((n) => !was.has(n)), removed: [...was].filter((n) => !now.has(n)) };
+}

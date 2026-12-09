@@ -36,8 +36,10 @@ STRIPE_KEY=
 ## A secret your work needs
 
 Send `secret` on the bus with its name. It is added to your repo's secrets, and the user is told
-to give it a value only when it has none. Then carry on with what doesn't need it, or wait for
-the user's word; never ask for the value.
+to give it a value only when it has none. Then carry on with what doesn't need it; you are told,
+by name, once the user gives it a value (every slot of your repo is), so never poll or ask for the
+value. You are told too when a managed script you proposed, or one your repo sees, is approved,
+declined or removed.
 
 ## Running work that needs them: managed scripts
 

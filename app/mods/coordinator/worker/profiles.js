@@ -31,6 +31,11 @@ export const EVENTS = {
   follower_added: "when it leads and a repo comes on to follow it",
   follower_landed: "when it leads and a one-off follower lands for good and is closed",
   follower_removed: "when it leads and a follower is taken off its issue",
+  script_approved: "when the user approves a managed script it proposed or its repo sees (its arguments and secrets used)",
+  script_declined: "when the user declines a managed script it proposed",
+  script_removed: "when the user removes a managed script it proposed or its repo sees",
+  secret_given: "when the user gives one of its repo's secrets a value it lacked (by name)",
+  secret_removed: "when the user removes the value of one of its repo's secrets (by name)",
 };
 const SETUP = ["model", "permission_mode", "effort", "tools"];
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
