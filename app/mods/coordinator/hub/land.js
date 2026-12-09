@@ -18,6 +18,7 @@ import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { report } from "../worker/errors.js";
 import { shownGroupOf, issueOf, workingOn } from "../shared/derive.js";
 import { close } from "./work.js";
+import { secretFor, landingSecret } from "./feature-scripts.js";
 
 const STAGE = LABEL.stage;
 
@@ -256,7 +257,7 @@ export class Landings {
   // the slot and the user; the work stays landed.
   after(machine, name, postLand, checkout) {
     if (!postLand) return;
-    const r = this.stepsFor(machine).script({ path: postLand, root: checkout, cwd: checkout, slot: name, phase: "after", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null });
+    const r = this.stepsFor(machine).script({ path: postLand, root: checkout, cwd: checkout, slot: name, phase: "after", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(parseSlot(name).repo, postLand) });
     if (r.ok) return;
     const said = `After landing (${postLand}) failed for ${name}; the work stays landed:\n${r.output}`;
     this.tell(name, said);
@@ -337,7 +338,7 @@ export class Landings {
     this.stage(name, "landing");
     let w;
     try {
-      w = steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null });
+      w = steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null, secret: landingSecret(slot.repo, "pre_land") });
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
@@ -428,7 +429,7 @@ export class Landings {
       if (Boolean(l.behind) !== behind) next = { ...next, behind };
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
-        const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null });
+        const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(repo, settings.during_land) });
         next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
       }
       // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.

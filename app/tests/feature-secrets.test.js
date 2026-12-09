@@ -57,3 +57,33 @@ test("the Slot view's Secrets opens a popup with its repo's names and states, an
   dialog.render(theme).handlers.on_key_down({ key: "escape" }, { stop_propagation() {} });
   assert.deepEqual(fake.closed, ["ov-secrets"]);
 });
+
+test("a managed script waiting for review is shown whole in the Secrets popup with the secrets it names, and the user's Approve sends exactly that content's hash", async () => {
+  const content = 'console.log(process.env.API_KEY);\n';
+  const hash = "c".repeat(64);
+  const calls = [];
+  const exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (/ secrets demo( |$)/.test(a)) return { code: 0, stdout: JSON.stringify({ repo: "demo", keys: [{ name: "API_KEY", declared: true, state: "filled" }, { name: "OTHER", declared: false, state: "filled" }] }), stderr: "" };
+    if (/ feature scripts demo --change /.test(a)) return { code: 0, stdout: "{}", stderr: "" };
+    return { code: 1, stdout: "", stderr: "not in this test" };
+  };
+  const repoPlugins = { demo: { plugins: { scripts: { items: [
+    { name: "deploy", proposed: { path: "tools/deploy.mjs", hash, content, by: "demo@t1", at: "t" } },
+    { name: "check", approved: { path: "tools/check.mjs", hash: "d".repeat(64), content: "x", at: "t" } },
+  ] } } } };
+  const { cx, fake, theme } = await slotView({}, { exec, state: { repoPlugins } });
+  fake.props = { dialog: "secrets", repo: "demo", overlay: "ov-secrets" };
+  const Secrets = (await import(join(MOD, "features.js"))).featureDialogs().secrets;
+  const dialog = new Secrets(null, cx);
+  await cx.settle();
+  const text = textOf(dialog.render(theme));
+  for (const want of ["MANAGED SCRIPTS", "deploy", "Waits for you", "tools/deploy.mjs", "Proposed by demo@t1", "It names API_KEY.", content.trim(), "check", "Approved", "tools/check.mjs"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(!text.includes("It names API_KEY, OTHER"), "only the names its content uses");
+  find(dialog.render(theme), "slot-secrets-script-approve-deploy").handlers.on_click(null, cx);
+  await cx.settle();
+  const sent = calls.find((c) => / feature scripts demo --change /.test(c));
+  assert.deepEqual(JSON.parse(sent.slice(sent.indexOf("--change ") + 9).split(" --")[0]), { approve: { name: "deploy", hash } });
+});

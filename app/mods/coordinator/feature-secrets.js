@@ -5,6 +5,7 @@ import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { dialogFrame, dialogHeader, iconAction } from "./ui.js";
 import { SecretsEditor } from "./secrets-view.js";
+import { follow } from "./hub-state.js";
 
 const open = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 620, height: 0.7, props: { dialog: "secrets", repo } });
 
@@ -12,6 +13,8 @@ export class SecretsDialog {
   constructor(_view, cx) {
     this.secrets = new SecretsEditor("slot-secrets");
     this.secrets.load(cx, props().repo);
+    // Its managed scripts are drawn from State as it changes.
+    follow(cx);
   }
 
   close() {

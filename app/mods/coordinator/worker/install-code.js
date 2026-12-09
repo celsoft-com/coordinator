@@ -10,9 +10,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
+import { homedir } from "node:os";
 import { basename, dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PACKAGE, SECRETS_SHIM, SHIM } from "../shared/shared.js";
+import { PACKAGE, SHIM } from "../shared/shared.js";
 
 export const FOLDERS = ["shared", "worker", "hub"];
 // A Version kept after it stops being current, for a process still running from it (an agent's, for one).
@@ -178,8 +179,11 @@ export async function install(home, staged) {
     }
     const shim = join(home, "bin", "coord");
     mkdirSync(dirname(shim), { recursive: true });
-    for (const [file, text] of [[shim, SHIM], [join(dirname(shim), "coord-secrets"), SECRETS_SHIM]])
-      if (!existsSync(file) || readFileSync(file, "utf8") !== text) replace(file, (tmp) => writeFileSync(tmp, text, { mode: 0o755 }));
+    if (!existsSync(shim) || readFileSync(shim, "utf8") !== SHIM) replace(shim, (tmp) => writeFileSync(tmp, SHIM, { mode: 0o755 }));
+    // What versions before managed scripts left: the coord-secrets launcher and the copies of Repo Secrets the hub gave
+    // this machine (STATE's secrets/, beside the hub's own folder, never inside it).
+    rmSync(join(home, "bin", "coord-secrets"), { force: true });
+    rmSync(join(homedir(), ".local/state/coordinator/secrets"), { recursive: true, force: true });
     // coord's old flat files, once a Version was current before this one (a server running them has restarted since).
     if (was) for (const n of readdirSync(home)) if ((NAME.test(n) || n === ".installing") && lstatSync(join(home, n)).isFile()) rmSync(join(home, n));
     const keep = new Set([name, ...["last-good"].filter((l) => existsSync(join(home, l))).map((l) => basename(realpathSync(join(home, l))))]);

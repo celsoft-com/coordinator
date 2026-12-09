@@ -14,9 +14,8 @@ import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
 import { coordOn, isSelf } from "./machines.js";
-import { runScript } from "./scripts.js";
+import { runScript, inRepo, readForReview } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
-import * as secrets from "./secrets.js";
 import { WORKTREES } from "../shared/checks.js";
 import { STATE } from "./issues.js";
 import { readErrors } from "./errors.js";
@@ -89,14 +88,15 @@ function ready({ name, cwd, mine, expect }) {
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null }) {
+  // `secret`: what the hub hands a Before landing script the user approved (scripts.js runScript).
+  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null, secret = null }) {
     const { cwd: at, checkout, branch, base, settings } = ready({ name, cwd, mine, expect });
     cwd = at;
     // A push must be on top of the default branch; a PR needn't be, since GitHub says whether it can merge.
     if (settings.land === "push" && tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
       throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`, BEHIND);
     if (settings.pre_land) {
-      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before", issue });
+      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before", issue, secret });
       if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
     }
     const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
@@ -134,6 +134,22 @@ export const here = {
   // The main checkout brought up to the landed default branch: null when it is, else why it can't be.
   fastForward: ({ checkout, base }) => fastForward(checkout, base),
   script: (p) => runScript(p),
+  // A managed script proposed from the slot's worktree, for the user's review: { content, hash }.
+  scriptRead({ name, path }) {
+    const cwd = worktree(parseSlot(name));
+    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
+    return readForReview(inRepo(cwd, path), path);
+  },
+  // An approved managed script run from the repo's main checkout here (never the slot's worktree), with the repo's
+  // secrets (`values`, input only) in its environment alone, only while it hashes to `hash`: { ok, status, output }
+  // (each value masked), or { changed: { content, hash } } when it doesn't, run with nothing.
+  scriptRun({ name, path, hash, values, args = [], issue = null }) {
+    const cwd = worktree(parseSlot(name));
+    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
+    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+    inRepo(checkout, path);
+    return runScript({ path, root: checkout, cwd: checkout, slot: name, phase: "script", issue, args, secret: { path, hash, values }, require: true, lines: 400 });
+  },
   // The landing PR as gh sees it, or null when gh can't say.
   pr({ url, checkout }) {
     try {
@@ -190,12 +206,6 @@ export const here = {
     url ??= run("gh", ["pr", "create", "--base", base ?? main, "--head", branch, "--title", title, "--body", body ?? ""], cwd).split("\n").pop();
     return { url, head: branch, base: base ?? main };
   },
-  // The copies of Repo Secrets held here: { repo: fingerprint }, never a value.
-  secretsHeld: () => secrets.held(),
-  // A repo's secrets from the hub (its env file's text, on input only) kept here.
-  secretsReceive: ({ repo, text }) => secrets.receive(repo, text),
-  // A repo's copy taken off this machine, or every one (repo null).
-  secretsForget: ({ repo = null }) => secrets.forget(repo),
   // A file or folder on this machine (a path in the slot's worktree, or an absolute one), read for the hub to
   // publish: [{ rel, b64 }], at most 20 MB in all.
   readTree({ name, path }) {

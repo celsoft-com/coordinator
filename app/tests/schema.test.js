@@ -32,6 +32,7 @@ const full = () => ({
   docs: { api: { fix: { plan: { title: "Plan" } } } },
   changes: { api: [{ n: 1, title: "x" }], web: [{ n: 1, title: "y" }] },
   repoSettings: { api: { land: "pr" }, web: { land: "push" } },
+  repoPlugins: { api: { plugins: { scripts: { items: [{ name: "deploy", approved: { path: "deploy.mjs", hash: "h", content: "c", at: "t" } }] } } }, web: { plugins: { scripts: { items: [] } } } },
   slots: {
     "api@fix": { slot: "api@fix", machine: "box", branch: "fix", issue: "api#fix", reminders: [{ every: 10, text: "Be brief.", profiles: ["mine"] }] },
     "web@fix": { slot: "web@fix", machine: "far", branch: "web-fix", issue: "web#fix" },
@@ -85,11 +86,23 @@ test("a repo off the hub's list takes everything naming it: from issues and grou
   assert.deepEqual(Object.keys(s.queues), ["api"], "its Landing Queue");
   assert.deepEqual(Object.keys(s.changes), ["api"]);
   assert.deepEqual(Object.keys(s.repoSettings), ["api"]);
+  assert.deepEqual(Object.keys(s.repoPlugins), ["api"], "its Features' data, its managed scripts");
   assert.deepEqual(dangling(s), []);
   const lead = next(full(), { type: "repos.set", repos: ["org/web"] });
   assert.ok(!lead.groups.fix.lead, "a group's lead goes with its repo");
   assert.deepEqual(lead.groups.other.follower_requests, [], "and the asks of a lead that went");
   assert.deepEqual(lead.throttle.machines.box.away, [], "an agent waiting to come back, gone with its slot");
+});
+
+test("a Feature's data on a repo: changed only for a repo on the hub's list, and only with what the Feature declares", () => {
+  const propose = { name: "web-up", path: "up.sh", content: "echo up", hash: "a".repeat(64), by: "web@fix" };
+  let s = next(full(), { type: "plugin.changed", feature: "scripts", repo: "web", change: { propose }, by: null });
+  assert.deepEqual(s.repoPlugins.web.plugins.scripts.items.map((x) => [x.name, x.proposed.path]), [["web-up", "up.sh"]]);
+  assert.deepEqual(undeclared(s), []);
+  assert.throws(() => next(full(), { type: "plugin.changed", feature: "scripts", repo: "nope", change: { propose }, by: null }), /There's no repo nope/);
+  assert.throws(() => next(s, { type: "plugin.changed", feature: "scripts", repo: "web", change: { approve: { name: "web-up", hash: "b".repeat(64) } }, by: null }), /changed since it was shown/);
+  s = next(s, { type: "plugin.changed", feature: "scripts", repo: "web", change: { approve: { name: "web-up", hash: "a".repeat(64) } }, by: null });
+  assert.equal(s.repoPlugins.web.plugins.scripts.items[0].approved.content, "echo up");
 });
 
 test("a machine removed, a profile deleted, an install removed, an account signed out: each takes what named it", () => {

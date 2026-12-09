@@ -38,6 +38,8 @@ function known(name) {
 const RECORDS = {
   slots: { of: slotOf, there: () => true, put: (s, slot, record, at) => withSlot(s, slot, { ...record, slot, updated: at }) },
   groups: { of: (s, id) => s.groups?.[id] ?? {}, there: (s, id) => Boolean(s.groups?.[id]), put: (s, id, record) => ({ ...s, groups: { ...(s.groups ?? {}), [id]: record } }) },
+  // A repo's, by its short name, on the hub's list.
+  repos: { of: (s, repo) => s.repoPlugins?.[repo] ?? {}, there: (s, repo) => (s.repos ?? []).some((r) => r.split("/").pop() === repo), put: (s, repo, record) => ({ ...s, repoPlugins: { ...(s.repoPlugins ?? {}), [repo]: record } }) },
 };
 
 // State with a Feature's data on its record (the Event's `slot` or `group`) changed by `run(data, ctx)` and kept on

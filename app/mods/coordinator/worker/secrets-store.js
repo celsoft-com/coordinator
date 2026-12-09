@@ -1,18 +1,14 @@
-// On the hub: each repo's Repo Secrets, one env file per repo kept only here (never in State, the log, git or the
-// mod), and the copies it gives each machine that runs a slot of the repo: sent as input only when the machine's
-// fingerprint differs, taken back once no slot of the repo is on it. Names and states go anywhere; values only in.
+// On the hub: each repo's Repo Secrets, one env file per repo kept only here (never in State, the log, git, the mod or
+// another machine's disk). Names and states go anywhere; values come in only as the user's input and go out only into
+// the process of a managed script the user approved (values()), as input to its step.
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseSlot } from "../shared/shared.js";
 import { HUB } from "./issues.js";
-import { hubState } from "./hub-log.js";
-import { agentMachines } from "./machines.js";
-import { stepsOn } from "./steps.js";
 import { lockedSync } from "./lock.js";
 import { checkoutOf } from "./repo-settings.js";
 import * as repoList from "./repo-list.js";
-import { NAME, parse, format, fingerprint, writePrivate } from "./secrets.js";
+import { NAME, parse, format, writePrivate } from "./secrets.js";
 import { Refusal } from "./refusal.js";
 
 const dir = () => join(HUB, "secrets");
@@ -57,7 +53,7 @@ function edit(repo, work) {
   });
 }
 
-// Values set ({ NAME: value }) and names removed ({ NAME: null }), then given to the machines running its slots.
+// Values set ({ NAME: value }) and names removed ({ NAME: null }).
 export function change(repo, changes) {
   for (const [n, v] of Object.entries(changes ?? {})) {
     if (!NAME.test(n)) throw new Refusal(`${n} isn't a name a shell takes (letters, digits and _).`, 2);
@@ -69,69 +65,21 @@ export function change(repo, changes) {
       else values.set(n, v);
     }
   });
-  return { ...view(repo), given: give(repo) };
+  return view(repo);
 }
 
 // A name added, empty, unless the repo has it: { added, filled }.
 export function add(repo, name) {
   if (!NAME.test(name ?? "")) throw new Refusal(`${name} isn't a name a shell takes (letters, digits and _).`, 2);
-  const r = edit(repo, (values) => {
+  return edit(repo, (values) => {
     if (values.has(name)) return { added: false, filled: values.get(name) !== "" };
     values.set(name, "");
     return { added: true, filled: false };
   });
-  if (r.added) give(repo);
-  return r;
 }
 
-// Which repos each machine should hold: those State has a slot of on it.
-function wanted() {
-  const out = {};
-  for (const [slot, r] of Object.entries(hubState().slots ?? {})) {
-    const s = parseSlot(slot);
-    if (s && r?.machine) (out[r.machine] ??= new Set()).add(s.repo);
-  }
-  return out;
-}
-
-// One machine brought to what it should hold: each repo's file sent (input only) where its fingerprint there differs,
-// each it holds but shouldn't taken off. { given: [repo], forgot: [repo] }.
-export function sync(machine) {
-  const want = wanted()[machine] ?? new Set();
-  const steps = stepsOn(machine);
-  const held = steps.secretsHeld({});
-  const out = { given: [], forgot: [] };
-  for (const repo of want) {
-    if (!existsSync(fileOf(repo))) continue;
-    const text = readFileSync(fileOf(repo), "utf8");
-    if (held[repo] === fingerprint(text)) continue;
-    steps.secretsReceive({ repo, text });
-    out.given.push(repo);
-  }
-  for (const repo of Object.keys(held))
-    if (!want.has(repo) || !existsSync(fileOf(repo))) {
-      steps.secretsForget({ repo });
-      out.forgot.push(repo);
-    }
-  return out;
-}
-
-// Every machine agents run on synced (`repo`: only those with a slot of it); { machine: { given, forgot } | { error } }.
-export function give(repo = null) {
-  const want = wanted();
-  const out = {};
-  for (const m of agentMachines()) {
-    if (repo && !want[m]?.has(repo)) continue;
-    try {
-      out[m] = sync(m);
-    } catch (e) {
-      out[m] = { error: String(e?.message ?? e).trim().split("\n").pop() };
-    }
-  }
-  return out;
-}
-
-// A machine's every copy taken off it, as it's switched off.
-export function forgetOn(machine) {
-  stepsOn(machine).secretsForget({});
+// The repo's filled values, { NAME: value }, for an approved managed script's process alone.
+export function values(repo) {
+  known(repo);
+  return Object.fromEntries([...read(repo)].filter(([, v]) => v !== ""));
 }

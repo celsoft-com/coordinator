@@ -27,7 +27,6 @@ test("a message to a stopped slot brings its agent up in herdr-core's terminal, 
   chmodSync(join(claudeBin, "claude"), 0o755);
   const r = await wakeWhileHerdrRuns(t, home, [claudeBin]);
   assert.equal(r.code, 0, r.stderr);
-  assert.equal(readFileSync(join(home, "claude.path"), "utf8").split(":")[0], join(home, ".local/share/coordinator/bin"), "coord-secrets on its PATH, for its scripts");
   assert.match(r.stdout, /started on m/);
   assert.equal(r.tab.code, 0, r.tab.out);
   assert.match(r.tab.args, /Please look at the login page/, "the message is its first task");
@@ -82,9 +81,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   assert.equal(statSync(launchFile).mode & 0o777, 0o600);
   assert.deepEqual([launch.full, launch.token.length], ["org/demo", 64], "the hub hands over what only it has");
   assert.ok(!readFileSync(launchFile, "utf8").includes("tok-s3cret"), "the launch file holds no secret");
-  const held = join(home, ".local/state/coordinator/secrets/demo.env");
-  assert.equal(readFileSync(held, "utf8"), "TOKEN=tok-s3cret\n", "the repo's secrets given to the slot's machine as it was prepared");
-  assert.equal(statSync(held).mode & 0o777, 0o600);
+  assert.equal(existsSync(join(home, ".local/state/coordinator/secrets")), false, "no secrets given to the slot's machine");
   assert.ok(![...sent, readFileSync(join(home, "hc.log"), "utf8")].some((r) => r.includes(launch.token)), "the token is never on a command line");
   const [term] = fakeTerminals(home);
   assert.equal(term.cwd, worktree);

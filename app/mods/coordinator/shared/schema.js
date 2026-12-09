@@ -10,7 +10,7 @@
 // below. Pure: loaded by Node on the hub and by the mod.
 
 import { DEFAULT_GROUP } from "./shared.js";
-import { FEATURES, recordsOf } from "./features.js";
+import { FEATURES, recordsOf, STORE } from "./features.js";
 
 // Marks each Event the hub appends under this schema (`schema` on the Event); only those are held to it.
 export const SCHEMA = 4;
@@ -59,7 +59,7 @@ const TARGETS = {
 // machine, gh), so one naming what isn't there is dropped, never refused.
 // Where a Feature's data is kept on each of its records.
 function pluginsOf(f) {
-  return `${recordsOf(f)}.*.plugins.${f.name}`;
+  return `${STORE[recordsOf(f)]}.*.plugins.${f.name}`;
 }
 
 export const REFERENCES = [
@@ -86,6 +86,8 @@ export const REFERENCES = [
   { at: "errorWatch.queue.[]", to: "issue" },
   { at: "errorWatch.current", to: "issue" },
   { at: "groups.*.repos.[]", to: "repo" },
+  // Features' data on a repo (shared/features.js) goes with it.
+  { at: "repoPlugins.@", to: "repo" },
   // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].repo", to: "repo", remove: "groups.*.follower_requests.[]" },
   { at: "changes.@", to: "repo" },

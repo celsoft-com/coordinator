@@ -9,7 +9,7 @@ import { accessSync, constants, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { HC } from "./hc.js";
 import { execFileSync } from "node:child_process";
-import { brief, slotName, COORD_HOME } from "../shared/shared.js";
+import { brief, slotName } from "../shared/shared.js";
 import { leadBrief } from "./groups.js";
 import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags } from "./profiles.js";
@@ -73,8 +73,8 @@ function whenFree(id, seconds = 20) {
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
-// file, or the Repo Secrets this machine holds, is never read or written with its own tools (its scripts run with them
-// through coord-secrets). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
+// file, or the hub's store of Repo Secrets, is never read or written with its own tools (only a managed script the user
+// approved runs with them, `script`). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
 // outright.
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
@@ -87,8 +87,6 @@ const SETTINGS = {
       "Edit(**/.env)",
       "Edit(**/.env.*)",
       "Edit(**/*.secrets)",
-      "Read(~/.local/state/coordinator/secrets/**)",
-      "Edit(~/.local/state/coordinator/secrets/**)",
       "Read(~/.local/state/coordinator/hub/secrets/**)",
       "Edit(~/.local/state/coordinator/hub/secrets/**)",
       "Bash(git push *)",
@@ -208,9 +206,7 @@ export function launch(opts) {
   if (typeof opts.resume === "string") whenFree(opts.resume);
   // Starting afresh, it's given its issue first; carrying its conversation on, only what's new.
   const fresh = [opts.handed?.work, opts.first].filter(Boolean).join("\n\n");
-  // coord-secrets (beside coord's launcher) on its PATH, for the scripts it runs.
-  const env = { ...process.env, PATH: [join(homedir(), COORD_HOME, "bin"), process.env.PATH].filter(Boolean).join(delimiter) };
-  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd, env });
+  const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume, first: resume ? opts.first : fresh }).args, { stdio: "inherit", cwd: opts.cwd });
   let r = run(opts.resume);
   if (r.error) return cantRun(r.error);
   if (opts.resume && r.status !== 0) r = run(false);

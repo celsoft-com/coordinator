@@ -1,12 +1,17 @@
 // A repo's Repo Secrets edited from a view (a repo's Configure, the Slot view of any of its slots): each name with its
 // state, a field for a new value (never the old one) and a remove, and a row to add a name; Save sends what was typed
-// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's.
+// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's. Then its managed
+// scripts (shared/feature-scripts.js, from State), the only scripts that run with them: each one waiting for review
+// shown whole, with the secrets it names, for the user to approve exactly that content or decline it.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { secretsOf, setSecrets } from "./hub-secrets.js";
+import { changeFeature } from "./hub-features.js";
+import { hubState } from "./hub-state.js";
+import { usesOf } from "./shared/feature-scripts.js";
 import { words, button, field, badge, iconButton } from "./ui-controls.js";
-import { sectionHeading, progress, note } from "./ui.js";
+import { sectionHeading, progress, note, command } from "./ui.js";
 
 const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"] };
 
@@ -82,6 +87,48 @@ export class SecretsEditor {
     });
   }
 
+  // A managed script approved, declined or removed, as the user.
+  decide(cx, what, change) {
+    if (this.busy) return;
+    this.busy = `${what}…`;
+    this.done = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await changeFeature("scripts", this.target, change);
+        this.done = { ok: true, message: `${what} done.` };
+      } catch (e) {
+        this.done = { ok: false, message: String(e?.message ?? e) };
+      }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  scripts(t) {
+    const items = hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? [];
+    const names = (this.view?.keys ?? []).map((k) => k.name);
+    const body = v_flex().w_full().pt(16).child(sectionHeading(t, "Managed scripts"))
+      .child(note(t, "The only scripts that run with these secrets, each only as the content you approved: an agent proposes one, and any change to it waits for you again."));
+    if (!items.length) return body.child(note(t, "None yet."));
+    return body.children(items.map((s) => {
+      const p = s.proposed;
+      const head = h_flex().w_full().py(4).gap(10).items_center()
+        .child(words(t, s.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
+        .child(div().w(110).flex_none().child(p ? badge(t, s.approved ? "Change waits" : "Waits for you", "warning") : badge(t, "Approved", "success")))
+        .child(words(t, (p ?? s.approved).path, { grow: true, truncate: true, mono: true, size: "small", tone: "dim" }))
+        .when(!p, (el) => el.child(iconButton(t, `${this.id}-script-remove-${s.name}`, "mods/coordinator/trash.svg", `Remove ${s.name}`, (cx) => this.decide(cx, `Removing ${s.name}`, { remove: s.name }))));
+      if (!p) return head;
+      const uses = usesOf(p.content, names);
+      return v_flex().w_full().gap(6).pb(8).child(head)
+        .child(words(t, `Proposed by ${p.by ?? "the user"}${s.approved ? `, replacing what you approved (${s.approved.path})` : ""}. ${uses.length ? `It names ${uses.join(", ")}.` : "It names none of these secrets."} Approving lets it run with every secret here.`, { size: "small", tone: "dim" }))
+        .child(command(t, `${this.id}-script-content-${s.name}`, p.content))
+        .child(h_flex().gap(8)
+          .child(button(t, `${this.id}-script-approve-${s.name}`, "Approve", (cx) => this.decide(cx, `Approving ${s.name}`, { approve: { name: s.name, hash: p.hash } }), { kind: "primary" }))
+          .child(button(t, `${this.id}-script-decline-${s.name}`, "Decline", (cx) => this.decide(cx, `Declining ${s.name}`, { decline: s.name }))));
+    }));
+  }
+
   toggleRemove(cx, name) {
     if (this.removing.has(name)) this.removing.delete(name);
     else this.removing.add(name);
@@ -93,7 +140,7 @@ export class SecretsEditor {
     const body = v_flex().w_full().when(heading, (el) => el.child(sectionHeading(t, "Secrets")));
     if (!v) return body.child(note(t, "Reading…"));
     return body
-      .child(note(t, `${this.target}'s, for every slot of it on any machine; its scripts run with them through coord-secrets.`))
+      .child(note(t, `${this.target}'s, kept by the hub: no agent is ever given a value, and only the managed scripts below run with them.`))
       .children(v.keys.map((k) => h_flex().w_full().py(4).gap(10).items_center()
         .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
         .child(div().w(70).flex_none().child(this.removing.has(k.name) ? badge(t, "Removing", "danger") : badge(t, ...STATE[k.state])))
@@ -107,6 +154,7 @@ export class SecretsEditor {
       .child(h_flex().pt(6).gap(10).items_center()
         .child(button(t, `${this.id}-save`, "Save", (cx) => this.save(cx), { kind: "primary" }))
         .child(words(t, "Values are kept by the hub, never shown.", { size: "meta", tone: "dim" })))
-      .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))));
+      .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))))
+      .child(this.scripts(t));
   }
 }

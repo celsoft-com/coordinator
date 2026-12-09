@@ -12,7 +12,6 @@ import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotOfTerminal, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
-import { forgetOn as forgetSecretsOn } from "../worker/secrets-store.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
@@ -719,13 +718,10 @@ function clear(scope, shown, remove) {
 }
 
 // A machine agents run on removed, as decided on what `shown` (tied) said: its slots' spaces closed, its worktrees
-// removed when `remove`, its copies of Repo Secrets taken off it, the hub's key taken off it (never the hub's own
+// removed when `remove`, the hub's key taken off it (never the hub's own
 // computer), and then forgotten by the hub.
 export function removeMachine(machine, shown, { remove = false } = {}) {
   clear({ machine }, shown, remove);
-  try {
-    forgetSecretsOn(machine);
-  } catch {}
   if (!isSelf(machine)) {
     try {
       stepsOn(machine).unauthorize({ key: hubKey() });

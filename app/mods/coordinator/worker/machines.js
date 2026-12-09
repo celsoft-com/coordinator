@@ -10,7 +10,7 @@ import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings } from "./hub-settings.js";
 import { hubLog } from "./hub-log.js";
-import { PACKAGE, SECRETS_SHIM, SHIM } from "../shared/shared.js";
+import { PACKAGE, SHIM } from "../shared/shared.js";
 import { live, liveRoot } from "./install-code.js";
 import { HUB } from "./issues.js";
 
@@ -111,13 +111,13 @@ const targetOf = (name) => {
   if (!target) throw new Refusal(`${name} isn't one of the hub's machines.`, 2);
   return target;
 };
-// coord's home there ($1) made ready to run its code/: its package.json, `current` and the launchers ($3, $2, and
-// coord-secrets $4).
+// coord's home there ($1) made ready to run its code/: its package.json, `current` and the launcher ($3, $2); what
+// versions before managed scripts left (the coord-secrets launcher, the copies of Repo Secrets the hub gave it) removed.
 const SETUP = `h="$HOME/$1"; mkdir -p "$h/bin"
 printf %s "$3" > "$h/code/package.json"
 [ "$(readlink "$h/current")" = code ] || ln -sfn code "$h/current"
 printf %s "$2" | cmp -s - "$h/bin/coord" 2>/dev/null || { printf %s "$2" > "$h/bin/.coord.new" && chmod +x "$h/bin/.coord.new" && mv -f "$h/bin/.coord.new" "$h/bin/coord"; }
-printf %s "$4" | cmp -s - "$h/bin/coord-secrets" 2>/dev/null || { printf %s "$4" > "$h/bin/.coord-secrets.new" && chmod +x "$h/bin/.coord-secrets.new" && mv -f "$h/bin/.coord-secrets.new" "$h/bin/coord-secrets"; }`;
+rm -f "$h/bin/coord-secrets"; rm -rf "$HOME/.local/state/coordinator/secrets"`;
 
 // A machine's coord made the hub's, by version: its version.json read there first, and only when it isn't the hub's
 // (or `force`: coord there couldn't start) `shared/` and `worker/` rsynced, then `current` and the launcher set up.
@@ -130,7 +130,7 @@ function* steps(name, force) {
   if (!force && (yield ssh(VERSION, [COORD_HOME])).trim() === readFileSync(join(root, "shared/version.json"), "utf8").trim()) return { updated: false };
   const code = `${COORD_HOME}/code`;
   yield ["rsync", ["-a", "-c", "--delete", "--delay-updates", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `--rsync-path=mkdir -p ${code} && rsync`, join(root, "shared"), join(root, "worker"), `${target}:${code}/`]];
-  yield ssh(SETUP, [COORD_HOME, SHIM, PACKAGE, SECRETS_SHIM]);
+  yield ssh(SETUP, [COORD_HOME, SHIM, PACKAGE]);
   return { updated: true };
 }
 const failed = (e) => new Error(String(e.stderr || e.message).trim());

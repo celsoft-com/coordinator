@@ -117,12 +117,12 @@ export const TYPES = {
     args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : [])],
   },
   secrets: {
-    about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. Every slot of the repo, on any machine, has them: run what needs them with `coord-secrets run <command>` (a script, python3, a mise task), which adds them to its environment; never read or print them.",
+    about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. No agent is ever given a value: what needs them runs only as a managed script the user approved (`script`).",
     body: {},
     args: (_b, me) => ["secrets", me, "--json"],
   },
   secret: {
-    about: "A secret your work needs, added by name, empty, to your repo's secrets; the user is told to give it a value only when it has none. Never ask the user for a value: one already given is yours through `coord-secrets run`.",
+    about: "A secret your work needs, added by name, empty, to your repo's secrets; the user is told to give it a value only when it has none. Never ask the user for a value: only a managed script the user approved runs with it (`script`).",
     body: { name: str("its name, such as STRIPE_KEY") },
     required: ["name"],
     args: (b, me) => ["secrets", "add", b.name, "--slot", me],
@@ -287,10 +287,9 @@ for (const f of FEATURES.filter((f) => f.bus)) {
 }
 // Each hub side's bus type (hub/features.js): one of its actions run for the asking slot, or its group for a Feature
 // kept on groups, the body its input.
-for (const f of HUB_FEATURES.filter((f) => f.bus)) {
-  const { type, action, about, body, required } = f.bus;
-  TYPES[type] = { about, body, required, input: (b) => JSON.stringify(b ?? {}), args: (b, me) => ["feature", f.name, f.on === "groups" ? groupOf(me) : me, "--action", action] };
-}
+for (const f of HUB_FEATURES.filter((f) => f.bus))
+  for (const { type, action, about, body, required } of [f.bus].flat())
+    TYPES[type] = { about, body, required, input: (b) => JSON.stringify(b ?? {}), args: (b, me) => ["feature", f.name, f.on === "groups" ? groupOf(me) : me, "--action", action] };
 
 // Every type the caller has, as it is now: Coordinator changes while an agent runs, and its tool's description is read
 // only at its start.
@@ -315,7 +314,7 @@ export const OFF_BUS = {
 "machine check": "the user's machines", "machine trust": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot wake": "a message's start", "slot recover": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "group edit": "the user's groups", "group order": "the user's groups",
   "landings watch": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
-  "secrets set": "the user's secret values", "secrets give": "the hub's server", "secrets run": "a script's, through coord-secrets", "secrets file": "a script's, through coord-secrets", "secrets names": "a script's, through coord-secrets", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
+  "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the hub's server", "throttle bring": "the hub's server",
   "errors add": "the mod's own errors", "errors watch": "the Error Watcher's own tab", "errors keep": "the hub's server", "view add": "the mod's own view",
 };
 
@@ -481,7 +480,7 @@ export const SHORT = {
   catalog: "every type in full as it is now, or one's",
 };
 
-for (const f of [...FEATURES, ...HUB_FEATURES].filter((f) => f.bus)) SHORT[f.bus.type] = f.bus.short;
+for (const b of [...FEATURES, ...HUB_FEATURES].flatMap((f) => [f.bus ?? []].flat())) SHORT[b.type] = b.short;
 
 // The tools' descriptions, short: each type on one line, its full description from `catalog`.
 export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. Send catalog for any type's full description before you first use it.");

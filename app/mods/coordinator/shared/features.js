@@ -1,5 +1,6 @@
 // The Features' data sides (CLAUDE.md, Features as plugins): each a `shared/feature-<name>.js` module whose default
-// export declares a Feature's data on a record, a slot's or a group's, kept under `<slots|groups>.<key>.plugins.<name>`,
+// export declares a Feature's data on a record, a slot's, a group's or a repo's, kept under
+// `<slots|groups|repoPlugins>.<key>.plugins.<name>` (a repo's keyed by its short name, since State's `repos` is a list),
 // which the core keeps without knowing any Feature: the schema declares its fields (schema.js), the one Event
 // `plugin.changed` runs its change (state.js), the one command `coord feature` checks who may and appends it (coord.js),
 // and its bus type is made from it (bus.js). A new Feature is a module listed here and its UI side listed in
@@ -7,7 +8,8 @@
 //
 // A Feature declares:
 // - `name`: its key under `plugins`, lowercase words joined by dashes.
-// - `on`, optional: the records it keeps its data on, "slots" (the default) or "groups".
+// - `on`, optional: the records it keeps its data on, "slots" (the default), "groups" or "repos" (a repo's own agent
+//   being none: `own` is the user alone there).
 // - `fields`: the paths it keeps under its key, in schema.js's own form (`next`, `items.[].id`); anything else is
 //   refused as the hub appends it.
 // - `references`, optional: those of its fields that name something State keeps, as schema.js's REFERENCES say them,
@@ -33,14 +35,17 @@ import tasks from "./feature-tasks.js";
 import properties from "./feature-properties.js";
 import followerAsks from "./feature-follower-asks.js";
 import wake from "./feature-wake.js";
+import scripts from "./feature-scripts.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 
 // The records a Feature keeps its data on, and the field its Events name one by.
 export const recordsOf = (f) => f.on ?? "slots";
-export const KEY = { slots: "slot", groups: "group" };
+export const KEY = { slots: "slot", groups: "group", repos: "repo" };
+// Where State keeps each kind of record's Features' data.
+export const STORE = { slots: "slots", groups: "groups", repos: "repoPlugins" };
 
 // A Feature's refusal: shown as it is, and code 2, as the hub's other refusals.
 export const refusal = (why) => Object.assign(new Error(why), { refused: true, code: 2 });

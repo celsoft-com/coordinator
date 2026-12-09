@@ -6,7 +6,7 @@
 // (JSON), `change(feature, change)`, which changes a Feature's data on that record as `--change` does (told as that
 // Feature says), `send(to, message)`, a message from whoever runs it, and `by`, the agent's slot running it (null for
 // the user), and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its
-// input on stdin. Optionally `bus`, a bus type for agents running one of its actions for their own slot (or their
+// input on stdin. Optionally `bus`, a bus type (or a list of them) for agents running one of its actions for their own slot (or their
 // group, `on: "groups"`): `{ type, action, about, short, body, required }`, the body its input (bus.js). Optionally
 // `watchAgents()`, made once per hub server, giving a function called after each read of the slots' agents (every 10
 // seconds, and soon after herdr-core reports a change) with { state, deliver(address, text, { only }), now }: State
@@ -16,9 +16,10 @@
 
 import feedback from "./feature-feedback.js";
 import followers from "./feature-followers.js";
+import scripts from "./feature-scripts.js";
 import wake from "./feature-wake.js";
 
-export const HUB_FEATURES = [feedback, followers, wake];
+export const HUB_FEATURES = [feedback, followers, scripts, wake];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

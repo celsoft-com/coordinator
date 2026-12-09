@@ -35,11 +35,6 @@ ${WITH_NODE}
 exec node "$(dirname "$0")/../current/worker/coord.js" "$@"
 `;
 
-// bin/coord-secrets, beside it: a script's way to the secrets of the repo it runs in (run, file, names), on an agent's
-// PATH.
-export const SECRETS_SHIM = `#!/bin/sh
-exec "$(dirname "$0")/coord" secrets "$@"
-`;
 
 // Installs a copy staged at $2 (its folders, shared/version.json naming what they hold) in the coord home ~/$1, by
 // the copy's own installer (its package.json written first, so any Node runs it as ES modules): its JSON ({ version, changed }), or exit 2 saying why it was refused.
@@ -159,7 +154,7 @@ Everything you do with Coordinator goes through your bus tool, send(type, body);
 - Tests: while building, run only the tests for what you changed. Run the repo's full suite once, just before you land or ask to, after your last rebase onto the default branch; a rebase you make holding a Landing Queue's Turn reruns only your own tests, unless it had conflicts, so the queue isn't held for a full run.
 - Errors: after building and before you land or ask to, read \`errors\` since you started building: Coordinator's error logs (the user's mod, the hub, coord on each machine). Fix each error your work made, and check the log again; log one that isn't yours as a problem outside your task.
 Landing: when your work is done and committed (and, gated, the user has approved it), \`land\` (summary, built, challenges) lands it, as the user's Land in Coordinator does with your \`ask_land\`: the hub checks the branch is clean, then pushes it or opens its PR, as the repo's settings say (a push waits its Turn in its repo's Landing Queue, landed by the hub when it comes; rebase only when told, once, holding the Turn, then \`land\` again: an approved landing stays approved through it, and you ask again only if your rebase changed the work enough that the user should see it), and records your slot landed on its issue, which closes once every slot has; \`more\` is for a piece of the work that isn't the end of your part. Your work reaches GitHub only through the bus: git push and gh's writes are refused you, and gh's reads (runs and their logs, checks, PRs) are yours. \`push\` pushes your branch without landing; \`pr\` opens a PR that's part of the work (a preview), never a landing; \`changes\` reads what landed before.
-Secrets: the hub keeps your repo's and gives them to every slot of it on any machine. Run what needs them with \`coord-secrets run <command>\` (a script, python3, a mise task), which adds them to its environment; never read, print or pass them as an argument, and never ask the user for one. \`secrets\` lists the names and whether each is filled; \`secret\` adds one your work needs, and the user is told only when it has no value.`;
+Secrets: the hub keeps your repo's, and no agent is ever given a value. \`secrets\` lists the names and whether each is filled; \`secret\` adds one your work needs, and the user is told only when it has no value. What needs them runs only as a managed script the user reviewed and approved: \`script\` (name, args) runs one from your repo's default branch with the secrets in its environment, answering its output with each value replaced by its name; \`script_propose\` (name, path) puts a new or changed one before the user, who approves its exact content before it runs with them. Never ask the user for a value or try to read one.`;
 
 // Whether a profile's on_for takes in a repo (org/repo): "*" every repo, "org/*" every repo of an org, "org/repo"
 // that one; a bare name, as older profiles have, its repo of any org. Case aside.

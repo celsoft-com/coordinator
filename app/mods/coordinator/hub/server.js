@@ -488,13 +488,6 @@ export function serve(path) {
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
-  // Each machine agents run on given the Repo Secrets of the repos it runs slots of, and nothing else: healing one
-  // that was out of reach when they changed, and taking back a repo's once its last slot there is gone.
-  const giveSecrets = () => {
-    if (!existsSync(HUB)) return;
-    spawn(process.execPath, [live("hub/hub-run.js"), "secrets", "give"], { detached: true, stdio: "ignore" }).unref();
-  };
-  setInterval(giveSecrets, GIVE_MS);
   recordCode(hubLog);
   dropReceived(hubLog);
   // A GitHub sign-in a server before this one was running ended with it.
