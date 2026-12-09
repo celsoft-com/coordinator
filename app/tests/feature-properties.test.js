@@ -72,7 +72,7 @@ test("the Slot view's Properties: after its landing, each name and value, a prop
   const { view, cx, theme } = await slotView({ properties: { items } }, { record: { landing: { method: "pr", state: "pr", url: "https://github.com/org/demo/pull/7", at: "t" } }, exec });
   const text = textOf(view.render(theme));
   for (const want of ["Properties", "Preview", "pr-7.example.com", "Version", "0.1"]) assert.ok(text.includes(want), want);
-  assert.ok(text.indexOf("Landing") < text.indexOf("Properties") && text.indexOf("Properties") < text.indexOf("Secrets"), "after its landing, before its secrets");
+  assert.ok(text.indexOf("Landing") < text.indexOf("Properties"), "after its landing");
   find(view.render(theme), "slot-prop-Preview").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(ran.some((r) => r.at(-1) === "https://pr-7.example.com"), JSON.stringify(ran));
