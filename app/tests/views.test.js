@@ -1171,26 +1171,9 @@ test("the Slot view shows the focused space's slot: its facts, landing and badge
   fake.terminals = [{ address: "mini/t2", labels: LABELS, argv: COORD_START, cwd: "/Users/u" }];
   assert.ok(textOf(view.render(theme)).includes("started outside Coordinator"));
   fake.terminals = [{ address: "mini/t2", labels: LABELS }];
-  assert.ok(!text.includes("API_KEY"), "secrets stay folded until shown");
-  find(view.render(theme), "slot-secrets-toggle").handlers.on_click(null, cx);
-  for (const want of ["Secrets", "coordinator's, for every slot of it on any machine", "API_KEY", "Missing", "Values are kept by the hub, never shown."]) assert.ok(textOf(view.render(theme)).includes(want), want);
-  assert.ok(calls.some((c) => / secrets coordinator( |$)/.test(c)), "the slot's repo's secrets, read from the hub");
-  view.secrets.inputs.API_KEY.set_value("s3cret");
-  find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
-  await cx.settle();
-  const set = inputs.find((c) => c.args.includes("secrets set coordinator"));
-  assert.deepEqual(JSON.parse(set.input), { API_KEY: "s3cret" }, "values as input, to the slot's repo");
-  assert.ok(!calls.some((c) => c.includes("s3cret") || c.includes(Buffer.from('{"API_KEY":"s3cret"}').toString("base64"))), "never in any argument");
-  assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
-  // A name added with its value, and one removed, in one Save.
-  find(view.render(theme), "slot-secrets-remove-API_KEY").handlers.on_click(null, cx);
-  assert.ok(textOf(view.render(theme)).includes("Removing"));
-  view.secrets.newName.set_value("NEW_ONE");
-  view.secrets.newValue.set_value("v2");
-  find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.deepEqual(JSON.parse(inputs.filter((c) => c.args.includes("secrets set coordinator")).at(-1).input), { NEW_ONE: "v2", API_KEY: null });
-  assert.ok(textOf(view.render(theme)).includes("Saved NEW_ONE. Removed API_KEY."));
+  // Its repo's secrets are the Secrets Feature's popup (feature-secrets.test.js): no section here, nothing read for them.
+  assert.ok(!text.includes("API_KEY") && !text.includes("Secrets") && !find(view.render(theme), "slot-secrets-toggle"), "no Secrets section");
+  assert.ok(!calls.some((c) => / secrets coordinator( |$)/.test(c)), "the view reads no secrets");
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
@@ -1402,7 +1385,7 @@ test("the Slot view of a landing PR behind its base says why it matters, and Upd
   assert.ok(current.includes("PR open") && !current.includes("Update PR"), "a PR up to date has nothing to update");
 });
 
-test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan, messages and secrets", async () => {
+test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan and messages", async () => {
   hubAnswers({
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] },
     messages: [{ at: "2026-11-12T00:00:00Z", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "PR is up" }],
@@ -1433,7 +1416,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
   const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
-  for (const what of ["plan approve Doc plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod", "secrets coordinator"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  for (const what of ["plan approve Doc plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
   assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
   fake.exec = answer;
 });

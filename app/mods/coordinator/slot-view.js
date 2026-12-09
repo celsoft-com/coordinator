@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, agents, terminals } from "herdr";
-import { LABEL, ordinal, slotGroupOf, parseIssue, parseSlot, issueId } from "./shared/shared.js";
+import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -17,7 +17,6 @@ import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
-import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, iconAction } from "./ui.js";
 import { post } from "./notices.js";
@@ -38,7 +37,6 @@ export class SlotView {
     this.draft.on("submit", (_e, cx) => this.send(cx));
     this.draft.on("change", (_e, cx) => cx.notify());
     this.focusedDraft = false;
-    this.secrets = new SecretsEditor("slot-secrets");
     // Each Feature's section, made once for this view so it keeps its own fields (features.js), with what the view
     // does for it: telling the slot's agent as the user, and showing what failed.
     this.sections = slotSections({ tell: (cx, slot, message) => this.tell(cx, { name: slot }, message), fail: (e) => this.fail(e), sending: () => this.sending }, cx);
@@ -66,7 +64,7 @@ export class SlotView {
     return selected();
   }
 
-  // When focus moves to another slot: its error cleared, its secrets read; and its messages to the user marked
+  // When focus moves to another slot: its error cleared; and its messages to the user marked
   // seen whenever any are unread.
   watch(cx) {
     const c = this.current();
@@ -83,10 +81,6 @@ export class SlotView {
     // An error is about the slot it happened on.
     if (c?.name !== this.errorOn) this.error = null;
     this.errorOn = c?.name ?? null;
-    if (!c) return cx.notify();
-    // Its repo's secrets read once per repo, so values being typed aren't cleared by a message arriving.
-    const repo = parseSlot(c.name)?.repo;
-    if (repo && this.secrets.target !== repo) this.secrets.load(cx, repo);
     cx.notify();
   }
 
@@ -348,8 +342,6 @@ export class SlotView {
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(Boolean(behind), (el) => el.child(behind))
       .children(features("end"))
-      .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); })))
-      .when(Boolean(this.showSecrets), (el) => el.child(this.secrets.render(t, { heading: false })))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return panelFrame(t, "slot", c.name, v_flex().flex_1().min_h(0)
       .child(body)
