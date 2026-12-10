@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { ROW, DOT, CROWN_OUT } from "./ui-scale.js";
 
@@ -296,6 +296,9 @@ export const command = (t, id, cmd, copy) =>
   surface(h_flex().min_w(0).px(8).py(5).gap(8).items_start(), t, "inset")
     .child(words(t, cmd, { size: "meta", mono: true, grow: true }))
     .when(Boolean(copy), (el) => el.child(copy));
+
+// A diff of two texts, every line shown: removed red, added green, the rest plain (`diff.js` `lineDiff`'s lines).
+export const diffView = (t, id, lines) => surface(v_flex().id(id).min_w(0).py(5).overflow_hidden(), t, "inset").children(lines.map((l) => diffLine(t, l)));
 
 // A composer pinned to a panel's foot, as Changes' commit bar: a field and its button.
 export const composer = (t, id, input, focused, label_, onClick, { enabled = true } = {}) =>

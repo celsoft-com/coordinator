@@ -65,3 +65,6 @@ export const TONES = ["foreground", "muted", "dim", "blocked", "accent", "done",
 
 // A meter's bar: its height, and how far a limit's mark stands out above and below it.
 export const METER = { h: 4, mark: 3 };
+
+// A diff's line: the width of each of its two line numbers and of its +/- sign, and its padding.
+export const DIFF = { number: 30, sign: 14, px: 8 };

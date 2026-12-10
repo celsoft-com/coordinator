@@ -1,8 +1,8 @@
 // Managed scripts, their UI side (the data is shared/feature-scripts.js, the hub side hub/feature-scripts.js): the
 // Scripts icon in the panel's header, with how many wait for the user's review, opening one popup that lists every
 // script of the pool, those waiting first, then by repo, each with its state, the secret names it reads and its arguments, and a
-// script's review: what it does, who proposed it, the slots waiting to run it, its content (the proposed beside the
-// approved when both are there), and Approve (exactly the content shown), Decline and Remove. A proposal or a Run
+// script's review: what it does, who proposed it, the slots waiting to run it, its content (when it changes an
+// approved one, every line as a diff: removed red, added green), and Approve (exactly the content shown), Decline and Remove. A proposal or a Run
 // Request newly waiting is told in the bell, its click opening that script's review.
 
 import { div } from "gpui-kit";
@@ -12,7 +12,8 @@ import { hubState, follow } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { usesOf } from "./shared/feature-scripts.js";
 import { words, button, link, badge } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView } from "./ui.js";
+import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
 export const openScripts = (script = null) => openOverlay(scriptsOverlay(script));
@@ -90,6 +91,14 @@ export class ScriptsDialog {
     return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(command(t, id, v.content));
   }
 
+  // What the proposal changes in what was approved, as one diff; worked out once per pair of versions.
+  changes(t, id, a, p) {
+    const key = `${a.hash}:${p.hash}`;
+    if (this.diffed?.key !== key) this.diffed = { key, lines: lineDiff(a.content, p.content) };
+    const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
+    return v_flex().min_w(0).child(label(t, `Changes from approved: ${path}`)).child(diffView(t, `scripts-diff-${id}`, this.diffed.lines));
+  }
+
   review(t, s) {
     const p = s.proposed;
     const a = s.approved;
@@ -106,9 +115,7 @@ export class ScriptsDialog {
       ...(what ? [intro(t, what)] : []),
       ...lines.map((l) => words(t, l, { size: "small", tone: "dim" })),
       ...(s.runs.length ? [label(t, "Waiting to run it"), ...s.runs.map((r) => words(t, runWords(r), { size: "small", mono: true }))] : []),
-      p && a
-        ? h_flex().w_full().gap(12).items_start().child(this.version(t, `scripts-proposed-${s.id}`, "Proposed", p)).child(this.version(t, `scripts-approved-${s.id}`, "Approved", a))
-        : this.version(t, `scripts-content-${s.id}`, p ? "Proposed" : "Approved", p ?? a),
+      p && a ? this.changes(t, s.id, a, p) : this.version(t, `scripts-content-${s.id}`, p ? "Proposed" : "Approved", p ?? a),
       h_flex().pt(12).gap(8)
         .when(Boolean(p), (el) => el
           .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, { approve: { name: s.name, hash: p.hash } }), { kind: "primary" }))

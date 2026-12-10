@@ -4,7 +4,7 @@
 import { div, svg, image, uniform_list } from "gpui-kit";
 import { h_flex, Input, Textarea } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -292,4 +292,19 @@ export function surface(el, t, kind, { selected = false, dragged = false, onClic
     default:
       throw new Error(`No surface ${kind}.`);
   }
+}
+
+// A diff's line, as Herdr's Changes draws one: `removed` on a red tint with a red −, `added` on a green tint with a
+// green +, `same` plain; its line numbers in the old and the new (none where it has none), then its text in mono.
+const DIFF_COLOR = { removed: "ansi1", added: "ansi2" };
+const DIFF_SIGN = { removed: "−", added: "+", same: "" };
+export function diffLine(t, { kind, text, old, new: now }) {
+  const color = DIFF_COLOR[kind];
+  const number = (n) => div().w(DIFF.number).flex_none().text_color(t.dim).child(n == null ? "" : String(n));
+  return h_flex().w_full().min_w(0).px(DIFF.px).gap(6).items_start().text_size(TYPE.meta).line_height(LINE.meta).font_family(MONO())
+    .when(Boolean(color), (el) => el.bg(t[color] + "26"))
+    .child(number(old))
+    .child(number(now))
+    .child(div().w(DIFF.sign).flex_none().text_color(color ? t[color] : t.dim).child(DIFF_SIGN[kind]))
+    .child(div().flex_1().min_w(0).text_color(t.foreground).child(text === "" ? " " : text));
 }

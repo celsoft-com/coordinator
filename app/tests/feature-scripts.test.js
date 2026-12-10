@@ -132,7 +132,14 @@ test("the Scripts icon shows how many wait and lists the pool by repo with state
 
   find(list.render(v.cx), "scripts-row-other/lint").handlers.on_click(null, v.cx);
   text = textOf(list.render(v.cx));
-  for (const want of ["other/lint", "Lints", "Proposed by other@b1, a change to what you approved.", "Proposed: lint.sh", "echo new $TOKEN_X", "Approved: lint.sh", "echo old"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  for (const want of ["other/lint", "Lints", "Proposed by other@b1, a change to what you approved.", "Changes from approved: lint.sh", "echo new $TOKEN_X", "echo old"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  const diff = find(list.render(v.cx), "scripts-diff-other/lint");
+  const line = (row) => ({ bg: typeof row.bg === "string" ? row.bg : null, numbers: [textOf(row.kids[0]), textOf(row.kids[1])], sign: { text: textOf(row.kids[2]), color: row.kids[2].color }, text: textOf(row.kids[3]) });
+  assert.deepEqual(diff.kids.map(line), [
+    { bg: null, numbers: ["1", "1"], sign: { text: "", color: "#dim" }, text: "#!/bin/sh" },
+    { bg: "#ansi126", numbers: ["2", ""], sign: { text: "−", color: "#ansi1" }, text: "echo old" },
+    { bg: "#ansi226", numbers: ["", "2"], sign: { text: "+", color: "#ansi2" }, text: "echo new $TOKEN_X" },
+  ], "removed red, added green, unchanged plain");
   find(list.render(v.cx), "scripts-decline").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(asked(v), ["feature", "scripts", "other", "--change", JSON.stringify({ decline: "lint" })]);
