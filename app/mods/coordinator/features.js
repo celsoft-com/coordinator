@@ -14,6 +14,9 @@
 //   drawn in the group's dialog; `act(cx, what, work)` and `busy` are the host's own.
 // - `slotMenu(t, { name, close })`: rows in the popup a slot's row in the panel opens on a right click (and its Slot
 //   view's Move to group), above the groups to move it into; `close()` closes the popup.
+// - `headerButtons(t)`: icon buttons in the panel's header, after Repos.
+// - `notices(state)`: what to tell the user of the hub's State, [{ key, title, body?, level?, action? }]: the panel
+//   posts each (notices.js) once its key is new, never for what was there when State first came.
 
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
@@ -24,14 +27,17 @@ import properties from "./feature-properties.js";
 import lead from "./feature-lead.js";
 import wake from "./feature-wake.js";
 import secrets from "./feature-secrets.js";
+import scripts from "./feature-scripts.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tasks, properties, wake];
+export const features = () => [close, repoIssues, issue, lead, feedback, secrets, scripts, tasks, properties, wake];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
 // Each Feature's section of a Slot view, made for that view: { name, section, at } (`at` "start" or "end").
 export const slotSections = (host, cx) => features().filter((f) => f.slotSection).map((f) => ({ name: f.name, section: new f.slotSection(host, cx), at: f.slotSection.at ?? "start" }));
 export const slotMenu = (t, slot) => features().flatMap((f) => f.slotMenu?.(t, slot) ?? []);
+export const headerButtons = (t) => features().flatMap((f) => f.headerButtons?.(t) ?? []);
+export const featureNotices = (state) => features().flatMap((f) => f.notices?.(state) ?? []);
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);

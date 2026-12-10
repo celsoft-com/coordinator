@@ -1,11 +1,13 @@
 // Managed scripts approved just in time (hub/feature-scripts.js): `script` on one the user hasn't approved is never
 // refused for it: the slot's Run Request is kept, and the user's decision answers it, an approval running it exactly as
-// `script` would and messaging the slot its masked output, a decline telling it it didn't run.
+// `script` would and messaging the slot its masked output, a decline telling it it didn't run. And the Scripts icon in
+// the panel's header (feature-scripts.js): the pool listed with each script's state, its review, and the bell's notices.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, node } from "./helpers.js";
-import { SLOT } from "./feature-helpers.js";
+import { SLOT, slotView } from "./feature-helpers.js";
 
 const CONTENT = 'console.log("key", process.env.API_KEY, "args", process.argv.slice(2).join(","));\n';
 const CHANGED = 'console.log("v2", process.env.API_KEY);\n';
@@ -100,4 +102,68 @@ test("the user's decision on a script runs waiting requests on machines, so the 
   const { quick } = await import("../mods/coordinator/hub/api.js");
   assert.equal(quick(["feature", "scripts", "demo", "--change", "{}"]), false);
   assert.equal(quick(["feature", "tasks", SLOT, "--change", "{}"]), true, "another Feature's change stays in the server");
+});
+
+const POOL = () => ({ repos: ["org/demo", "org/other"], repoPlugins: {
+  demo: { plugins: { scripts: { next: 2, items: [
+    { name: "check", approved: { path: "tools/check.mjs", hash: "d".repeat(64), content: "console.log(1);\n", description: "Checks it", args: null, at: "t" } },
+    { name: "deploy", proposed: { path: "tools/deploy.mjs", hash: "c".repeat(64), content: "console.log(process.env.API_KEY);\n", description: "Deploys the site", args: "<env>", by: SLOT, at: "t" } },
+  ], runs: [{ id: 1, name: "deploy", slot: SLOT, args: ["prod"], at: "t" }] } } },
+  other: { plugins: { scripts: { items: [
+    { name: "lint", approved: { path: "lint.sh", hash: "a".repeat(64), content: "#!/bin/sh\necho old\n", description: "Lints", args: "[files]", at: "t" }, proposed: { path: "lint.sh", hash: "b".repeat(64), content: "#!/bin/sh\necho new $TOKEN_X\n", description: "Lints", args: "[files]", by: "other@b1", at: "t" } },
+  ] } } },
+} });
+
+// The last thing the popup asked of the hub.
+const asked = (v) => v.calls.filter((c) => c[0] === "feature").at(-1).filter((a) => a !== "--json");
+
+test("the Scripts icon shows how many wait and lists the pool by repo with states; a script's review approves exactly what it shows, declines and removes", async () => {
+  const v = await slotView({}, { state: POOL() });
+  const panel = v.popup({});
+  const icon = find(panel.render(v.cx), "co-scripts");
+  assert.equal(icon.tooltip, "Scripts");
+  assert.equal(textOf(icon).trim(), "2", "deploy and lint wait for the user");
+  icon.handlers.on_click(null, v.cx);
+  assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "scripts" });
+  const list = v.popup({ dialog: "scripts" });
+  let text = textOf(list.render(v.cx));
+  for (const want of ["WAITING FOR YOU", "demo/deploy", "Waits for you", "Uses API_KEY · takes <env>", "other/lint", "Changed since approval", "Uses TOKEN_X · takes [files]", "check", "Approved", "Uses no secrets · names no arguments"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(text.indexOf("other/lint") < text.indexOf("check"), "those waiting first, then each repo's approved");
+
+  find(list.render(v.cx), "scripts-row-other/lint").handlers.on_click(null, v.cx);
+  text = textOf(list.render(v.cx));
+  for (const want of ["other/lint", "Lints", "Proposed by other@b1, a change to what you approved.", "Proposed: lint.sh", "echo new $TOKEN_X", "Approved: lint.sh", "echo old"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  find(list.render(v.cx), "scripts-decline").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v), ["feature", "scripts", "other", "--change", JSON.stringify({ decline: "lint" })]);
+  find(list.render(v.cx), "scripts-remove").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v), ["feature", "scripts", "other", "--change", JSON.stringify({ remove: "lint" })]);
+
+  const review = v.popup({ dialog: "scripts", script: "demo/deploy" });
+  text = textOf(review.render(v.cx));
+  for (const want of ["demo/deploy", "Deploys the site", "Waiting to run it", `${SLOT} with prod`, "console.log(process.env.API_KEY);"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(!find(review.render(v.cx), "scripts-remove"), "nothing approved to remove");
+  find(review.render(v.cx), "scripts-approve").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "c".repeat(64) } })]);
+  find(review.render(v.cx), "scripts-back").handlers.on_click(null, v.cx);
+  assert.ok(find(review.render(v.cx), "scripts-row-demo/check"), "back to the list");
+});
+
+test("a Run Request or a proposal newly waiting is told once in the bell, its click opening that script's review; none for what was there when State came", async () => {
+  const { NOTICES, follow } = await import("../mods/coordinator/notices.js");
+  const v = await slotView({}, { state: POOL() });
+  delete v.fake.shared[NOTICES];
+  const panel = v.popup({});
+  panel.shown.onState(v.cx);
+  const notes = () => v.fake.shared[NOTICES] ?? [];
+  assert.deepEqual(notes(), []);
+  await v.event({ type: "plugin.changed", feature: "scripts", repo: "demo", change: { ask: { name: "deploy", slot: "demo@t2", args: [] } } });
+  panel.shown.onState(v.cx);
+  await v.event({ type: "plugin.changed", feature: "scripts", repo: "other", change: { propose: { name: "fmt", path: "fmt.sh", hash: "e".repeat(64), content: "#!/bin/sh\n", by: "other@b1" } } });
+  panel.shown.onState(v.cx);
+  assert.deepEqual(notes().map((n) => n.title), ["other/fmt waits for your review", "demo@t2 asks to run demo/deploy"]);
+  follow(notes()[1]);
+  assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "scripts", script: "demo/deploy" });
 });

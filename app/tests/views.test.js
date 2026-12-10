@@ -1618,7 +1618,7 @@ test("Repos is an icon alone in the sidebar's header, beside its gear, opening i
   view.init({}, cx);
   const header = view.render(cx).kids[0].kids[1];
   const ids = header.kids.map((k) => k._id);
-  assert.deepEqual(ids.slice(-2), ["co-repos", "co-settings"], "beside the gear");
+  assert.deepEqual(ids.slice(-3), ["co-repos", "co-scripts", "co-settings"], "beside the gear, then the Features' (Scripts)");
   assert.ok(!find(header, "co-issues"), "no Issues icon: an issue's details are a popup");
   for (const [id, title] of [["co-repos", "Repos"]]) {
     const b = find(header, id);

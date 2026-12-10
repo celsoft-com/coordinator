@@ -52,6 +52,11 @@ run; the approval is about the code, and the secrets always come from the slot t
   (never a file of a checkout or your worktree) in a private folder of its own on your machine,
   with **your repo's** secrets in that one process's environment, never the script's repo's, and
   answers its exit status and output with each value replaced by its name (`[API_KEY]`).
+- **Just run the script you need.** Never hold back because it isn't approved, and never ask the
+  user yourself: `script` on one that waits for their review (only proposed, or a file of your
+  worktree named with `path`, which the hub reads and proposes as you run it, a change to an
+  approved one included) answers `asked`, the user is asked then, and once they decide its result,
+  or their decline, comes to you as a message. Carry on with other work meanwhile.
 - **A secret your repo lacks:** a secret the script uses that your repo doesn't have (or has
   empty) is simply absent, so the script fails on its own; the answer names those in `missing`.
   Add each with `secret`, and the user gives its value. Never ask for a value.
@@ -69,8 +74,8 @@ run; the approval is about the code, and the secrets always come from the slot t
   `args` (its usage). Anything else is refused, and so is content the user already approved as
   another script, naming that one. Its exact content waits for the user's review; once approved,
   any slot runs it, before it lands or after.
-- **Any change waits again.** A change to its file is a new proposal; until the user approves it,
-  what runs is what they approved. Keep a managed script small, read its secrets from its
+- **Any change waits again.** A change to its file is a new proposal (`script_propose`, or `script`
+  with its `path`); `script` without `path` runs what they approved until they approve the change. Keep a managed script small, read its secrets from its
   environment, and print only what you need to see.
 
 ## Naming a secret a script needs

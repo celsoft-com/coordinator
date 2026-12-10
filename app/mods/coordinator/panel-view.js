@@ -1,4 +1,5 @@
-// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Repos, Settings), the
+// The Coordinator panel in the sidebar: its header (the hub's setup and memory notes, New group, Repos, the Features'
+// buttons, Settings), the
 // console first (stopped or running, started and focused from its row), the Error Watcher's slot, the default group
 // (always, holding every slot not put in another), then every other group of the hub's, empty or not (each heading its slots, in its
 // icon's color, with what it works on and its + for a new slot), and each slot's row (its agent's icon, its repo, the
@@ -30,6 +31,7 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showSlot, followSlot, openSettings, PANELS, panelShown, showPanel } from "./layout.js";
 import { openIssue, issueOverlay } from "./feature-issue.js";
 import { stageNotices, post } from "./notices.js";
+import { headerButtons, featureNotices } from "./features.js";
 import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
@@ -105,8 +107,8 @@ export class PanelView {
     return hub() && hubState() ? throttleOf(hubState()) : null;
   }
 
-  // State changed: a plan newly waiting, a message newly to the user and a hub page newly asking for a pairing code
-  // each told once (none for what was there when State first came); groups' icons unpacked to be drawn.
+  // State changed: a plan newly waiting, a Feature's notice newly due (features.js), a message newly to the user and a
+  // hub page newly asking for a pairing code each told once (none for what was there when State first came); groups' icons unpacked to be drawn.
   onState(cx) {
     if (hub() && hubState()) {
       const asked = hubState().pairingAsked ?? null;
@@ -117,6 +119,9 @@ export class PanelView {
         for (const [k, i, p] of waiting)
           if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repo, slug: i.slug }) } });
       this.plansSeen = new Set(waiting.map(([k]) => k));
+      const told = featureNotices(hubState());
+      if (this.featureSeen) for (const { key, ...n } of told) if (!this.featureSeen.has(key)) post({ level: "info", ...n });
+      this.featureSeen = new Set(told.map((n) => n.key));
     }
     const { next, notes } = stageNotices(this.stages, this.agentStages());
     this.stages = next;
@@ -408,6 +413,7 @@ export class PanelView {
         ...this.hubNotes(t, h),
         h?.online && iconButton(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", () => openGroup()),
         ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))),
+        ...(h ? headerButtons(t) : []),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))

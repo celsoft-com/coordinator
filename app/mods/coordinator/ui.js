@@ -166,9 +166,12 @@ export const tabBarIcon = (t, id, path, title, on, onClick) => button(t, id, "",
 // A button with its icon alone and its name as the tooltip, in a view's row of actions (the Slot view's).
 export const iconAction = (t, id, path, title, onClick, { kind = "secondary" } = {}) => button(t, id, "", (cx) => onClick(cx), { kind, icon: path, tooltip: title });
 
+// An icon button with how many wait on it (none drawn at 0), its name the tooltip, red while `error`.
+export const countButton = (t, id, path, title, count, onClick, { error = false } = {}) =>
+  button(t, id, count ? badge(t, String(count), "neutral", { id: `${id}-count`, color: error ? "blocked" : "accent" }) : "", () => onClick(), { kind: "quiet", icon: path, tooltip: title });
+
 // The bell after the tab bar, as its buttons: how many notices wait, on it, red while one is an error.
-export const bellButton = (t, id, count, error, onClick) =>
-  button(t, id, count ? badge(t, String(count), "neutral", { id: `${id}-count`, color: error ? "blocked" : "accent" }) : "", () => onClick(), { kind: "quiet", icon: "mods/coordinator/bell.svg", tooltip: "Notifications" });
+export const bellButton = (t, id, count, error, onClick) => countButton(t, id, "mods/coordinator/bell.svg", "Notifications", count, onClick, { error });
 
 // A notice in the bell's list, as Herdr's toast draws one: its level's dot, its title, its body under it, and how
 // long ago it came; hovered, Mark read in its place. The dot and the right end sit on the title's line, so Mark
