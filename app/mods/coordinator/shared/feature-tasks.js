@@ -76,7 +76,7 @@ export default {
   bus: {
     type: "task",
     about: "Your slot's task list (the user's and yours, shown as T1, T2... in its Slot view), answered as it is after: no fields reads it, changing nothing; text alone adds a task; id with text changes one; id with to moves it into that task's place; id with remove takes it off, as it's done; id with restore brings a removed one back, and with version (its number in the task's history) puts that earlier text back. Nothing is lost: a task's earlier texts are kept in its history and removed tasks in removed (the newest 100), each with who wrote it (by: a slot, or null for the user). Never change a task's text to read it. A task for an issue reads as a hint of up to three words, then the issue's name, such as \"Issue details popup: issue-popup\".",
-    short: "read, add, change, remove or restore a task on your slot's task list",
+    short: "read or change your slot's task list",
     body: {
       text: { type: "string", description: "the task's text (optional)" },
       id: { type: "integer", description: "the task's number, such as 3 for T3 (optional)" },
