@@ -21,8 +21,9 @@
 //   writing nothing.
 // - `writers`: who may change it: "user" (the user, for any record), "own" (the user, or the record's own agent: a
 //   slot's, or a group's lead) or "agents" (the user, or any agent).
-// - `tell(change, before, after, { key, record })`, optional: what to tell the record's owner when someone else changed
-//   it (a slot's agent; the user, of a group an agent changed), or null for nothing; `record` as it is after.
+// - `tell(change, before, after, { key, record, by })`, optional: what to tell the record's owner when someone else
+//   changed it (a slot's agent; the user, of a group an agent changed), or null for nothing; `record` as it is after,
+//   `by` who changed it. A change `change` answers with `data` itself (a read) writes nothing and tells no one.
 // - `bus`, optional: its bus type for agents, changing their own slot's data (or their group's, `on: "groups"`):
 //   `{ type, about, short, body, required }`, the body being the change.
 // - `from`, `moved(old)` and `replays`, a Feature converted from data the core kept before: the record's field it was

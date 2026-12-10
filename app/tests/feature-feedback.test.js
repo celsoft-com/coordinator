@@ -87,7 +87,7 @@ test("the task the user's feedback adds to a slot is told to its agent, by its i
     console.log(JSON.stringify({ out, sent }));`, { PATH: `${bin}:${env(home).PATH}` });
   assert.equal(r.out.code, 0, r.out.stderr);
   assert.equal(JSON.parse(r.out.stdout).task, 1);
-  assert.deepEqual(r.sent, [{ from: { name: "coordinator" }, to: "demo@t1", message: "Task T1 was added to your task list." }]);
+  assert.deepEqual(r.sent, [{ from: { name: "coordinator" }, to: "demo@t1", message: `The user added T1 to your task list: Save button does: save-button-dead` }]);
 });
 
 test("Feedback in the Slot view: a popup with what it's about and screenshots, the clipboard's image as it opens and each pasted after it, any taken out; Send files it on the hub for the slot", async () => {

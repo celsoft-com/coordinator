@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, node } from "./helpers.js";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
-import tasksFeature from "../mods/coordinator/shared/feature-tasks.js";
+import tasksFeature, { KEPT } from "../mods/coordinator/shared/feature-tasks.js";
 
 const user = (change) => ["user", ["feature", "tasks", SLOT, "--change", JSON.stringify(change), "--json"]];
 const tasksOf = (r) => JSON.parse(r.stdout);
@@ -16,7 +16,7 @@ test("a slot's tasks: ids start at 1 and only go up, never reused after a remova
   const r = hubCalls(t, [
     user({ text: "Write the test" }), user({ text: "  Build it  " }), user({ text: "Ship it" }),
     user({ id: 3, remove: true }), user({ text: "Ship it, again" }), user({ id: 1, text: "Write the tests" }),
-    user({ text: "   " }), user({}), user({ id: 1, text: "" }), user({ id: 3, remove: true }),
+    user({ text: "   " }), user({ text: "" }), user({ id: 1, text: "" }), user({ id: 3, remove: true }),
     ["user", ["feature", "tasks", "nope@t1", "--change", JSON.stringify({ text: "x" })]],
   ]);
   const [, , , , again, edited, ...refused] = r.results;
@@ -24,7 +24,7 @@ test("a slot's tasks: ids start at 1 and only go up, never reused after a remova
   assert.deepEqual(tasksOf(edited).items.map((x) => [x.id, x.text]), [[1, "Write the tests"], [2, "Build it"], [4, "Ship it, again"]]);
   assert.ok(tasksOf(edited).items.every((x) => typeof x.at === "string" && !("done" in x)), "a task is never ticked: done, it's removed");
   for (const x of refused.slice(0, 3)) assert.deepEqual([x.code, x.stderr.trim()], [2, "A task needs its text."]);
-  assert.deepEqual([refused[3].code, refused[3].stderr.trim()], [2, "demo@t1 has no task T3."]);
+  assert.deepEqual([refused[3].code, refused[3].stderr.trim()], [2, "demo@t1 has no task T3."], "a removed task is kept, but no longer on the list");
   assert.equal(refused[4].code, 2, "a slot State can't name is refused by the schema");
   assert.deepEqual(r.plugins.tasks, tasksOf(edited), "kept in the hub's State; nothing refused written");
 });
@@ -38,7 +38,7 @@ test("a task moved onto another takes its place, down or up, and stays there; an
   assert.deepEqual(r.plugins.tasks.items.map((i) => i.id), [4, 2, 3, 1], "a refused move changes nothing");
 });
 
-test("the user's mod keeps any slot's tasks and an agent its own slot's through its bus; a task the user adds is told to its agent by its id alone; another slot's agent is refused", (t) => {
+test("the user's mod keeps any slot's tasks and an agent its own slot's through its bus; a task the user adds is told to its agent with its text and who added it; another slot's agent is refused", (t) => {
   const r = hubCalls(t, [
     user({ text: "Write the test" }), user({ text: "Build it" }), user({ id: 1, remove: true }),
     ["bus", "task", { text: "Issue popup: issue-popup" }], ["bus", "task", { id: 3, to: 2 }], ["bus", "task", { id: 3, remove: true }],
@@ -48,7 +48,55 @@ test("the user's mod keeps any slot's tasks and an agent its own slot's through 
   assert.deepEqual(tasksOf(r.results[4]).items.map((x) => x.id), [3, 2], "its agent moves its own");
   assert.deepEqual(r.plugins.tasks.items.map((x) => [x.id, x.text]), [[2, "Build it"]], "its agent adds its own, and removes it once done");
   assert.deepEqual([r.results[6].code, r.results[6].stderr.trim()], [2, "An agent can change a slot's tasks only for its own slot."]);
-  assert.deepEqual(r.sent, [1, 2].map((n) => ({ from: { name: "coordinator" }, to: SLOT, message: `Task T${n} was added to your task list.` })), "each task the user adds is told once, by its id; a change, a removal, a refusal and the agent's own tell nothing");
+  assert.deepEqual(r.sent, [[1, "Write the test"], [2, "Build it"]].map(([n, text]) => ({ from: { name: "coordinator" }, to: SLOT, message: `The user added T${n} to your task list: ${text}` })), "each task the user adds is told once, with its text and who added it; a change, a removal, a refusal and the agent's own tell nothing");
+});
+
+test("reading the task list, with no fields on the bus or from the user's mod, answers it as it is and writes nothing, telling no one; a change to the same text writes nothing either", (t) => {
+  const adds = [user({ text: "Write the test" }), ["bus", "task", { text: "Build it" }]];
+  const base = hubCalls(t, adds);
+  const r = hubCalls(t, [...adds, ["bus", "task", {}], user({}), ["bus", "task", { id: 1, text: " Write the test " }]]);
+  for (const x of r.results) assert.equal(x.code, 0, x.stderr);
+  const [, , bus, mod, same] = r.results;
+  assert.deepEqual(tasksOf(bus).items.map((x) => [x.id, x.text, x.by]), [[1, "Write the test", null], [2, "Build it", SLOT]], "the list, each task with who wrote it");
+  assert.deepEqual(tasksOf(mod), tasksOf(bus));
+  assert.deepEqual(tasksOf(same), tasksOf(bus), "the same text: nothing changed, no history");
+  assert.equal(r.seq, base.seq, "no Event appended by a read");
+  assert.equal(r.sent.length, 1, "only the user's add told");
+});
+
+test("a task's text changed by its agent keeps the user's text in its history, restorable; a removed task is kept with who removed it and brought back onto the list; the user bringing one back tells the agent with its text", (t) => {
+  const r = hubCalls(t, [
+    user({ text: "The user's own words" }),
+    ["bus", "task", { id: 1, text: "Overwritten by the agent" }],
+    ["bus", "task", { id: 1, restore: true, version: 1 }],
+    ["bus", "task", { id: 1, restore: true, version: 9 }],
+    ["bus", "task", { id: 1, remove: true }],
+    ["bus", "task", { id: 1, text: "gone" }],
+    user({ id: 1, restore: true }),
+    ["bus", "task", { id: 7, restore: true }],
+  ]);
+  const [, changed, restored, noVersion, removed, onRemoved, back, unknown] = r.results;
+  assert.deepEqual(tasksOf(changed).items[0].history.map((h) => [h.text, h.by]), [["The user's own words", null]], "the user's words kept, with who wrote them");
+  assert.deepEqual([tasksOf(restored).items[0].text, tasksOf(restored).items[0].history.map((h) => h.text)], ["The user's own words", ["The user's own words", "Overwritten by the agent"]], "restored, and the agent's text kept in turn");
+  assert.deepEqual([noVersion.code, noVersion.stderr.trim()], [2, "T1 has no version 9 of its text."]);
+  assert.deepEqual(tasksOf(removed).items, []);
+  assert.deepEqual(tasksOf(removed).removed.map((x) => [x.id, x.text, x.removedBy, x.history.length]), [[1, "The user's own words", SLOT, 2]], "kept with its history and who removed it");
+  assert.deepEqual([onRemoved.code, onRemoved.stderr.trim()], [2, "demo@t1 has no task T1."]);
+  assert.deepEqual(tasksOf(back).items.map((x) => [x.id, x.text, x.history.length]), [[1, "The user's own words", 2]], "back on the list, its history with it");
+  assert.deepEqual(tasksOf(back).removed, []);
+  assert.deepEqual([unknown.code, unknown.stderr.trim()], [2, "demo@t1 has no task T7."]);
+  assert.deepEqual(r.sent.map((m) => m.message), ["The user added T1 to your task list: The user's own words", "The user brought back T1 onto your task list: The user's own words"]);
+});
+
+test("a list keeps its newest removed tasks, up to KEPT", () => {
+  const ctx = { at: "t", slot: SLOT, by: null, refuse: (m) => { throw new Error(m); } };
+  let tasks = tasksFeature.empty();
+  for (let i = 0; i < KEPT + 5; i++) {
+    tasks = tasksFeature.change(tasks, { text: `Task ${i + 1}` }, ctx);
+    tasks = tasksFeature.change(tasks, { id: i + 1, remove: true }, ctx);
+  }
+  assert.equal(tasks.removed.length, KEPT);
+  assert.equal(tasks.removed[0].id, 6, "the oldest let go first");
 });
 
 test("a hub whose log kept tasks where the core kept them before has them moved under plugins once as it opens, a task ticked done then left out; opened again, nothing moves twice", (t) => {
@@ -138,6 +186,31 @@ test("the Slot view's Tasks has only its box while the slot has none, and no Wor
   const tree = view.render(theme);
   assert.ok(textOf(tree).includes("Tasks") && find(tree, "slot-task-new") && !find(tree, "slot-task-1"));
   assert.ok(!find(tree, "slot-tasks-next") && !find(tree, "slot-tasks-all"));
+});
+
+test("the Slot view's Tasks shows History only while something was kept: each task's earlier texts and the removed tasks, newest first, each brought back by its Restore through the hub", async () => {
+  const none = await slotView({ tasks: { next: 2, items: [{ id: 1, text: "Write it", at: "t", by: null }] } });
+  assert.ok(!find(none.view.render(none.theme), "slot-tasks-history"), "nothing kept: no History");
+  const tasks = {
+    next: 4,
+    items: [{ id: 1, text: "Agent's text", at: "t", by: SLOT, history: [{ text: "The user's words", at: "t", by: null }] }],
+    removed: [2, 3].map((id) => ({ id, text: `Removed ${id}`, at: "t", by: null, removed: "t", removedBy: SLOT })),
+  };
+  const { view, cx, calls, theme } = await slotView({ tasks });
+  const changes = () => calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4]));
+  assert.ok(!find(view.render(theme), "slot-tasks-kept"), "folded until History is clicked");
+  find(view.render(theme), "slot-tasks-history").handlers.on_click(null, cx);
+  const kept = find(view.render(theme), "slot-tasks-kept");
+  const text = textOf(kept);
+  for (const want of ["Earlier texts", "The user's words", "T1, by the user", "Removed", "Removed 3", `T2, by the user, removed by ${SLOT}`]) assert.ok(text.includes(want), want);
+  assert.ok(text.indexOf("Removed 3") < text.indexOf("Removed 2"), "newest removed first");
+  find(view.render(theme), "slot-task-1-v1-restore").handlers.on_click(null, cx);
+  find(view.render(theme), "slot-task-removed-2-restore").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual(changes(), [{ id: 1, restore: true, version: 1 }, { id: 2, restore: true }]);
+  find(view.render(theme), "slot-tasks-history").handlers.on_click(null, cx);
+  assert.ok(!find(view.render(theme), "slot-tasks-kept"), "folded again");
+  assert.equal(view.error, null);
 });
 
 test("the Slot view's tasks are reordered by dragging one by its grip onto another, followed with Herdr's window observers: the one it's over marked; pressed anywhere else, let go on itself, outside any task or outside the window, nothing", async () => {

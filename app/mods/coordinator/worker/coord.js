@@ -1263,10 +1263,11 @@ else if (command === "send") {
   const changed = async (feature, change, by) => {
     const { changeFeature } = await import("./records.js");
     const { featureOf, recordsOf, STORE } = await import("../shared/features.js");
-    const { before, after, key, owner } = changeFeature(ref, feature, change, by);
+    const { before, after, key, owner, changed: done } = changeFeature(ref, feature, change, by);
+    if (!done) return after;
     const records = recordsOf(featureOf(feature));
     const to = records === "slots" ? (by === owner ? null : key) : by ? "user" : null;
-    const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key] });
+    const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
     if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
     const heard = (await import("../hub/features.js")).changedOf(feature);
     if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }) });

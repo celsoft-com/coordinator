@@ -15,7 +15,7 @@ const TOKEN = "agent-token";
 // asks (coord args, and its input when given), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
 // agent, ["here", args, input] as the user's, run in this process as the server runs a quick one, so what a command the
 // API runs in a process of its own sends reaches `sent`. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
-// Features' data in State), groups (each group's Features' data, by its id) }. `setup`, a snippet run after demo@t1 is
+// Features' data in State), groups (each group's Features' data, by its id), seq (the last Event's number) }. `setup`, a snippet run after demo@t1 is
 // placed (with `mod`); `mail`, messages delivered by the hub's own (hub/messages.js, no agent running), and `kept`, the
 // text each slot's next agent would start with.
 export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {}) {
@@ -54,7 +54,7 @@ export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {})
     const kept = mail ? Object.fromEntries(Object.keys(state.slots ?? {}).map((x) => [x, mail.peek({ slot: x })])) : undefined;
     const plugins = state.slots?.[${JSON.stringify(SLOT)}]?.plugins ?? {};
     const groups = Object.fromEntries(Object.entries(state.groups ?? {}).map(([id, g]) => [id, g.plugins ?? {}]));
-    console.log(JSON.stringify({ results, sent, plugins, groups, kept }));`));
+    console.log(JSON.stringify({ results, sent, plugins, groups, kept, seq: state.seq }));`));
 }
 
 // The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State (and `record`'s fields on

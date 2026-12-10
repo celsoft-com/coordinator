@@ -1,11 +1,12 @@
 // Tasks, its UI side: the Slot view's Tasks section, the slot's task list (its data side is shared/feature-tasks.js):
-// each task with its grip, its number, its text edited in place, and its trash (a task done is removed); a task dragged
+// each task with its grip, its number, its text edited in place, and its trash (a task done is removed); History shows
+// each task's earlier texts and the tasks removed, each brought back by its Restore; a task dragged
 // by its grip onto another takes its place, faded while it's dragged, a line showing where it will land; a box adds one; and the header's Work next and Work all tell the slot's agent, as the user, to
 // work its top task, or every task by priority, in parallel where safe.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { button, inputField, dropLine } from "./ui-controls.js";
-import { panelSection, taskRow } from "./ui.js";
+import { panelSection, taskRow, panelRow, label } from "./ui.js";
 
 // Work all's message: the list's order is priority, and every task safe to run alongside the others starts at once.
 // How is the agent's judgment; nothing enforces it.
@@ -112,19 +113,40 @@ class TasksSection {
     return to > from ? to + 1 : to;
   }
 
-  // The header's buttons: the agent told to work its top task, or all of them by priority, in parallel where safe.
-  buttons(t, slot, items) {
-    if (!items.length) return null;
+  // The header's buttons: History, while anything was kept (shared/feature-tasks.js), and the agent told to work its
+  // top task, or all of them by priority, in parallel where safe.
+  buttons(t, slot, items, kept) {
+    if (!items.length && !kept) return null;
     const top = items[0];
     const sending = this.host.sending();
     return h_flex().gap(6).items_center()
-      .child(button(t, "slot-tasks-next", "Work next", (cx) => this.host.tell(cx, slot, `Work on your next task, T${top.id}: ${top.text}. Remove it from your task list once it's done.`), { kind: "quiet", disabled: sending, tooltip: `Tell its agent to work T${top.id}` }))
-      .child(button(t, "slot-tasks-all", "Work all", (cx) => this.host.tell(cx, slot, workAll(items)), { kind: "quiet", disabled: sending, tooltip: "Tell its agent to work every task, in parallel where safe" }));
+      .when(kept, (el) => el.child(button(t, "slot-tasks-history", "History", (cx) => { this.history = !this.history; cx.notify(); }, { kind: "quiet", selected: this.history, tooltip: "Earlier texts and removed tasks, to bring back" })))
+      .when(Boolean(top), (el) => el
+        .child(button(t, "slot-tasks-next", "Work next", (cx) => this.host.tell(cx, slot, `Work on your next task, T${top.id}: ${top.text}. Remove it from your task list once it's done.`), { kind: "quiet", disabled: sending, tooltip: `Tell its agent to work T${top.id}` }))
+        .child(button(t, "slot-tasks-all", "Work all", (cx) => this.host.tell(cx, slot, workAll(items)), { kind: "quiet", disabled: sending, tooltip: "Tell its agent to work every task, in parallel where safe" })));
+  }
+
+  // What was kept, shown under History: each task's earlier texts, then the tasks removed, newest first, each brought
+  // back by its Restore.
+  kept(t, slot, items, removed) {
+    const by = (x) => (x.by ? x.by : "the user");
+    const restore = (id, change) => button(t, id, "Restore", (cx) => this.ask(cx, slot, change), { kind: "quiet" });
+    const earlier = items.flatMap((x) => (x.history ?? []).map((h, i) => panelRow(t, `slot-task-${x.id}-v${i + 1}`, {
+      name: h.text, detail: `T${x.id}, by ${by(h)}`, right: restore(`slot-task-${x.id}-v${i + 1}-restore`, { id: x.id, restore: true, version: i + 1 }),
+    })));
+    const gone = [...removed].reverse().map((x) => panelRow(t, `slot-task-removed-${x.id}`, {
+      name: x.text, detail: `T${x.id}, by ${by(x)}, removed by ${x.removedBy ?? "the user"}`, right: restore(`slot-task-removed-${x.id}-restore`, { id: x.id, restore: true }),
+    }));
+    return v_flex().id("slot-tasks-kept").w_full()
+      .when(earlier.length > 0, (el) => el.child(label(t, "Earlier texts")).children(earlier))
+      .when(gone.length > 0, (el) => el.child(label(t, "Removed")).children(gone));
   }
 
   render(t, { name, data }) {
     this.slot = name;
     const items = data?.items ?? [];
+    const removed = data?.removed ?? [];
+    const kept = removed.length > 0 || items.some((x) => x.history?.length);
     const rows = items.map((x) => {
       const editing = this.editing?.slot === name && this.editing.id === x.id;
       return taskRow(t, `slot-task-${x.id}`, {
@@ -143,10 +165,11 @@ class TasksSection {
     const line = this.landing(items);
     if (line !== null) rows.splice(line, 0, dropLine(t, "slot-tasks-drop"));
     return [
-      panelSection(t, "Tasks", this.buttons(t, name, items)),
+      panelSection(t, "Tasks", this.buttons(t, name, items, kept)),
       v_flex().id("slot-tasks").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name))).children(rows),
       h_flex().pt(4).child(inputField(t, "slot-task-new", this.newTask, { focused: this.focusedNew })),
-    ];
+      kept && this.history ? this.kept(t, name, items, removed) : null,
+    ].filter(Boolean);
   }
 }
 
