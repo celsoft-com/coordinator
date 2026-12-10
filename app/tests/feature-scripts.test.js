@@ -5,12 +5,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, node } from "./helpers.js";
 import { SLOT, slotView } from "./feature-helpers.js";
 
 const CONTENT = 'console.log("key", process.env.API_KEY, "args", process.argv.slice(2).join(","));\n';
 const CHANGED = 'console.log("v2", process.env.API_KEY);\n';
+const BIG = 'for (let i = 1; i <= 3000; i++) console.log("row", i, process.env.API_KEY);\n';
 const hash = (c) => createHash("sha256").update(c).digest("hex");
 
 // A hub with repo demo and its slot demo@t1, whose worktree holds tools/show.mjs (CONTENT) and tools/v2.mjs (CHANGED),
@@ -26,7 +28,7 @@ function run(t, calls) {
     hubLog().append({ type: "repos.set", repos: ["org/demo"] });
     (await import(mod + "/hub/work.js")).placeSlot("demo", "default", "t1");
     const tree = homedir() + "/.herdr/worktrees/demo/t1/tools"; mkdirSync(tree, { recursive: true });
-    writeFileSync(tree + "/show.mjs", ${JSON.stringify(CONTENT)}); writeFileSync(tree + "/v2.mjs", ${JSON.stringify(CHANGED)});
+    writeFileSync(tree + "/show.mjs", ${JSON.stringify(CONTENT)}); writeFileSync(tree + "/v2.mjs", ${JSON.stringify(CHANGED)}); writeFileSync(tree + "/big.mjs", ${JSON.stringify(BIG)});
     (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
@@ -58,6 +60,21 @@ test("a script given by path from a worktree becomes a proposal and its run wait
   assert.match(said, /^The user approved the managed script demo\/show, and your run of it with a b ran now\. It succeeded\. Its output:\nkey \[API_KEY\] args a,b/);
   assert.ok(!JSON.stringify(r).includes("s3cret-value"), "never a value");
   assert.equal(to(r, SLOT).length, 1, "the result alone, not the approval's message too");
+});
+
+test("a run's output too long for a message is kept whole in a file on the slot's machine, which the message names; run directly, it's answered whole", (t) => {
+  const r = run(t, [["bus", "script", { name: "big", path: "tools/big.mjs" }], change({ approve: { name: "big", hash: hash(BIG) } }), ["bus", "script", { name: "big" }]]);
+  const [said] = to(r, SLOT);
+  const m = /^The user approved the managed script demo\/big, and your run of it ran now\. It succeeded\. Its output: (\d+) characters, too long for a message, so it's kept whole in (\S+\.txt): read it there\.$/.exec(said);
+  assert.ok(m, said);
+  assert.ok(!said.includes("cut"), "nothing cut");
+  const kept = readFileSync(m[2], "utf8").trimEnd().split("\n");
+  assert.equal(kept.length, 3000, "every row");
+  assert.equal(kept[0], "row 1 [API_KEY]");
+  assert.equal(Number(m[1]), kept.join("\n").length);
+  const direct = answer(r, 2).output.split("\n");
+  assert.deepEqual(direct, kept, "the direct answer is the whole output too");
+  assert.ok(!JSON.stringify(r).includes("s3cret-value"), "never a value");
 });
 
 test("`script` on a proposed script keeps its Run Request until the user decides; declining tells the slot it didn't run", (t) => {

@@ -106,13 +106,14 @@ async function propose(slot, { name, path, description, args }) {
 }
 
 // The approved script `s` run for `slot` as `script` runs it, with its own repo's secrets: { script, ok, status,
-// output }, each secret masked, and `missing`, the secret names it uses that the slot's repo lacks.
-function runFor(slot, s, args) {
+// output }, each secret masked and its output whole, and `missing`, the secret names it uses that the slot's repo
+// lacks. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
+function runFor(slot, s, args, keep = null) {
   const repo = parseSlot(slot).repo;
   const have = values(repo);
   const missing = usesOf(s.approved.content, allNames(), s.approved.path).filter((n) => !(n in have));
   const { path, content, hash } = s.approved;
-  const r = stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: have, unset: missing, args, issue: readSlot(slot)?.issue ?? null });
+  const r = stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: have, unset: missing, args, issue: readSlot(slot)?.issue ?? null, keep });
   return { script: idOf(s), ...r, ...(missing.length ? { missing, said: `${repo} has no value for ${missing.join(", ")}, which it uses: add each with \`secret\`, and the user gives its value.` } : {}) };
 }
 
@@ -149,12 +150,12 @@ function concerned(state, repo, name, by) {
   return [...new Set([...(by ? [by] : []), ...repos.flatMap((r) => slotsOfRepo(state, r))])].filter((s) => state.slots?.[s]);
 }
 
-// What a Run Request's slot is told of its run, its output masked and cut to its last MAX characters.
-const MAX = 6000;
+// What a Run Request's slot is told of its run, its output masked: whole when it's at most MAX characters, else kept
+// whole in a file on the slot's machine (worker/scripts.js `kept`) that the message names, never cut.
+export const MAX = 6000;
 function result(r) {
-  const out = r.output ?? "";
-  const cut = out.length > MAX ? `…(its first ${out.length - MAX} characters cut)\n${out.slice(-MAX)}` : out;
-  return `${r.ok ? "It succeeded" : `It failed (exit status ${r.status ?? "none"})`}${r.said ? `. ${r.said}` : ""}. Its output:\n${cut || "(none)"}`;
+  const out = r.file ? `${r.characters} characters, too long for a message, so it's kept whole in ${r.file}: read it there.` : `\n${r.output || "(none)"}`;
+  return `${r.ok ? "It succeeded" : `It failed (exit status ${r.status ?? "none"})`}${r.said ? `. ${r.said}` : ""}. Its output:${r.file ? " " : ""}${out}`;
 }
 
 // The user approved, declined or removed a managed script: the slots it concerns are told, each with its profiles'
@@ -185,7 +186,7 @@ async function changed(repo, change, before, after, { state, send }) {
     for (const r of waiting) {
       let said;
       try {
-        said = result(runFor(r.slot, { repo, name, approved: now.approved }, r.args));
+        said = result(runFor(r.slot, { repo, name, approved: now.approved }, r.args, MAX));
       } catch (e) {
         said = `It couldn't run: ${e?.message ?? e}`;
       }
@@ -213,7 +214,7 @@ export default {
     {
       type: "script",
       action: "run",
-      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: the user is asked then, you're answered `asked`, and once they decide its result (or their decline) comes to you as a message. Never hold back or ask the user yourself. Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and output, each secret's value replaced by its name ([NAME]).",
+      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: the user is asked then, you're answered `asked`, and once they decide its result (or their decline) comes to you as a message. Never hold back or ask the user yourself. Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes as a message names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
       short: "run a managed script, any repo's, with your repo's secrets (the user is asked if unapproved)",
       body: {
         name: { type: "string", description: "repo/name, or a bare name for your repo's" },

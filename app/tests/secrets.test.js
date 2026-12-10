@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { hubHome, makeRepo, startSlot, placeOn, putMachine, setHub, coord, json, node, sh, env, MOD } from "./helpers.js";
+import { dirname, join } from "node:path";
+import { scratch, hubHome, makeRepo, startSlot, placeOn, putMachine, setHub, coord, json, node, sh, env, MOD } from "./helpers.js";
 
 const VALUE = "p@ss w'rd \"x\" $HOME";
 const STORE = (home) => join(home, ".local/state/coordinator/hub/secrets");
@@ -176,6 +176,26 @@ test("a managed script's kind comes from its file alone, and a shell one runs by
   assert.deepEqual(run("t", 'echo plain "$STRAY"\n'.replace("echo", "#!/bin/sh\necho")), { ok: true, status: 0, output: "plain from-the-machine" });
   assert.throws(() => run("t.txt", "hello"), /one self-contained file/);
   assert.throws(() => node(home, `const { runContent } = await import(mod + "/worker/scripts.js"); runContent({ path: "a.sh", content: "echo", hash: "0".repeat(64), slot: "demo@t1" });`), /isn't what was approved/);
+});
+
+test("a managed script's output is answered whole, however long; with keep, output longer than that is kept whole in a private file instead", (t) => {
+  const home = scratch(t);
+  const content = 'for (let i = 1; i <= 2000; i++) console.log("line", i, process.env.API_KEY);\n';
+  const run = (more = {}) => node(home, `const { runContent, hashOf } = await import(mod + "/worker/scripts.js");
+    const content = ${JSON.stringify(content)};
+    console.log(JSON.stringify(runContent({ path: "tools/big.mjs", content, hash: hashOf(Buffer.from(content)), slot: "demo@t1", values: { API_KEY: "v1" }, ...${JSON.stringify(more)} })));`);
+  const whole = run();
+  const lines = whole.output.split("\n");
+  assert.equal(lines.length, 2000, "every line, none cut");
+  assert.equal(lines[0], "line 1 [API_KEY]");
+  const kept = run({ keep: 6000 });
+  assert.equal(kept.output, null);
+  assert.equal(kept.characters, whole.output.length);
+  assert.ok(kept.file.startsWith(join(home, ".local/state/coordinator/script-output/")), kept.file);
+  assert.equal(readFileSync(kept.file, "utf8"), `${whole.output}\n`, "kept whole, masked");
+  assert.equal(statSync(kept.file).mode & 0o777, 0o600);
+  assert.equal(statSync(dirname(kept.file)).mode & 0o777, 0o700);
+  assert.equal(run({ keep: 1_000_000 }).output, whole.output, "short enough: answered as it is");
 });
 
 test("which secrets a script uses: the names it mentions and those it reads from its environment", async () => {

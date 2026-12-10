@@ -77,7 +77,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
   for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
-  assert.deepEqual(settings.permissions.allow, ["mcp__bus__send"]);
+  assert.deepEqual(settings.permissions.allow, ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"], "and a managed script's output kept for it read");
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
   for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.

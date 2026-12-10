@@ -8,8 +8,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { Refusal } from "./refusal.js";
 import { kindOf } from "../shared/feature-scripts.js";
@@ -45,8 +45,8 @@ export function readForReview(full, path) {
   return { content, hash: hashOf(bytes) };
 }
 
-// { ok, status, output (its last `lines` lines) } of a process, its output masked with `values`.
-function spawned(cmd, args, { cwd, env, values, lines }) {
+// { ok, status, output (its last `lines` lines, else whole) } of a process, its output masked with `values`.
+function spawned(cmd, args, { cwd, env, values, lines = Infinity }) {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: LIMIT_MS, maxBuffer: 64 * 1024 * 1024, env });
   const output = mask(`${r.stdout ?? ""}${r.stderr ?? ""}`, values).trim().split("\n").slice(-lines).join("\n");
   if (r.error) return { ok: false, status: null, output: `${r.error.code === "ETIMEDOUT" ? "It ran past 30 minutes" : mask(r.error.message, values)}\n${output}`.trim() };
@@ -66,12 +66,28 @@ export function runScript({ path, root, cwd, slot, phase, issue = null, args = [
   return spawned(node ? process.execPath : full, node ? [full, ...args] : args, { cwd, env: { ...process.env, ...(values ?? {}), ...told({ slot, issue, phase }) }, values, lines });
 }
 
+// Where a managed script's output too long to answer in a message is kept whole on the slot's machine, for its agent
+// to read with its own tools; each kept a week.
+export const outputDir = () => join(homedir(), ".local/state/coordinator/script-output");
+const KEPT_MS = 7 * 24 * 60 * 60_000;
+
+// `run`'s output kept whole in a file of its own (600, in a 700 folder), older ones pruned: { ...run, output: null, file }.
+function kept(run, slot, path) {
+  const dir = outputDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const f of readdirSync(dir)) if (Date.now() - statSync(join(dir, f)).mtimeMs > KEPT_MS) rmSync(join(dir, f), { force: true });
+  const file = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${slot.replace(/[^\w.-]+/g, "_")}-${basename(path).replace(/[^\w.-]+/g, "_")}.txt`);
+  writeFileSync(file, `${run.output}\n`, { mode: 0o600 });
+  return { ...run, output: null, characters: run.output.length, file };
+}
+
 // A managed script run as the exact `content` the user approved (refused unless it hashes to `hash`), with `values` (the
 // calling slot's repo's secrets) in its environment alone, in a private folder made for the run and removed after,
 // `unset`: the names it uses that the calling repo lacks, kept out of its environment even when this machine's has
 // them. The file is named as at `path`: a Node script with this Node, a uv script with `uv run --script` (no uv
-// config read), a shell script by its #! line, else sh.
-export function runContent({ path, content, hash, values = {}, unset = [], args = [], slot, issue = null, lines = 400 }) {
+// config read), a shell script by its #! line, else sh. Its output is answered whole; with `keep` (a number of
+// characters), output longer than that is kept whole in a file instead (`kept`), answered as `file`.
+export function runContent({ path, content, hash, values = {}, unset = [], args = [], slot, issue = null, keep = null }) {
   if (hashOf(Buffer.from(content ?? "", "utf8")) !== hash) throw new Refusal("The script's content isn't what was approved.", 3);
   const { kind, why } = kindOf(path, content);
   if (!kind) throw new Refusal(why, 3);
@@ -82,7 +98,8 @@ export function runContent({ path, content, hash, values = {}, unset = [], args 
     const [cmd, first] = kind === "node" ? [process.execPath, [file]] : kind === "uv" ? ["uv", ["run", "--no-config", "--script", file]] : content.startsWith("#!") ? [file, []] : ["sh", [file]];
     const env = { ...process.env, ...values, ...told({ slot, issue, phase: "script" }) };
     for (const n of unset) delete env[n];
-    return spawned(cmd, [...first, ...args], { cwd: dir, env, values, lines });
+    const run = spawned(cmd, [...first, ...args], { cwd: dir, env, values });
+    return keep !== null && run.output.length > keep ? kept(run, slot, path) : run;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

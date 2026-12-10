@@ -142,7 +142,7 @@ export const here = {
   },
   // A managed script run here as the exact content the user approved, with the calling slot's repo's secrets (`values`,
   // input only) in its environment alone: { ok, status, output }, each value masked (scripts.js runContent).
-  scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue }),
+  scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null, keep = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue, keep }),
   // The landing PR as gh sees it, or null when gh can't say.
   pr({ url, checkout }) {
     try {

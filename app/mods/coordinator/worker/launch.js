@@ -79,7 +79,7 @@ function whenFree(id, seconds = 20) {
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
   permissions: {
-    allow: ["mcp__bus__send"],
+    allow: ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"],
     deny: [
       "Read(**/.env)",
       "Read(**/.env.*)",
