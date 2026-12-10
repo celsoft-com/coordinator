@@ -14,7 +14,6 @@ import { createGroup, editGroup, removeGroup } from "./hub-groups.js";
 import { groupCallouts } from "./features.js";
 import { words, button, field, swatches } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, warning, iconPicker } from "./ui.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 // The colors a group's icon takes, its plain color first.
@@ -123,7 +122,6 @@ export class GroupDialog {
     const wrong = groupNameError(name) ?? this.nameWrong();
     if (wrong) throw new Error(wrong);
     await createGroup(name, { color: this.color, icon: this.icon });
-    post({ title: `Group ${name} made`, level: "info" });
     this.close();
   }
 
@@ -138,7 +136,6 @@ export class GroupDialog {
   async remove() {
     const name = this.group?.name ?? this.id;
     await removeGroup(this.id);
-    post({ title: `Group ${name} removed`, level: "info" });
     this.close();
   }
 

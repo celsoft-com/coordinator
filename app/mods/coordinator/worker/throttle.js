@@ -132,10 +132,8 @@ export class Throttle {
     if (!this.d.on()) {
       Object.assign(this.s, { level: "ok", streak: { mark: "ok", count: 0 }, below: null, asked: {} });
     } else if (sampled) Object.assign(this.s, level(this.s, reading(sampled), now));
-    if (this.s.level !== before) {
-      if (this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? `Memory is nearly out on ${this.where}: working agents there are asked to stop at a safe point, biggest first, and new starts there are held.` : `Memory is short on ${this.where}: new starts there are held, and idle agents there are closed, to come back once it's clear.`);
-      if (this.s.level === "ok" && before !== "ok") this.d.user(`Memory is clear again on ${this.where}: closed agents come back one a minute, then held starts.`);
-    }
+    // The user told as memory runs short, never as it clears: what comes back then is routine.
+    if (this.s.level !== before && this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? `Memory is nearly out on ${this.where}: working agents there are asked to stop at a safe point, biggest first, and new starts there are held.` : `Memory is short on ${this.where}: new starts there are held, and idle agents there are closed, to come back once it's clear.`);
     const agents = this.d.agents().map((a) => ({ ...a, memory: a.memory ?? 0 }));
     const p = plan(this.s, agents, now);
     if (p.act === "close" || p.act === "force") {

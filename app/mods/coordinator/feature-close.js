@@ -15,7 +15,6 @@ import { slotState, placeOf, slotOfSpace, removeSlot } from "./slots.js";
 import { closeIssue } from "./hub-issues.js";
 import { words, button } from "./ui-controls.js";
 import { tilde, dialogFrame, dialogHeader, intro, checkRow, note, iconAction } from "./ui.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 // An issue's Open Slots: each of its repos' slots the hub has started and not closed (on a machine in its State:
@@ -132,8 +131,7 @@ export class CloseDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const closed = await closeTicked(choices, keys, this.states);
-        post({ title: `Closed ${closed.join(", ")}`, body: closed.some((c) => c.includes("@")) ? "A branch holding work not landed stays." : "", level: "info" });
+        await closeTicked(choices, keys, this.states);
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);

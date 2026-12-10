@@ -12,7 +12,9 @@ import { resetFake, slots, hubRun, workHub, runTab, stateOf, loginLost, hcLog, k
 
 beforeEach(resetFake);
 
-test("a machine whose herdr-core runs in a login that has ended: the hub restarts it from its SSH login, carries each agent onto it once it isn't working, and tells the user", async (t) => {
+// Two slots' agents on mini (demo@t2's idle, demo@t3's working), each Claude's session there, a plain shell too when
+// `shell`, and mini's login ended; relogin run there, answering what it did and what it sent.
+async function relogged(t, { shell }) {
   const home = workHub(t, { machines: ["m", "mini"] });
   for (const [slug, title] of [["t2", "Speed up"], ["t3", "Slow down"]]) {
     hubRun(home, "issue", "new", slug, title, "--repos", "demo");
@@ -24,7 +26,7 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
   kept.terminals.find((x) => x.address === "mini/t1").status = { app: "claude-code", state: "done" };
   kept.terminals.find((x) => x.address === "mini/t2").status = { app: "claude-code", state: "working" };
   writeFileSync(file, JSON.stringify(kept));
-  putTerminal(home, { address: "mini/t3", cwd: join(home, "m/mini") });
+  if (shell) putTerminal(home, { address: "mini/t3", cwd: join(home, "m/mini") });
   const old = spawn("sleep", ["30"]);
   t.after(() => old.kill());
   const mini = join(home, "m/mini");
@@ -38,6 +40,11 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
     const out = await runHere(["machine", "relogin", "mini"], { methods: { send: (p) => (sent.push(p), {}), peek: () => null, take: () => ({}) } });
     console.log(JSON.stringify({ ...out, sent }));`);
   assert.equal(r.code, 0, r.stderr);
+  return { home, mini, r };
+}
+
+test("a machine whose herdr-core runs in a login that has ended: the hub restarts it from its SSH login, carries each agent onto it once it isn't working, and tells the user of the terminals left in the old login", async (t) => {
+  const { home, mini, r } = await relogged(t, { shell: true });
   assert.deepEqual(hcLog(mini).filter((a) => a[0] === "server"), [["server", "restart"]], "herdr-core restarted there, over the hub's SSH");
   assert.ok(!existsSync(join(mini, ".login-lost")), "what it starts has a login again");
   const calls = hcLog(home);
@@ -48,7 +55,7 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
   assert.equal(r.sent.length, 1, "the user told once");
   assert.equal(r.sent[0].to, "user");
   assert.match(r.sent[0].message, /^herdr-core on mini was running in a macOS login that had ended/);
-  assert.match(r.sent[0].message, /demo@t2: restarted, its conversation carried on; demo@t3: restarted, its conversation carried on/);
+  assert.ok(!r.sent[0].message.includes("Not carried"), "every agent carried on, so none named");
   assert.match(r.sent[0].message, /still run in the old login: mini\/t3/);
   assert.ok(!JSON.parse(hubRun(home, "machine", "check", "mini")).problems.some((p) => p.id === "login"), "checked healthy");
 
@@ -58,6 +65,12 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
     console.log(JSON.stringify({ ...out, sent }));`);
   assert.equal(self.code, 2);
   assert.match(self.sent[0].message, /the hub couldn't restart it: m is the hub's own computer/);
+});
+
+test("a machine's login restarted with every agent carried on and nothing left in the old login tells the user nothing", async (t) => {
+  const { home, r } = await relogged(t, { shell: false });
+  assert.equal(fakeTerminals(home).filter((x) => x.argv?.includes("--replaces")).length, 2, "both agents carried on");
+  assert.deepEqual(r.sent, [], "routine: no message to the user");
 });
 
 test("a start on a machine whose login has ended restarts its herdr-core first, then starts there", async (t) => {
@@ -77,7 +90,7 @@ test("the hub's server relogins a machine once per loss of its login, again only
   assert.deepEqual(started, ["mini", "mini"], "an older coord's reading, without login, is left alone");
 });
 
-test("a Lost Agent (herdr-core lost its program and left a shell in its terminal) is resumed in its space, told why first, the shell ended by its start, the user told", async (t) => {
+test("a Lost Agent (herdr-core lost its program and left a shell in its terminal) is resumed in its space, told why first, the shell ended by its start, the user told nothing since nothing needs them", async (t) => {
   const home = workHub(t);
   const term = await runningAgent(t, home, "t20");
   loseProgram(home, term.address);
@@ -95,9 +108,7 @@ test("a Lost Agent (herdr-core lost its program and left a shell in its terminal
   assert.deepEqual(fresh.argv.slice(-3), ["--resume", "--replaces", term.address], "its conversation carried on, the shell ended once it can run");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t20/launch.json"), "utf8"));
   assert.ok(launch.first.includes(LOST_TOLD), "the message is its first prompt");
-  const told = calls.filter(([k, p]) => k === "send" && p.to === "user");
-  assert.equal(told.length, 1);
-  assert.match(told[0][1].message, /^Resumed after their agents were lost .*demo@t20/);
+  assert.deepEqual(calls.filter(([k, p]) => k === "send" && p.to === "user"), [], "resumed is routine: no message to the user");
   // Its tab's own start ends the shell herdr-core left.
   const tab = await runTab(t, home, fresh);
   assert.equal(tab.code, 0);
@@ -140,7 +151,7 @@ test("a Lost Agent that can't come back is flagged lost, saying why, and its nex
   assert.match(recovered[0].lost, /m doesn't run agents now/);
   assert.deepEqual(slotRecord(home, "demo@t22").badges.find((b) => b.name === "lost").label, recovered[0].lost);
   assert.ok(!calls.some(([k, p]) => k === "send" && p.to === "demo@t22"), "nothing kept for a start that won't come");
-  assert.match(calls.find(([k, p]) => k === "send" && p.to === "user")[1].message, /^Couldn't resume, flagged lost: demo@t22/);
+  assert.match(calls.find(([k, p]) => k === "send" && p.to === "user")[1].message, /^Couldn't resume after their agents were lost .*flagged lost: demo@t22/);
   // Back on, Resume starts it, which clears the flag.
   setHub(home, { machines: ["m"] });
   hubRun(home, "slot", "resume", "demo@t22");

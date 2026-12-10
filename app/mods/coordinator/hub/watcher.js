@@ -88,9 +88,8 @@ const freeSlug = (s, base, repo) => {
 
 // New lines into issues, each key once: a key whose issue is open is a repeat (nothing); one an open issue already
 // names gets a comment there; a key whose issue closed, seen again after it closed, and every other new key, get an
-// issue of their own, taken on by the Watcher's group and queued for its agent. Says what it did, a line each; each
-// issue it opens is added to `opened` ({ id, title }).
-export function triage(lines, { repo }, opened = []) {
+// issue of their own, taken on by the Watcher's group and queued for its agent. Says what it did, a line each.
+export function triage(lines, { repo }) {
   const said = [];
   const firsts = new Map();
   for (const l of [...lines].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) if (l.key && !firsts.has(l.key)) firsts.set(l.key, l);
@@ -112,7 +111,6 @@ export function triage(lines, { repo }, opened = []) {
     const id = issues.create({ slug, title: titleOf(l), body: bodyOf(l, was?.slug), repos: [repo], type: "bug", priority: 2 }).id;
     issues.setLeash(id, "free");
     record(id);
-    opened.push({ id, title: titleOf(l) });
     set({ queue: [...(state().errorWatch?.queue ?? []), id] });
     said.push(`${key}: opened ${id}${was ? ` (seen again after ${was.id} closed)` : ""}, ${titleOf(l)}`);
   }
@@ -219,10 +217,8 @@ export async function pass(place, { seen = {}, joined = {}, send, start, clear: 
     }
   }
   if (JSON.stringify(since) !== JSON.stringify(s.errorWatch?.since ?? {})) set({ since });
-  const opened = [];
-  said.push(...triage(lines, place, opened));
-  // The user told of each new issue: their bell, and the console's read.
-  if (opened.length) await send({ from: { name: "coordinator" }, to: "user", message: `The error watcher opened ${opened.length === 1 ? "an issue" : `${opened.length} issues`} for new errors, handed to ${place.slot} to fix: ${opened.map((o) => `${o.id} (${o.title})`).join("; ")}.` });
+  // Its issues are handed to its agent, never told to the user: an error being fixed needs nothing of them.
+  said.push(...triage(lines, place));
   said.push(...(await handOff(place, { send, start, clear: clearIt })));
   return said;
 }

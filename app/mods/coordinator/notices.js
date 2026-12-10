@@ -13,6 +13,8 @@ const MAX = 100;
 export const notices = () => shared(NOTICES) ?? [];
 
 // Tells the user something, as a popup took it: { title, body?, level?, action? }. The oldest past MAX are dropped.
+// A notice is for what needs the user (an approval, a decision, a failure to act on) or what they'd otherwise miss,
+// and stays until they read it; routine completions (started, done, closed, landed, made) are never posted.
 export function post({ title, body, level = "info", action }) {
   const list = notices();
   const at = Math.max(Date.now(), (list[0]?.at ?? 0) + 1);
@@ -45,10 +47,10 @@ export function age(at, now = Date.now()) {
   return `${Math.floor(m / (60 * 24))}d`;
 }
 
-// What to tell the user when slots' stages move on: a PR opened, work landed. Only changes count, never what a
-// stage was when the panel first saw it.
+// What to tell the user when slots' stages move on: a PR opened, which waits for review. Work landing is routine and
+// told to no one. Only changes count, never what a stage was when the panel first saw it.
 
-const SAID = { pr: (slot) => [`${slot}: PR open`, "info"], landed: (slot) => [`${slot} landed`, "success"] };
+const SAID = { pr: (slot) => [`${slot}: PR open`, "info"] };
 
 // From the stages last seen ({ address: stage }) and now ([{ address, slot, stage, pane }]): the notices to post,
 // and the stages to remember.

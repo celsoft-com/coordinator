@@ -18,7 +18,6 @@ import { openClose } from "./feature-close.js";
 import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 // Opens it: { slug } an open issue, else a new one ({ repos } preset).
@@ -169,9 +168,7 @@ export class IssueDialog {
     if (wrong) throw new Error(wrong);
     await this.write();
     const named = group ? groupIdOf(hubState() ?? {}, group) ?? group : DEFAULT_GROUP;
-    const said = [];
-    for (const id of this.made) said.push(await startIssue(this.hub.development, { id }, { on: this.machineOn(), group: named }));
-    post({ title: `${this.slug} started`, body: said.join(", "), level: "info" });
+    for (const id of this.made) await startIssue(this.hub.development, { id }, { on: this.machineOn(), group: named });
     closeOverlay(props().overlay);
   }
 

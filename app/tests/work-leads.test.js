@@ -37,7 +37,7 @@ test("a one-off follower whose landing leaves the main checkout behind: its lead
   assert.equal(r.stuck.length, 1);
   assert.ok(!slotsOf(home).slots.includes("demo@t1"), "the follower closed");
   assert.deepEqual(r.after, {}, "the checkout retried after its follower closed, and current now");
-  assert.match(r.told.at(-1), /^user: .* is current again with origin\/main\.$/);
+  assert.ok(!r.told.some((x) => /is current again/.test(x)), "current again is routine: told to no one");
 });
 
 test("a one-off follower that lands its issue for good is closed completely (its space's terminals ended, its worktree and landed branch removed, the slot out of State), its lead told and not the user; its lead landing keeps its slot", async (t) => {

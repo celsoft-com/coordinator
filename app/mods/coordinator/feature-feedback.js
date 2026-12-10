@@ -9,7 +9,6 @@ import { words, button, textArea, screenshot } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, iconAction } from "./ui.js";
 import { clipboardImage, imageData, forget } from "./clipboard.js";
 import { featureAction } from "./hub-features.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "feedback", slot, repo } });
@@ -80,8 +79,7 @@ export class FeedbackDialog {
     cx.spawn(async (cx) => {
       try {
         const images = this.shots.map((s) => s.data);
-        const issue = await featureAction("feedback", slot, "send", { text, images }, { timeout: 200000 });
-        post({ title: `Filed ${issue.slug}`, body: `${issue.title}: T${issue.task} on ${slot}.`, level: "info" });
+        await featureAction("feedback", slot, "send", { text, images }, { timeout: 200000 });
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);

@@ -16,7 +16,6 @@ import { machineLabel } from "./machine.js";
 import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
 import { words, button, field, box, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, warning } from "./ui.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 const short = (repo) => repo.split("/").pop();
@@ -90,8 +89,7 @@ export class StartDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const said = await work();
-        if (said) post({ title: said, level: "info" });
+        await work();
         this.close();
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -119,8 +117,7 @@ export class StartDialog {
   async newSlot() {
     if (!this.repo) throw new Error("Pick its repo first.");
     if (this.wrong) throw new Error(this.wrong);
-    const { said } = await newSlot(short(this.repo), this.into, this.branch.value().trim(), this.machineOn());
-    return said;
+    await newSlot(short(this.repo), this.into, this.branch.value().trim(), this.machineOn());
   }
 
   // What a new slot will be: in which group, on which branch, and a repo already there.
@@ -152,7 +149,7 @@ export class StartDialog {
     if (group && !id) id = (await createGroup(group)).id;
     // The repo's issue by that name, made when it has none.
     if (!state.issues?.[repo]?.[slug]) await createIssue(slug, { title: (task.split("\n")[0] || slug).slice(0, 120), body: task, repos: [repo] });
-    return startIssue(this.hub?.development ?? "~/Development", { id: `${repo}#${slug}` }, { on: this.machineOn(), task, group: id, branch });
+    await startIssue(this.hub?.development ?? "~/Development", { id: `${repo}#${slug}` }, { on: this.machineOn(), task, group: id, branch });
   }
 
   // What the group, issue and branch typed mean: the group's repos or that it's new; the issue's title or that it's

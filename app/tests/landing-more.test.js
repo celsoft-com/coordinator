@@ -76,9 +76,8 @@ test("a main checkout that can't be brought up is told once, retried, and told a
   assert.deepEqual(r.stuck, ["it has uncommitted changes (dirty.txt)"]);
   assert.equal(r.landed.checkout, "left as it was: it has uncommitted changes (dirty.txt); it's retried each minute", "the land answer says why");
   assert.deepEqual(r.after, []);
-  assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 2);
+  assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 1, "told once it's stuck, never once it's current again");
   assert.match(r.told[0], /couldn't be brought up to origin\/main after demo@t3 landed: it has uncommitted changes \(dirty\.txt\)/);
-  assert.match(r.told[1], /is current again/);
 });
 
 test("untracked files in the main checkout (Claude Code's own .claude/worktrees/) never stop a push landing fast-forwarding it", (t) => {
@@ -113,7 +112,7 @@ test("an untracked file a landing would overwrite leaves the main checkout as it
   assert.match(r.landed.checkout, /^left as it was: git won't fast-forward it to origin\/main: .*thing\.txt[\s\S]*; it's retried each minute$/);
   assert.match(r.stuck[0], /thing\.txt/);
   assert.deepEqual(r.after, {}, "current once the file's gone");
-  assert.match(r.told.at(-1), /^user: .* is current again with origin\/main\.$/);
+  assert.ok(!r.told.some((x) => /is current again/.test(x)), "current again is routine: told to no one");
 });
 
 test("push pushes the slot's own branch, never the default one; a work PR is recorded on its slot", (t) => {

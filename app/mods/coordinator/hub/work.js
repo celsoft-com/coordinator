@@ -802,22 +802,22 @@ async function idle(address) {
 
 // The machine's login restarted (restartLogin, unless `carry` names the terminals it already left behind), then each
 // slot's agent among those terminals carried onto the new login as Take it on carries one (adopt: its conversation on
-// in a new tab of its space, the old terminal ended), each once it isn't working. { machine, agents, shells }: what
-// became of each agent, and the other terminals left in the old login.
+// in a new tab of its space, the old terminal ended), each once it isn't working. { machine, agents, missed, shells }:
+// what became of each agent, those of them not carried on, and the other terminals left in the old login.
 export async function relogin(machine, { kept, carry = null }) {
   const old = carry ?? restartLogin(machine);
   const all = listing().filter((t) => old.includes(t.address));
   const agents = all.filter((t) => t.status && slotOfTerminal(t));
-  const said = await Promise.all(agents.map(async (t) => {
+  const done = await Promise.all(agents.map(async (t) => {
     const s = slotOfTerminal(t);
     const slot = slotName(s.repo, s.group);
     try {
-      if (!(await idle(t.address))) return `${slot}: ended before it could be restarted`;
+      if (!(await idle(t.address))) return { said: `${slot}: ended before it could be restarted` };
       await adopt(t.address.slice(t.address.indexOf("/") + 1), slot, machine, { kept });
-      return `${slot}: restarted, its conversation carried on`;
+      return { said: `${slot}: restarted, its conversation carried on`, carried: true };
     } catch (e) {
-      return `${slot}: not restarted (${e.message})`;
+      return { said: `${slot}: not restarted (${e.message})` };
     }
   }));
-  return { machine, agents: said, shells: all.filter((t) => !agents.includes(t)).map((t) => t.address) };
+  return { machine, agents: done.map((d) => d.said), missed: done.filter((d) => !d.carried).map((d) => d.said), shells: all.filter((t) => !agents.includes(t)).map((t) => t.address) };
 }

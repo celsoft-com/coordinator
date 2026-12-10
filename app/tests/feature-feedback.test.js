@@ -184,7 +184,7 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   const b64 = (s) => Buffer.from(s).toString("base64");
   assert.deepEqual(sent[0].input, { text: "Save does nothing", images: [{ type: "png", b64: b64("shot-4") }, { type: "png", b64: b64("shot-5") }] });
   assert.equal(fake.closed.at(-1), "ov-fb", "closed once sent");
-  assert.deepEqual(notes().at(-1), { title: "Filed save-dead", body: "Save does nothing: T4 on demo@t1.", level: "info" });
+  assert.ok(!notes().some((n) => /Filed/.test(n.title)), "filed is routine: no notice");
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(readdirSync(folder).filter((f) => !f.startsWith(".")), [], "nothing left in the app's folder once sent");
 });

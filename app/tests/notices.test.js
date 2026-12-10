@@ -11,13 +11,12 @@ test("nothing for what a stage was when first seen", () => {
   assert.deepEqual(stageNotices({}, at("pr")).notes, []);
 });
 
-test("a PR opening and work landing are told, with a click to the agent", () => {
+test("a PR opening, which waits for review, is told with a click to the agent; work landing is routine and told to no one", () => {
   let r = stageNotices({}, at("building"));
   r = stageNotices(r.next, at("pr"));
   assert.deepEqual(r.notes, [{ title: "demo@fix: PR open", level: "info", action: { name: "pane.focus", args: { pane: "p1" } } }]);
   r = stageNotices(r.next, at("landed"));
-  assert.equal(r.notes[0].title, "demo@fix landed");
-  assert.equal(r.notes[0].level, "success");
+  assert.deepEqual(r.notes, []);
 });
 
 test("other moves, and staying put, aren't told", () => {

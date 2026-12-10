@@ -88,6 +88,12 @@ test("each machine has its own throttle: one short of memory closes its idle age
   th.paused("c@t", "box/t3");
   assert.deepEqual(th.status().away.map((x) => [x.slot, x.why]), [["a@t", "idle"], ["n@t", "held"], ["c@t", "paused"]]);
   assert.ok(saved.at(-1).machines.box, "kept per machine");
+  // Memory clearing is routine: the user is told nothing as it does.
+  const toldUser = told.filter((x) => x.startsWith("user:")).length;
+  readings.box.sample = at(8);
+  for (let n = 0; n < 20 && th.status().machines.box.level !== "ok"; n++) th.tick(10000 + n * t.PACE_MS);
+  assert.equal(th.status().machines.box.level, "ok");
+  assert.equal(told.filter((x) => x.startsWith("user:")).length, toldUser);
 });
 
 test("a throttle kept before there was one per machine loads as the hub's own computer's and is saved so once; never under an empty name", () => {

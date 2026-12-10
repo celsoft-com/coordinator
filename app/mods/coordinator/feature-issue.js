@@ -20,7 +20,6 @@ import { openClose } from "./feature-close.js";
 import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
 import { PRIORITIES, parseIssue, issueId } from "./shared/shared.js";
 import { dialogFrame, dialogHeader, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
-import { post } from "./notices.js";
 import { reportError } from "./errors.js";
 
 const MOVES = [["top", "Move to the top of its priority"], ["up", "Move up"], ["down", "Move down"]];
@@ -197,15 +196,9 @@ class IssuePopup {
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(startable, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : resumable ? `Start ${resumable.slot}` : "Start",
-          (cx) => this.act(cx, "start", async () => {
-            const said = await this.start(i, hub, resumable);
-            if (said) post({ title: `${i.slug} started`, body: said, level: "info" });
-          }), { kind: "primary" })))
+          (cx) => this.act(cx, "start", () => this.start(i, hub, resumable)), { kind: "primary" })))
         .when(startable && fresh && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, machineLabel(m)]), on, (v, cx) => { this.on = v; cx.notify(); })))
-        .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
-          await runAction(hub?.development ?? "~/Development", i, a);
-          post({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
-        }))))))
+        .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", () => runAction(hub?.development ?? "~/Development", i, a)))))))
       .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
 

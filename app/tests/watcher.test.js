@@ -196,10 +196,7 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/coordinator/error-watch/launch.json"), "utf8"));
   assert.match(JSON.stringify(launch), new RegExp(`A new error from Coordinator's error logs is yours: coordinator#error-${modKey}`));
   assert.match(second.stdout, new RegExp(`coordinator#error-${modKey} handed to coordinator@error-watch, started fresh; 2 more waiting`));
-  const told = second.sent.filter((m) => m.to === "user");
-  assert.equal(told.length, 1, "the user told once of the pass's new issues");
-  assert.match(told[0].message, /^The error watcher opened 3 issues for new errors, handed to coordinator@error-watch to fix: /);
-  assert.ok(told[0].message.includes("coordinator#error-hub00001 (Error in agents: hub broke)"), told[0].message);
+  assert.deepEqual(second.sent.filter((m) => m.to === "user"), [], "issues handed to the Watcher's agent need nothing of the user");
   // The same errors again, and nothing new: nothing opened or handed.
   write(join(home, LOG), line(T(5), "hub", "hub00001", "hub broke again"));
   const third = pass(home);

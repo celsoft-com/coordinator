@@ -1267,6 +1267,14 @@ test("the Slot view sends the user's message to its agent, and says when it's ke
   assert.ok(calls.some((c) => c.includes("send") && c.includes("please rebase")));
   assert.equal(view.draft.value(), "");
   assert.match(notes().at(-1).title, /Kept for coordinator@herdr-mod/);
+  // One the hub starts an agent for is routine: no notice.
+  hubAnswers({ sent: { state: "queued", at: "2026-11-12T00:03:00Z", wake: { how: "start", on: "mini" } } });
+  delete fake.shared[NOTICES];
+  view.draft.set_value("and test it");
+  find(view.render(theme), "slot-send").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(view.draft.value(), "");
+  assert.deepEqual(notes(), []);
 });
 
 test("the Slot view's buttons are icons alone, each named by its tooltip, what it's doing in the tooltip while it does", async () => {

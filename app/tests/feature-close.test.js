@@ -59,7 +59,7 @@ test("closing a slot that is its issue's last open slot offers the issue, untick
   assert.ok(p.calls.findIndex((c) => c.includes(" slot close ")) < p.calls.findIndex((c) => c.includes("issue close coordinator#herdr-mod")), "the slot first, then the issue");
   assert.ok(p.calls.some((c) => c.includes("slot close coordinator@herdr-mod --on mini --shown") && c.includes('"dirty":2')), "closed by the hub, over what it showed");
   assert.ok(!p.fake.runs.some(([n]) => n === "space.close"), "the mod closes no space itself");
-  assert.equal(p.fake.shared[NOTICES][0].title, "Closed coordinator@herdr-mod, issue herdr-mod");
+  assert.deepEqual(p.fake.shared[NOTICES] ?? [], [], "a close the user asked for is routine: no notice");
 });
 
 test("an unticked issue stays open: closing just the slot leaves it", async () => {

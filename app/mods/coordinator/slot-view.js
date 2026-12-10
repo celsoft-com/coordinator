@@ -164,14 +164,13 @@ export class SlotView {
 
   // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in a new tab as the slot's
   // agent, on the latest code, with the bus and its profiles.
-  adopt(cx, c, a, done = "taken on") {
+  adopt(cx, c, a) {
     if (this.adopting) return;
     this.adopting = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await adopt(c.space, c.slot, a);
-        post({ title: `${c.name} ${done}`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
         reportError("slot view", e);
@@ -198,10 +197,9 @@ export class SlotView {
       try {
         const m = await sendToSlot(c.name, message);
         sent();
-        if (m.state === "queued")
-          post(m.wake?.how
-            ? { title: `${m.wake.how === "resume" ? "Resuming" : "Starting"} ${c.name}`, body: `It had no agent running: the hub is ${m.wake.how === "resume" ? "resuming" : "starting"} it on ${m.wake.on}, and its agent opens with your message; you're told if it fails to start.`, level: "info" }
-            : { title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
+        // Kept with nothing starting an agent for it: the user is told, since their words reach no one yet. One the hub
+        // is starting or resuming for it is routine (a failed start is told by the hub).
+        if (m.state === "queued" && !m.wake?.how) post({ title: `Kept for ${c.name}`, body: `It has no agent running: kept for its next one${m.wake?.why ? `; ${m.wake.why}` : ""}.`, level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
         reportError("slot view", e);
@@ -310,7 +308,7 @@ export class SlotView {
       // focused terminal is, else its worktree) and Move to group (the groups to move it into), each where it applies.
       .child(h_flex().pt(8).gap(6).items_center()
         .when(resumable, (el) => el.child(iconAction(t, "slot-resume", "mods/coordinator/resume.svg", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
-        .when(Boolean(a), (el) => el.child(iconAction(t, "slot-restart", "mods/coordinator/restart.svg", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
+        .when(Boolean(a), (el) => el.child(iconAction(t, "slot-restart", "mods/coordinator/restart.svg", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a))))
         .when(Boolean(c.space && placeOf(c.space)), (el) => el.child(iconAction(t, "slot-zed", "mods/coordinator/code.svg", "Open in Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => post({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));

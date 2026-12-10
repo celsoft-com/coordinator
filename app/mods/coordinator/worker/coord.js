@@ -945,7 +945,8 @@ else if (command === "send") {
 } else if (command === "machine" && args[0] === "relogin") {
   // A machine whose herdr-core runs in a macOS login that has ended, in a process the hub's server (or a start there)
   // starts: its core restarted from the hub's SSH login (unless --carry names the terminals a start already left
-  // behind), then its agents carried onto the new login; the user told how it went, either way.
+  // behind), then its agents carried onto the new login; the user told only of what's left for them: an agent not
+  // carried on, terminals still in the old login, or a failure.
   const f = flags(args.slice(1));
   const name = f.rest[0];
   if (!name) fail("coord machine relogin <machine> [--carry <address,...>]", 2);
@@ -953,9 +954,10 @@ else if (command === "send") {
   const tell = (message) => attempt("send", { from: { name: "coordinator" }, to: "user", message });
   try {
     const r = await work.relogin(name, { kept: await kept(), carry: f.carry ? String(f.carry).split(",").filter(Boolean) : null });
-    await tell([`herdr-core on ${name} was running in a macOS login that had ended, so its agents couldn't look up your user or reach the keychain. The hub restarted it from its SSH login.`,
-      ...(r.agents.length ? [`Its agents: ${r.agents.join("; ")}.`] : []),
-      ...(r.shells.length ? [`Other terminals there still run in the old login: ${r.shells.join(", ")}; close them when you can.`] : [])].join(" "));
+    if (r.missed.length || r.shells.length)
+      await tell([`herdr-core on ${name} was running in a macOS login that had ended, so its agents couldn't look up your user or reach the keychain. The hub restarted it from its SSH login.`,
+        ...(r.missed.length ? [`Not carried onto it: ${r.missed.join("; ")}.`] : []),
+        ...(r.shells.length ? [`Other terminals there still run in the old login: ${r.shells.join(", ")}; close them when you can.`] : [])].join(" "));
     print(JSON.stringify(r));
   } catch (e) {
     await tell(`herdr-core on ${name} is running in a macOS login that has ended, so its agents can't look up your user, and the hub couldn't restart it: ${e.message}`);
@@ -1192,7 +1194,7 @@ else if (command === "send") {
   }
 } else if (command === "slot" && args[0] === "recover") {
   // On the hub, from its server: each Lost Agent's slot (<repo@group>=<its terminal>) brought back, one at a time, each
-  // start waiting for its Claude; then the user told, once, what came back and what's flagged lost.
+  // start waiting for its Claude; then the user told, once, what's flagged lost (what came back is routine).
   if (io().as()) fail("Only the hub's server recovers a slot.", 2);
   const work = await import("../hub/work.js");
   const say = (to, message) => attempt("send", { from: { name: "coordinator" }, to, message });
@@ -1209,13 +1211,8 @@ else if (command === "send") {
       done.push({ slot, lost: e.message });
     }
   }
-  const back = done.filter((r) => r.said && r.said !== "running");
   const lost = done.filter((r) => r.lost);
-  const lines = [
-    back.length && `Resumed after their agents were lost (a machine restarted, or Claude was killed): ${back.map((r) => `${r.slot} (${r.said})`).join(", ")}.`,
-    lost.length && `Couldn't resume, flagged lost: ${lost.map((r) => `${r.slot} (${r.lost})`).join("; ")}.`,
-  ].filter(Boolean);
-  if (lines.length) await say("user", lines.join(" "));
+  if (lost.length) await say("user", `Couldn't resume after their agents were lost (a machine restarted, or Claude was killed), flagged lost: ${lost.map((r) => `${r.slot} (${r.lost})`).join("; ")}.`);
   print(JSON.stringify({ recovered: done }));
 } else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed completely (its
