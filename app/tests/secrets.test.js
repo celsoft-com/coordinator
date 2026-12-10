@@ -111,7 +111,8 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   let s = scriptsOf(home).items[0];
   assert.deepEqual([s.proposed.content, s.proposed.description, s.proposed.args, s.proposed.by, s.approved], [content, "Shows its environment", "[words...]", follower, undefined]);
   // Waiting, it runs for no caller; an agent can't approve it; the user approves exactly what they read.
-  for (const [slot, name] of [[follower, "show"], [b, "demo/show"]]) assert.match(script(home, slot, { name }).err, /waits for the user's review/);
+  for (const [slot, name] of [[follower, "show"], [b, "demo/show"]]) assert.match(JSON.parse(script(home, slot, { name }).out).said, /waits for the user's review: they're asked now/);
+  assert.deepEqual(scriptsOf(home).runs.map((x) => x.slot), [follower, b], "each run kept for the user's decision");
   assert.match(asAgent(home, follower, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: s.proposed.hash } })]).err, /Only the user/);
   assert.match(coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: "0".repeat(64) } })]).err, /changed since it was shown/);
   assert.equal(approve(home, "show").code, 0);

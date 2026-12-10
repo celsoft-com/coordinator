@@ -13,7 +13,8 @@ const TOKEN = "agent-token";
 // A hub holding the repo demo, its slot demo@t1 placed on branch t1 as the hub places every slot, with demo@t1's agent
 // known by its token; then each call run in order against its API, in one process: ["user", args] as the user's mod
 // asks (coord args, and its input when given), ["bus", type, body] as demo@t1's agent sends, ["as", slot, args] a command run as that slot's
-// agent. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
+// agent, ["here", args, input] as the user's, run in this process as the server runs a quick one, so what a command the
+// API runs in a process of its own sends reaches `sent`. Says { results (each { code, stdout, stderr }), sent (the messages the hub sent), plugins (demo@t1's
 // Features' data in State), groups (each group's Features' data, by its id) }. `setup`, a snippet run after demo@t1 is
 // placed (with `mod`); `mail`, messages delivered by the hub's own (hub/messages.js, no agent running), and `kept`, the
 // text each slot's next agent would start with.
@@ -34,7 +35,9 @@ export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {})
     const sent = [];
     const { hubLog } = await import(mod + "/worker/hub-log.js");
     const mail = ${mail} ? (await import(mod + "/hub/messages.js")).messages({ log: hubLog(), agents: () => [], hc: () => {} }) : null;
-    const s = await a.listen(() => {}, () => true, () => ({ send: (m) => (sent.push(m), mail?.send(m)) }));
+    const methods = { send: (m) => (sent.push(m), mail?.send(m)) };
+    const s = await a.listen(() => {}, () => true, () => methods);
+    const { runHere } = await import(mod + "/worker/coord.js");
     const post = (path, token, body) => fetch(made.url + path, { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then((r) => r.json());
     const as = (slot, args) => {
       try {
@@ -45,7 +48,7 @@ export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {})
     };
     const results = [];
     for (const [kind, ...c] of ${JSON.stringify(calls)})
-      results.push(kind === "user" ? await post("/coord", made.token, { args: c[0], input: c[1] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : as(c[0], c[1]));
+      results.push(kind === "user" ? await post("/coord", made.token, { args: c[0], input: c[1] }) : kind === "bus" ? await post("/bus", ${JSON.stringify(TOKEN)}, { type: c[0], body: c[1] }) : kind === "here" ? await runHere(c[0], { input: c[1], methods }) : as(c[0], c[1]));
     s.forEach((x) => x.close());
     const state = hubLog().state();
     const kept = mail ? Object.fromEntries(Object.keys(state.slots ?? {}).map((x) => [x, mail.peek({ slot: x })])) : undefined;

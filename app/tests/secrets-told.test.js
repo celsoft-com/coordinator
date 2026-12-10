@@ -20,7 +20,8 @@ const run = (t, calls) => hubCalls(t, calls, { setup: SETUP, mail: true });
 const CONTENT = 'console.log(process.env.API_KEY, process.env.DB_URL);\n';
 const proposal = (content = CONTENT) => ({ propose: { name: "show", path: "tools/show.mjs", content, hash: createHash("sha256").update(content).digest("hex"), description: "Shows it", args: "[words...]", by: SLOT } });
 const hash = (content = CONTENT) => createHash("sha256").update(content).digest("hex");
-const change = (repo, c) => ["user", ["feature", "scripts", repo, "--change", JSON.stringify(c)]];
+// The user's change, run as the API's process of its own runs it (here, so what it sends is seen).
+const change = (repo, c) => ["here", ["feature", "scripts", repo, "--change", JSON.stringify(c)]];
 const secrets = (values) => ["user", ["secrets", "set", "demo"], JSON.stringify(values)];
 const to = (r, slot) => r.sent.filter((m) => m.to === slot).map((m) => m.message);
 const ok = (r) => r.results.forEach((x, i) => assert.equal(x.code ?? 0, 0, `call ${i}: ${x.stderr ?? JSON.stringify(x)}`));

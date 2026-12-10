@@ -1,7 +1,8 @@
 // Managed scripts, their data side (shared/features.js; the hub side is hub/feature-scripts.js): a repo's named
 // scripts, each kept as { name, approved: { path, hash, content, description, args, at }, proposed: { path, hash,
 // content, description, args, by, at } }, either missing, and the repo's visible list (`shown`, { repo, name } of any
-// repo's scripts its agents want listed). Together every repo's are one pool: any slot runs any approved one, as the
+// repo's scripts its agents want listed), and its Run Requests (`runs`, { id, name, slot, args, at }, ids from `next`):
+// a slot's `script` on one of its scripts that waits for the user's review, run by the hub once they approve it. Together every repo's are one pool: any slot runs any approved one, as the
 // exact content the user approved, with its own repo's secrets. A proposal (the hub's, reading the file itself) waits
 // for the user, who approves exactly the content they read (its hash) or declines it. Approving, declining and
 // removing are the user's alone, and no bus type does them; the hub keeps proposals and the visible list for agents.
@@ -61,8 +62,9 @@ export default {
     "items.[].approved.path", "items.[].approved.hash", "items.[].approved.content", "items.[].approved.description", "items.[].approved.args", "items.[].approved.at",
     "items.[].proposed.path", "items.[].proposed.hash", "items.[].proposed.content", "items.[].proposed.description", "items.[].proposed.args", "items.[].proposed.by", "items.[].proposed.at",
     "shown.[].repo", "shown.[].name",
+    "next", "runs.[].id", "runs.[].name", "runs.[].slot", "runs.[].args", "runs.[].args.[]", "runs.[].at",
   ],
-  references: [{ at: "shown.[].repo", to: "repo", remove: "shown.[]" }],
+  references: [{ at: "shown.[].repo", to: "repo", remove: "shown.[]" }, { at: "runs.[].slot", to: "slot", remove: "runs.[]" }],
   empty: () => ({ items: [] }),
   change: (data, change, { at, refuse }) => {
     const { items } = data;
@@ -73,28 +75,40 @@ export default {
       const rest = shown.filter((x) => x.repo !== ref.repo || x.name !== ref.name);
       return { ...data, shown: change.show ? [...rest, { repo: ref.repo, name: ref.name }] : rest };
     }
-    const name = change.propose?.name ?? change.approve?.name ?? change.decline ?? change.remove;
+    const name = change.propose?.name ?? change.ask?.name ?? change.approve?.name ?? change.decline ?? change.remove;
     if (typeof name !== "string" || !NAME.test(name)) refuse("A managed script's name is letters, digits, - and _.");
+    const runs = data.runs ?? [];
+    // Its Run Request kept beside a proposal that waits; the user's decision takes every one of the script out.
+    const asked = (next) => {
+      if (!change.ask) return next;
+      const { slot, args = [] } = change.ask;
+      if (typeof slot !== "string" || !slot || !Array.isArray(args) || args.some((a) => typeof a !== "string")) refuse("A Run Request names its slot and its arguments (words).");
+      if (!scriptOf(next, name)?.proposed) refuse(`${name} has nothing waiting for review.`);
+      const id = data.next ?? 1;
+      return { ...next, next: id + 1, runs: [...(next.runs ?? []), { id, name, slot, args, at }] };
+    };
+    const decided = (next) => ({ ...next, runs: runs.filter((r) => r.name !== name) });
     const was = scriptOf({ items }, name);
     const keep = (item) => ({ ...data, items: put(items, item) });
+    if (change.ask && !change.propose) return asked(data);
     if (change.propose) {
       const { path, hash, content, by } = change.propose;
       if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..")) refuse("A managed script's path is a file's in the repo.");
       if (!HASH.test(hash ?? "") || typeof content !== "string") refuse("A proposal carries its content and its hash.");
       if (was?.approved?.path === path && was.approved.hash === hash) return keep({ name, approved: was.approved });
       const said = { description: text(change.propose.description), args: text(change.propose.args) };
-      return keep({ name, ...(was?.approved ? { approved: was.approved } : {}), proposed: { path, hash, content, ...said, by: by ?? null, at } });
+      return asked(keep({ name, ...(was?.approved ? { approved: was.approved } : {}), proposed: { path, hash, content, ...said, by: by ?? null, at } }));
     }
     if (!was) refuse(`There's no managed script ${name}.`);
     if (change.approve) {
       if (!was.proposed) refuse(`${name} has nothing waiting for review.`);
       if (was.proposed.hash !== change.approve.hash) refuse(`${name} changed since it was shown: read it again.`);
       const { path, hash, content, description = null, args = null } = was.proposed;
-      return keep({ name, approved: { path, hash, content, description, args, at } });
+      return decided(keep({ name, approved: { path, hash, content, description, args, at } }));
     }
-    if (change.decline !== undefined) return was.approved ? keep({ name, approved: was.approved }) : { ...data, items: without(items, name) };
-    if (change.remove !== undefined) return { ...data, items: without(items, name) };
-    return refuse("A change proposes, approves, declines or removes a managed script, or shows or hides one on the visible list.");
+    if (change.decline !== undefined) return decided(was.approved ? keep({ name, approved: was.approved }) : { ...data, items: without(items, name) });
+    if (change.remove !== undefined) return decided({ ...data, items: without(items, name) });
+    return refuse("A change proposes, asks to run, approves, declines or removes a managed script, or shows or hides one on the visible list.");
   },
   writers: "user",
 };

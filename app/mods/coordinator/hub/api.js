@@ -21,6 +21,7 @@ import { takeDue, REMINDING } from "../worker/reminders.js";
 import { mcpAnswer } from "../worker/port.js";
 import * as pages from "./pages.js";
 import { live } from "../worker/install-code.js";
+import { slowOf } from "./features.js";
 import { tailnet, certify, credentials } from "./tailnet.js";
 
 const FILE = () => join(HUB, "api.json");
@@ -73,7 +74,7 @@ const QUICK = new Set(["catalog", "send", "log", "inbox", "seen", "ls", "issue",
 export const quick = (args) =>
   QUICK.has(args[0]) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
-  !(args[0] === "feature" && args.includes("--action")) &&
+  !(args[0] === "feature" && (args.includes("--action") || slowOf(args[1]))) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
   !(args[0] === "slot" && ["receive", "resume", "lose", "close", "wake", "move", "new"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&

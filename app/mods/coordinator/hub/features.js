@@ -14,7 +14,9 @@
 // it must still have). It keeps its own memory and runs quick, in the server, writing nothing unless it must.
 // Optionally `changed(key, change, before, after, { state, by, send })`, run on the hub after its Feature's data on a
 // record changed by `coord feature --change` (or an action's change): what to tell whom, sent with `send(to, message)`
-// (from the user when the user changed it), State as it is after. Run by Node on the hub, never loaded by the mod.
+// (from the user when the user changed it), State as it is after. A hub side whose `changed` reaches machines declares
+// `slow: true`, so the API runs its Feature's `--change` in a process of its own, never in the server. Run by Node on
+// the hub, never loaded by the mod.
 
 import feedback from "./feature-feedback.js";
 import followers from "./feature-followers.js";
@@ -27,6 +29,9 @@ const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null
 
 // The hub side's hook on its data changing, or null.
 export const changedOf = (name) => hubFeatureOf(name)?.changed ?? null;
+
+// Whether its Feature's `--change` runs in a process of its own.
+export const slowOf = (name) => Boolean(hubFeatureOf(name)?.slow);
 
 export const actionOf = (name, action) => hubFeatureOf(name)?.actions?.[action] ?? null;
 
