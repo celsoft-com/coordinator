@@ -31,8 +31,9 @@ function repoOf(cwd) {
 
 // What an agent in the slot is told at its start: the brief (in the group it works in, as the hub handed it over, naming
 // the version of the coord writing it),
-// its group's lead (as the hub handed it over, else read here on the hub), its profiles' agent_started handlers.
-const startPrompt = (slot, given, lead = leadBrief(slot.group, slot.repo), shown = slot.group) => [brief(slot.repo, slot.group, shown, versionFile(ROOT)?.version), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+// its group's lead (as the hub handed it over, else read here on the hub), its repo's tenets (as the hub handed them
+// over), its profiles' agent_started handlers.
+const startPrompt = (slot, given, lead = leadBrief(slot.group, slot.repo), shown = slot.group, tenets = "") => [brief(slot.repo, slot.group, shown, versionFile(ROOT)?.version), lead, tenets, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
 // Claude's own record of its running sessions: { pid, sessionId } per process.
 const SESSIONS = () => join(homedir(), ".claude", "sessions");
@@ -155,7 +156,7 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
     defaults = (handed ? effective(slot.repo, checkout, base, handed.settings ?? {}) : effective(slot.repo, checkout, base)).defaults;
   } catch {}
   const given = combine(forRepo(slot.repo, checkout, base, handed ? { mine: handed.mine ?? [], full: handed.full } : {}), { defaults });
-  const prompt = handed ? startPrompt(slot, given, handed.lead ?? "", handed.group ?? slot.group) : startPrompt(slot, given);
+  const prompt = handed ? startPrompt(slot, given, handed.lead ?? "", handed.group ?? slot.group, handed.tenets ?? "") : startPrompt(slot, given);
   const dir = join(state, "launch", slot.repo, slot.group);
   const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"));
   const settings = join(dir, "settings.json");

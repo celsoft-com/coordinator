@@ -26,6 +26,7 @@ export const EVENTS = [
   ["script_removed", "Script removed", "With the message that a managed script it proposed or its repo sees was removed."],
   ["secret_given", "Secret given", "With the message that one of its repo's secrets has a value now, by name."],
   ["secret_removed", "Secret removed", "With the message that one of its repo's secrets lost its value, by name."],
+  ["tenets_changed", "Tenets changed", "With the message that the user changed its repo's tenets: the list as it is now."],
 ];
 
 export const TEMPLATE = {

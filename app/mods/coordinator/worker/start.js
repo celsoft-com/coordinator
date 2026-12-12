@@ -13,6 +13,7 @@ import { leadBrief } from "./groups.js";
 import { Refusal } from "./refusal.js";
 import { development } from "./hub-settings.js";
 import { parseSlot, WORKTREE, slotGroupOf } from "../shared/shared.js";
+import { tenetsText } from "../shared/feature-tenets.js";
 import { hubState } from "./hub-log.js";
 import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
@@ -76,6 +77,8 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
     mine: profiles.own(),
     settings: repoSettings.own(s.repo),
     lead: leadBrief(s.group, s.repo),
+    // Its repo's tenets as the user set them, overriding any design or plan it works on.
+    tenets: tenetsText(s.repo, hubState().repoPlugins?.[s.repo]?.plugins?.tenets),
     // The group it works in, its address's unless the user moved it.
     group: slotGroupOf(hubState(), slot),
     // The issue it works on, given to an agent starting afresh (not one carrying its conversation on).

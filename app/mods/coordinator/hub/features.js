@@ -22,8 +22,9 @@ import feedback from "./feature-feedback.js";
 import followers from "./feature-followers.js";
 import scripts from "./feature-scripts.js";
 import wake from "./feature-wake.js";
+import tenets from "./feature-tenets.js";
 
-export const HUB_FEATURES = [feedback, followers, scripts, wake];
+export const HUB_FEATURES = [feedback, followers, scripts, wake, tenets];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

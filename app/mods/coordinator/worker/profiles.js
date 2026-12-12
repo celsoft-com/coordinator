@@ -36,6 +36,7 @@ export const EVENTS = {
   script_removed: "when the user removes a managed script it proposed or its repo sees",
   secret_given: "when the user gives one of its repo's secrets a value it lacked (by name)",
   secret_removed: "when the user removes the value of one of its repo's secrets (by name)",
+  tenets_changed: "when the user changes its repo's tenets (the list as it is now)",
 };
 const SETUP = ["model", "permission_mode", "effort", "tools"];
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;

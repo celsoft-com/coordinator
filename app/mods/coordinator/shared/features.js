@@ -37,8 +37,9 @@ import properties from "./feature-properties.js";
 import followerAsks from "./feature-follower-asks.js";
 import wake from "./feature-wake.js";
 import scripts from "./feature-scripts.js";
+import tenets from "./feature-tenets.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake, scripts];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 
