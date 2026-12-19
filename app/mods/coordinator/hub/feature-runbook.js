@@ -98,26 +98,6 @@ export function waitsOver(state) {
   });
 }
 
-// The slots whose Runbook is done while their issue is still open, landed with more since its last Step: each to start
-// again from `start`, the Runbook every issue starts with, added after the rest. A landing asked for but not landed yet
-// is none.
-export function renewing(state, start) {
-  if (!start) return [];
-  const lib = libraryOf(state);
-  return Object.entries(state.slots ?? {}).filter(([, r]) => {
-    const runbook = r.plugins?.runbook;
-    const landing = r.landing;
-    if (!r.issue || !onRunbook(runbook) || landing?.state !== "landed" || !landing.more) return false;
-    const last = Object.values(runbook.states ?? {}).map((x) => x.at ?? "").sort().at(-1) ?? "";
-    if (landing.at <= last) return false;
-    try {
-      return next(resolve(runbook, lib)).done;
-    } catch {
-      return false;
-    }
-  }).map(([slot]) => slot);
-}
-
 // Whether a slot's Runbook holds the Runbook `name` at its root, not finished yet.
 function unfinished(state, slot, name) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
@@ -134,8 +114,8 @@ const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
-// AGAIN_MS; a Runbook done with its issue still open renewed (`renewing`); and a slot whose issue changed while watching (an issue started in it) given a Runbook from the Template
-// bound to start, unless it has one for that issue already; and a slot whose agent started while watching given the
+// AGAIN_MS; a slot whose issue changed while watching (an issue started in it) given the Runbook bound to start,
+// unless it has one for that issue already; and a slot whose agent started while watching given the
 // Runbook run when an agent starts, next, unless it has it unfinished. Slots as they were when watching began are left
 // as they are.
 export function watcher(run = ask) {
@@ -151,12 +131,6 @@ export function watcher(run = ask) {
       else run(slot, { close: address });
     }
     const start = bound(libraryOf(state), "start");
-    for (const slot of renewing(state, start)) {
-      const key = `${slot} renew`;
-      if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
-      asked.set(key, now);
-      run(slot, { use: start, for: state.slots[slot].issue });
-    }
     const before = agents;
     agents = new Map(Object.entries(state.agents ?? {}).map(([slot, a]) => [slot, a.address ?? null]));
     const orient = bound(libraryOf(state), "agent");

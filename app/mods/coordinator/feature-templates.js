@@ -4,7 +4,8 @@
 // then those included or added by hand. On the right the one picked: its tasks by kind, each edited in place, removed
 // or dragged by its grip into place, tasks, Includes and Lanes added at the end, the events that run it, the slots
 // using it, and Duplicate, Delete (the user's own) and Reset (the user's copy of one of Coordinator's). Every change
-// goes through the Templates Feature, so it reaches each slot at the tasks it hasn't reached.
+// goes through the Templates Feature; a slot keeps its own copy, so a change reaches one only as the user re-applies it
+// there.
 
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
@@ -298,7 +299,7 @@ class RunbooksDialog {
           this.go(cx, { template: null });
         }, { kind: "quiet" })))
         .when(Boolean(mine) && Boolean(shipped[name]), (el) => el.child(button(t, "tpl-reset", "Reset to Coordinator's", (cx) => this.ask(cx, { remove: name }), { kind: "quiet" }))),
-      note(t, [`${count} task${count === 1 ? "" : "s"}.`, e.copy ? "Yours, from Coordinator's: what you haven't changed follows Coordinator's." : mine ? "Yours." : "Coordinator's: a change makes your copy of it.", `Changing it reaches the ${used.length} slot${used.length === 1 ? "" : "s"} using it at the tasks they haven't reached.`].join(" ")),
+      note(t, [`${count} task${count === 1 ? "" : "s"}.`, e.copy ? "Yours, from Coordinator's: what you haven't changed follows Coordinator's." : mine ? "Yours." : "Coordinator's: a change makes your copy of it.", `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
       h_flex().gap(6).pt(4).items_center()
         .child(words(t, "Runs when", { size: "small", tone: "muted" }))
         .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, state, name, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),

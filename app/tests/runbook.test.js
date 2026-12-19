@@ -151,19 +151,43 @@ test("a failed Step gets a Work Step put before it naming why, then runs again a
   assert.ok(ids(due(resolve(r, l))).includes("checks/lint/run"), "it runs again");
 });
 
-test("a Template's edit reaches a running Runbook's Steps not yet reached; a slot's own edit is copied and keeps its text; one whose Step is gone is set aside, not placed", () => {
+test("a Runbook added to a slot is copied there: editing or removing the Runbook changes nothing in the slot; Re-apply copies it again into the unstarted tasks, a slot's edit to a task now gone set aside", () => {
   const templates = shipped();
-  let r = run(make("fix", lib(templates)), lib(templates), { begin: "read" }, { close: "read" }, { edit: "land", step: { text: "Land it carefully." } });
+  const l = () => lib(templates);
+  let r = adding(null, "fix", { at: AT, lib: l() });
+  r = run(r, l(), { begin: "fix/read" }, { close: "fix/read" }, { edit: "fix/land", step: { text: "Land it carefully." } });
   templates.fix.items[2] = { ...templates.fix.items[2], text: "Build it well; run {tests} tests." };
-  templates.fix.items[5] = { ...templates.fix.items[5], text: "Land it now." };
-  let tree = resolve(r, lib(templates));
-  assert.equal(itemAt(tree, "build").text, "Build it well; run changed tests.", "the Template's edit is read as it's resolved");
-  assert.equal(itemAt(tree, "land").text, "Land it carefully.", "the slot's copy, not the Template's new text");
-  assert.equal(itemAt(tree, "read").state, "done", "progress kept");
+  templates["plan-page"].items[0] = { id: "write", kind: "work", text: "Write it better." };
+  let tree = resolve(r, l());
+  assert.equal(itemAt(tree, "fix/build").text, "Build it; run changed tests.", "the slot's copy, not the edit");
+  assert.equal(itemAt(tree, "fix/plan/write").text, "Write the plan page.", "an included Runbook copied too");
+  assert.equal(itemAt(tree, "fix/land").text, "Land it carefully.");
+  assert.equal(itemAt(tree, "fix/read").state, "done");
+  delete templates.lint;
+  assert.equal(itemAt(resolve(r, l()), "fix/checks/lint/run").text, "Lint.", "a Runbook gone from the library is still the slot's");
+  templates.lint = shipped().lint;
   templates.fix.items.splice(5, 1);
-  tree = resolve(r, lib(templates));
-  assert.equal(itemAt(tree, "land"), null);
-  assert.deepEqual(tree.orphans.map((o) => [o.section, o.op.edit, o.op.step.text]), [["", "land", "Land it carefully."]]);
+  r = run(r, l(), { reapply: "fix" });
+  tree = resolve(r, l());
+  assert.equal(itemAt(tree, "fix/build").text, "Build it well; run changed tests.", "Re-apply copies the Runbook as it is now");
+  assert.equal(itemAt(tree, "fix/plan/write").text, "Write it better.", "and what it includes");
+  assert.equal(itemAt(tree, "fix/read").state, "done", "progress kept");
+  assert.equal(itemAt(tree, "fix/land"), null);
+});
+
+test("a Goal: a Runbook added with a goal is named for it; the user removes a Goal, started or not, its progress going with it, so one added after under its name starts afresh; an agent can't", () => {
+  const l = lib({}, {}, shipped());
+  let r = adding(null, "plan-page", { at: AT, lib: l, goal: "Add the login form" });
+  r = adding(r, "lint", { at: AT, lib: l });
+  assert.deepEqual(resolve(r, l).items.map((x) => [x.address, x.goal ?? null]), [["plan-page", "Add the login form"], ["lint", null]]);
+  r = run(r, l, { edit: "plan-page/ok", step: { text: "Wait twice." } }, { begin: "plan-page/write" });
+  refused(() => run(r, l, [{ remove: "plan-page" }, AGENT]), "An agent can't remove plan-page");
+  r = run(r, l, { remove: "plan-page" });
+  assert.deepEqual(ids(resolve(r, l).items), ["lint"]);
+  assert.ok(!Object.keys(r.states).some((a) => a.startsWith("plan-page")), "its progress gone with it");
+  r = adding(r, "plan-page", { at: AT, lib: l });
+  assert.equal(itemAt(resolve(r, l), "plan-page/write").state, undefined, "a new one by its name starts afresh");
+  assert.equal(itemAt(resolve(r, l), "plan-page/ok").text, "Wait for approval.", "without the old one's edits");
 });
 
 test("a Template including or inheriting itself is refused", () => {

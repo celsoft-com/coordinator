@@ -1,8 +1,10 @@
 // Runbooks, the pure model. A Runbook (kept as a Template, its name in code) is a reusable list of tasks (Steps) and
-// other Runbooks it includes. A slot's own Runbook is a tree: the Runbooks added to it, each a Section named for it
-// after the last, and tasks added by hand, each Section read from its Runbook as it's resolved, so a Runbook's edit
-// reaches every slot that hasn't got there yet; a slot's own changes are its Overrides, kept per Section, and its
-// progress is each reached Step's state. A slot's Runbook from before has a `template`, its root that Runbook itself.
+// other Runbooks it includes, only the source a slot's tasks are copied from. A slot's own Runbook is a tree: its
+// Goals, each a Runbook added to it (a Section named for it after the last, called by its `goal` when it has one), and
+// tasks added by hand. Each Section's Runbook is copied into the slot as it's first reached (`copies`, by its path), so
+// a Runbook's edit changes no slot until the user re-applies it there; a slot's own changes are its Overrides, kept per
+// Section, and its progress is each reached Step's state. A slot's Runbook from before has a `template`, its root that
+// Runbook itself.
 // Pure: loaded by Node on the hub and machines, and by the mod.
 //
 // A Template: { from?, hold?, allow?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
@@ -129,13 +131,20 @@ const render = (text, options) => (typeof text === "string" ? text.replace(/\{([
 const renderAll = (v, options) => (typeof v === "string" ? render(v, options) : Array.isArray(v) ? v.map((x) => renderAll(x, options)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options)])) : v);
 
 // A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
-// `with` filled from its Options, and the Overrides set aside.
-export function resolve(runbook, lib) {
+// `with` filled from its Options, and the Overrides set aside. Each Section is read from the slot's copy of its
+// Runbook, else from the library, the copy it would keep then put in `copying` by its path.
+export function resolve(runbook, lib, copying = null) {
   const orphans = [];
   const states = runbook.states ?? {};
   const section = (path, name, stack) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
-    const t = name ? templateOf(lib, name) : { hold: false, allow: { ...ALLOW }, items: [], orphans: [] };
+    const kept = runbook.copies?.[path];
+    let t = { hold: false, allow: { ...ALLOW }, items: [], orphans: [] };
+    if (name && kept?.name === name) t = kept;
+    else if (name) {
+      t = templateOf(lib, name);
+      if (copying) copying[path] = { name, ...copy(t) };
+    }
     const ops = runbook.sections?.[path] ?? [];
     const added = new Set(ops.filter((o) => o.add && o.into == null).map((o) => o.add.id));
     const { items, orphans: lost } = applied(t.items, ops);
@@ -146,7 +155,7 @@ export function resolve(runbook, lib) {
       const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
-      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
+      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
       const { chosen: _c, ...item } = x;
       return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, options), with: renderAll(x.with, options) };
     };
@@ -202,10 +211,24 @@ export function due(tree) {
   return [...ready.filter((x) => x.kind !== "work"), ...(working ? [] : ready.filter((x) => x.kind === "work").slice(0, 1))];
 }
 
+// A slot's Runbook with its every Section's Runbook copied into it that isn't yet (as first reached, or re-applied),
+// and copies no Section reads any more let go.
+export function copied(runbook, lib) {
+  const copying = {};
+  const tree = resolve(runbook, lib, copying);
+  const paths = new Set();
+  const walk = (items) => items.forEach((x) => (x.kind === "section" ? (paths.add(x.address), walk(x.items)) : walk(x.lanes ?? [])));
+  if (runbook.template) paths.add("");
+  walk(tree.items);
+  const copies = Object.fromEntries(Object.entries({ ...runbook.copies, ...copying }).filter(([path]) => paths.has(path)));
+  return { ...runbook, copies };
+}
+
 // A slot's Runbook with the Runbook `name` added after the rest, or with `next` ahead of the first item not finished, a
-// Section named for it (numbered when the slot has one of that name already). One with none, or a done one from
-// before, starts afresh, held when that Runbook says so.
-export function adding(runbook, name, { at, by = null, lib, next: soon = false }) {
+// Goal (a Section named for it, numbered when the slot has one of that name already, called by `goal` when given, and
+// `issue` the name of the issue it's for). One
+// with none, or a done one from before, starts afresh, held when that Runbook says so.
+export function adding(runbook, name, { at, by = null, lib, next: soon = false, goal = null, issue = null }) {
   const t = templateOf(lib, name);
   const fresh = !onRunbook(runbook) || (runbook.template && next(resolve(runbook, lib)).done);
   const base = fresh ? { template: null, held: t.hold, sections: {}, states: {}, next: 1, ...(runbook?.for ? { for: runbook.for } : {}) } : runbook;
@@ -215,8 +238,8 @@ export function adding(runbook, name, { at, by = null, lib, next: soon = false }
   for (let n = 2; items.some((x) => x.id === id); n++) id = `${name}-${n}`;
   const open = soon ? items.findIndex((x) => !finished(x)) : -1;
   const after = open < 0 ? items.at(-1) : items[open - 1];
-  const op = { add: { id, include: [name] }, after: after?.id ?? null, by, at };
-  return { ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } };
+  const op = { add: { id, include: [name], ...(goal ? { goal } : {}), ...(issue ? { issue } : {}) }, after: after?.id ?? null, by, at };
+  return copied({ ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } }, lib);
 }
 
 // Whether a resolved item is finished: a task done or skipped, a Section or Lanes once all they hold is.
@@ -225,7 +248,7 @@ const finished = (x) => FINISHED.has(x.state) || (x.kind === "section" && !x.to 
 // A new Runbook from a Template, held when the Template says so.
 export function make(template, lib) {
   const runbook = { template, held: false, sections: {}, states: {}, next: 1 };
-  return { ...runbook, held: resolve(runbook, lib).hold };
+  return copied({ ...runbook, held: resolve(runbook, lib).hold }, lib);
 }
 
 // Refuses an item that isn't a well-formed Step, Include or Lanes.
@@ -279,7 +302,10 @@ export function change(runbook, c, { at, by = null, lib }) {
   const user = (what) => by && refuse(`Only the user can ${what}.`);
   const may = (x, what, words) => by && x.by !== by && !x.allow?.[what] && refuse(`An agent can't ${words} ${x.address} here.`);
   const unstarted = (x, words) => (x.state === "running" || FINISHED.has(x.state)) && refuse(`${x.address} has started, so it can't be ${words}.`);
-  const out = { ...runbook, sections: { ...runbook.sections }, states: { ...runbook.states } };
+  const out = { ...runbook, sections: { ...runbook.sections }, states: { ...runbook.states }, copies: { ...runbook.copies } };
+  // What's at an address and under it.
+  const under = (address) => (key) => key === address || key.startsWith(`${address}/`);
+  const forget = (map, address) => Object.keys(map).filter(under(address)).forEach((k) => delete map[k]);
   const override = (path, op) => {
     out.sections[path] = [...(out.sections[path] ?? []), { ...op, by, at }];
   };
@@ -327,7 +353,9 @@ export function change(runbook, c, { at, by = null, lib }) {
     user("re-apply a Runbook");
     const x = find(c.reapply);
     if (x.kind !== "section" || x.to) refuse(`${c.reapply} isn't a Runbook in this slot.`);
-    // Every Override in its Section and those under it is dropped, but one changing what has started or finished.
+    // Its Runbook and those it includes copied again as they are now, and every Override in its Section and those under
+    // it dropped, but one changing what has started or finished.
+    forget(out.copies, x.address);
     const started = (address) => Boolean(out.states[address]?.state);
     for (const path of Object.keys(out.sections).filter((p) => p === x.address || p.startsWith(`${x.address}/`))) {
       const kept = out.sections[path].filter((op) => {
@@ -353,7 +381,10 @@ export function change(runbook, c, { at, by = null, lib }) {
   } else if (c.remove) {
     const x = find(c.remove);
     may(x, "remove", "remove");
-    unstarted(x, "removed");
+    // A Goal the user removes goes whole, started or not, its progress with it.
+    const goal = !by && x.kind === "section" && x.section === "";
+    if (!goal) unstarted(x, "removed");
+    if (goal) [out.states, out.sections].forEach((map) => forget(map, x.address));
     override(x.section, { remove: x.id });
   } else if (c.move) {
     const x = find(c.move);
@@ -381,6 +412,5 @@ export function change(runbook, c, { at, by = null, lib }) {
   } else {
     return runbook;
   }
-  resolve(out, lib);
-  return out;
+  return copied(out, lib);
 }

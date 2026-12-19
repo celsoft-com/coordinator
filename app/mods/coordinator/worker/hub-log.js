@@ -35,6 +35,8 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
     for (const f of FEATURES.filter((f) => f.from)) if (!importedOf(log.state()).includes(`feature:${f.name}`)) log.append({ type: "plugin.moved", feature: f.name });
     // Each slot's open tasks moved once into its Runbooks, its task list retired.
     if (!importedOf(log.state()).includes("tasks-retired")) log.append({ type: "tasks.retired", at: new Date().toISOString() });
+    // Every slot's Runbooks copied into it once.
+    if (!importedOf(log.state()).includes("runbooks-copied")) log.append({ type: "runbooks.copied" });
     opened.set(dir, log);
   }
   return opened.get(dir);

@@ -300,22 +300,31 @@ test("the watcher gives a slot whose issue started while watching a Runbook from
   assert.equal(asked.length, 3, "nothing bound to start: nothing started");
 });
 
-test("a slot whose Runbook is done, and that landed with more since, gets a new Runbook from the Template every issue starts with; never before that landing, after a final one, or with nothing bound", () => {
+test("a slot that landed with more, its Runbooks done and its issue open, is left as it is: a Runbook bound to an issue starting is added only as an issue starts", () => {
   const bound = templatesIn(SHIPPED);
   bound.hubPlugins.hub.plugins.templates.yours = { change: { from: "change", on: ["start"] } };
   const done = Object.fromEntries(SHIPPED.change.items.map((x) => [x.id, { state: "done", at: "2026-12-19T10:00:00.000Z" }]));
-  const slot = (landing, issue = "demo#x") => ({ "demo@t1": { issue, landing, plugins: { runbook: { template: "change", for: issue, states: done } } } });
-  const later = { state: "landed", more: true, at: "2026-12-19T11:00:00.000Z" };
-  const asks = (state) => {
-    const asked = [];
-    watcher((s, change) => asked.push([s, change]))({ state, now: 0 });
-    return asked;
-  };
-  assert.deepEqual(asks({ ...bound, slots: slot(later) }), [["demo@t1", { use: "change", for: "demo#x" }]]);
-  assert.deepEqual(asks({ ...bound, slots: slot({ ...later, at: "2026-12-19T09:00:00.000Z" }) }), [], "landed before its Runbook ended: an ask_land still waiting");
-  assert.deepEqual(asks({ ...bound, slots: slot({ ...later, more: false }) }), [], "landed for good");
-  assert.deepEqual(asks({ ...bound, slots: slot(later, null) }), [], "no issue");
-  assert.deepEqual(asks({ ...templatesIn(SHIPPED), slots: slot(later) }), [], "nothing bound");
+  const slot = (issue = "demo#x") => ({ "demo@t1": { issue, landing: { state: "landed", more: true, at: "2026-12-19T11:00:00.000Z" }, plugins: { runbook: { template: "change", for: "demo#x", states: done } } } });
+  const asked = [];
+  const watch = watcher((s, change) => asked.push([s, change]));
+  watch({ state: { ...bound, slots: slot() }, now: 0 });
+  watch({ state: { ...bound, slots: slot() }, now: 600_000 });
+  assert.deepEqual(asked, [], "nothing added after a landing");
+  watch({ state: { ...bound, slots: slot("demo#y") }, now: 700_000 });
+  assert.deepEqual(asked, [["demo@t1", { use: "change", for: "demo#y" }]], "an issue starting adds it");
+});
+
+test("a Runbook added for an issue is a Goal named for the issue's title; the Slot view names each Goal, with its Runbook and issue beside it, and its × removes it", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "Add the login form", state: "held" } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const runbook = feature.change(feature.empty(), { use: "change", for: "demo#x" }, { at: "t", by: null, state, slot: SLOT, refuse });
+  const { view, cx, calls, theme } = await slotView({ runbook }, { state });
+  const row = find(view.render(theme), "slot-rb-change");
+  assert.ok(textOf(row).includes("Add the login form") && textOf(row).includes("x · change"), textOf(row));
+  find(view.render(theme), "slot-rb-change-remove").handlers.on_click(null, cx);
+  await settle();
+  assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ remove: "change" }]);
 });
 
 test("the watcher puts the Runbook run when an agent starts next in a slot whose agent starts while it watches; never one running as it began, one with that Runbook unfinished, or with nothing bound", () => {
@@ -347,14 +356,28 @@ test("the Runbooks popup offers each event a Runbook runs on: an issue starts, a
   assert.deepEqual(v.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "orient", on: ["agent", "start"] }]);
 });
 
-test("a Template a slot's Runbook still needs can't be removed; the user's copy of Coordinator's can, the Runbook then following Coordinator's", (t) => {
+test("a Runbook a slot uses can be removed: the slot keeps its own copy", (t) => {
   const r = hubCalls(t, [
     templates({ save: "mine", template: { items: [{ id: "go", kind: "work", text: "Go." }] } }),
     user({ use: "mine" }),
     templates({ remove: "mine" }),
-    templates({ apply: "change", op: { edit: "read", step: { id: "read", kind: "work", text: "Read it twice." } } }),
-    templates({ remove: "change" }),
+    user({}),
   ], { setup: SHIP });
-  assert.deepEqual([r.results[2].code, r.results[2].stderr.trim()], [2, "mine is in use by demo@t1's Runbook, so it can't be removed."]);
-  assert.equal(r.results[4].code, 0, "Coordinator's change stays for Runbooks using it");
+  assert.equal(r.results[2].code, 0, r.results[2].stderr);
+  assert.match(r.results[3].stdout, /Go\./, "its task still there");
+});
+
+test("a hub's slots' Runbooks are copied into them once as the hub opens its log, so a Runbook's edit after changes none of them", async () => {
+  const { apply } = await import("../mods/coordinator/shared/state.js");
+  const { resolve, itemAt } = await import("../mods/coordinator/shared/runbook.js");
+  const { libraryOf } = await import("../mods/coordinator/shared/feature-templates.js");
+  const templates = { one: { items: [{ id: "go", kind: "work", text: "Go." }] } };
+  const state = (t) => ({ hubPlugins: { hub: { plugins: { templates: { shipped: t, yours: {} } } } } });
+  const runbook = { template: null, held: false, next: 1, sections: { "": [{ add: { id: "one", include: ["one"] }, after: null }] }, states: {} };
+  let s = { seq: 0, ...state(templates), slots: { [SLOT]: { plugins: { runbook } } } };
+  s = apply(s, { type: "runbooks.copied", seq: 1, at: "t" });
+  assert.ok(s.imported.includes("runbooks-copied"));
+  const edited = { ...s, ...state({ one: { items: [{ id: "go", kind: "work", text: "Go now." }] } }) };
+  assert.equal(itemAt(resolve(edited.slots[SLOT].plugins.runbook, libraryOf(edited)), "one/go").text, "Go.");
+  assert.deepEqual(apply(s, { type: "runbooks.copied", seq: 2, at: "t" }).slots, s.slots, "once");
 });

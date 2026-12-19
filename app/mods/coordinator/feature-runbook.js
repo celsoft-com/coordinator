@@ -1,6 +1,7 @@
 // Runbook, its UI side: the Slot view's Runbooks section (its data side is shared/feature-runbook.js). A slot's own
-// tasks as one tree: the Runbooks added to it, in order, each with how far it is, folded by a click, its Edit opening it
-// in the Runbooks popup and its Re-apply putting it back as the Runbook is now, nested as they include each other, and
+// tasks as one tree: its Goals (the Runbooks added to it), in order, each named for what it works toward, with how far
+// it is, folded by a click, its Edit opening its Runbook in the Runbooks popup, its Re-apply copying the Runbook again as
+// it is now and its × removing it, nested as they include each other, and
 // tasks added by hand. Each unfinished task has Done (Approve while it waits for the user, which is posted as a
 // notice), each unstarted one Skip and Remove; a click edits it in place for this slot alone, and its grip drags it
 // into place within its Runbook. Add puts a Runbook or a task after the rest; the header's Approve while it's held,
@@ -147,8 +148,8 @@ class RunbookSection {
     const id = rbIdOf(x.address);
     return [
       runbookRow(t, id, {
-        name: x.template,
-        detail: done === steps.length ? "done" : `${done} of ${steps.length}`,
+        name: x.goal ?? x.template,
+        detail: [x.issue, x.goal ? x.template : null, done === steps.length ? "done" : `${done} of ${steps.length}`].filter(Boolean).join(" · "),
         done: steps.length ? done / steps.length : 1,
         folded,
         depth,
@@ -158,8 +159,9 @@ class RunbookSection {
           cx.notify();
         },
         right: [
-          button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself, for every slot using it` }),
-          button(t, `${id}-reapply`, "Re-apply", (cx) => this.ask(cx, slot, { reapply: x.address }), { kind: "quiet", stop: true, tooltip: `Drop this slot's changes to ${x.template}'s unfinished tasks, so they're ${x.template} as it is now` }),
+          button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself; no slot changes until you Re-apply it there` }),
+          button(t, `${id}-reapply`, "Re-apply", (cx) => this.ask(cx, slot, { reapply: x.address }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
+          ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.ask(cx, slot, { remove: x.address }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
         ],
       }),
       ...(folded ? [] : this.rows(t, slot, x.items, depth + 1)),

@@ -3,7 +3,7 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
-import { withTasks } from "./feature-runbook.js";
+import { withTasks, copiedAll } from "./feature-runbook.js";
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
 import { FEATURES, featureOf, refusal, recordsOf, KEY } from "./features.js";
@@ -296,6 +296,8 @@ const EVENTS = {
     }));
     return { ...s, slots, imported: [...importedOf(s), "tasks-retired"] };
   },
+  // Every slot's Runbooks copied into it once, so a Runbook is only the source of what a slot is given.
+  "runbooks.copied": (s) => (importedOf(s).includes("runbooks-copied") ? s : { ...s, slots: copiedAll(s), imported: [...importedOf(s), "runbooks-copied"] }),
   // A Feature's data moved from where it was kept before it was a Feature (its `from` on each of its records) under
   // `plugins`, as its `moved` says, once.
   "plugin.moved": (s, { feature }) => {

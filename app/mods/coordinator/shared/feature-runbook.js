@@ -4,7 +4,8 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied } from "./runbook.js";
+import { parseIssue, parseSlot } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
 const EMPTY = { template: null };
@@ -53,9 +54,28 @@ export function stepText(runbook, state) {
   return "Nothing in your Runbook is yours to do now: end your turn. You'll be sent your next Step.";
 }
 
+// The Goal a Runbook added for an issue works toward: the issue's title and name; nothing for none.
+function goalOf(state, ref, slot) {
+  if (!ref) return {};
+  const { repo, slug } = parseIssue(ref) ?? { repo: parseSlot(slot)?.repo, slug: ref };
+  return { goal: state.issues?.[repo]?.[slug]?.title ?? slug, issue: slug };
+}
+
+// Every slot's Runbooks copied into it, once (`runbooks.copied`), so no Runbook's edit reaches a slot by itself.
+export const copiedAll = (state) =>
+  Object.fromEntries(Object.entries(state.slots ?? {}).map(([k, r]) => {
+    const runbook = r.plugins?.runbook;
+    if (!onRunbook(runbook)) return [k, r];
+    try {
+      return [k, { ...r, plugins: { ...r.plugins, runbook: copied(runbook, libraryOf(state)) } }];
+    } catch {
+      return [k, r];
+    }
+  }));
+
 export default {
   name: "runbook",
-  fields: ["template", "for", "held", "next", "sections.**", "states.**"],
+  fields: ["template", "for", "held", "next", "sections.**", "states.**", "copies.**"],
   empty: () => EMPTY,
   // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for). `close` true closes the agent's current Step.
   // Any other change is the model's (shared/runbook.js `change`), given whole or, as the bus sends it, in `change`; a
@@ -64,7 +84,7 @@ export default {
     const { change: shaped, ...rest } = asked;
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state);
-    if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next) }), ...(c.for ? { for: c.for } : {}) };
+    if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
     if (!onRunbook(runbook)) {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
