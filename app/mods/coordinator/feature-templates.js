@@ -24,7 +24,7 @@ const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["actio
 const WITH = { wait: ["for", "waits on: user, plan, or step"], script: ["script", "the managed script: repo/name"], action: ["action", "the bus type, such as push"] };
 export const WAITS_ON = { user: "you", plan: "the plan's approval", step: "another slot's task" };
 // Each event a Runbook runs on, in words.
-const WHEN = { start: "an issue starts" };
+const WHEN = { start: "an issue starts", agent: "an agent starts" };
 
 const overlay = (template) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "runbooks", ...(template ? { template } : {}) } });
 // The Runbooks popup, on the Runbook `name` when one is named (a Runbook's Edit in the Slot view).
@@ -309,11 +309,13 @@ class RunbooksDialog {
     ];
   }
 
-  // Runs `name` on the event `ev` or stops, any other Runbook run on it stopping first.
+  // Runs `name` on the event `ev` too, or no longer, any other Runbook run on it no longer first.
   bind(cx, state, name, ev, on) {
+    const all = this.entries(state);
+    const onOf = (n) => all.find((e) => e.name === n)?.on ?? [];
     const current = bound(libraryOf(state), ev);
-    if (on && current && current !== name) this.ask(cx, { bind: current, on: [] });
-    this.ask(cx, { bind: name, on: on ? [ev] : [] });
+    if (on && current && current !== name) this.ask(cx, { bind: current, on: onOf(current).filter((x) => x !== ev) });
+    this.ask(cx, { bind: name, on: on ? [...onOf(name), ev] : onOf(name).filter((x) => x !== ev) });
   }
 
   openSlot(cx, slot) {

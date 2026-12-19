@@ -118,16 +118,30 @@ export function renewing(state, start) {
   }).map(([slot]) => slot);
 }
 
+// Whether a slot's Runbook holds the Runbook `name` at its root, not finished yet.
+function unfinished(state, slot, name) {
+  const runbook = state.slots?.[slot]?.plugins?.runbook;
+  if (!onRunbook(runbook)) return false;
+  try {
+    return resolve(runbook, libraryOf(state)).items.some((x) => x.kind === "section" && x.template === name && !next({ items: [x] }).done);
+  } catch {
+    return false;
+  }
+}
+
 // A change to a slot's Runbook made as the user, in a process of its own.
 const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
 // AGAIN_MS; a Runbook done with its issue still open renewed (`renewing`); and a slot whose issue changed while watching (an issue started in it) given a Runbook from the Template
-// bound to start, unless it has one for that issue already. Slots as they were when watching began are left as they are.
+// bound to start, unless it has one for that issue already; and a slot whose agent started while watching given the
+// Runbook run when an agent starts, next, unless it has it unfinished. Slots as they were when watching began are left
+// as they are.
 export function watcher(run = ask) {
   const asked = new Map();
   let issues = null;
+  let agents = null;
   return ({ state, now }) => {
     for (const [slot, address, how] of waitsOver(state)) {
       const key = `${slot} ${address}`;
@@ -143,6 +157,12 @@ export function watcher(run = ask) {
       asked.set(key, now);
       run(slot, { use: start, for: state.slots[slot].issue });
     }
+    const before = agents;
+    agents = new Map(Object.entries(state.agents ?? {}).map(([slot, a]) => [slot, a.address ?? null]));
+    const orient = bound(libraryOf(state), "agent");
+    if (before && orient)
+      for (const [slot, address] of agents)
+        if (address && before.get(slot) !== address && !unfinished(state, slot, orient)) run(slot, { use: orient, next: true });
     const was = issues;
     issues = new Map(Object.entries(state.slots ?? {}).map(([slot, r]) => [slot, r.issue ?? null]));
     if (!was || !start) return;

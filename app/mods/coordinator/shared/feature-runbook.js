@@ -37,14 +37,14 @@ export default {
   name: "runbook",
   fields: ["template", "for", "held", "next", "sections.**", "states.**"],
   empty: () => EMPTY,
-  // `use` adds a Runbook after the rest (`for` the issue it's added for). `close` true closes the agent's current Step.
+  // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for). `close` true closes the agent's current Step.
   // Any other change is the model's (shared/runbook.js `change`), given whole or, as the bus sends it, in `change`; a
   // slot with none takes only a task added.
   change: (runbook, asked, { at, by, state, slot, refuse }) => {
     const { change: shaped, ...rest } = asked;
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state);
-    if (c.use) return { ...adding(runbook, c.use, { at, by, lib }), ...(c.for ? { for: c.for } : {}) };
+    if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next) }), ...(c.for ? { for: c.for } : {}) };
     if (!onRunbook(runbook)) {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };

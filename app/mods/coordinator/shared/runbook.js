@@ -202,9 +202,10 @@ export function due(tree) {
   return [...ready.filter((x) => x.kind !== "work"), ...(working ? [] : ready.filter((x) => x.kind === "work").slice(0, 1))];
 }
 
-// A slot's Runbook with the Runbook `name` added after the rest, a Section named for it (numbered when the slot has one
-// of that name already). One with none, or a done one from before, starts afresh, held when that Runbook says so.
-export function adding(runbook, name, { at, by = null, lib }) {
+// A slot's Runbook with the Runbook `name` added after the rest, or with `next` ahead of the first item not finished, a
+// Section named for it (numbered when the slot has one of that name already). One with none, or a done one from
+// before, starts afresh, held when that Runbook says so.
+export function adding(runbook, name, { at, by = null, lib, next: soon = false }) {
   const t = templateOf(lib, name);
   const fresh = !onRunbook(runbook) || (runbook.template && next(resolve(runbook, lib)).done);
   const base = fresh ? { template: null, held: t.hold, sections: {}, states: {}, next: 1, ...(runbook?.for ? { for: runbook.for } : {}) } : runbook;
@@ -212,9 +213,14 @@ export function adding(runbook, name, { at, by = null, lib }) {
   const items = resolve(base, lib).items;
   let id = name;
   for (let n = 2; items.some((x) => x.id === id); n++) id = `${name}-${n}`;
-  const op = { add: { id, include: [name] }, after: items.at(-1)?.id ?? null, by, at };
+  const open = soon ? items.findIndex((x) => !finished(x)) : -1;
+  const after = open < 0 ? items.at(-1) : items[open - 1];
+  const op = { add: { id, include: [name] }, after: after?.id ?? null, by, at };
   return { ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } };
 }
+
+// Whether a resolved item is finished: a task done or skipped, a Section or Lanes once all they hold is.
+const finished = (x) => FINISHED.has(x.state) || (x.kind === "section" && !x.to && x.items.every(finished)) || (x.kind === "lanes" && x.lanes.every(finished));
 
 // A new Runbook from a Template, held when the Template says so.
 export function make(template, lib) {

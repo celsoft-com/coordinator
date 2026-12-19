@@ -217,3 +217,20 @@ test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes 
   const back = run(r, l, { reapply: "plan-page" });
   assert.deepEqual(resolve(back, l).items[0].items.map((x) => [x.text, x.state ?? null]), [["Write it twice.", "done"], ["Wait for approval.", null]]);
 });
+
+test("a Runbook added next goes ahead of the slot's unfinished tasks, after what's finished, and its tasks come first", () => {
+  const l = lib({}, {}, shipped());
+  const add = (r, name, opts = {}) => adding(r, name, { at: AT, lib: l, ...opts });
+  let r = add(add(null, "plan-page"), "lint");
+  r = run(r, l, { begin: "plan-page/write" }, { close: "plan-page/write" });
+  r = add(r, "types", { next: true });
+  const tree = resolve(r, l);
+  assert.deepEqual(ids(tree.items), ["types", "plan-page", "lint"], "ahead of plan-page, begun but unfinished...");
+  assert.deepEqual(ids(due(tree)), ["types/run"], "so types runs before what was begun goes on");
+  r = add(add(null, "plan-page"), "lint");
+  r = run(r, l, { begin: "plan-page/write" }, { close: "plan-page/write" }, { close: "plan-page/ok" });
+  r = add(r, "types", { next: true });
+  assert.deepEqual(ids(resolve(r, l).items), ["plan-page", "types", "lint"], "...and after plan-page once it's finished");
+  assert.deepEqual(ids(due(resolve(r, l))), ["types/run"]);
+  assert.deepEqual(ids(resolve(add(null, "types", { next: true }), l).items), ["types"], "with none, it's the first");
+});

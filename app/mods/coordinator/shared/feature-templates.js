@@ -8,8 +8,8 @@ import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
 
-// The events a Template can be bound to: an issue started in a slot.
-export const EVENTS = ["start"];
+// The events a Runbook can run on: an issue started in a slot, and an agent started in one.
+export const EVENTS = ["start", "agent"];
 
 // The Templates a slot's Runbook resolves from, in State: the user's over Coordinator's.
 export const libraryOf = (state) => {

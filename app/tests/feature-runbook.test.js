@@ -247,7 +247,7 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
   assert.equal(yours.from, "change", "inherits Coordinator's own");
   assert.deepEqual(yours.overrides.map((o) => [o.edit, o.step.text, o.by]), [["read", "Read it twice.", null], ["test", "Write two tests.", null]]);
   assert.deepEqual(yours.on, ["start"]);
-  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start."]);
+  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start, agent."]);
   assert.equal(r.results[6].code, 2, "an agent can't change Templates");
   assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Runbook nope."]);
 });
@@ -287,6 +287,35 @@ test("a slot whose Runbook is done, and that landed with more since, gets a new 
   assert.deepEqual(asks({ ...bound, slots: slot({ ...later, more: false }) }), [], "landed for good");
   assert.deepEqual(asks({ ...bound, slots: slot(later, null) }), [], "no issue");
   assert.deepEqual(asks({ ...templatesIn(SHIPPED), slots: slot(later) }), [], "nothing bound");
+});
+
+test("the watcher puts the Runbook run when an agent starts next in a slot whose agent starts while it watches; never one running as it began, one with that Runbook unfinished, or with nothing bound", () => {
+  const bound = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] } });
+  const asks = (passes) => {
+    const asked = [];
+    const watch = watcher((slot, change) => asked.push([slot, change]));
+    passes.forEach((p, now) => watch({ state: { ...p.templates ?? bound, slots: p.slots ?? {}, agents: p.agents }, now }));
+    return asked;
+  };
+  const running = { "demo@a": { machine: "mini", address: "t1", status: "working" } };
+  assert.deepEqual(asks([{ agents: running }, { agents: running }]), [], "running as watching began");
+  assert.deepEqual(asks([{ agents: {} }, { agents: running }]), [["demo@a", { use: "orient", next: true }]]);
+  assert.deepEqual(asks([{ agents: running }, { agents: { "demo@a": { ...running["demo@a"], address: "t9" } } }]), [["demo@a", { use: "orient", next: true }]], "a new agent in its place");
+  const holding = { "demo@a": { plugins: { runbook: { template: null, sections: { "": [{ add: { id: "orient", include: ["orient"] } }] }, states: {} } } } };
+  assert.deepEqual(asks([{ agents: {}, slots: holding }, { agents: running, slots: holding }]), [], "orient not finished yet");
+  assert.deepEqual(asks([{ agents: {}, templates: templatesIn(SHIPPED) }, { agents: running, templates: templatesIn(SHIPPED) }]), [], "nothing bound");
+});
+
+test("the Runbooks popup offers each event a Runbook runs on: an issue starts, and an agent starts", async () => {
+  const state = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] } });
+  const v = await slotView({}, { state });
+  const p = v.popup({ dialog: "runbooks" });
+  const text = textOf(p.render(v.cx));
+  assert.ok(text.includes("Runs when an agent starts") && text.indexOf("Runs when an agent starts") < text.indexOf("orient"));
+  assert.ok(find(p.render(v.cx), "tpl-on-agent").selected);
+  find(p.render(v.cx), "tpl-on-start").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(v.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "orient", on: ["agent", "start"] }]);
 });
 
 test("a Template a slot's Runbook still needs can't be removed; the user's copy of Coordinator's can, the Runbook then following Coordinator's", (t) => {
