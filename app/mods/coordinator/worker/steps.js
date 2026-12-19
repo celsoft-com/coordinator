@@ -75,7 +75,8 @@ function rescue(checkout, base, branch, quiet) {
   if (!paths.length) return { none: true };
   const at = (p) => join(checkout, p);
   const newest = Math.max(0, ...paths.filter((p) => existsSync(at(p))).map((p) => lstatSync(at(p)).mtimeMs));
-  if (Date.now() - newest < quiet) return { recent: true };
+  // Date.now() is whole milliseconds and mtimeMs isn't: floored alike, a file written this millisecond is 0 ms old.
+  if (Date.now() - Math.floor(newest) < quiet) return { recent: true };
   const index = join(git(checkout, "rev-parse", "--absolute-git-dir"), `coord-rescue-${process.pid}.index`);
   const own = (...args) => execFileSync("git", args, { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
   try {
