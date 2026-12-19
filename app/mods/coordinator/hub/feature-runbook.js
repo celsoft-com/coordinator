@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
-import { due, next, resolve } from "../shared/runbook.js";
+import { due, next, resolve, bound } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText } from "../shared/feature-runbook.js";
 
@@ -63,19 +63,29 @@ export function waitsOver(state) {
   });
 }
 
-const close = (slot, address) =>
-  spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify({ close: address })], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+// A change to a slot's Runbook made as the user, in a process of its own.
+const ask = (slot, change) =>
+  spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
 
-// The waits watched with the agents: each one over closed once, asked again only after AGAIN_MS.
-export function watcher(run = close) {
+// What's watched with the agents: each wait that's over closed once, asked again only after AGAIN_MS; and a slot whose
+// issue changed while watching (an issue started in it) given a Runbook from the Template bound to start, unless it
+// has one for that issue already. Slots as they were when watching began are left as they are.
+export function watcher(run = ask) {
   const asked = new Map();
+  let issues = null;
   return ({ state, now }) => {
     for (const [slot, address] of waitsOver(state)) {
       const key = `${slot} ${address}`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
       asked.set(key, now);
-      run(slot, address);
+      run(slot, { close: address });
     }
+    const start = bound(libraryOf(state), "start");
+    const was = issues;
+    issues = new Map(Object.entries(state.slots ?? {}).map(([slot, r]) => [slot, r.issue ?? null]));
+    if (!was || !start) return;
+    for (const [slot, issue] of issues)
+      if (issue && was.get(slot) !== issue && state.slots[slot].plugins?.runbook?.for !== issue) run(slot, { use: start, for: issue });
   };
 }
 

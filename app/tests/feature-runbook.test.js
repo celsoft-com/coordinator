@@ -130,7 +130,7 @@ test("a Wait Step on the plan is over once a plan of the slot's issue is approve
 
 test("the watcher closes each wait that's over once, asking again only after a minute", () => {
   const closed = [];
-  const watch = watcher((slot, address) => closed.push([slot, address]));
+  const watch = watcher((slot, change) => closed.push([slot, change.close]));
   const state = stateWith({ "demo@t1": { issue: "demo#work", plugins: { runbook: waiting("plan") } } }, { demo: { work: { plans: [{ approved: { at: "2026-12-19T11:00:00.000Z" } }] } } });
   watch({ state, now: 0 });
   watch({ state, now: 30_000 });
@@ -146,4 +146,69 @@ test("a Step waiting for the user shows Approve, and is posted as a notice once 
   const notices = runbookUi.notices(stateWith({ "demo@t1": { plugins: { runbook } } }));
   assert.deepEqual(notices.map((n) => [n.key, n.title]), [["runbook-wait:demo@t1:you:2026-12-19T10:00:00.000Z", "demo@t1 waits for you"]]);
   assert.deepEqual(runbookUi.notices(stateWith({ "demo@t1": { plugins: { runbook: waiting("plan") } } })), [], "a wait on the plan is the plan's own notice");
+});
+
+const templates = (change) => ["user", ["feature", "templates", "hub", "--change", JSON.stringify(change), "--json"]];
+
+test("an edit saved to one of Coordinator's Templates makes the user's own copy inheriting it, which a running Runbook reads at the Steps it hasn't reached; the user's alone", (t) => {
+  const r = hubCalls(t, [
+    user({ use: "change" }), step({ close: true }),
+    templates({ apply: "change", op: { edit: "read", step: { id: "read", kind: "work", text: "Read it twice." } } }),
+    templates({ apply: "change", op: { edit: "test", step: { id: "test", kind: "work", text: "Write two tests." } } }),
+    templates({ bind: "change", on: ["start"] }), templates({ bind: "change", on: ["sometime"] }),
+    ["as", SLOT, ["feature", "templates", "hub", "--change", JSON.stringify({ remove: "change" })]],
+    templates({ apply: "nope", op: { remove: "x" } }),
+  ], { setup: SHIP });
+  const yours = JSON.parse(r.results[4].stdout).yours.change;
+  assert.equal(yours.from, "change", "inherits Coordinator's own");
+  assert.deepEqual(yours.overrides.map((o) => [o.edit, o.step.text, o.by]), [["read", "Read it twice.", null], ["test", "Write two tests.", null]]);
+  assert.deepEqual(yours.on, ["start"]);
+  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start."]);
+  assert.equal(r.results[6].code, 2, "an agent can't change Templates");
+  assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Template nope."]);
+});
+
+test("the watcher gives a slot whose issue started while watching a Runbook from the Template bound to start, never one already at work, nor twice", () => {
+  const asked = [];
+  const watch = watcher((slot, change) => asked.push([slot, change]));
+  const bound = { ...templatesIn({ ...SHIPPED }), };
+  bound.hubPlugins.hub.plugins.templates.yours = { change: { from: "change", on: ["start"] } };
+  const at = (slots) => ({ ...bound, slots });
+  watch({ state: at({ "demo@a": { issue: "demo#old" } }), now: 0 });
+  watch({ state: at({ "demo@a": { issue: "demo#old" }, "demo@b": { issue: null } }), now: 1 });
+  assert.deepEqual(asked, [], "what was there as watching began is left; no issue, nothing");
+  watch({ state: at({ "demo@a": { issue: "demo#new" }, "demo@b": { issue: "demo#fix" }, "demo@c": { issue: "demo#c" } }), now: 2 });
+  assert.deepEqual(asked, [["demo@a", { use: "change", for: "demo#new" }], ["demo@b", { use: "change", for: "demo#fix" }], ["demo@c", { use: "change", for: "demo#c" }]]);
+  watch({ state: at({ "demo@a": { issue: "demo#new", plugins: { runbook: { template: "change", for: "demo#new" } } } }), now: 3 });
+  assert.equal(asked.length, 3);
+  const unbound = watcher((slot, change) => asked.push([slot, change]));
+  unbound({ state: { ...templatesIn(SHIPPED), slots: {} }, now: 0 });
+  unbound({ state: { ...templatesIn(SHIPPED), slots: { "demo@d": { issue: "demo#d" } } }, now: 1 });
+  assert.equal(asked.length, 3, "nothing bound to start: nothing started");
+});
+
+test("a Step clicked in the Slot view is edited in place and kept for this slot alone or in its Template; the Start row binds a Template to every issue's start", async () => {
+  const runbook = { template: "change", held: false, next: 1, sections: {}, states: { read: { state: "running", at: "t", by: null } } };
+  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn(SHIPPED) });
+  const s = section("runbook");
+  const changes = () => calls.filter((c) => c[0] === "feature").map((c) => [c[1], c[2], JSON.parse(c[4])]);
+  find(view.render(theme), "slot-step-test").handlers.on_click(null, cx);
+  assert.ok(find(view.render(theme), "slot-step-test-edit"), "a box in its row's place");
+  assert.equal(s.editStep.value(), "Write the test your issue's Tests line names. Run only that test, and see it fail without your change.");
+  s.editStep.set_value("Write two tests.");
+  find(view.render(theme), "slot-step-test-to-slot").handlers.on_click(null, cx);
+  find(view.render(theme), "slot-step-build").handlers.on_click(null, cx);
+  s.editStep.set_value("Build it small.");
+  find(view.render(theme), "slot-step-build-to-template").handlers.on_click(null, cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(changes(), [
+    ["runbook", SLOT, { edit: "test", step: { text: "Write two tests." } }],
+    ["templates", "hub", { apply: "change", op: { edit: "build", step: { id: "build", kind: "work", text: "Build it small." } } }],
+  ]);
+  const done = { ...runbook, states: Object.fromEntries(SHIPPED.change.items.map((x) => [x.id, { state: "done" }])) };
+  const after = await slotView({ runbook: done }, { state: templatesIn(SHIPPED) });
+  assert.ok(find(after.view.render(after.theme), "slot-runbook-bind-none"), "a done Runbook offers Start again, with the binding");
+  find(after.view.render(after.theme), "slot-runbook-bind-change").handlers.on_click(null, after.cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(after.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "change", on: ["start"] }]);
 });

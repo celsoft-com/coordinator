@@ -3,10 +3,13 @@
 // brought in line with its code as the hub starts; `yours`, the user's, which inherit from them. Kept in State so a
 // Runbook resolves the same on the hub, in replay and in every mod. Pure: loaded by Node and by the mod.
 
-import { library, checkTemplate } from "./runbook.js";
+import { library, checkTemplate, withOverride } from "./runbook.js";
 import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
+
+// The events a Template can be bound to: an issue started in a slot.
+export const EVENTS = ["start"];
 
 // The Templates a slot's Runbook resolves from, in State: the user's over Coordinator's.
 export const libraryOf = (state) => {
@@ -19,11 +22,28 @@ export default {
   on: "hub",
   fields: ["shipped.**", "yours.**"],
   empty: () => EMPTY,
-  // `ship` replaces Coordinator's own, each checked.
-  change: (data, { ship }) => {
-    if (!ship) return data;
-    for (const [name, t] of Object.entries(ship)) checkTemplate(name, t);
-    return { ...data, shipped: ship };
+  // `ship` replaces Coordinator's own. The user's own: `save` (a name, its `template`) and `remove` one; `apply` an
+  // Override (`op`, shared/runbook.js's form) to one, and `bind` one to the events in `on`, both making the user's own
+  // copy of Coordinator's first (inheriting it, so the rest still follows Coordinator's). Each is checked.
+  change: (data, { ship, save, template, remove, apply, op, bind, on }, { at, by, refuse }) => {
+    if (ship) {
+      for (const [name, t] of Object.entries(ship)) checkTemplate(name, t);
+      return { ...data, shipped: ship };
+    }
+    const yours = (name, t) => {
+      checkTemplate(name, t);
+      return { ...data, yours: { ...data.yours, [name]: t } };
+    };
+    const own = (name) => data.yours?.[name] ?? (data.shipped?.[name] ? { from: name } : refuse(`There's no Template ${name}.`));
+    if (save) return yours(save, template ?? refuse("Give the Template to save."));
+    if (remove) {
+      if (!data.yours?.[remove]) refuse(`You have no Template ${remove}.`);
+      const { [remove]: _gone, ...rest } = data.yours;
+      return { ...data, yours: rest };
+    }
+    if (apply) return yours(apply, withOverride(own(apply), { ...(op ?? refuse("Give the Override to apply.")), by, at }));
+    if (bind) return yours(bind, { ...own(bind), on: (on ?? []).filter((e) => EVENTS.includes(e) || refuse(`An event is one of ${EVENTS.join(", ")}.`)) });
+    return data;
   },
   writers: "user",
   shipped: (data) => (JSON.stringify(data.shipped) === JSON.stringify(SHIPPED) ? null : { ship: SHIPPED }),

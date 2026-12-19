@@ -1,6 +1,7 @@
 // Runbook, its data side (shared/features.js): a slot's Runbook (shared/runbook.js), the Steps of its work, made from
 // a Template the Templates Feature keeps and handed to its agent one at a time by the hub side (hub/feature-runbook.js).
-// Kept as { template, held, next, sections, states }; a slot with none has template null. Pure: loaded by Node and by
+// Kept as { template, for (the issue it was made for, when an issue's start made it), held, next, sections, states };
+// a slot with none has template null. Pure: loaded by Node and by
 // the mod.
 
 import { make, change, resolve, next } from "./runbook.js";
@@ -33,7 +34,7 @@ export function stepText(runbook, state) {
 
 export default {
   name: "runbook",
-  fields: ["template", "held", "next", "sections.**", "states.**"],
+  fields: ["template", "for", "held", "next", "sections.**", "states.**"],
   empty: () => EMPTY,
   // `use` starts a Runbook from a Template: the user's any time, an agent's only when it has none running. `close`
   // true closes the agent's current Step. Any other change is the model's (shared/runbook.js `change`), given whole or,
@@ -44,7 +45,7 @@ export default {
     const lib = libraryOf(state);
     if (c.use) {
       if (by && runbook.template && !next(resolve(runbook, lib)).done) refuse(`${slot}'s Runbook isn't done, so only the user can replace it.`);
-      return make(c.use, lib);
+      return { ...make(c.use, lib), ...(c.for ? { for: c.for } : {}) };
     }
     if (!runbook.template) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
     const close = c.close === true ? (currentOf(runbook, state)?.address ?? refuse("You have no Step running to close.")) : c.close;

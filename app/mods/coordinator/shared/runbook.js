@@ -215,6 +215,15 @@ function checkItem(x) {
 }
 
 
+// A Template with one more Override: an inheriting one keeps it among its Overrides, a base has it applied to its
+// items, refused when what it names isn't there.
+export function withOverride(t, op) {
+  if (t.from) return { ...t, overrides: [...(t.overrides ?? []), op] };
+  const { items, orphans } = applied(t.items ?? [], [op]);
+  if (orphans.length) refuse("That Step isn't in the Template.");
+  return { ...t, items };
+}
+
 // Refuses a Template that isn't well formed: a base's items each well formed, their ids unique; an inheriting one's
 // Overrides each of a known kind.
 export function checkTemplate(name, t) {
