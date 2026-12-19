@@ -64,7 +64,7 @@ export const TYPES = {
     args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--priority", String(b.priority ?? 3), "--json"],
   },
   comment: {
-    about: "A comment on an issue (default: the one your slot works on). With at (when a comment was made, as issue shows it), edits that comment to text, marked edited, or with remove takes it off the issue; only its author or the user can.",
+    about: "A comment on an issue (default: the one your slot works on). With at (when a comment was made, as issue shows it), edits that comment to text, marked edited, or with remove takes it off the issue; only its author or the user can. It's told to the slots working on the issue; with none, to one lead of a group holding a slot of its repo; with no lead, to the user; never back to you.",
     body: { slug: str("the issue (optional)"), text: str("the comment, or its new text (not with remove)"), at: str("the comment to edit or remove: when it was made (optional)"), remove: bool("take the comment at `at` off (optional)") },
     args: (b, _me, issue) => ["issue", "comment", b.slug ?? issue, ...(b.at !== undefined ? ["--at", b.at] : []), ...(b.remove ? ["--remove"] : [b.text ?? ""])],
   },

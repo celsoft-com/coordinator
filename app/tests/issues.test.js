@@ -6,7 +6,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, freePort, fakeClaude } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, placeOn, coord, json, node, sh, env, MOD, freePort, fakeClaude } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -410,22 +410,77 @@ test("an agent changes only its own comments; the user changes any", (t) => {
   assert.deepEqual(json(home, ["issue", "comment", "demo#a", "--at", mine.at, "--remove"]).comments.map((c) => c.by), ["the user"]);
 });
 
-test("the user's edit or removal of their comment is told to the issue's started slots; an agent's isn't", (t) => {
+test("an edit or removal of a comment is told to the issue's working slots by its writer alone; never back to the writer", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   coord(home, ["issue", "new", "a", "A", "--repos", "demo"]);
-  const demo = startSlot(home, "demo", "a");
-  const [theirs] = json(home, ["issue", "comment", "a", "go wide"]).comments;
-  const agents = json(home, ["issue", "comment", "a", "noted"], demo).comments[1];
+  startSlot(home, "demo", "a");
+  startSlot(home, "demo", "b");
+  node(home, `const i = await import(mod + "/worker/issues.js"); i.workOn("demo@b", "demo#a"); console.log("{}");`);
   const r = node(home, `
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
-    const run = (argv) => runHere(argv, { methods: { send: (m) => (sent.push(m), { state: "delivered" }) } });
-    for (const argv of [["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "go", "narrow"], ["issue", "comment", "a", "--at", ${JSON.stringify(agents.at)}, "noted, fixed"], ["issue", "comment", "a", "--at", ${JSON.stringify(theirs.at)}, "--remove"]])
-      if ((await run(argv)).code) throw new Error(argv.join(" "));
-    console.log(JSON.stringify(sent.map((m) => [m.to, m.message])));`);
-  assert.deepEqual(r, [["demo@a", "The user edited their comment on demo#a: go narrow"], ["demo@a", "The user removed their comment on demo#a: go narrow"]]);
+    const run = (argv, as = null) => runHere(argv, { as, methods: { send: (m) => (sent.push(m), { state: "delivered" }) } });
+    const at = async (argv, as) => JSON.parse((await run([...argv, "--json"], as)).stdout).comments.at(-1).at;
+    const theirs = await at(["issue", "comment", "a", "go", "wide"]);
+    const agents = await at(["issue", "comment", "a", "noted"], "demo@a");
+    sent.length = 0;
+    for (const [argv, as] of [[["issue", "comment", "a", "--at", theirs, "go", "narrow"]], [["issue", "comment", "a", "--at", agents, "noted, fixed"]], [["issue", "comment", "a", "--at", agents, "noted, again"], "demo@a"], [["issue", "comment", "a", "--at", theirs, "--remove"]]])
+      if ((await run(argv, as)).code) throw new Error(argv.join(" "));
+    console.log(JSON.stringify(sent.map((m) => [m.from.slot ?? m.from.name, m.to, m.message])));`);
+  assert.deepEqual(r, [
+    ["the user", "demo@a", "The user edited their comment on demo#a: go narrow"],
+    ["the user", "demo@b", "The user edited their comment on demo#a: go narrow"],
+    ["demo@a", "demo@b", "demo@a edited their comment on demo#a: noted, again"],
+    ["the user", "demo@a", "The user removed their comment on demo#a: go narrow"],
+    ["the user", "demo@b", "The user removed their comment on demo#a: go narrow"],
+  ], "the user's edit of an agent's comment tells no one");
+});
+
+test("a comment on an issue no slot works on reaches one lead of a group with the repo's slots, else the user; a working slot hears it instead; never its writer", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  makeRepo(home, "other");
+  coord(home, ["issue", "new", "idle", "Idle", "--repos", "demo"]);
+  coord(home, ["issue", "new", "busy", "Busy", "--repos", "demo"]);
+  const own = placeOn(home, "demo", "t1", "team");
+  const many = [placeOn(home, "demo", "t2", "ops"), placeOn(home, "demo", "t3", "ops")];
+  const elsewhere = placeOn(home, "other", "t3", "ops");
+  startSlot(home, "demo", "busy");
+  const r = node(home, `
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const run = async (argv, as = null) => {
+      const n = sent.length;
+      const x = await runHere(argv, { as, methods: { send: (m) => (sent.push(m), { state: "delivered" }) } });
+      if (x.code) throw new Error(x.stderr);
+      return sent.slice(n).map((m) => [m.from.slot ?? m.from.name, m.to, m.about, m.message]);
+    };
+    const out = {};
+    await run(["group", "lead", "team", ${JSON.stringify(own)}]);
+    await run(["group", "lead", "ops", ${JSON.stringify(elsewhere)}]);
+    out.agent = await run(["issue", "comment", "idle", "please", "fix"], ${JSON.stringify(elsewhere)});
+    out.lead = await run(["issue", "comment", "idle", "on", "it"], ${JSON.stringify(own)});
+    out.user = await run(["issue", "comment", "idle", "the", "user's"]);
+    out.working = await run(["issue", "comment", "busy", "hurry"]);
+    out.worker = await run(["issue", "comment", "busy", "noted"], "demo@busy");
+    await run(["group", "lead", "team", "none"]);
+    out.otherLead = await run(["issue", "comment", "idle", "again"], ${JSON.stringify(many[0])});
+    await run(["group", "lead", "ops", "none"]);
+    out.noLead = await run(["issue", "comment", "idle", "anyone?"], ${JSON.stringify(many[0])});
+    out.userNoLead = await run(["issue", "comment", "idle", "mine"]);
+    console.log(JSON.stringify(out));`);
+  const toLead = (text) => `Comment on demo#idle: ${text}\n\nNo slot works on demo#idle, so it's told to you as a lead of a group with demo's slots: pick it up or hand it on.`;
+  assert.deepEqual(r.agent, [[elsewhere, own, "demo#idle", toLead("please fix")]], "the lead that is the repo's own slot, from the agent, about the issue");
+  assert.deepEqual(r.lead, [], "the lead's own comment isn't echoed back to it");
+  assert.deepEqual(r.user, [["the user", own, "demo#idle", toLead("the user's")]]);
+  assert.deepEqual(r.working, [["the user", "demo@busy", "demo#busy", "Comment on demo#busy: hurry"]], "a working slot hears it, and no lead");
+  assert.deepEqual(r.worker, [], "the one working slot wrote it: no one");
+  assert.deepEqual(r.otherLead, [[many[0], elsewhere, "demo#idle", toLead("again")]], "with the repo's own lead gone, the other group's");
+  assert.deepEqual(r.noLead, [[many[0], "user", "demo#idle", "Comment on demo#idle: anyone?"]], "no lead: the user");
+  assert.deepEqual(r.userNoLead, [], "the user's own, with no lead: no one");
 });
 
 test("an issue waits on others until they've landed; cycles, itself and dead ends are refused", (t) => {

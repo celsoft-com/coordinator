@@ -20,7 +20,7 @@ import * as issues from "./issues.js";
 import * as groups from "./groups.js";
 import { SOCKET, STATE } from "./issues.js";
 import { hubLog } from "./hub-log.js";
-import { issueRefOf } from "../shared/derive.js";
+import { issueRefOf, commentReaders } from "../shared/derive.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { Refusal } from "./refusal.js";
@@ -285,14 +285,19 @@ async function issue(args) {
     } else if (sub === "link") {
       printIssue(issues.link(slug, { label: title, url: f.rest[2] ?? f.url, by: me().slot ?? "the user", remove: Boolean(f.remove) }), f.json);
     } else if (sub === "comment") {
-      // A new comment, or with --at the one made then edited (or --remove'd); the user's are told to started slots.
+      // A new comment, or with --at the one made then edited (or --remove'd), told by its writer to whoever
+      // commentReaders names (an edit or removal only when its writer makes it).
       const by = me().slot ?? "the user";
       const text = f.rest.slice(1).join(" ");
       const { issue, was } = issues.comment(slug, { text, by, at: f.at, remove: Boolean(f.remove) });
-      const told = !was ? `Comment on ${issue.id}: ${text}` : f.remove ? `The user removed their comment on ${issue.id}: ${was.text}` : `The user edited their comment on ${issue.id}: ${text}`;
-      if (!me().slot && (!was || was.by === "the user"))
-        for (const x of issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status)))
-          await attempt("send", { from: { name: "the user" }, to: x.slot, about: issue.id, message: told });
+      if (!was || was.by === by) {
+        const who = me().slot ?? "The user";
+        const told = !was ? `Comment on ${issue.id}: ${text}` : f.remove ? `${who} removed their comment on ${issue.id}: ${was.text}` : `${who} edited their comment on ${issue.id}: ${text}`;
+        const r = commentReaders(hubLog().state(), issue, me().slot);
+        const from = me().slot ? me() : { name: "the user" };
+        const said = r.lead ? `${told}\n\nNo slot works on ${issue.id}, so it's told to you as a lead of a group with ${issue.repo}'s slots: pick it up or hand it on.` : told;
+        for (const to of r.user ? ["user"] : r.slots) await attempt("send", { from, to, about: issue.id, message: said });
+      }
       printIssue(issue, f.json);
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);

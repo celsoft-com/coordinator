@@ -52,6 +52,30 @@ const slotsByRepo = perState((state) => {
 export const issueOf = perState((state, ref) => issueWorkedOut(state, ref));
 // The slots of an issue (issueOf's) working on it now: started on it and not landed for it.
 export const workingOn = (issue) => issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status));
+
+// The lead of one group holding a slot of `repo`, the same one every time: a group whose lead is itself a slot of the
+// repo first, then the one holding most of its slots, then by id; null when no such group has a lead.
+export function repoLeadOf(state, repo) {
+  const held = new Map();
+  for (const slot of Object.keys(state.slots ?? {})) {
+    if (parseSlot(slot)?.repo !== repo) continue;
+    const g = slotGroupOf(state, slot);
+    if (state.groups?.[g]?.lead) held.set(g, (held.get(g) ?? 0) + 1);
+  }
+  const own = (g) => (parseSlot(state.groups[g].lead)?.repo === repo ? 1 : 0);
+  const [best] = [...held.keys()].sort((a, b) => own(b) - own(a) || held.get(b) - held.get(a) || a.localeCompare(b));
+  return best ? state.groups[best].lead : null;
+}
+
+// Who hears a comment on `issue` (issueOf's) by `by` (a slot, or null for the user), never its writer: the slots working
+// on it; with none, the lead repoLeadOf gives (`lead`); with no lead, the user (`user`), unless the user wrote it.
+export function commentReaders(state, issue, by) {
+  const working = workingOn(issue).map((x) => x.slot);
+  if (working.length) return { slots: working.filter((s) => s !== by) };
+  const lead = repoLeadOf(state, issue.repo);
+  if (lead) return { slots: lead === by ? [] : [lead], lead: true };
+  return { slots: [], user: Boolean(by) };
+}
 function issueWorkedOut(state, ref) {
   const id = issueRefOf(state, ref);
   const p = parseIssue(id);
