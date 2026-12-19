@@ -19,7 +19,7 @@ import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, iconAction } from "./ui.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction } from "./ui.js";
 import { post } from "./notices.js";
 import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
@@ -298,11 +298,17 @@ export class SlotView {
     const gid = slotGroupOf(hubState(), c.name);
     const features = (at) => this.sections.filter((x) => x.at === at).flatMap(({ name, section }) => section.render(t, { name: c.name, repo: c.slot.repo, group: c.slot.group, data: r.plugins?.[name] ?? null }));
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
-      // Its group (opening it), its branch and machine; then the title of the issue it works on, opening its details.
-      .child(h_flex().gap(6).items_center()
+      // The slot as its row in the panel names it: its worktree's name in the accent, then `repo@machine`; then its
+      // branch and its group (opening it); then the title of the issue it works on, opening its details.
+      .child(words(t, c.slot.group, { size: "body", tone: "accent", truncate: true }))
+      .child(slotWhere(t, c.slot.repo, (c.space?.machine ?? r.machine) ? machineLabel(c.space?.machine ?? r.machine) : null))
+      .child(h_flex().pt(4).gap(6).items_center().min_w(0)
+        .when(Boolean(r.branch), (el) => el.child(h_flex().id("slot-branch").gap(4).items_center().min_w(0).tooltip("Its branch")
+          .child(icon(t, "mods/coordinator/git-branch.svg", { tone: "dim" }))
+          .child(words(t, r.branch ?? "", { truncate: true, size: "meta", tone: "dim" })))
+          .child(words(t, "·", { fixed: true, size: "meta", tone: "dim" })))
         .child(icon(t, "mods/coordinator/group.svg", { tone: hubState()?.groups?.[gid]?.color ?? "dim" }))
-        .child(link(t, "slot-group", hubState()?.groups?.[gid]?.name ?? gid, () => openGroup(gid), { tone: "dim", tooltip: "Open its group" }))
-        .child(words(t, [r.branch, machineLabel(c.space?.machine ?? r.machine)].filter(Boolean).map((x) => `· ${x}`).join(" "), { grow: true, truncate: true, size: "meta", tone: "dim" })))
+        .child(link(t, "slot-group", hubState()?.groups?.[gid]?.name ?? gid, () => openGroup(gid), { tone: "dim", tooltip: "Open its group" })))
       .when(Boolean(issue?.title), (el) => el.child(link(t, "slot-issue-title", issue?.title ?? "", toIssue, { size: "small", truncate: true, tooltip: "Open its issue" })))
       // Its buttons, icons named by their tooltips: Resume (an agent started on its machine), Restart its agent (its
       // conversation carried on as the slot's agent, on the latest code, bus and profiles), Zed on its machine (where its

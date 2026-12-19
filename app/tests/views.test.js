@@ -107,7 +107,7 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "api", group: "herdr-mod" }, "no issue of api's is worked on in the group: a click opens Start an agent, preset to the group");
 });
 
-test("slots moved into a group that aren't started each show as their own row, with their branch, and a click opens its Slot view", async () => {
+test("slots moved into a group that aren't started each show as their own row, by its worktree's name, and a click opens its Slot view", async () => {
   await hubSlot({
     groups: { team: { name: "Team", repos: [] }, a: { name: "a", repos: ["coordinator"], loose: true }, b: { name: "b", repos: ["coordinator"], loose: true } },
     slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "coordinator@a": { branch: "fix-a", group: "team", properties: [], badges: [] }, "coordinator@b": { branch: "fix-b", group: "team", properties: [], badges: [] } },
@@ -117,13 +117,13 @@ test("slots moved into a group that aren't started each show as their own row, w
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  for (const [slot, branch] of [["coordinator@a", "fix-a"], ["coordinator@b", "fix-b"]]) assert.ok(textOf(find(tree, `hs-${slot}`)).includes(branch), slot);
+  for (const [slot, name] of [["coordinator@a", "a"], ["coordinator@b", "b"]]) assert.deepEqual(lines(tree, `hs-${slot}`), [name, "coordinator"], slot);
   fake.runs = [];
   find(tree, "hs-coordinator@b").handlers.on_click(null, cx);
   assert.ok(fake.runs.some(([n, a]) => n === "layout.select" && a.child === "slot"), "its Slot view opens");
 });
 
-test("a slot's row shows its worktree's name alone in the accent on its first line, and repo@machine on its second, the @ dimmer; its branch only when it isn't the worktree's name", async () => {
+test("a slot's row shows its worktree's name alone in the accent on its first line, and repo@machine on its second, the @ dimmer; never its branch, which is the Slot view's", async () => {
   const { TYPE } = await import(join(MOD, "ui-scale.js"));
   await hubSlot({
     groups: { team: { name: "Team", repos: [] } },
@@ -135,20 +135,19 @@ test("a slot's row shows its worktree's name alone in the accent on its first li
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  const [name, below] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
+  const [name, where] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
   assert.deepEqual(name.texts, ["secrets-popup"], "the worktree's name alone on its line");
   assert.equal(name.color, theme.accent, "in the accent");
   assert.equal(name.size, TYPE.body);
   assert.ok(name.truncated);
-  const [where, branch] = below.kids;
   const [repo, at, machine] = where.kids;
   assert.deepEqual([textOf(repo), textOf(at), textOf(machine)], ["coordinator", "@", "mini"], "repo@machine, no words");
   assert.ok([repo, at, machine].every((k) => k.size === TYPE.tiny), "small");
   assert.equal(repo.color, machine.color, "the names in one tone");
   assert.notEqual(at.color, repo.color, "the @ set apart");
   assert.ok(machine.truncated && !repo.truncated, "the machine truncates, the repo keeps its width");
-  assert.equal(textOf(branch), "fix/secrets", "its branch after, since it isn't the worktree's name");
-  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"], "a branch that is the worktree's name isn't said twice");
+  assert.ok(!textOf(find(tree, "hs-coordinator@secrets-popup")).includes("fix/secrets"), "no branch, though it isn't the worktree's name");
+  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"]);
   // A repo of the group's issue not started yet: its worktree's name beside it, the same way.
   const unstarted = find(tree, "ns-herdr-mod-api");
   assert.ok(unstarted, "the unstarted row");
@@ -229,7 +228,7 @@ test("the default group heads the list below the console, holding every loose sl
   assert.equal(find(tree, "gr-team").kids[0].path, `coordinator/icons/${ICONS_VERSION}/rocket.svg`, "the icon picked for it");
   assert.ok(existsSync(join(fake.appHome, find(tree, "gr-team").kids[0].path)), "unpacked where Herdr draws it from");
   assert.equal(find(tree, "gr-default").kids[0].color, "#foreground", "the default group's, plain");
-  assert.deepEqual(lines(tree, "hs-api@team"), ["team", "api@mini api-work"]);
+  assert.deepEqual(lines(tree, "hs-api@team"), ["team", "api@mini"], "its branch is the Slot view's");
   // Its +: a new slot in it, its repo and branch picked there.
   fake.overlays = [];
   find(tree, "gr-new-team").handlers.on_click(null, cx);
@@ -437,7 +436,16 @@ test("the Slot view links its group to the group, and the title of the issue it 
   assert.equal(textOf(group).trim(), "Default", "a loose slot's group is the default group");
   group.handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "default" }, "its group opens");
-  assert.ok(textOf(view.render(theme)).includes("herdr-mod · mini"), "its branch and machine beside it");
+  const body = find(view.render(theme), "slot-body");
+  const [name, where, facts] = body.kids;
+  assert.equal(textOf(name), "herdr-mod", "the worktree's name first, as its row has it");
+  assert.equal(name.color, theme.accent, "in the accent, as its row");
+  assert.equal(textOf(where).replace(/\s+/g, ""), "coordinator@mini", "then repo@machine, as its row");
+  const branch = find(facts, "slot-branch");
+  assert.equal(branch.tooltip, "Its branch", "its branch, said so");
+  assert.equal(branch.kids[0].path, "mods/coordinator/git-branch.svg", "led by the branch icon");
+  assert.equal(textOf(branch.kids[1]), "herdr-mod");
+  assert.ok(textOf(facts).indexOf("herdr-mod") < textOf(facts).indexOf("Default"), "its branch, then its group");
   const title = find(view.render(theme), "slot-issue-title");
   assert.equal(textOf(title).trim(), "The rebuild");
   title.handlers.on_click(null, cx);
@@ -1283,7 +1291,7 @@ test("the Slot view shows the focused space's slot: its facts, landing and badge
   const text = textOf(view.render(theme));
   const holding = (node, s) => (node.texts.includes(s) ? node : node.kids.map((k) => holding(k, s)).find(Boolean) ?? null);
   assert.equal(holding(view.render(theme), "Building").color, theme.working, "the agent's own stage in the info color, to stand out");
-  for (const want of ["coordinator@herdr-mod", "herdr-mod · mini", "Working", "Building", "adding the badge", "PR open", "org/coordinator/pull/7", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
+  for (const want of ["coordinator@herdr-mod", "coordinator @ mini", "Working", "Building", "adding the badge", "PR open", "org/coordinator/pull/7", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
   for (const gone of ["Messages", "To you", "PR is up", "From api@herdr-mod", "ready?", "Review it", "Build it", "Held", "None yet"]) assert.ok(!text.includes(gone), `no messages in the Slot view: ${gone}`);
   assert.ok(text.includes("started outside Coordinator"));
@@ -1543,7 +1551,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   const cx = fakeCx();
   const view = new SlotView(null, cx);
   await cx.settle();
-  assert.ok(textOf(view.render(theme)).includes("herdr-mod · box"));
+  assert.ok(textOf(view.render(theme)).includes("coordinator @ box"));
   find(view.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
   for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   find(view.render(theme), "slot-plan-approve-0").handlers.on_click(null, cx);
