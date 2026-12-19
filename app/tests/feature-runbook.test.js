@@ -3,7 +3,8 @@
 // its agent one at a time, on a real hub through its API as the user's mod and the agent's bus ask.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hubCalls, SLOT } from "./feature-helpers.js";
+import { textOf, find } from "gpui-kit";
+import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SHIP = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
@@ -63,4 +64,36 @@ test("a slot with no Runbook says so, and refuses any change but starting one", 
   assert.equal(out(r.results[0]), "Your slot isn't on a Runbook.");
   assert.deepEqual([r.results[1].code, r.results[1].stderr.trim()], [2, "demo@t1 isn't on a Runbook."]);
   assert.deepEqual([r.results[2].code, r.results[2].stderr.trim()], [2, "There's no Template nope."]);
+});
+
+const templatesIn = (shipped) => ({ hubPlugins: { hub: { plugins: { templates: { shipped, yours: {} } } } } });
+const LANES = {
+  ...SHIPPED,
+  checks: { items: [{ id: "both", lanes: [{ id: "lint", include: ["one"] }, { id: "types", include: ["one"] }] }, { id: "ship", kind: "work", text: "Ship it." }] },
+  one: { items: [{ id: "run", kind: "script", text: "Run it.", with: { script: "x" } }] },
+};
+
+test("the Slot view's Runbook offers a Start per Template while the slot has none, through the hub", async () => {
+  const { view, cx, calls, theme } = await slotView({}, { state: templatesIn(LANES) });
+  const text = textOf(view.render(theme));
+  assert.ok(text.includes("Runbook"));
+  assert.ok(text.indexOf("Runbook") < text.indexOf("Tasks"), "before Tasks");
+  for (const name of ["change", "checks", "one"]) assert.ok(find(view.render(theme), `slot-runbook-start-${name}`), name);
+  find(view.render(theme), "slot-runbook-start-change").handlers.on_click(null, cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls.filter((c) => c[0] === "feature").map((c) => [c[1], c[2], JSON.parse(c[4])]), [["runbook", SLOT, { use: "change" }]]);
+});
+
+test("the Slot view's Runbook shows its Steps in order, Sections and Lanes labelled, the running one selected, with Done, Skip and Approve through the hub", async () => {
+  const runbook = { template: "checks", held: true, next: 1, sections: {}, states: { "both/lint/run": { state: "done", at: "t", by: null }, "both/types/run": { state: "running", at: "t", by: null } } };
+  const { view, cx, calls, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  for (const want of ["Runbook: checks, waiting for your approval", "both: side by side", "both/lint: one", "both/lint/run", "done · Run it.", "both/types/run", "now · Run it.", "ship", "Ship it."]) assert.ok(text.includes(want), want);
+  assert.ok(text.indexOf("both/lint/run") < text.indexOf("both/types/run") && text.indexOf("both/types/run") < text.indexOf("Ship it."), "in order");
+  assert.ok(!find(tree, "slot-step-both-lint-run-done"), "a finished Step has no Done");
+  assert.ok(find(tree, "slot-step-both-types-run-done") && !find(tree, "slot-step-both-types-run-skip"), "a running one has Done, not Skip");
+  for (const id of ["slot-step-both-types-run-done", "slot-step-ship-skip", "slot-runbook-release"]) find(view.render(theme), id).handlers.on_click(null, cx);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ close: "both/types/run" }, { skip: "ship" }, { release: true }]);
 });
