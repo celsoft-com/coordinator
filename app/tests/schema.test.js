@@ -40,7 +40,7 @@ const full = () => ({
   pending: { "api@fix": ["t"], "web@fix": ["t"] },
   seen: { "api@fix": "t", "": "t" },
   landings: { "web@fix": { url: "u", machine: "far", repo: "web", behind: true } },
-  stuck: { "far:/u/web": { machine: "far", checkout: "/u/web", base: "main", why: "it has uncommitted changes (a.txt)", since: "t", slot: "web@fix" } },
+  stuck: { "far:/u/web": { machine: "far", checkout: "/u/web", base: "main", why: "it has uncommitted changes (a.txt)", since: "t", slot: "web@fix", group: "fix", issue: "web#base" } },
   queues: {
     api: { turn: { slot: "api@fix", since: "t", step: "rebase", pid: null, land: { summary: "s" } }, waiting: [{ slot: "api@other", at: "t", land: { summary: "o", more: true } }] },
     web: { turn: null, waiting: [{ slot: "web@fix", at: "t", land: { summary: "w" } }] },
@@ -133,6 +133,17 @@ test("a stuck checkout outlives the slot whose landing left it (a one-off follow
   s = next(full(), { type: "machine.removed", machine: "far" });
   assert.deepEqual(s.stuck, {}, "gone with its machine");
   assert.throws(() => next(full(), { type: "watch.put", kind: "stuck", key: "x", value: { machine: "nope", checkout: "/x", base: "main", why: "w", since: "t", slot: null } }), /nope/);
+});
+
+test("a stuck checkout's led group and the issue opened for it go with them, the record kept; a new one naming what isn't there is refused", () => {
+  let s = next(full(), { type: "group.saved", name: "fix", group: null });
+  assert.equal(s.stuck["far:/u/web"].group, undefined, "its group gone");
+  s = next(full(), { type: "issue.saved", repo: "web", slug: "base", issue: null });
+  assert.equal(s.stuck["far:/u/web"].issue, undefined, "its issue gone");
+  assert.equal(s.stuck["far:/u/web"].checkout, "/u/web", "still retried");
+  const put = (value) => next(full(), { type: "watch.put", kind: "stuck", key: "x", value: { machine: "far", checkout: "/x", base: "main", why: "w", since: "t", ...value } });
+  assert.throws(() => put({ group: "nope" }), /a group/);
+  assert.throws(() => put({ issue: "web#nope" }), /an issue/);
 });
 
 test("a slot moved into another group: its record names the group, which it leads only there; the group it led loses it as lead, and that group gone, it's back in its own", () => {

@@ -14,7 +14,8 @@ const withLandings = (home, code, bin) =>
     const history = changes(process.env.HOME + "/state");
     const store = { landings: {}, stuck: {}, save() {} };
     const told = [];
-    const l = new Landings(store, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null, history });
+    const rescued = [];
+    const l = new Landings(store, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null, history, rescue: (key) => rescued.push(key) });
     ${code}`], { env: { ...env(home), PATH: `${bin ? bin + ":" : ""}${env(home).PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
 
 function gh(home, json) {
@@ -58,7 +59,7 @@ test("a PR landing's description is its summary, and its Change Summary is recor
   assert.deepEqual([r[0].title, r[0].commit, r[0].link], ["Fix it", "abcdef1", "https://github.com/o/demo/pull/5"]);
 });
 
-test("a main checkout that can't be brought up is told once, retried, and told again once it's current", (t) => {
+test("a main checkout that can't be brought up is kept, handed to a slot on each retry until it's current (rescue), and told to no one", (t) => {
   const home = scratch(t);
   makeHub(home);
   const checkout = makeRepo(home, "demo");
@@ -69,15 +70,15 @@ test("a main checkout that can't be brought up is told once, retried, and told a
     const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     const stuck = Object.values(store.stuck).map((s) => s.why);
     l.watch();
-    const told = [...arguments].length;
     (await import("node:child_process")).execFileSync("git", ["reset", "-q", "--hard"], { cwd: ${JSON.stringify(checkout)} });
     l.watch();
-    console.log(JSON.stringify({ landed, stuck, after: Object.keys(store.stuck), told: told }));`.replace("const told = [...arguments].length;", "").replace("told: told", "told"));
+    console.log(JSON.stringify({ landed, stuck, after: Object.keys(store.stuck), told, rescued }));`);
   assert.deepEqual(r.stuck, ["it has uncommitted changes (dirty.txt)"]);
   assert.equal(r.landed.checkout, "left as it was: it has uncommitted changes (dirty.txt); it's retried each minute", "the land answer says why");
   assert.deepEqual(r.after, []);
-  assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 1, "told once it's stuck, never once it's current again");
-  assert.match(r.told[0], /couldn't be brought up to origin\/main after demo@t3 landed: it has uncommitted changes \(dirty\.txt\)/);
+  assert.deepEqual(r.told, [], "the slot it's handed to says what happened, never this");
+  assert.equal(r.rescued.length, 2, "handed off as it got stuck and on the retry while it still was, never once it's current");
+  assert.ok(r.rescued.every((k) => k.endsWith("/repos/org/demo")), r.rescued.join());
 });
 
 test("a stuck checkout's reason is kept as it now is on each retry, told to no one again", (t) => {
@@ -98,7 +99,7 @@ test("a stuck checkout's reason is kept as it now is on each retry, told to no o
   assert.equal(r.after.length, 1);
   assert.match(r.after[0], /^it has uncommitted changes \((\.coordinator\/settings\.json, dirty\.txt|dirty\.txt, \.coordinator\/settings\.json)\)$/);
   assert.equal(r.entry.slot, "demo@t4", "the rest of its record kept");
-  assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 1, "told once, when it first got stuck");
+  assert.deepEqual(r.told, [], "told to no one");
 });
 
 test("untracked files in the main checkout (Claude Code's own .claude/worktrees/) never stop a push landing fast-forwarding it", (t) => {

@@ -179,6 +179,9 @@ async function call(method, params) {
 // A Waiting slot's landing, its Turn come: started on the hub in a process of its own, as that slot.
 const startTurn = (slot) =>
   spawn(process.execPath, [live("hub/hub-run.js"), "land", "--queued"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: slot, HC_TERMINAL_ID: "" } }).unref();
+// A Stuck Checkout handed to a slot (hub/checkout.js), started on the hub in a process of its own.
+const rescueCheckout = (key) =>
+  spawn(process.execPath, [live("hub/hub-run.js"), "landings", "rescue", key], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
 
 const attempt = async (method, params) => {
   const here = io().methods;
@@ -205,6 +208,7 @@ async function landingsHere(more = {}) {
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
     history: changes(),
     startTurn,
+    rescue: rescueCheckout,
     ...more,
   });
   return { landings, told };
@@ -626,6 +630,16 @@ else if (command === "send") {
     if (f.json) print(JSON.stringify(r, null, 2));
     else print(approving ? said : `${said}${r.then ? `\n\n${r.then}` : ""}`);
   }
+} else if (command === "landings" && args[0] === "rescue") {
+  // On the hub, from a landing or the minute watcher: a Stuck Checkout handed to a slot (hub/checkout.js), one at a time.
+  if (io().as()) fail("Only the hub hands a stuck checkout to a slot.", 2);
+  if (!args[1]) fail("coord landings rescue <key>", 2);
+  const { rescue } = await import("../hub/checkout.js");
+  mkdirSync(STATE, { recursive: true });
+  await exclusive(join(STATE, "rescue.lock"), { stale: 15 * 60_000 }, async () => {
+    const say = (to, message) => attempt("send", { from: { name: "coordinator" }, to, message });
+    print(JSON.stringify(await rescue(args[1], { kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false }, say })));
+  }, async () => {});
 } else if (command === "landings" && args[0] === "watch") {
   // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
   // server starts it each minute; one still running when the next is due lets it go).

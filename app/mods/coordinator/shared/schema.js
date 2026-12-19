@@ -119,6 +119,10 @@ export const REFERENCES = [
   { at: "queues.*.waiting.[].slot", to: "slot", remove: "queues.*.waiting.[]" },
   // A stuck checkout outlives the slot whose landing left it behind (a one-off follower closes as it lands).
   { at: "stuck.*.slot", to: "slot" },
+  // The group its landing slot worked in, kept when that group has a lead, so the slot the hub starts for the checkout
+  // joins it even after that slot closed; and the issue the hub opened for it, so it's opened once.
+  { at: "stuck.*.group", to: "group" },
+  { at: "stuck.*.issue", to: "issue" },
   // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].by", to: "slot", remove: "groups.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },

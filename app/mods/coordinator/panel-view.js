@@ -37,7 +37,7 @@ import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
-import { words, link, iconButton, badge, surface, icon, noteIcon } from "./ui-controls.js";
+import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
 import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName, slotWhere } from "./ui.js";
 import { guarded, reportError } from "./errors.js";
 import { ensureIcons, iconsWanted } from "./icons.js";
@@ -51,7 +51,6 @@ const memoryTip = (th) => {
   const where = short.length ? short.map(([name, m]) => `${name || "the hub"} (${m.level === "hard" ? "nearly out" : "short"})`).join(", ") : "a machine";
   return th?.level === "hard" ? `Memory is nearly out on ${where}: working agents there are asked to stop at a safe point; new starts there are held.` : `Memory is short on ${where}: new starts there are held, and idle agents closed, until it's clear.`;
 };
-const stuckTip = (s) => `${s.checkout}${s.machine ? ` on ${s.machine}` : ""} isn't up to origin/${s.base}: ${s.why}. It's retried each minute.`;
 // The groups folded in the panel, by id: this computer's own, kept in the mod's localStorage as Herdr's Spaces keeps
 // its folded machines, so it holds across restarts.
 const FOLDED = "groups.folded";
@@ -171,8 +170,7 @@ export class PanelView {
 
   // The hub's notes for the panel's header: out of reach, its setup notes, a GitHub account lacking a scope
   // Coordinator needs (opening Settings, GitHub), the worst memory level on the machines agents run on (which
-  // machine in its tooltip), and a main checkout a landing couldn't bring up to its default branch (a warning icon,
-  // which and why in its tooltip; it goes once the hub's retry brings it up).
+  // machine in its tooltip).
   hubNotes(t, h) {
     if (!h) return [];
     const problems = checksOf(h.machine)?.problems ?? [];
@@ -181,10 +179,8 @@ export class PanelView {
     const lacking = h.online ? githubMissing(hubState()) : [];
     const th = this.throttle;
     const memory = h.online && THROTTLE_NOTE[th?.level];
-    const stuck = h.online ? Object.values(hubState()?.stuck ?? {}) : [];
     return [
       memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
-      stuck.length > 0 && noteIcon(t, "hub-stuck", "mods/coordinator/checkout-behind.svg", ["Checkout behind", ...stuck.map(stuckTip)].join("\n")),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
       setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
       lacking.length > 0 && link(t, "hub-github", "GitHub access", () => openSettings("github")),

@@ -4,7 +4,7 @@
 // keeps every record. Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -54,6 +54,51 @@ function fastForward(checkout, base) {
     return null;
   } catch (e) {
     return `git won't fast-forward it to origin/${base}: ${e.message.replace(/^git merge failed: (error: )?/, "").replace(/\s*\n\s*/g, " ")}`;
+  }
+}
+
+// The uncommitted work keeping a main checkout on its default branch from fast-forwarding, taken out of it whole: its
+// changed tracked files (deletions included) and the untracked files the fast-forward would overwrite, committed on a
+// new branch `branch` from the checkout's own commit (through an index of its own, the checkout's untouched), then
+// checked byte for byte against that commit just before each is restored in the checkout. Says { moved, commit };
+// { none } with nothing uncommitted in the way (or on another branch); { recent } while one changed within `quiet` ms,
+// since someone may be editing it; { changed } when one changed while it was moved (the branch deleted, the
+// checkout untouched).
+function rescue(checkout, base, branch, quiet) {
+  tryGit(checkout, "fetch", "-q", "origin");
+  if (tryGit(checkout, "branch", "--show-current") !== base) return { none: true };
+  const list = (...args) => git(checkout, ...args).split("\n").filter(Boolean);
+  const incoming = new Set(list("diff", "--name-only", "--no-renames", "HEAD", `origin/${base}`));
+  const inWay = list("ls-files", "--others", "--exclude-standard").filter((p) => incoming.has(p));
+  const tracked = list("diff", "--name-only", "--no-renames", "HEAD");
+  const paths = [...new Set([...tracked, ...inWay])];
+  if (!paths.length) return { none: true };
+  const at = (p) => join(checkout, p);
+  const newest = Math.max(0, ...paths.filter((p) => existsSync(at(p))).map((p) => lstatSync(at(p)).mtimeMs));
+  if (Date.now() - newest < quiet) return { recent: true };
+  const index = join(git(checkout, "rev-parse", "--absolute-git-dir"), `coord-rescue-${process.pid}.index`);
+  const own = (...args) => execFileSync("git", args, { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
+  try {
+    own("read-tree", "HEAD");
+    own("update-index", "--add", "--remove", "--", ...paths);
+    const commit = own("commit-tree", own("write-tree"), "-p", "HEAD", "-m", "chore: files left uncommitted in the main checkout");
+    git(checkout, "branch", branch, commit);
+    const changed = own("diff-files", "--name-only", "--", ...paths).split("\n").filter(Boolean);
+    const back = paths.filter((p) => existsSync(at(p)) && tryGit(checkout, "cat-file", "-e", `${commit}:${p}`) === null);
+    if (changed.length || back.length) {
+      git(checkout, "branch", "-D", branch);
+      return { changed: [...changed, ...back] };
+    }
+    const known = new Set(list("ls-tree", "-r", "--name-only", "HEAD", "--", ...paths));
+    const restore = paths.filter((p) => known.has(p));
+    if (restore.length) git(checkout, "restore", "--source=HEAD", "--staged", "--worktree", "--", ...restore);
+    for (const p of paths.filter((p) => !known.has(p))) {
+      git(checkout, "rm", "-q", "--cached", "--ignore-unmatch", "--", p);
+      rmSync(at(p), { force: true });
+    }
+    return { moved: paths, commit };
+  } finally {
+    rmSync(index, { force: true });
   }
 }
 
@@ -133,6 +178,7 @@ export const here = {
   },
   // The main checkout brought up to the landed default branch: null when it is, else why it can't be.
   fastForward: ({ checkout, base }) => fastForward(checkout, base),
+  rescue: ({ checkout, base, branch, quiet }) => rescue(checkout, base, branch, quiet),
   script: (p) => runScript(p),
   // A managed script proposed from the slot's worktree, for the user's review: { content, hash }.
   scriptRead({ name, path }) {

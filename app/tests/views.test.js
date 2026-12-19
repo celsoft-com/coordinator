@@ -2254,7 +2254,7 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   fake.exec = null;
 });
 
-test("the panel's header: a main checkout a landing left behind is a Checkout behind note, which and why in its tooltip, gone once it's current", async () => {
+test("the panel's header: a main checkout a landing left behind shows nothing there, since the hub hands it to a slot; its icons are icons alone", async () => {
   fake.shared["coordinator.settings"] = { seen: HUB, github: { home: "mini" }, hub: "mini", api: { mini: API("mini") } };
   fake.props = {};
   const key = "mini:/u/Development/repos/org/demo";
@@ -2263,19 +2263,14 @@ test("the panel's header: a main checkout a landing left behind is a Checkout be
   const panel = new Coordinator();
   panel.init({}, cx);
   const tree = panel.render(cx);
-  const note = find(tree, "hub-stuck");
-  assert.ok(note, "the note");
-  assert.equal(textOf(note), "", "an icon, no words taking the header's width");
-  assert.equal(note.kids[0].path, "mods/coordinator/checkout-behind.svg");
-  assert.equal(note.tooltip, "Checkout behind\n/u/Development/repos/org/demo on mini isn't up to origin/main: it has uncommitted changes (a.txt). It's retried each minute.");
+  assert.ok(!find(tree, "hub-stuck"), "no Checkout behind");
+  assert.ok(!textOf(tree).includes("Checkout behind"));
+  const nodes = (n) => [n, ...n.kids.flatMap(nodes)];
+  assert.ok(!nodes(tree).some((n) => String(n.path ?? "").includes("checkout-behind")), "nor its icon");
   for (const id of ["co-group", "co-repos", "co-settings"]) assert.equal(textOf(find(tree, id)), "", `${id} is an icon alone`);
   assert.equal(find(tree, "co-settings").tooltip, "Settings");
-  const nodes = (n) => [n, ...n.kids.flatMap(nodes)];
   const title = nodes(tree).find((n) => n.texts.includes("Coordinator"));
   assert.ok(title.truncated, "the title stays on one line, never wrapped a letter at a time");
-  hubEvent({ type: "watch.put", kind: "stuck", key, value: null });
-  await stepHub();
-  assert.ok(!find(panel.render(cx), "hub-stuck"), "gone once it's current");
   await cx.settle();
 });
 

@@ -71,9 +71,9 @@ const alive = (pid) => {
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
-// come, in a process of its own; running(slot): whether its agent runs; closeSlot(slot): a follower done, closed.
+// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; running(slot): whether its agent runs; closeSlot(slot): a follower done, closed.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, running = null, closeSlot = (name) => close(name, {}) }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, running = null, closeSlot = (name) => close(name, {}) }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -81,6 +81,7 @@ export class Landings {
     this.history = history;
     this.stepsFor = stepsFor;
     this.startTurn = startTurn;
+    this.rescue = rescue;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
     this.closeSlot = closeSlot;
   }
@@ -250,33 +251,41 @@ export class Landings {
     }
   }
 
-  // A main checkout left behind after a landing: kept to retry each minute (outliving the slot that landed), the user
-  // and the landing slot's group's lead told once it's stuck, its reason kept as it now is (told to no one again);
-  // once it's current it's let go, told to no one (the panel's Checkout behind goes). Says why it's stuck, else null.
+  // A main checkout left behind after a landing (a Stuck Checkout): kept to retry each minute (outliving the slot that
+  // landed), with the group that slot worked in when it has a lead, its reason kept as it now is; until the hub has
+  // opened an issue for it, each retry hands it to a slot (rescue, a process of its own: checkout.js); once it's
+  // current it's let go, told to no one. Says why it's stuck, else null.
   keepCurrent(machine, checkout, base, name) {
     const key = machine ? `${machine}:${checkout}` : checkout;
     const why = this.stepsFor(machine).fastForward({ checkout, base });
-    const where = machine ? ` on ${machine}` : "";
     const stuck = this.store.get().stuck;
     if (!why) {
       if (stuck[key]) this.store.put("stuck", key, undefined);
       return null;
     }
-    if (!stuck[key]) {
-      this.store.put("stuck", key, { machine, checkout, base, why, since: new Date().toISOString(), slot: name });
-      const said = `${checkout}${where} couldn't be brought up to origin/${base} after ${name} landed: ${why}. It's retried each minute.`;
-      this.tell("user", said);
-      const lead = this.leadOf(name);
-      if (lead && lead !== name) this.tell(lead, said);
-    } else if (stuck[key].why !== why) this.store.put("stuck", key, { ...stuck[key], why });
+    if (!stuck[key]) this.store.put("stuck", key, { machine, checkout, base, why, since: new Date().toISOString(), slot: name, group: this.ledGroupOf(name) });
+    else if (stuck[key].why !== why) this.store.put("stuck", key, { ...stuck[key], why });
+    if (!this.store.get().stuck[key]?.issue) this.rescue(key);
     return why;
+  }
+
+  // The group a slot works in, as the panel shows it, or null.
+  groupOf(name) {
+    const state = hubLog().state();
+    const s = name ? parseSlot(name) : null;
+    return s ? shownGroupOf(state, readSlot(name).group ?? s.group) : null;
+  }
+
+  // The group a slot works in when it has a lead, else null.
+  ledGroupOf(name) {
+    const g = this.groupOf(name);
+    return g && hubLog().state().groups?.[g]?.lead ? g : null;
   }
 
   // The lead of the group a slot works in, or null.
   leadOf(name) {
-    const state = hubLog().state();
-    const s = parseSlot(name);
-    return s ? state.groups?.[shownGroupOf(state, readSlot(name).group ?? s.group)]?.lead ?? null : null;
+    const g = this.groupOf(name);
+    return g ? hubLog().state().groups?.[g]?.lead ?? null : null;
   }
 
   // The landing's Change Summary, once its work is on the default branch.
