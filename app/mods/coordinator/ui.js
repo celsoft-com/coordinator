@@ -240,6 +240,21 @@ export const taskRow = (t, id, { number, text, editing = null, focused = false, 
       : div().flex_1().min_w(0).child(link(t, `${id}-text`, text, (_e, cx) => onEdit(cx), { size: "body", tone: "foreground", truncate: true, tooltip: "Click to edit" })))
     .child(iconButton(t, `${id}-remove`, "mods/coordinator/trash.svg", "Remove", onRemove));
 
+// A Step of a Template in a side panel's list: its grip first when its order can change (`onPress`, then `onPointer`
+// while one is dragged, the one dragged faded, as taskRow's), its kind's glyph (in a box `<id>-kind`), its text with a
+// dim detail under it, or `editor` in their place while it's edited, what's on its right, and a trash button removing
+// it (`onRemove`). A click on the row edits it (`onClick`).
+export const stepRow = (t, id, { glyph, text, detail, editor = null, dragged = false, onPress = null, onPointer = null, onClick = null, onRemove = null, right = [] }) =>
+  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { dragged, onClick: editor ? null : onClick })
+    .when(Boolean(onPointer), (el) => el.on_window_mouse_move((e, cx) => onPointer(cx, e)))
+    .when(Boolean(onPress), (el) => el.child(grip(t, `${id}-grip`, onPress)))
+    .child(div().id(`${id}-kind`).w(14).flex_none().flex().items_center().justify_center().child(glyph))
+    .child(editor ?? v_flex().flex_1().min_w(0)
+      .child(words(t, text, { size: "body", truncate: true }))
+      .when(Boolean(detail), (el) => el.child(words(t, detail, { size: "meta", tone: "dim", truncate: true }))))
+    .children(right.filter(Boolean))
+    .when(Boolean(onRemove) && !editor, (el) => el.child(button(t, `${id}-remove`, "", (cx) => onRemove(cx), { size: "icon", kind: "quiet", icon: "mods/coordinator/trash.svg", tooltip: "Remove", stop: true })));
+
 // A slot as the user knows it, on one line at body size: its repo in `tone`, then its worktree's name set apart in
 // `worktreeTone`. The repo truncates first; the worktree's name keeps its width.
 export const slotName = (t, repo, worktree, { tone, worktreeTone }) =>

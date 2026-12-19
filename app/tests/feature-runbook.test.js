@@ -227,3 +227,51 @@ test("a Lane handed to a slot of its own shows in the Slot view as where it went
   assert.ok((await text({ "split/part": { state: "running", waiting: { slot: "demo@t1-part" } } })).includes("split/part: part, handed to demo@t1-part"));
   assert.ok((await text({ "split/part": { state: "done" } })).includes("split/part: part, done"));
 });
+
+test("the Slot view groups a Runbook's Steps by the Template each Section came from, each with its progress and a Template button opening that Template in the Runbooks panel; a click on its header folds it", async () => {
+  const runbook = { template: "checks", held: false, next: 1, sections: {}, states: { "both/lint/run": { state: "done", at: "t", by: null }, "both/types/run": { state: "running", at: "t", by: null } } };
+  const v = await slotView({ runbook }, { state: templatesIn(LANES) });
+  const tree = () => v.view.render(v.theme);
+  assert.ok(textOf(find(tree(), "slot-group-top")).includes("checks") && textOf(find(tree(), "slot-group-top")).includes("1 of 3"));
+  assert.ok(textOf(find(tree(), "slot-group-both-lint")).includes("1 of 1"));
+  assert.ok(textOf(find(tree(), "slot-group-both-types")).includes("0 of 1"));
+  find(tree(), "slot-group-both-lint").handlers.on_click(null, v.cx);
+  assert.ok(!find(tree(), "slot-step-both-lint-run"), "folded");
+  assert.ok(find(tree(), "slot-step-both-types-run"), "the others stay open");
+  find(tree(), "slot-group-both-lint").handlers.on_click(null, v.cx);
+  assert.ok(find(tree(), "slot-step-both-lint-run"), "unfolded");
+  find(tree(), "slot-group-both-types-template").handlers.on_click(null, v.cx);
+  assert.ok(v.fake.runs.some((r) => r[0] === "layout.select" && r[1].child === "runbooks"), "the Runbooks panel shown");
+  const panel = v.popup({ view: "runbooks" }).render(v.cx);
+  assert.ok(textOf(panel).includes("Run it.") && find(panel, "runbooks-back"), "on the Template one");
+});
+
+test("a slot whose Runbook is done, and that landed with more since, gets a new Runbook from the Template every issue starts with; never before that landing, after a final one, or with nothing bound", () => {
+  const bound = templatesIn(SHIPPED);
+  bound.hubPlugins.hub.plugins.templates.yours = { change: { from: "change", on: ["start"] } };
+  const done = Object.fromEntries(SHIPPED.change.items.map((x) => [x.id, { state: "done", at: "2026-12-19T10:00:00.000Z" }]));
+  const slot = (landing, issue = "demo#x") => ({ "demo@t1": { issue, landing, plugins: { runbook: { template: "change", for: issue, states: done } } } });
+  const later = { state: "landed", more: true, at: "2026-12-19T11:00:00.000Z" };
+  const asks = (state) => {
+    const asked = [];
+    watcher((s, change) => asked.push([s, change]))({ state, now: 0 });
+    return asked;
+  };
+  assert.deepEqual(asks({ ...bound, slots: slot(later) }), [["demo@t1", { use: "change", for: "demo#x" }]]);
+  assert.deepEqual(asks({ ...bound, slots: slot({ ...later, at: "2026-12-19T09:00:00.000Z" }) }), [], "landed before its Runbook ended: an ask_land still waiting");
+  assert.deepEqual(asks({ ...bound, slots: slot({ ...later, more: false }) }), [], "landed for good");
+  assert.deepEqual(asks({ ...bound, slots: slot(later, null) }), [], "no issue");
+  assert.deepEqual(asks({ ...templatesIn(SHIPPED), slots: slot(later) }), [], "nothing bound");
+});
+
+test("a Template a slot's Runbook still needs can't be removed; the user's copy of Coordinator's can, the Runbook then following Coordinator's", (t) => {
+  const r = hubCalls(t, [
+    templates({ save: "mine", template: { items: [{ id: "go", kind: "work", text: "Go." }] } }),
+    user({ use: "mine" }),
+    templates({ remove: "mine" }),
+    templates({ apply: "change", op: { edit: "read", step: { id: "read", kind: "work", text: "Read it twice." } } }),
+    templates({ remove: "change" }),
+  ], { setup: SHIP });
+  assert.deepEqual([r.results[2].code, r.results[2].stderr.trim()], [2, "mine is in use by demo@t1's Runbook, so it can't be removed."]);
+  assert.equal(r.results[4].code, 0, "Coordinator's change stays for Runbooks using it");
+});

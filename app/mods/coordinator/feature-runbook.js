@@ -1,28 +1,35 @@
 // Runbook, its UI side: the Slot view's Runbook section (its data side is shared/feature-runbook.js). With none, or
-// one done, a Start button per Template; otherwise its Steps in order, each Section and Lanes labelled, the Step its
+// one done, a Start button per Template; otherwise its Steps in order, grouped by the Section (the Template) each came
+// from, each group with its progress, folded by a click and opening its Template in the Runbooks panel, Lanes labelled, the Step its
 // agent is on selected, each unfinished Step with Done and each unstarted one with Skip, the header's Approve while
 // it's held and Hold otherwise, and the Overrides its Templates' edits set aside. A Step waiting for the user has
 // Approve in place of Done, and is posted as a notice. An unfinished Step clicked is edited in place, kept for this
 // slot alone or in its Template; the Start row also picks the Template every issue started in a slot gets.
 
-import { h_flex, InputState } from "gpui-base";
+import { h_flex, v_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
-import { button, inputField } from "./ui-controls.js";
-import { panelSection, panelRow, label } from "./ui.js";
+import { button, inputField, meter } from "./ui-controls.js";
+import { panelSection, panelRow, label, groupHeader } from "./ui.js";
+import { openTemplate } from "./feature-templates.js";
 import { resolve, next, bound } from "./shared/runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
+const groupIdOf = (address) => `slot-group-${address ? address.split("/").join("-") : "top"}`;
+// The Steps under a resolved Section's items, a Lane handed to a slot one Step.
+const stepsOf = (items) => items.flatMap((x) => (x.kind === "section" && !x.to ? stepsOf(x.items) : x.kind === "lanes" ? stepsOf(x.lanes) : [x]));
 
 class RunbookSection {
   constructor(host) {
     this.host = host;
     // The one Step being edited in place: its slot, address, id, raw item and the Template its Section is made from.
     this.editing = null;
+    // The groups folded, by their ids.
+    this.folded = new Set();
     this.editStep = fieldState("runbook.edit", InputState);
     this.editStep.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
     this.editStep.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
@@ -85,12 +92,32 @@ class RunbookSection {
     ];
   }
 
-  // A resolved Runbook's items in order, each Section and Lanes a label before what it holds.
+  // A Section as a group: its header (its Template, how far it is, and a button opening that Template in the Runbooks
+  // panel; a click folds it) over a bar of its progress, then its items unless folded.
+  group(t, slot, address, name, template, items) {
+    const id = groupIdOf(address);
+    const steps = stepsOf(items);
+    const done = steps.filter((x) => FINISHED.includes(x.state)).length;
+    const folded = this.folded.has(id);
+    const toggle = (cx) => {
+      if (folded) this.folded.delete(id);
+      else this.folded.add(id);
+      cx.notify();
+    };
+    return [
+      v_flex().w_full()
+        .child(groupHeader(t, id, name, `${done} of ${steps.length}`, toggle, [button(t, `${id}-template`, "Template", () => openTemplate(template), { kind: "quiet", stop: true, tooltip: `Open ${template} in Runbooks, to change it for every Runbook made from it` })], { icon: "layers", folded }))
+        .child(h_flex().px(8).pb(4).child(meter(t, steps.length ? done / steps.length : 0, { tone: "done" }))),
+      ...(folded ? [] : this.rows(t, slot, items, template)),
+    ];
+  }
+
+  // A resolved Runbook's items in order, each Section a group of what it holds and Lanes a label before theirs.
   rows(t, slot, items, template) {
     return items.flatMap((x) => {
       // A Section handed to a slot of its own shows where, its Steps being that slot's.
       if (x.kind === "section" && x.to) return [label(t, `${x.address}: ${x.template}, ${x.state === "done" ? "done" : x.waiting?.slot ? `handed to ${x.waiting.slot}` : "for a slot of its own"}`)];
-      if (x.kind === "section") return [label(t, `${x.address}: ${x.template}`), ...this.rows(t, slot, x.items, x.template)];
+      if (x.kind === "section") return this.group(t, slot, x.address, `${x.address}: ${x.template}`, x.template, x.items);
       if (x.kind === "lanes") return [label(t, `${x.address}: side by side`), ...this.rows(t, slot, x.lanes, template)];
       if (this.editing?.slot === slot && this.editing.address === x.address) return [this.editor(t)];
       const open = !FINISHED.includes(x.state);
@@ -122,7 +149,7 @@ class RunbookSection {
       : button(t, "slot-runbook-hold", "Hold", (cx) => this.ask(cx, name, { hold: true }), { kind: "quiet", tooltip: "Hold this Runbook: nothing more starts until you approve it" });
     return [
       panelSection(t, `Runbook: ${data.template}${done ? ", done" : data.held ? ", waiting for your approval" : ""}`, header),
-      ...this.rows(t, name, tree.items, tree.template),
+      ...this.group(t, name, "", tree.template, tree.template, tree.items),
       ...(tree.orphans.length ? [label(t, "Set aside: their Step or place is gone"), ...tree.orphans.map((o, i) => panelRow(t, `slot-runbook-orphan-${i}`, { name: o.section || o.template || "top", detail: JSON.stringify(o.op) }))] : []),
       ...(done ? this.starts(t, name) : []),
     ].filter(Boolean);

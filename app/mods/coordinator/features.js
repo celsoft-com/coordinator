@@ -15,6 +15,9 @@
 // - `slotMenu(t, { name, close })`: rows in the popup a slot's row in the panel opens on a right click (and its Slot
 //   view's Move to group), above the groups to move it into; `close()` closes the popup.
 // - `headerButtons(t)`: icon buttons in the panel's header, after Repos.
+// - `panels`: views of Herdr's side panel, [{ id, title, icon, button, view }], as layout.js's own: `button` "sidebar"
+//   for an icon in the panel's header, `view` a class made as the view's block is (`new view(host, cx)`, its
+//   `render(t, cx)` drawing it).
 // - `notices(state)`: what to tell the user of the hub's State, [{ key, title, body?, level?, action? }]: the panel
 //   posts each (notices.js) once its key is new, never for what was there when State first came.
 
@@ -30,16 +33,18 @@ import secrets from "./feature-secrets.js";
 import scripts from "./feature-scripts.js";
 import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
+import templates from "./feature-templates.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tenets, scripts, runbook, tasks, properties, wake];
+export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tenets, scripts, templates, runbook, tasks, properties, wake];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
 // Each Feature's section of a Slot view, made for that view: { name, section, at } (`at` "start" or "end").
 export const slotSections = (host, cx) => features().filter((f) => f.slotSection).map((f) => ({ name: f.name, section: new f.slotSection(host, cx), at: f.slotSection.at ?? "start" }));
 export const slotMenu = (t, slot) => features().flatMap((f) => f.slotMenu?.(t, slot) ?? []);
+export const featurePanels = () => features().flatMap((f) => f.panels ?? []);
 export const headerButtons = (t) => features().flatMap((f) => f.headerButtons?.(t) ?? []);
 export const featureNotices = (state) => features().flatMap((f) => f.notices?.(state) ?? []);
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);
