@@ -19,16 +19,30 @@ const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 export const scriptOf = (data, name) => (data?.items ?? []).find((x) => x.name === name) ?? null;
 
 // Every name in `content` that's a variable its environment gives: one of `names` (secret names) it mentions, and those
-// it reads from its environment by name (process.env, os.environ, os.getenv; ${NAME} in a shell script), but for the
-// environment's own and Coordinator's.
+// it reads from its environment by name (process.env, os.environ, os.getenv; $NAME or ${NAME} in a shell script), but
+// for the environment's own and Coordinator's, and a shell script's optional ones: read only with a default
+// (${NAME:-x}, ${NAME-x}, ${NAME:+x}, ${NAME+x}) or given one (${NAME:=x}, ${NAME=x}).
 const OWN = new Set(["PATH", "HOME", "USER", "SHELL", "TMPDIR", "PWD", "LANG", "TERM", "NODE_ENV"]);
 const READS = [/process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g, /process\.env\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\]/g, /os\.environ\s*\[\s*["']([A-Za-z_][A-Za-z0-9_]*)["']\s*\]/g, /os\.(?:environ\.get|getenv)\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/g];
+const SHELL_READ = /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(:?[-=+?])?|([A-Za-z_][A-Za-z0-9_]*))/g;
+const SECRET_LIKE = /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/;
+function shellReads(c) {
+  const required = new Set();
+  const optional = new Set();
+  const given = new Set();
+  for (const m of c.matchAll(SHELL_READ)) {
+    const name = m[1] ?? m[3];
+    const op = m[2]?.replace(":", "") ?? "";
+    (op === "=" ? given : op === "-" || op === "+" ? optional : required).add(name);
+  }
+  return { read: [...required].filter((n) => !given.has(n) && SECRET_LIKE.test(n)), optional: new Set([...given, ...[...optional].filter((n) => !required.has(n))]) };
+}
 export function usesOf(content, names = [], path = "") {
   const c = content ?? "";
+  const shell = kindOf(path, c).kind === "shell" ? shellReads(c) : { read: [], optional: new Set() };
   const named = names.filter((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(c));
-  const patterns = kindOf(path, c).kind === "shell" ? [...READS, /\$\{?([A-Z][A-Z0-9]*_[A-Z0-9_]+)/g] : READS;
-  const read = patterns.flatMap((p) => [...c.matchAll(p)].map((m) => m[1])).filter((n) => !OWN.has(n) && !n.startsWith("COORD_"));
-  return [...new Set([...named, ...read])];
+  const read = [...READS.flatMap((p) => [...c.matchAll(p)].map((m) => m[1])), ...shell.read];
+  return [...new Set([...named, ...read])].filter((n) => !OWN.has(n) && !n.startsWith("COORD_") && !shell.optional.has(n));
 }
 
 // How a script runs, from its path and content: { kind: "node" | "uv" | "shell" }, or { why } it isn't one

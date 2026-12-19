@@ -203,6 +203,8 @@ test("which secrets a script uses: the names it mentions and those it reads from
   assert.deepEqual(usesOf('const a = process.env.CF_TOKEN; process.env["B_KEY"]; process.env.HOME; process.env.COORD_SLOT; // API_KEY', ["API_KEY", "OTHER"], "x.mjs"), ["API_KEY", "CF_TOKEN", "B_KEY"]);
   assert.deepEqual(usesOf('# /// script\n# ///\nimport os\nos.environ["AWS_ACCESS_KEY_ID"]\nos.getenv("TF_VAR_x")\n', [], "x.py"), ["AWS_ACCESS_KEY_ID", "TF_VAR_x"]);
   assert.deepEqual(usesOf('#!/bin/bash\ncurl -H "$GITHUB_TOKEN" ${CLOUDFLARE_API_TOKEN} $HOME $x', [], "x.sh"), ["GITHUB_TOKEN", "CLOUDFLARE_API_TOKEN"]);
+  assert.deepEqual(usesOf('#!/bin/sh\ncd "${MISE_PROJECT_ROOT:-.}"\necho ${OPT_A-a} ${OPT_B:+b} ${REQ_C:?needed}\n: "${SET_D:=d}"\necho "$SET_D" "${API_KEY}"\n', ["API_KEY", "OPT_A"], "x.sh"), ["API_KEY", "REQ_C"], "a variable read only with a default, or given one, isn't a secret it uses");
+  assert.deepEqual(usesOf('#!/bin/sh\necho ${MY_TOKEN:-none} $MY_TOKEN\n', [], "x.sh"), ["MY_TOKEN"], "read plainly once, it counts");
   assert.deepEqual(kindOf("a.py", "#!/usr/bin/env -S uv run --script\n# /// script\n# dependencies = [\"httpx\"]\n# ///\n"), { kind: "uv" });
   assert.deepEqual(kindOf("deploy", "#!/usr/bin/env zsh\n"), { kind: "shell" });
   assert.deepEqual(kindOf("a.mjs", 'import { x } from "node:fs";\nconst y = await import("node:path");\n'), { kind: "node" });

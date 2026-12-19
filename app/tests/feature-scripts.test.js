@@ -12,6 +12,7 @@ import { SLOT, slotView } from "./feature-helpers.js";
 
 const CONTENT = 'console.log("key", process.env.API_KEY, "args", process.argv.slice(2).join(","));\n';
 const CHANGED = 'console.log("v2", process.env.API_KEY);\n';
+const OPTIONAL = '#!/bin/sh\necho "root ${MISE_PROJECT_ROOT:-none} key $API_KEY" ${NEEDED_TOKEN}\n';
 const BIG = 'for (let i = 1; i <= 3000; i++) console.log("row", i, process.env.API_KEY);\n';
 const hash = (c) => createHash("sha256").update(c).digest("hex");
 
@@ -28,7 +29,7 @@ function run(t, calls) {
     hubLog().append({ type: "repos.set", repos: ["org/demo"] });
     (await import(mod + "/hub/work.js")).placeSlot("demo", "default", "t1");
     const tree = homedir() + "/.herdr/worktrees/demo/t1/tools"; mkdirSync(tree, { recursive: true });
-    writeFileSync(tree + "/show.mjs", ${JSON.stringify(CONTENT)}); writeFileSync(tree + "/v2.mjs", ${JSON.stringify(CHANGED)}); writeFileSync(tree + "/big.mjs", ${JSON.stringify(BIG)});
+    writeFileSync(tree + "/show.mjs", ${JSON.stringify(CONTENT)}); writeFileSync(tree + "/v2.mjs", ${JSON.stringify(CHANGED)}); writeFileSync(tree + "/big.mjs", ${JSON.stringify(BIG)}); writeFileSync(tree + "/opt.sh", ${JSON.stringify(OPTIONAL)});
     (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
@@ -103,6 +104,13 @@ test("the Run Request is kept in State with its slot and arguments while the use
   assert.equal(s.items[0].approved.hash, hash(CONTENT), "what ran before stays approved");
   assert.deepEqual([s.items[0].proposed.hash, s.items[0].proposed.description, s.items[0].proposed.by], [hash(CHANGED), "Shows it", SLOT]);
   assert.deepEqual(s.runs.map(({ name, slot, args }) => ({ name, slot, args })), [{ name: "show", slot: SLOT, args: ["y"] }]);
+});
+
+test("a variable a script reads only with a default isn't a secret it misses: nor kept out of its environment", (t) => {
+  const r = run(t, [["bus", "script", { name: "opt", path: "tools/opt.sh" }], change({ approve: { name: "opt", hash: hash(OPTIONAL) } }), ["bus", "script", { name: "opt" }]]);
+  const ran = answer(r, 2);
+  assert.deepEqual(ran.missing, ["NEEDED_TOKEN"], "only the variable it reads plainly");
+  assert.match(ran.output, /^root \S+ key \[API_KEY\]/);
 });
 
 test("a Run Request names a slot that's there and a script waiting for review, else it's refused", (t) => {
@@ -190,4 +198,40 @@ test("a Run Request or a proposal newly waiting is told once in the bell, its cl
   assert.deepEqual(notes().map((n) => n.title), ["other/fmt waits for your review", "demo@t2 asks to run demo/deploy"]);
   follow(notes()[1]);
   assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "scripts", script: "demo/deploy" });
+});
+
+test("a script its slot asked to run, or proposed, is that slot's ask in its Slot view: its content or diff, Approve exactly what it shows and Decline; gone once the user decides", async () => {
+  const state = POOL();
+  state.repoPlugins.other.plugins.scripts.runs = [{ id: 1, name: "lint", slot: SLOT, args: ["a.js"], at: "t" }];
+  state.repoPlugins.other.plugins.scripts.next = 2;
+  state.repoPlugins.demo.plugins.scripts.items.push({ name: "fmt", proposed: { path: "fmt.sh", hash: "e".repeat(64), content: "#!/bin/sh\necho fmt\n", description: "Formats", args: null, by: "demo@t2", at: "t" } });
+  const v = await slotView({}, { state });
+  let text = textOf(v.view.render(v.theme));
+  for (const want of [
+    "It asks to run demo/deploy with prod. A new script: Deploys the site. Uses API_KEY · takes <env>.", "Proposed: tools/deploy.mjs", "console.log(process.env.API_KEY);",
+    "It asks to run other/lint with a.js. A change to the script you approved: Lints. Uses TOKEN_X · takes [files].", "Changes from approved: lint.sh", "echo new $TOKEN_X",
+  ]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.ok(!text.includes("fmt"), "another slot's proposal isn't this slot's ask");
+  assert.ok(find(v.view.render(v.theme), "slot-script-other/lint-diff"), "a change shows as its diff");
+
+  find(v.view.render(v.theme), "slot-script-demo/deploy-approve").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "c".repeat(64) } })]);
+  find(v.view.render(v.theme), "slot-script-other/lint-decline").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v), ["feature", "scripts", "other", "--change", JSON.stringify({ decline: "lint" })]);
+
+  await v.event({ type: "plugin.changed", feature: "scripts", repo: "demo", change: { approve: { name: "deploy", hash: "c".repeat(64) } } });
+  text = textOf(v.view.render(v.theme));
+  assert.ok(!text.includes("demo/deploy"), `decided, its ask is gone: ${text}`);
+  assert.ok(text.includes("other/lint"), "the other still waits");
+});
+
+test("a script a slot proposed with script_propose is its ask too, with no Run Request", async () => {
+  const state = POOL();
+  state.repoPlugins.demo.plugins.scripts.runs = [];
+  const v = await slotView({}, { state });
+  const text = textOf(v.view.render(v.theme));
+  assert.ok(text.includes("It proposed demo/deploy. A new script: Deploys the site."), text);
+  assert.ok(find(v.view.render(v.theme), "slot-script-demo/deploy-approve"));
 });

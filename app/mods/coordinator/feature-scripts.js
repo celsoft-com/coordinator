@@ -3,7 +3,8 @@
 // script of the pool, those waiting first, then by repo, each with its state, the secret names it reads and its arguments, and a
 // script's review: what it does, who proposed it, the slots waiting to run it, its content (when it changes an
 // approved one, every line as a diff: removed red, added green), and Approve (exactly the content shown), Decline and Remove. A proposal or a Run
-// Request newly waiting is told in the bell, its click opening that script's review.
+// Request newly waiting is told in the bell, its click opening that script's review. And the Slot view's ask: each script
+// the slot has a Run Request for, or proposed, waiting for the user, with that same content or diff, Approve and Decline.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -12,7 +13,7 @@ import { hubState, follow } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { usesOf } from "./shared/feature-scripts.js";
 import { words, button, link, badge } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
 import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
@@ -35,7 +36,30 @@ const detailOf = (v) => {
   const uses = usesOf(v.content, [], v.path);
   return [uses.length ? `Uses ${uses.join(", ")}` : "Uses no secrets", v.args ? `takes ${v.args}` : "names no arguments"].join(" · ");
 };
-const runWords = (r) => `${r.slot}${r.args.length ? ` with ${r.args.join(" ")}` : ""}`;
+const withArgs = (args) => (args.length ? ` with ${args.join(" ")}` : "");
+const runWords = (r) => `${r.slot}${withArgs(r.args)}`;
+
+// The scripts waiting for the user that `slot` asked for: those it has a Run Request for, or proposed.
+export const askedBy = (state, slot) => poolOf(state).filter((s) => s.proposed && (s.proposed.by === slot || s.runs.some((r) => r.slot === slot)));
+
+// One script's content, under a label naming which version and its path.
+const version = (t, id, title, v) => v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(command(t, id, v.content));
+
+// What a script waiting for review would run: its whole content, or for a change to an approved one every line as a
+// diff from it, worked out once per pair of versions (kept in `memo`).
+function contentOf(t, memo, s, ids) {
+  const p = s.proposed;
+  const a = s.approved;
+  if (!p || !a) return version(t, ids.content, p ? "Proposed" : "Approved", p ?? a);
+  const key = `${a.hash}:${p.hash}`;
+  if (memo.diffed?.key !== key) memo.diffed = { key, lines: lineDiff(a.content, p.content) };
+  const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
+  return v_flex().min_w(0).child(label(t, `Changes from approved: ${path}`)).child(diffView(t, ids.diff, memo.diffed.lines));
+}
+
+// The user's decision on a script waiting for review, as the user: exactly the content shown approved, or declined.
+const approval = (s) => ({ approve: { name: s.name, hash: s.proposed.hash } });
+const declining = (s) => ({ decline: s.name });
 
 export class ScriptsDialog {
   constructor(_view, cx) {
@@ -86,19 +110,6 @@ export class ScriptsDialog {
     ];
   }
 
-  // One script's content, under a label naming which version and its path.
-  version(t, id, title, v) {
-    return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(command(t, id, v.content));
-  }
-
-  // What the proposal changes in what was approved, as one diff; worked out once per pair of versions.
-  changes(t, id, a, p) {
-    const key = `${a.hash}:${p.hash}`;
-    if (this.diffed?.key !== key) this.diffed = { key, lines: lineDiff(a.content, p.content) };
-    const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
-    return v_flex().min_w(0).child(label(t, `Changes from approved: ${path}`)).child(diffView(t, `scripts-diff-${id}`, this.diffed.lines));
-  }
-
   review(t, s) {
     const p = s.proposed;
     const a = s.approved;
@@ -115,11 +126,11 @@ export class ScriptsDialog {
       ...(what ? [intro(t, what)] : []),
       ...lines.map((l) => words(t, l, { size: "small", tone: "dim" })),
       ...(s.runs.length ? [label(t, "Waiting to run it"), ...s.runs.map((r) => words(t, runWords(r), { size: "small", mono: true }))] : []),
-      p && a ? this.changes(t, s.id, a, p) : this.version(t, `scripts-content-${s.id}`, p ? "Proposed" : "Approved", p ?? a),
+      contentOf(t, this, s, { content: `scripts-content-${s.id}`, diff: `scripts-diff-${s.id}` }),
       h_flex().pt(12).gap(8)
         .when(Boolean(p), (el) => el
-          .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, { approve: { name: s.name, hash: p.hash } }), { kind: "primary" }))
-          .child(button(t, "scripts-decline", "Decline", (cx) => this.decide(cx, s, `Declining ${s.id}`, { decline: s.name }))))
+          .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, approval(s)), { kind: "primary" }))
+          .child(button(t, "scripts-decline", "Decline", (cx) => this.decide(cx, s, `Declining ${s.id}`, declining(s)))))
         .when(Boolean(a), (el) => el.child(button(t, "scripts-remove", "Remove", (cx) => this.decide(cx, s, `Removing ${s.id}`, { remove: s.name })))),
     ];
   }
@@ -146,6 +157,46 @@ export class ScriptsDialog {
   }
 }
 
+// The Slot view's ask for each script waiting for the user that its slot asked for (askedBy): what it asks, what the
+// script does, the secret names it uses and its arguments, its content or diff, and Approve and Decline, which answer
+// its Run Requests as the Scripts review's do. Gone once the user decides, since it draws from State.
+class ScriptsSection {
+  constructor(host) {
+    this.host = host;
+    this.busy = null;
+    this.memos = {};
+  }
+
+  decide(cx, s, change) {
+    if (this.busy) return;
+    this.busy = s.id;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await changeFeature("scripts", s.repo, change).catch((e) => this.host.fail(e));
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  render(t, { name }) {
+    return askedBy(hubState(), name).flatMap((s) => {
+      const p = s.proposed;
+      const runs = s.runs.filter((r) => r.slot === name);
+      const asks = runs.length ? runs.map((r) => `It asks to run ${s.id}${withArgs(r.args)}.`).join(" ") : `It proposed ${s.id}.`;
+      const what = `${asks} ${s.approved ? "A change to the script you approved" : "A new script"}${p.description ? `: ${p.description.replace(/\.$/, "")}` : ""}. ${detailOf(p)}.`;
+      const id = `slot-script-${s.id}`;
+      const busy = this.busy === s.id;
+      return [
+        callout(t, id, what),
+        contentOf(t, (this.memos[s.id] ??= {}), s, { content: `${id}-content`, diff: `${id}-diff` }),
+        actionRow().pt(8)
+          .child(button(t, `${id}-approve`, busy ? "Deciding…" : "Approve", (cx) => this.decide(cx, s, approval(s)), { kind: "primary", tooltip: "Lets any repo's slot run exactly this content with that repo's own secrets, and runs it now for each slot that asked" }))
+          .child(button(t, `${id}-decline`, "Decline", (cx) => this.decide(cx, s, declining(s)))),
+      ];
+    });
+  }
+}
+
 // What the bell says of scripts newly waiting: a Run Request each, or a proposal none asked to run yet.
 function notices(state) {
   return poolOf(state).filter((s) => s.proposed).flatMap((s) => {
@@ -157,7 +208,9 @@ function notices(state) {
 }
 
 export default {
+  name: "scripts",
   headerButtons: (t) => [countButton(t, "co-scripts", "mods/coordinator/scripts.svg", "Scripts", poolOf(hubState()).filter((s) => s.proposed).length, () => openScripts())],
   dialogs: { scripts: ScriptsDialog },
+  slotSection: ScriptsSection,
   notices,
 };
