@@ -21,6 +21,11 @@ import { libraryOf } from "./shared/feature-templates.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
+// The first line of a step's note or result, cut short.
+const line = (text) => {
+  const first = String(text ?? "").trim().split("\n")[0];
+  return first ? (first.length > 100 ? `${first.slice(0, 99)}…` : first) : null;
+};
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
 const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
 
@@ -177,7 +182,7 @@ class RunbookSection {
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
       text: x.text,
-      detail: [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ") || null,
+      detail: [STATE[x.state], detailOf(x), x.added ? "added here" : null, line(x.note), x.result != null ? `result: ${line(x.result) ?? "nothing"}` : null].filter(Boolean).join(" · ") || null,
       done: !open,
       depth,
       dragged: this.dragging === x.address,

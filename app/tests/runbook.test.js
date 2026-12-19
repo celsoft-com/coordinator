@@ -276,3 +276,24 @@ test("a Runbook added next goes ahead of the slot's unfinished tasks, after what
   assert.deepEqual(ids(due(resolve(r, l))), ["types/run"]);
   assert.deepEqual(ids(resolve(add(null, "types", { next: true }), l).items), ["types"], "with none, it's the first");
 });
+
+test("a task names an earlier task's result, note or Option by its address from where it stands, outward: {id.result}, {id.note}, {id.option}; one not finished stays as written", () => {
+  const l = lib({ go: { items: [
+    { id: "ask", kind: "work", text: "Ask." },
+    { id: "pick", kind: "work", text: "Pick.", options: { size: { choices: ["small", "big"] } } },
+    { id: "inner", include: ["inner"] },
+    { id: "use", kind: "script", text: "Use {ask.result} ({ask.note}), {pick.size}, {inner/deep.result}, {later.result}.", with: { script: "s", args: ["{ask.result}", "{pick.size}"] } },
+    { id: "later", kind: "work", text: "Later." },
+  ] }, inner: { items: [{ id: "deep", kind: "work", text: "Deep: {ask.result}, {deep.note}, {nope.result}." }] } });
+  let r = adding(make(null, l), "go", { at: AT, lib: l });
+  r = run(r, l, { begin: "go/ask" }, { close: "go/ask", note: "Asked.", result: "42" }, { choose: "go/pick", option: "size", value: "big" });
+  let tree = resolve(r, l);
+  assert.equal(itemAt(tree, "go/inner/deep").text, "Deep: 42, {deep.note}, {nope.result}.", "outward from its Section; its own unfinished stays");
+  r = run(r, l, { close: "go/pick" }, { begin: "go/inner/deep" }, { close: "go/inner/deep", result: "deeper" });
+  tree = resolve(r, l);
+  const use = itemAt(tree, "go/use");
+  assert.equal(use.text, "Use 42 (Asked.), big, deeper, {later.result}.");
+  assert.deepEqual(use.with.args, ["42", "big"]);
+  assert.equal(r.states["go/ask"].result, "42");
+  refused(() => run(r, l, { close: "go/use", result: 7 }), "A result is text.");
+});

@@ -466,3 +466,12 @@ test("the Runbooks popup lists each repo's own Runbooks under it, read-only but 
   assert.ok(sent.some((c) => c.includes(`feature templates hub --change ${JSON.stringify({ save: "deploy-copy", template: { items: [{ id: "ship", kind: "work", text: "Ship it." }] } })}`)), JSON.stringify(sent));
   assert.ok(sent.some((c) => c.includes(`hub settings --set ${JSON.stringify({ runbooks_repo: "org/team" })}`)), JSON.stringify(sent));
 });
+
+test("a finished task in the Slot view shows what it closed with and its result, so the values passed along are seen", async () => {
+  const runbook = holding(["checks"], { "checks/both/lint/run": { state: "done", at: "t", by: null, note: "It succeeded: clean.", result: "0 problems\nmore" } });
+  const { view, cx, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
+  find(view.render(theme), "slot-runbook-show-done").handlers.on_click(null, cx);
+  const row = textOf(find(view.render(theme), "slot-step-checks-both-lint-run"));
+  assert.ok(row.includes("It succeeded: clean.") && row.includes("result: 0 problems") && !row.includes("more"), row);
+  find(view.render(theme), "slot-runbook-show-done").handlers.on_click(null, cx);
+});

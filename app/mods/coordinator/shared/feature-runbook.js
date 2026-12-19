@@ -124,6 +124,7 @@ export default {
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },
       note: { type: "string", description: "with close, what to say about it (optional)" },
+      result: { type: "string", description: "with close, the value it produced, which a later Step names as {its id.result} (optional)" },
       change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name }, { add: { kind, text }, after }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
     },
   },

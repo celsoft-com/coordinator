@@ -157,3 +157,16 @@ test("a Lane marked to a slot runs in a new slot of the same repo on the same is
   assert.deepEqual([stateOf(r, "lead/split/part").state, stateOf(r, "lead/split/part").waiting], ["done", undefined]);
   assert.match(toSlot(r).at(-1), /^Your current Step, lead\/wrap:/);
 });
+
+test("a Step names an earlier one's result: a script's whole output, an action's answer and what the agent closed with, passed on as a later Step's arguments and text", (t) => {
+  const r = drive(t, { chain: { items: [
+    { id: "first", kind: "script", text: "First.", with: { script: "show", args: ["a", "b"] } },
+    { id: "second", kind: "script", text: "Second.", with: { script: "show", args: ["{first.result}", "c"] } },
+    { id: "ask", kind: "work", text: "Say a number." },
+    { id: "tell", kind: "work", text: "Got {ask.result} after {second.result}." },
+  ] } }, [use("chain"), ["run", SLOT, "chain/first"], ["run", SLOT, "chain/second"], ["agent", { close: true, result: "42" }]]);
+  ran(r, 3);
+  assert.equal(stateOf(r, "chain/first").result, "key [API_KEY] args a,b");
+  assert.equal(stateOf(r, "chain/second").result, "key [API_KEY] args key [API_KEY] args a,b,c");
+  assert.match(r.results[3].stdout, /^Your current Step, chain\/tell:\nGot 42 after key \[API_KEY\] args key \[API_KEY\] args a,b,c\./);
+});

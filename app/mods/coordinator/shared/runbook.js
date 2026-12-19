@@ -139,8 +139,16 @@ const valuesOf = (x) =>
     }),
   );
 
-const render = (text, options) => (typeof text === "string" ? text.replace(/\{([a-z0-9_-]+)\}/g, (all, name) => (name in options ? String(options[name].value) : all)) : text);
-const renderAll = (v, options) => (typeof v === "string" ? render(v, options) : Array.isArray(v) ? v.map((x) => renderAll(x, options)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options)])) : v);
+// `{name}` filled from `options` (Options and the slot's facts), `{address.field}` by `ref` (an earlier item's result,
+// note or Option); what neither knows stays as written.
+const render = (text, options, ref = () => undefined) =>
+  typeof text === "string"
+    ? text.replace(/\{([a-z0-9_-]+(?:\/[a-z0-9_-]+)*)(?:\.([a-z0-9_-]+))?\}/g, (all, name, field) => {
+      const v = field ? ref(name, field) : name in options ? options[name].value : undefined;
+      return v === undefined ? all : String(v);
+    })
+    : text;
+const renderAll = (v, options, ref) => (typeof v === "string" ? render(v, options, ref) : Array.isArray(v) ? v.map((x) => renderAll(x, options, ref)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options, ref)])) : v);
 
 // A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
 // `with` filled from its Options, then the slot's `facts` (its repo, branch...), and the Overrides set aside. Each
@@ -150,6 +158,19 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
   const known = Object.fromEntries(Object.entries(facts).filter(([, v]) => v != null).map(([k, v]) => [k, { value: v }]));
   const orphans = [];
   const states = runbook.states ?? {};
+  // Each item's Options as it's reached, by address, so a later one names them.
+  const optionsAt = {};
+  // `{id.field}` from an item at `base`: the item `id` names, looked for in its Section, then each one holding it.
+  const refFrom = (base) => (name, field) => {
+    for (let at = base; ; at = at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "") {
+      const address = at ? `${at}/${name}` : name;
+      if (states[address] || optionsAt[address]) {
+        if (field === "result" || field === "note") return states[address]?.[field];
+        return optionsAt[address]?.[field]?.value;
+      }
+      if (!at) return undefined;
+    }
+  };
   const section = (path, name, stack) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
     const kept = runbook.copies?.[path];
@@ -169,10 +190,12 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
+      optionsAt[at] = options;
       const filled = { ...known, ...options };
+      const ref = refFrom(base);
       if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
       const { chosen: _c, ...item } = x;
-      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, filled), with: renderAll(x.with, filled) };
+      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, filled, ref), with: renderAll(x.with, filled, ref) };
     };
     return { template: name, hold: t.hold, allow: t.allow, items: items.map((x) => node(x)) };
   };
@@ -340,7 +363,8 @@ export function change(runbook, c, { at, by = null, lib }) {
     const x = find(c.close);
     if (by && (x.kind !== "work" || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
     if (FINISHED.has(x.state)) refuse(`${c.close} is finished already.`);
-    state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}) });
+    if (c.result != null && typeof c.result !== "string") refuse("A result is text.");
+    state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
   } else if (c.skip) {
     const x = find(c.skip);
     may(x, "skip", "skip");

@@ -156,6 +156,7 @@ export function watcher(run = ask) {
   };
 }
 
+const RESULT = 8000;
 const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines).join("\n");
 
 // Runs the Step at `address` (running) of the slot's Runbook, Coordinator's to run, and closes it, fails it (a fix
@@ -165,7 +166,8 @@ async function run(slot, { address }, { change, bus }) {
   const runbook = runbookOf(state, slot);
   const x = onRunbook(runbook) ? itemAt(treeOf(runbook, state, slot), address) : null;
   if (x?.state !== "running") throw new Refusal(`${address} isn't a running Step of ${slot}'s Runbook.`, 2);
-  const done = async (note) => (await change("runbook", { close: address, note }), { address, done: note });
+  // A Step's result, what a later one names as {id.result}: kept whole up to RESULT characters.
+  const done = async (note, result = null) => (await change("runbook", { close: address, note, ...(result != null ? { result: String(result).trim().slice(0, RESULT) } : {}) }), { address, done: note });
   const failed = async (why) => (await change("runbook", { fail: address, why }), { address, failed: why });
   const waiting = async (on) => (await change("runbook", { waiting: address, on }), { address, waiting: on });
 
@@ -187,14 +189,14 @@ async function run(slot, { address }, { change, bus }) {
     }
     const r = runFor(slot, s, (x.with?.args ?? []).map(String));
     const said = r.said ? `\n${r.said}` : "";
-    if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`);
+    if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`, r.output ?? "");
     return failed(`the script ${r.script} failed (exit status ${r.status ?? "none"}); ${r.output ? `the end of its output:\n${end(r.output, 20)}` : "it printed nothing"}${said}`);
   }
   if (x.kind === "action") {
     const { action, ...body } = x.with ?? {};
     const r = await bus(slot, action, body);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
-    return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`);
+    return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`, r.stdout ?? "");
   }
   if (x.kind === "section" && x.to === "slot") {
     const issue = state.slots[slot].issue;

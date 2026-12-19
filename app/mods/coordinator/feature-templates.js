@@ -201,7 +201,7 @@ class RunbooksDialog {
     const e = this.editing;
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
       .child(inputField(t, "tpl-step-text", this.stepText))
-      .child(words(t, `Name what the slot knows in braces, filled as the task is handed out: ${Object.keys(factsOf({}, "repo@group")).map((k) => `{${k}}`).join(", ")}; {original} is the text of the task it replaces.`, { size: "meta", tone: "dim" }))
+      .child(words(t, `Name what the slot knows in braces, filled as the task is handed out: ${Object.keys(factsOf({}, "repo@group")).map((k) => `{${k}}`).join(", ")}; {original} is the text of the task it replaces; an earlier task's {id.result}, {id.note} or {id.option} (its address from here, such as {build/test.result}) once it's finished.`, { size: "meta", tone: "dim" }))
       .child(segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();
