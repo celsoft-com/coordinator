@@ -1434,6 +1434,16 @@ test("the Slot view's icon buttons are Herdr's compact ones: frameless squares c
     assert.equal(typeof b.handlers.on_click, "function", `${b._id} is clickable`);
   }
   assert.equal(row.styles.gap, BUTTONS_GAP);
+  const { el } = await import("gpui-kit");
+  const quiet = buttons.filter((b) => b._id !== "slot-resume");
+  assert.ok(quiet.length >= 6, "the quiet icon buttons are there");
+  for (const b of quiet) {
+    assert.ok(!Object.hasOwn(b, "bg"), `${b._id} sets no background at rest, so the panel shows through`);
+    assert.equal(b.color, theme.muted, `${b._id} is muted at rest`);
+    const hovered = b.styles.hover(el());
+    assert.equal(hovered.bg, theme.hover, `${b._id} fills only on hover`);
+    assert.equal(hovered.color, theme.foreground, `${b._id} brightens on hover`);
+  }
   const width = (each, gap) => buttons.length * each + (buttons.length - 1) * gap;
   const before = width(2 * BUTTON.panel.px + BUTTON.panel.icon + 2, 6);
   assert.ok(width(BUTTON.icon.h, row.styles.gap) < 0.8 * before, "the row takes far less room than the outlined buttons did");
