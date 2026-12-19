@@ -130,18 +130,31 @@ export function watcher(run = ask) {
       if (how === "run") launch(slot, address);
       else run(slot, { close: address });
     }
-    const start = bound(libraryOf(state), "start");
+    const lib = libraryOf(state);
+    const on = (event) => bound(lib, event);
+    // A new agent: every Runbook bound to agent, and to replaced when another agent was there before it, put next
+    // unless the slot holds it unfinished.
     const before = agents;
     agents = new Map(Object.entries(state.agents ?? {}).map(([slot, a]) => [slot, a.address ?? null]));
-    const orient = bound(libraryOf(state), "agent");
-    if (before && orient)
-      for (const [slot, address] of agents)
-        if (address && before.get(slot) !== address && !unfinished(state, slot, orient)) run(slot, { use: orient, next: true });
+    if (before)
+      for (const [slot, address] of agents) {
+        if (!address || before.get(slot) === address) continue;
+        const names = [...on("agent"), ...(before.get(slot) ? on("replaced") : [])];
+        for (const name of names) if (!unfinished(state, slot, name)) run(slot, { use: name, next: true });
+      }
+    // An issue started in a slot: every Runbook bound to start after the rest, then those bound to handed (a follower of
+    // a lead) and taken (another slot worked on it) next.
     const was = issues;
     issues = new Map(Object.entries(state.slots ?? {}).map(([slot, r]) => [slot, r.issue ?? null]));
-    if (!was || !start) return;
-    for (const [slot, issue] of issues)
-      if (issue && was.get(slot) !== issue && state.slots[slot].plugins?.runbook?.for !== issue) run(slot, { use: start, for: issue });
+    if (!was) return;
+    for (const [slot, issue] of issues) {
+      if (!issue || was.get(slot) === issue || state.slots[slot].plugins?.runbook?.for === issue) continue;
+      const lead = state.groups?.[slotGroupOf(state, slot)]?.lead;
+      const handed = Boolean(lead) && lead !== slot;
+      const taken = Object.entries(state.slots).some(([other, r]) => other !== slot && (r.issue === issue || r.landing?.issue === issue));
+      for (const name of on("start")) run(slot, { use: name, for: issue });
+      for (const name of [...(handed ? on("handed") : []), ...(taken ? on("taken") : [])]) run(slot, { use: name, for: issue, next: true });
+    }
   };
 }
 

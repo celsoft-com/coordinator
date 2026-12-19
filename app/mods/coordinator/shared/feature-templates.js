@@ -10,7 +10,9 @@ import { SHIPPED } from "./runbook-templates.js";
 const EMPTY = { shipped: {}, yours: {} };
 
 // The events a Runbook can run on: an issue started in a slot, and an agent started in one.
-export const EVENTS = ["start", "agent"];
+// The moments a Runbook can be bound to, each adding it to a slot (hub/feature-runbook.js `watcher`): an issue started in
+// it, an issue handed to it as a follower, an issue another slot worked on, any new agent, an agent in another's place.
+export const EVENTS = ["start", "handed", "taken", "agent", "replaced"];
 
 // The Templates a slot's Runbook resolves from, in State: the user's over Coordinator's.
 export const libraryOf = (state) => {

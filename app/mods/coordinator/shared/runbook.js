@@ -43,10 +43,17 @@ export function library(...scopes) {
   return { find, scopes };
 }
 
-// The Template bound to an event, from the highest scope binding it, or null.
+// The Runbooks bound to an event, by name: each as the highest scope holding it has it, a copy of one below with its
+// own name that sets no events keeping that one's.
 export function bound(lib, event) {
-  for (const scope of lib.scopes) for (const [name, t] of Object.entries(scope ?? {})) if ((t.on ?? []).includes(event)) return name;
-  return null;
+  const onOf = (name, below = -1) => {
+    const found = lib.find(name, below);
+    if (!found) return [];
+    const t = found.template;
+    return t.on ?? (t.from === name ? onOf(name, found.scope) : []);
+  };
+  const names = [...new Set(lib.scopes.flatMap((scope) => Object.keys(scope ?? {})))];
+  return names.filter((name) => onOf(name).includes(event)).sort();
 }
 
 // A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold and allow, its own

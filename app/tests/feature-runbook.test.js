@@ -276,7 +276,7 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
   assert.equal(yours.from, "change", "inherits Coordinator's own");
   assert.deepEqual(yours.overrides.map((o) => [o.edit, o.step.text, o.by]), [["read", "Read it twice.", null], ["test", "Write two tests.", null]]);
   assert.deepEqual(yours.on, ["start"]);
-  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start, agent."]);
+  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start, handed, taken, agent, replaced."]);
   assert.equal(r.results[6].code, 2, "an agent can't change Templates");
   assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Runbook nope."]);
 });
@@ -344,16 +344,43 @@ test("the watcher puts the Runbook run when an agent starts next in a slot whose
   assert.deepEqual(asks([{ agents: {}, templates: templatesIn(SHIPPED) }, { agents: running, templates: templatesIn(SHIPPED) }]), [], "nothing bound");
 });
 
-test("the Runbooks popup offers each event a Runbook runs on: an issue starts, and an agent starts", async () => {
-  const state = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] } });
+test("each event runs every Runbook bound to it, by name: an issue starting, work handed to a follower, an issue another slot worked on, an agent starting and an agent replaced", () => {
+  const work = (id) => ({ items: [{ id, kind: "work", text: "Do it." }] });
+  const templates = templatesIn({ ...SHIPPED, b: { on: ["start"], ...work("b") }, a: { on: ["start"], ...work("a") }, h: { on: ["handed"], ...work("h") }, k: { on: ["taken"], ...work("k") }, o: { on: ["agent"], ...work("o") }, r: { on: ["replaced"], ...work("r") } });
+  const groups = { team: { name: "team", lead: "demo@lead" } };
+  const slots = (issue) => ({ "demo@f": { group: "team", issue }, "demo@old": { issue: "demo#x" } });
+  const agents = (address) => ({ "demo@f": { machine: "mini", address, status: "idle" } });
+  const asked = [];
+  const watch = watcher((slot, change) => asked.push([slot, change]));
+  watch({ state: { ...templates, groups, slots: slots(null), agents: agents("t1") }, now: 0 });
+  watch({ state: { ...templates, groups, slots: slots("demo#x"), agents: agents("t1") }, now: 1 });
+  assert.deepEqual(asked.splice(0), [
+    ["demo@f", { use: "a", for: "demo#x" }], ["demo@f", { use: "b", for: "demo#x" }],
+    ["demo@f", { use: "h", for: "demo#x", next: true }], ["demo@f", { use: "k", for: "demo#x", next: true }],
+  ]);
+  watch({ state: { ...templates, groups, slots: slots("demo#x"), agents: agents("t2") }, now: 2 });
+  assert.deepEqual(asked.splice(0), [["demo@f", { use: "o", next: true }], ["demo@f", { use: "r", next: true }]], "a new agent in the old one's place");
+  watch({ state: { ...templates, groups, slots: slots("demo#x"), agents: {} }, now: 3 });
+  watch({ state: { ...templates, groups, slots: slots("demo#x"), agents: agents("t3") }, now: 4 });
+  assert.deepEqual(asked.splice(0), [["demo@f", { use: "o", next: true }]], "a fresh start after none is no replacement");
+  const lone = { "demo@f": { issue: "demo#y" } };
+  watch({ state: { ...templates, slots: {}, agents: {} }, now: 5 });
+  watch({ state: { ...templates, slots: lone, agents: {} }, now: 6 });
+  assert.deepEqual(asked.splice(0), [["demo@f", { use: "a", for: "demo#y" }], ["demo@f", { use: "b", for: "demo#y" }]], "no lead and no one before: only start");
+});
+
+test("the Runbooks popup offers every event; binding one to an event leaves the others bound to it", async () => {
+  const state = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] }, other: { on: ["start"], items: [{ id: "x", kind: "work", text: "X." }] } });
   const v = await slotView({}, { state });
   const p = v.popup({ dialog: "runbooks" });
   const text = textOf(p.render(v.cx));
-  assert.ok(text.includes("Runs when an agent starts") && text.indexOf("Runs when an agent starts") < text.indexOf("orient"));
+  for (const w of ["Runs when an agent starts", "Runs when an issue starts"]) assert.ok(text.includes(w), w);
+  assert.ok(text.indexOf("Runs when an agent starts") < text.indexOf("orient"));
   assert.ok(find(p.render(v.cx), "tpl-on-agent").selected);
+  for (const ev of ["handed", "taken", "replaced"]) assert.ok(find(p.render(v.cx), `tpl-on-${ev}`), ev);
   find(p.render(v.cx), "tpl-on-start").handlers.on_click(null, v.cx);
   await v.cx.settle();
-  assert.deepEqual(v.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "orient", on: ["agent", "start"] }]);
+  assert.deepEqual(v.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "orient", on: ["agent", "start"] }], "other stays bound to start");
 });
 
 test("a Runbook a slot uses can be removed: the slot keeps its own copy", (t) => {

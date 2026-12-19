@@ -40,8 +40,10 @@ test("a Template inheriting its own name gets the one below it, its hold and Ove
   assert.equal(tree.hold, true, "the user's hold, over Coordinator's none");
   assert.equal(itemAt(tree, "plan").template, "no-plan", "its Override picks the plan's Template");
   assert.deepEqual(ids(tree.items), ["read", "plan", "build", "checks", "approve", "land"]);
-  assert.equal(bound(l, "start"), "fix");
-  assert.equal(bound(l, "resume"), null);
+  assert.deepEqual(bound(l, "start"), ["fix"], "the user's copy keeps Coordinator's events");
+  assert.deepEqual(bound(lib({}, { fix: { from: "fix", on: [] } }, shipped()), "start"), [], "until it sets its own");
+  assert.deepEqual(bound(lib({}, { mine: { from: "fix" } }, shipped()), "start"), ["fix"], "a clone by another name runs on none");
+  assert.deepEqual(bound(l, "resume"), []);
   refused(() => resolve(make("nope", l), l), "There's no Runbook nope.");
 });
 

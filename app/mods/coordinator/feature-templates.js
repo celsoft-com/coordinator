@@ -26,7 +26,7 @@ const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["actio
 const WITH = { wait: ["for", "waits on: user, plan, or step"], script: ["script", "the managed script: repo/name"], action: ["action", "the bus type, such as push"] };
 export const WAITS_ON = { user: "you", plan: "the plan's approval", step: "another slot's task" };
 // Each event a Runbook runs on, in words.
-const WHEN = { start: "an issue starts", agent: "an agent starts" };
+const WHEN = { start: "an issue starts", handed: "work is handed to a follower", taken: "an issue changes hands", agent: "an agent starts", replaced: "an agent is replaced" };
 
 const overlay = (template) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "runbooks", ...(template ? { template } : {}) } });
 // The Runbooks popup, on the Runbook `name` when one is named (a Runbook's Edit in the Slot view).
@@ -115,17 +115,23 @@ class RunbooksDialog {
       name,
       mine: Boolean(yours[name]),
       copy: Boolean(yours[name] && shipped[name]),
-      on: EVENTS.filter((e) => bound(libraryOf(state), e) === name),
+      on: EVENTS.filter((e) => bound(libraryOf(state), e).includes(name)),
     }));
   }
 
   // The left list: those an event runs, under it, then the rest.
   nav(t, all) {
-    const item = (e) => navItem(t, `runbooks-template-${e.name}`, KIND_ICON.section, e.name, e.name === this.template, (cx) => this.go(cx, { template: e.name }));
+    // A Runbook under several events is listed under each, its id its name the first time.
+    const seen = new Set();
+    const item = (e, ev = null) => {
+      const id = seen.has(e.name) ? `runbooks-template-${e.name}-${ev}` : `runbooks-template-${e.name}`;
+      seen.add(e.name);
+      return navItem(t, id, KIND_ICON.section, e.name, e.name === this.template, (cx) => this.go(cx, { template: e.name }));
+    };
     return [
       ...EVENTS.flatMap((ev) => {
         const on = all.filter((e) => e.on.includes(ev));
-        return on.length ? [label(t, `Runs when ${WHEN[ev]}`, { first: true }), ...on.map(item)] : [];
+        return on.length ? [label(t, `Runs when ${WHEN[ev]}`, { first: true }), ...on.map((e) => item(e, ev))] : [];
       }),
       label(t, "Included or added by hand"),
       ...all.filter((e) => !e.on.length).map(item),
@@ -312,13 +318,10 @@ class RunbooksDialog {
     ];
   }
 
-  // Runs `name` on the event `ev` too, or no longer, any other Runbook run on it no longer first.
+  // Runs `name` on the event `ev` too, or no longer; the others run on it stay.
   bind(cx, state, name, ev, on) {
-    const all = this.entries(state);
-    const onOf = (n) => all.find((e) => e.name === n)?.on ?? [];
-    const current = bound(libraryOf(state), ev);
-    if (on && current && current !== name) this.ask(cx, { bind: current, on: onOf(current).filter((x) => x !== ev) });
-    this.ask(cx, { bind: name, on: on ? [...onOf(name), ev] : onOf(name).filter((x) => x !== ev) });
+    const was = this.entries(state).find((e) => e.name === name)?.on ?? [];
+    this.ask(cx, { bind: name, on: on ? [...was, ev] : was.filter((x) => x !== ev) });
   }
 
   openSlot(cx, slot) {
