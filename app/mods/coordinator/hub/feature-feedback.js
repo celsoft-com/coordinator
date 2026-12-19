@@ -1,13 +1,13 @@
 // Feedback, its hub side (hub/features.js; its UI side is feature-feedback.js): the user's feedback for a slot, sent:
 // Claude drafts an issue in the slot's repo from what they said (draft.js, the one way issues are written), the
-// screenshots they gave are kept as the issue's document `feedback`, and the slot gets a task for the issue (Tasks).
+// screenshots they gave are kept as the issue's document `feedback`, and the slot gets a task for the issue in its Runbooks.
 // Run by Node on the hub, never loaded by the mod.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
-import { taskFor } from "../shared/feature-tasks.js";
+import { taskFor } from "../shared/feature-runbook.js";
 import { Refusal } from "../worker/refusal.js";
 import { create } from "../worker/issues.js";
 import { hubLog } from "../worker/hub-log.js";
@@ -46,8 +46,8 @@ async function send(slot, { text, images = [] }, { change }) {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const after = await change("tasks", { text: taskFor(issue) });
-  return { ...issue, task: after.items.at(-1).id };
+  const after = await change("runbook", { add: { kind: "work", text: taskFor(issue) } });
+  return { ...issue, task: after.sections[""].at(-1).add.id };
 }
 
 export default { name: "feedback", actions: { send: { writers: "user", run: send } } };

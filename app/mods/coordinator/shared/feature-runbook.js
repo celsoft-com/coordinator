@@ -10,6 +10,26 @@ import { libraryOf } from "./feature-templates.js";
 const EMPTY = { template: null };
 const FRESH = { template: null, held: false, sections: {}, states: {}, next: 1 };
 
+// A task for an issue: a hint of up to three words from its title, then its name ("Issue details popup: issue-popup").
+export const taskFor = (i) => `${(i.title ?? "").split(/\s+/).filter(Boolean).slice(0, 3).join(" ").replace(/[.,:;]+$/, "")}: ${i.slug}`;
+
+// A slot's Runbooks with its task list's open tasks ([{ id, text }]) added after what it holds, in order, as tasks
+// added by hand (`task-<id>`), once, as the task list was retired.
+export function withTasks(runbook, tasks, state, at) {
+  const base = onRunbook(runbook) ? runbook : { ...FRESH, ...(runbook?.for ? { for: runbook.for } : {}) };
+  let items = [];
+  try {
+    items = resolve(base, libraryOf(state)).items;
+  } catch {}
+  let after = items.at(-1)?.id ?? null;
+  const ops = tasks.map((x) => {
+    const op = { add: { id: `task-${x.id}`, kind: "work", text: x.text }, after, by: null, at };
+    after = op.add.id;
+    return op;
+  });
+  return { ...base, sections: { ...base.sections, "": [...(base.sections?.[""] ?? []), ...ops] } };
+}
+
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state) => (onRunbook(runbook) ? next(resolve(runbook, libraryOf(state))).running.find((x) => x.kind === "work") ?? null : null);
 

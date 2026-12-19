@@ -3,6 +3,7 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
+import { withTasks } from "./feature-runbook.js";
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
 import { FEATURES, featureOf, refusal, recordsOf, KEY } from "./features.js";
@@ -283,6 +284,17 @@ const EVENTS = {
     const f = known(e.feature);
     const data = RECORDS[recordsOf(f)].of(s, e[KEY[recordsOf(f)]]).plugins?.[e.feature] ?? f.empty();
     return withFeature(s, f, e, strict, data, (data, ctx) => f.change(data, e.change ?? {}, ctx), (r, data) => ({ ...r, plugins: { ...(r.plugins ?? {}), [e.feature]: data } }));
+  },
+  // Each slot's open tasks moved once into its Runbooks, and its task list taken out: a slot's work lives in its
+  // Runbooks alone.
+  "tasks.retired": (s, { at }) => {
+    if (importedOf(s).includes("tasks-retired")) return s;
+    const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => {
+      if (!r.plugins?.tasks) return [k, r];
+      const { tasks, ...plugins } = r.plugins;
+      return [k, { ...r, plugins: tasks.items?.length ? { ...plugins, runbook: withTasks(plugins.runbook, tasks.items, s, at) } : plugins }];
+    }));
+    return { ...s, slots, imported: [...importedOf(s), "tasks-retired"] };
   },
   // A Feature's data moved from where it was kept before it was a Feature (its `from` on each of its records) under
   // `plugins`, as its `moved` says, once.

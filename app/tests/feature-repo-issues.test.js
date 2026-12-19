@@ -15,7 +15,7 @@ const ISSUES = {
 // The element drawing exactly this text, or null.
 const drawing = (node, text) => (node.texts.includes(text) ? node : node.kids.map((k) => drawing(k, text)).find(Boolean) ?? null);
 
-test("the Slot view's Issues opens its repo's open issues by priority; + adopts one as the slot's task; a row opens the issue's popup; New issue presets the repo", async () => {
+test("the Slot view's Issues opens its repo's open issues by priority; + adds one as a task to the slot's Runbooks; a row opens the issue's popup; New issue presets the repo", async () => {
   const { view, cx, calls, popup, fake, theme } = await slotView({}, { state: { issues: ISSUES } });
   const button = find(view.render(theme), "slot-repo-issues");
   assert.equal(button.tooltip, "Issues for demo");
@@ -27,7 +27,7 @@ test("the Slot view's Issues opens its repo's open issues by priority; + adopts 
   // Its + adopts it into the slot as a task: a hint of up to three words, then its name; the popup stays.
   find(issues.render(cx), "ri-task-both").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.join(" ").includes(`feature tasks ${SLOT} --change ${JSON.stringify({ text: "Shared work: both" })}`)), JSON.stringify(calls));
+  assert.ok(calls.some((c) => c.join(" ").includes(`feature runbook ${SLOT} --change ${JSON.stringify({ add: { kind: "work", text: "Shared work: both" } })}`)), JSON.stringify(calls));
   assert.deepEqual(fake.closed, [], "adding a task opens nothing");
   const overlay = fake.props.overlay;
   find(issues.render(cx), "ri-new").handlers.on_click(null, cx);

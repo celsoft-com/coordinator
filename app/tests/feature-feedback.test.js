@@ -35,7 +35,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   };
   const r = send({ text: "the save button does nothing", images: [{ type: "png", b64: png.toString("base64") }] });
   assert.ok(r.out, r.err);
-  assert.deepEqual([r.out.id, r.out.title, r.out.type, r.out.priority, r.out.task], ["demo#save-button-dead", "Save button does nothing", "bug", 2, 1]);
+  assert.deepEqual([r.out.id, r.out.title, r.out.type, r.out.priority, r.out.task], ["demo#save-button-dead", "Save button does nothing", "bug", 2, "s1"]);
   assert.ok(readFileSync(`${home}/prompt-1`, "utf8").includes("The work:\nthe save button does nothing"), "drafted from what the user said");
   const issue = json(home, ["issue", "demo#save-button-dead"]);
   assert.match(issue.body, /^Clicking Save does nothing\.\nTests: Save saves\.\n\nThe user's screenshot is this issue's document `feedback`/);
@@ -53,9 +53,9 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   assert.match(kept.refused, /isn't a document's folder/);
   // None given: no document, and the next task.
   const plain = send({ text: "the header is cramped", images: [] });
-  assert.deepEqual([plain.out?.id, plain.out?.task], ["demo#tidy-header", 2], plain.err);
+  assert.deepEqual([plain.out?.id, plain.out?.task], ["demo#tidy-header", "s2"], plain.err);
   assert.equal(json(home, ["doc", "ls", "--issue", "demo#tidy-header"]).length, 0);
-  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.tasks.items.map((x) => x.text)));`);
+  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.runbook.sections[""].map((o) => o.add.text)));`);
   assert.deepEqual(tasks, ["Save button does: save-button-dead", "Tidy the header: tidy-header"]);
   // Several: each kept in the document under its own name, in order, all named in the issue's body and shown on its page.
   const jpg = Buffer.from("ffd8ffe000104a464946", "hex");
@@ -75,7 +75,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   assert.equal(readFileSync(`${home}/calls`, "utf8"), calls, "refused before Claude is asked, so no issue is left without its task");
 });
 
-test("the task the user's feedback adds to a slot is told to its agent, by its id, as Tasks tells one the user adds", (t) => {
+test("the task the user's feedback adds to a slot's Runbooks is handed to its agent as its current Step when it's between tasks", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -86,8 +86,8 @@ test("the task the user's feedback adds to a slot is told to its agent, by its i
     const out = await runHere(["feature", "feedback", "demo@t1", "--action", "send"], { input: JSON.stringify({ text: "the save button does nothing", images: [] }), methods: { send: (m) => sent.push(m) } });
     console.log(JSON.stringify({ out, sent }));`, { PATH: `${bin}:${env(home).PATH}` });
   assert.equal(r.out.code, 0, r.out.stderr);
-  assert.equal(JSON.parse(r.out.stdout).task, 1);
-  assert.deepEqual(r.sent, [{ from: { name: "coordinator" }, to: "demo@t1", message: `The user added T1 to your task list: Save button does: save-button-dead` }]);
+  assert.equal(JSON.parse(r.out.stdout).task, "s1");
+  assert.deepEqual(r.sent.map((m) => [m.to, m.message.split("\n").slice(0, 2).join("\n")]), [["demo@t1", "Your current Step, s1:\nSave button does: save-button-dead"]]);
 });
 
 test("Feedback in the Slot view: a popup with what it's about and screenshots, the clipboard's image as it opens and each pasted after it, any taken out; Send files it on the hub for the slot", async () => {

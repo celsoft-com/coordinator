@@ -89,7 +89,6 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   const { view, cx, calls, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
   const tree = () => view.render(theme);
   const text = textOf(tree());
-  assert.ok(text.indexOf("Runbooks") < text.indexOf("Tasks"), "before Tasks");
   assert.ok(textOf(find(tree(), "slot-rb-checks")).includes("1 of 3"));
   assert.ok(textOf(find(tree(), "slot-rb-checks-both-lint")).includes("done"), "a Runbook whose tasks are all done");
   assert.ok(textOf(find(tree(), "slot-rb-checks-both-types")).includes("0 of 1"));

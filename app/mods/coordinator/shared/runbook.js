@@ -14,7 +14,7 @@
 // An Override is one of { add, after?, into? }, { remove }, { move, after? }, { edit, step }, { choose, option, value,
 // why? }, each with `by` and `at`; one whose item or anchor is gone is set aside, never placed by guesswork.
 
-import { refusal } from "./features.js";
+import { refusal } from "./refusal.js";
 
 export const KINDS = ["work", "wait", "script", "action"];
 const ALLOW = { options: true, add: true, edit: false, skip: false, remove: false };

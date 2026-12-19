@@ -57,7 +57,7 @@ export const KEY = { slots: "slot", groups: "group", repos: "repo", hub: "hub" }
 export const STORE = { slots: "slots", groups: "groups", repos: "repoPlugins", hub: "hubPlugins" };
 
 // A Feature's refusal: shown as it is, and code 2, as the hub's other refusals.
-export const refusal = (why) => Object.assign(new Error(why), { refused: true, code: 2 });
+export { refusal } from "./refusal.js";
 
 // Why `by` (the asking slot, or null for the user) may not `what` on a record whose own agent is `owner` (a slot
 // itself, a group's lead) as `writers` allow, or null when it may.

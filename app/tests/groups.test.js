@@ -270,8 +270,8 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.match(r.prompt, /hand it to a slot with `start`, naming no slot and no group: it gets a new one-off follower of its own in your group .*addressed by its repo and its branch \(the issue's name\), never by the group, so it never takes your address/, "each task goes to a new slot in the lead's group, which can't take its address");
   assert.match(r.prompt, /Start every ready task at once, so as many slots work in parallel as there are tasks ready/, "in parallel");
   assert.doesNotMatch(r.prompt, /at most one follower/, "no cap on followers of a repo");
-  assert.match(r.prompt, /Keep a task on your list for every follower of the group that's pending or working, naming the issue it works on \(a hint of up to three words, then its slug/, "a task per follower at work");
-  assert.match(r.prompt, /take its task off as that follower lands or is closed/);
+  assert.match(r.prompt, /Keep a task in your Runbooks for every follower of the group that's pending or working, naming the issue it works on \(a hint of up to three words, then its slug/, "a task per follower at work");
+  assert.match(r.prompt, /close its task as that follower lands or is closed/);
   assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
   assert.doesNotMatch(r.prompt, OLD, "no brief speaks of the old concept");
   assert.match(r.follower, /^demo@t9 leads the group team/);

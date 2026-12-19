@@ -97,7 +97,7 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "worker/imports.js"));
   const { FEATURES } = await import(join(MOD, "shared/features.js"));
-  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group", "issues-per-repo", ...FEATURES.filter((f) => f.from).map((f) => `feature:${f.name}`)]);
+  assert.deepEqual(r.imported, [...Object.keys(IMPORTS), "groups", "default-group", "issues-per-repo", ...FEATURES.filter((f) => f.from).map((f) => `feature:${f.name}`), "tasks-retired"]);
   assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 

@@ -1,12 +1,10 @@
-// Tasks, its data side (shared/features.js): a slot's task list, the user's and its agent's own, kept as
-// { next, items: [{ id, text, at, by, history }], removed } and shown as T1, T2...; a task isn't kept on the list once
-// done: it's removed, never ticked, and kept in `removed`; nothing anyone wrote is lost.
+// Tasks, no longer kept (shared/features.js): a slot's task list, { next, items: [{ id, text, at, by, history }],
+// removed }. A slot's work lives in its Runbooks alone, so each slot's open tasks were moved there once
+// (`tasks.retired`, shared/feature-runbook.js `withTasks`); this stays only so the hub's log replays its Events.
 // Pure: loaded by Node and by the mod.
 
 const EMPTY = { next: 1, items: [] };
 
-// A task for an issue: a hint of up to three words from its title, then its name ("Issue details popup: issue-popup").
-export const taskFor = (i) => `${(i.title ?? "").split(/\s+/).filter(Boolean).slice(0, 3).join(" ").replace(/[.,:;]+$/, "")}: ${i.slug}`;
 
 // How many removed tasks a list keeps, newest last, so what was on it can be brought back.
 export const KEPT = 100;
@@ -52,9 +50,6 @@ function change(tasks, { id, text, done, remove, to, restore, version }, { at, s
   return words !== undefined && words !== task.text ? retext(words) : tasks;
 }
 
-// Who wrote a task, as its agent is told: the user, or the slot.
-const who = (by) => (by ? by : "The user");
-
 export default {
   name: "tasks",
   fields: [
@@ -65,27 +60,9 @@ export default {
   ],
   empty: () => EMPTY,
   change: (tasks, { id, text, remove, to, restore, version }, ctx) => change(tasks, { id, text, remove, to, restore, version }, ctx),
-  writers: "own",
+  writers: "user",
   // A task added, or brought back, by anyone but the slot's own agent is told to its agent with its text and who wrote
   // it, so it never has to ask for it.
-  tell: ({ id, restore }, before, after, { by }) => {
-    if (id == null) return `${who(by)} added T${after.next - 1} to your task list: ${after.items.at(-1).text}`;
-    const back = restore && !before.items.some((x) => x.id === id) && after.items.find((x) => x.id === id);
-    return back ? `${who(by)} brought back T${id} onto your task list: ${back.text}` : null;
-  },
-  bus: {
-    type: "task",
-    about: "Your slot's task list (the user's and yours, shown as T1, T2... in its Slot view), answered as it is after: no fields reads it, changing nothing; text alone adds a task; id with text changes one; id with to moves it into that task's place; id with remove takes it off, as it's done; id with restore brings a removed one back, and with version (its number in the task's history) puts that earlier text back. Nothing is lost: a task's earlier texts are kept in its history and removed tasks in removed (the newest 100), each with who wrote it (by: a slot, or null for the user). Never change a task's text to read it. A task for an issue reads as a hint of up to three words, then the issue's name, such as \"Issue details popup: issue-popup\".",
-    short: "read or change your slot's task list",
-    body: {
-      text: { type: "string", description: "the task's text (optional)" },
-      id: { type: "integer", description: "the task's number, such as 3 for T3 (optional)" },
-      to: { type: "integer", description: "the task whose place it moves into (optional)" },
-      remove: { type: "boolean", description: "take it off, as it's done (optional)" },
-      restore: { type: "boolean", description: "bring task id back: a removed one, or with version an earlier text (optional)" },
-      version: { type: "integer", description: "with restore, the number of the earlier text in the task's history, from 1 (optional)" },
-    },
-  },
   // Kept as the slot record's `tasks` before Tasks was a Feature, changed by `slot.task`; a task ticked done then is
   // done, so it isn't moved.
   from: "tasks",

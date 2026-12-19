@@ -1,5 +1,5 @@
 // Repo issues: a button in the Slot view opening a popup of every open issue of the slot's repo, the same for every
-// slot of that repo; a click on one opens its details (feature-issue.js), its + adopts it into the slot as a task (a
+// slot of that repo; a click on one opens its details (feature-issue.js), its + adds it as a task to the slot's Runbooks (a
 // hint of up to three words from its title, then its name), and New issue in its header makes one for the repo.
 
 import { v_flex } from "gpui-base";
@@ -7,7 +7,7 @@ import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState } from "./hub-state.js";
 import { repoIssuesOf } from "./shared/derive.js";
 import { PRIORITIES } from "./shared/shared.js";
-import { taskFor } from "./shared/feature-tasks.js";
+import { taskFor } from "./shared/feature-runbook.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
 import { openIssue } from "./feature-issue.js";
@@ -29,7 +29,7 @@ class RepoIssuesDialog {
       name: i.title ?? i.slug,
       detail: i.slug,
       right: [typeChip(t, i.type ?? "task"), priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)),
-        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task of ${slot}`, () => changeFeature("tasks", slot, { text: taskFor(i) }).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
+        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task to ${slot}'s Runbooks`, () => changeFeature("runbook", slot, { add: { kind: "work", text: taskFor(i) } }).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
       onClick: () => {
         closeOverlay(overlay);
         openIssue({ repo, slug: i.slug });

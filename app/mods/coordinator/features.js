@@ -22,7 +22,6 @@ import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
 import issue from "./feature-issue.js";
 import feedback from "./feature-feedback.js";
-import tasks from "./feature-tasks.js";
 import properties from "./feature-properties.js";
 import lead from "./feature-lead.js";
 import wake from "./feature-wake.js";
@@ -34,7 +33,7 @@ import templates from "./feature-templates.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tenets, templates, scripts, runbook, tasks, properties, wake];
+export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tenets, templates, scripts, runbook, properties, wake];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
