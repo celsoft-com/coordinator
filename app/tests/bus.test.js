@@ -85,7 +85,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
   // catalog on the bus: every type's full description, or one's.
   assert.equal(r.catalog.body.code, 0);
-  assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@group\) or to the user\./m);
+  assert.match(r.catalog.body.stdout, /^- message: A message to another slot \(repo@group\), to whoever leads a group now \(lead:<group>,/m);
   assert.match(r.catalog.body.stdout, /^- changes: What landed in a repo before, newest first\. Body: /m);
   const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
   assert.equal(r.catalog.body.stdout.split("\n")[0], `Coordinator version ${version}`, "the version running now first");
@@ -158,6 +158,23 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
   assert.deepEqual(r.seen.map((p) => [p.from.slot, p.to, p.message]), [["api@fix", "user", "Done."], ["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");
   assert.equal(r.slow.code, 0, "a slow command in a process of its own");
   assert.deepEqual(r.quick, [true, false, false, false]);
+});
+
+test("a message to lead:<group> on the bus is answered naming the slot it went to", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = freePort();
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/hub/api.js"); a.newToken();
+    const seen = [];
+    const methods = { send: (p) => { seen.push(p.to); return { state: "delivered", to: "web@fix", address: "t7", at: "now" }; } };
+    const s = await a.listen(() => {}, () => true, () => methods);
+    const out = await fetch(a.newToken().url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type: "message", body: { to: "lead:Web Team", text: "ready" } }) }).then((r) => r.json());
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify({ out, seen }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.deepEqual(r.seen, ["lead:Web Team"], "the hub's send resolves the address");
+  assert.equal(r.out.stdout.trim(), "Sent to web@fix (t7).");
 });
 
 test("the hub knows a terminal's slot by the label its agent's start gave it, else by the worktree it started in", async () => {

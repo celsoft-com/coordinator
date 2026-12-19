@@ -5,9 +5,10 @@
 
 import { parseSlot, sender, LABEL } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
-import { messagesOf, waitingOf, inboxOf } from "../shared/derive.js";
+import { messagesOf, waitingOf, inboxOf, groupIdOf } from "../shared/derive.js";
 
 export const USER = "user";
+export const LEAD = "lead:";
 const line = (text) => text.split("\n")[0].slice(0, 200);
 
 // log: the hub's log (log.js); agents(): the live agents by slot; hc(...args): herdr-core's command.
@@ -33,10 +34,24 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   const signed = (m) => `From ${sender(m.from)}${m.from.address ? ` (${m.from.address})` : ""}${m.about ? `, about ${m.about}` : ""}: ${m.message}`;
   const state = () => log.state();
 
-  // Sends a message to a slot or the user; says how it went (delivered, queued for the slot's next agent, or kept for the user).
-  function send({ from, to, message, about = null }) {
+  // The slot leading the group `lead:<group>` names now (by its id or its name), or `to` as it is. A colon is never in a
+  // slot address, so a repo named lead keeps lead@<group>.
+  function leadOf(to) {
+    if (!to.startsWith(LEAD)) return to;
+    const ref = to.slice(LEAD.length).trim();
+    const id = groupIdOf(state(), ref);
+    if (!id) throw new Refusal(`There's no group ${ref}.`, 3);
+    const group = state().groups[id];
+    if (!group.lead) throw new Refusal(`The group ${group.name ?? id} has no lead.`, 3);
+    return group.lead;
+  }
+
+  // Sends a message to a slot, a group's lead or the user; says how it went (delivered, queued for the slot's next agent,
+  // or kept for the user). The message names the slot it went to.
+  function send({ from, to: address, message, about = null }) {
     if (!message?.trim()) throw new Refusal("Say something.", 2);
-    if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@group) or ${USER}.`, 2);
+    const to = leadOf(address);
+    if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@group), ${LEAD}<group> or ${USER}.`, 2);
     if (to === from.slot) throw new Refusal("That's your own slot.", 4);
     const m = { at: new Date().toISOString(), from, to, about, message };
     if (to === USER) {

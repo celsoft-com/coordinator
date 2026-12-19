@@ -24,8 +24,8 @@ const list = (description) => ({ type: ["string", "array"], items: { type: "stri
 const groupOf = (me) => slotGroupOf(hubState(), me ?? "");
 export const TYPES = {
   message: {
-    about: "A message to another slot (repo@group) or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator.",
-    body: { to: str("repo@group, or user"), text: str("what to say"), about: str("the issue it's about (optional)") },
+    about: "A message to another slot (repo@group), to whoever leads a group now (lead:<group>, the group by its id or name; refused when it has no lead; the answer names the slot), or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator. `group` shows any group's lead.",
+    body: { to: str("repo@group, lead:<group>, or user"), text: str("what to say"), about: str("the issue it's about (optional)") },
     required: ["to", "text"],
     args: (b) => ["send", b.to, b.text, ...(b.about ? ["--about", b.about] : [])],
   },
@@ -443,7 +443,7 @@ export const USER_TYPES = {
 // Each agent's type in a few words, for its tool's description (port.js compactTool): Claude Code keeps only 4,096
 // characters of a tool loaded up front, so each type is one short line there and `catalog` gives it in full.
 export const SHORT = {
-  message: "message a slot or the user",
+  message: "message a slot, a group's lead, or the user",
   read: "your slot's latest messages",
   stage: "say which part of the work you're in",
   issue: "an issue (default: yours) as it stands now",
@@ -501,7 +501,7 @@ export const USER_TOOL = () => compactTool(catalog(USER_TYPES), USER_SHORT, "Eve
 // Each console type in a few words, for its tool's description (port.js compactTool), which lists every type on one
 // line so it isn't cut off.
 export const USER_SHORT = {
-  message: "message a slot or the user; a slot with no agent starts to read it",
+  message: "message a slot, a group's lead, or the user; a slot with no agent starts to read it",
   read: "latest messages, a slot's or all",
   issue: "one issue as it stands now",
   issues: "the open and held issues",

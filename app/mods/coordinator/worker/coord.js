@@ -509,16 +509,17 @@ else if (command === "send") {
   const [to, ...words] = f.rest;
   if (!to || !words.length) fail(USAGE, 2);
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
+  // A lead address (lead:<group>) is sent to the slot leading that group now, m.to.
   // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
-  const w = m.state === "queued" ? (await import("../hub/work.js")).wakeFor(to) : null;
+  const w = m.state === "queued" ? (await import("../hub/work.js")).wakeFor(m.to) : null;
   const sender = me().slot;
-  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", to, ...(sender && sender !== to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", m.to, ...(sender && sender !== m.to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
-  else if (m.state === "delivered") print(`Sent to ${to} (${m.address}).`);
-  else if (m.state === "held") print(`Held for ${to} (${m.address}): its agent takes it once the prompt it's on closes.`);
+  else if (m.state === "delivered") print(`Sent to ${m.to} (${m.address}).`);
+  else if (m.state === "held") print(`Held for ${m.to} (${m.address}): its agent takes it once the prompt it's on closes.`);
   else if (m.state !== "queued") print("Sent to the user.");
-  else if (w?.how) print(`${to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message; you're told if it fails to start.`);
-  else print(`${to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);
+  else if (w?.how) print(`${m.to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message; you're told if it fails to start.`);
+  else print(`${m.to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);
 } else if (command === "log") {
   const f = flags(args);
   const found = await call("log", { limit: Number(f.rest[0]) || 20, slot: f.slot ?? null });

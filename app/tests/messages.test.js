@@ -79,6 +79,54 @@ test("refusals: nothing to say, not a slot, one's own slot, a slot not on this m
   assert.match(r[3], /There's no slot api@t9: there's no group t9\./);
 });
 
+// The group t1 named Team One, led by `lead`.
+const led = (lead) => `hubLog.append({ type: "group.saved", name: "t1", group: { name: "Team One", repos: ["demo", "api"], lead: ${JSON.stringify(lead)}, created: "t", follower_requests: [] } });`;
+
+test("a message to lead:<group> goes to the slot leading that group now, by its id or its name in any case", (t) => {
+  const r = run(scratch(t), `
+    ${led("demo@t1")}
+    const first = m.send({ from: { slot: null }, to: "lead:team one", message: "status?" });
+    ${led("api@t1")}
+    const second = m.send({ from: { slot: null }, to: "lead:t1", message: "and you?" });
+    console.log(JSON.stringify({ first, second, calls, log: m.log({}) }));`);
+  assert.equal(r.first.to, "demo@t1", "the answer names the slot it went to");
+  assert.equal(r.first.state, "delivered");
+  assert.ok(r.calls.includes("send t5 From the user: status?"));
+  assert.equal(r.second.to, "api@t1", "the new lead, after the lead changed");
+  assert.deepEqual(r.log.map((x) => x.to), ["demo@t1", "api@t1"], "kept naming the slot, never the address");
+});
+
+test("a lead with no agent running keeps a message to lead:<group> for its next agent", (t) => {
+  const r = run(scratch(t), `
+    ${led("api@t1")}
+    const sent = m.send({ from: { slot: "demo@t1", address: "t5" }, to: "lead:Team One", message: "your call" });
+    console.log(JSON.stringify({ sent, waiting: m.waiting(), first: m.take({ slot: "api@t1" }) }));`);
+  assert.equal(r.sent.to, "api@t1");
+  assert.equal(r.sent.state, "queued");
+  assert.deepEqual(r.waiting, { "api@t1": 1 });
+  assert.match(r.first, /From demo@t1 \(t5\): your call$/);
+});
+
+test("lead:<group> is refused for a group with no lead, a group that isn't there, and one's own group's lead from itself; lead@<group> is still a slot", (t) => {
+  const r = run(scratch(t), `
+    const tryIt = (p) => { try { return m.send(p).to; } catch (e) { return e.message; } };
+    ${led(null)}
+    const before = tryIt({ from: { slot: "demo@t1" }, to: "lead:Team One", message: "x" });
+    ${led("demo@t1")}
+    console.log(JSON.stringify([
+      before,
+      tryIt({ from: { slot: "demo@t1" }, to: "lead:t1", message: "x" }),
+      tryIt({ from: { slot: "demo@t1" }, to: "lead:nowhere", message: "x" }),
+      tryIt({ from: { slot: "demo@t1" }, to: "lead:", message: "x" }),
+      tryIt({ from: { slot: "demo@t1" }, to: "lead@t1", message: "x" }),
+    ]));`);
+  assert.match(r[0], /The group Team One has no lead\./);
+  assert.match(r[1], /your own slot/);
+  assert.match(r[2], /There's no group nowhere\./);
+  assert.match(r[3], /There's no group \./);
+  assert.match(r[4], /There's no slot lead@t1: lead isn't in the group t1\./, "a slot address, as before");
+});
+
 test("delivery never waits on the agent's terminal; one that fails is kept for the slot's next agent", async (t) => {
   const home = scratch(t);
   const r = node(home, `
