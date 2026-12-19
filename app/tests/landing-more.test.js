@@ -80,6 +80,27 @@ test("a main checkout that can't be brought up is told once, retried, and told a
   assert.match(r.told[0], /couldn't be brought up to origin\/main after demo@t3 landed: it has uncommitted changes \(dirty\.txt\)/);
 });
 
+test("a stuck checkout's reason is kept as it now is on each retry, told to no one again", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const checkout = makeRepo(home, "demo");
+  sh(home, "echo x > dirty.txt && git add dirty.txt", checkout);
+  const demo = startSlot(home, "demo", "t4");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const r = withLandings(home, `
+    l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const before = Object.values(store.stuck).map((s) => s.why);
+    (await import("node:fs")).writeFileSync(${JSON.stringify(checkout)} + "/.coordinator/settings.json", "{}\\n");
+    l.watch();
+    const after = Object.values(store.stuck).map((s) => s.why);
+    console.log(JSON.stringify({ before, after, entry: Object.values(store.stuck)[0], told }));`);
+  assert.deepEqual(r.before, ["it has uncommitted changes (dirty.txt)"]);
+  assert.equal(r.after.length, 1);
+  assert.match(r.after[0], /^it has uncommitted changes \((\.coordinator\/settings\.json, dirty\.txt|dirty\.txt, \.coordinator\/settings\.json)\)$/);
+  assert.equal(r.entry.slot, "demo@t4", "the rest of its record kept");
+  assert.equal(r.told.filter((x) => x.startsWith("user:")).length, 1, "told once, when it first got stuck");
+});
+
 test("untracked files in the main checkout (Claude Code's own .claude/worktrees/) never stop a push landing fast-forwarding it", (t) => {
   const home = scratch(t);
   makeHub(home);

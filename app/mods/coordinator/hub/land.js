@@ -200,8 +200,8 @@ export class Landings {
   }
 
   // A main checkout left behind after a landing: kept to retry each minute (outliving the slot that landed), the user
-  // and the landing slot's group's lead told once it's stuck; once it's current it's let go, told to no one (the
-  // panel's Checkout behind goes). Says why it's stuck, else null.
+  // and the landing slot's group's lead told once it's stuck, its reason kept as it now is (told to no one again);
+  // once it's current it's let go, told to no one (the panel's Checkout behind goes). Says why it's stuck, else null.
   keepCurrent(machine, checkout, base, name) {
     const key = machine ? `${machine}:${checkout}` : checkout;
     const why = this.stepsFor(machine).fastForward({ checkout, base });
@@ -217,7 +217,7 @@ export class Landings {
       this.tell("user", said);
       const lead = this.leadOf(name);
       if (lead && lead !== name) this.tell(lead, said);
-    }
+    } else if (stuck[key].why !== why) this.store.put("stuck", key, { ...stuck[key], why });
     return why;
   }
 
