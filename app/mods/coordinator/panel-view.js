@@ -37,8 +37,8 @@ import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
-import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarButton, tabBarIcon, sidebarHeader, slotGlyph, slotName } from "./ui.js";
+import { words, link, iconButton, badge, surface, icon, noteIcon } from "./ui-controls.js";
+import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName } from "./ui.js";
 import { guarded, reportError } from "./errors.js";
 import { ensureIcons, iconsWanted } from "./icons.js";
 
@@ -171,8 +171,8 @@ export class PanelView {
 
   // The hub's notes for the panel's header: out of reach, its setup notes, a GitHub account lacking a scope
   // Coordinator needs (opening Settings, GitHub), the worst memory level on the machines agents run on (which
-  // machine in its tooltip), and a main checkout a landing couldn't bring up to its default branch (which and why in
-  // its tooltip; it goes once the hub's retry brings it up).
+  // machine in its tooltip), and a main checkout a landing couldn't bring up to its default branch (a warning icon,
+  // which and why in its tooltip; it goes once the hub's retry brings it up).
   hubNotes(t, h) {
     if (!h) return [];
     const problems = checksOf(h.machine)?.problems ?? [];
@@ -184,7 +184,7 @@ export class PanelView {
     const stuck = h.online ? Object.values(hubState()?.stuck ?? {}) : [];
     return [
       memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
-      stuck.length > 0 && badge(t, "Checkout behind", "warning", { id: "hub-stuck", tooltip: stuck.map(stuckTip).join("\n") }),
+      stuck.length > 0 && noteIcon(t, "hub-stuck", "mods/coordinator/checkout-behind.svg", ["Checkout behind", ...stuck.map(stuckTip)].join("\n")),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
       setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
       lacking.length > 0 && link(t, "hub-github", "GitHub access", () => openSettings("github")),
@@ -418,10 +418,10 @@ export class PanelView {
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
-        h?.online && iconButton(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", () => openGroup()),
+        h?.online && tabBarIcon(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", false, () => openGroup()),
         ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))),
         ...(h ? headerButtons(t) : []),
-        tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
+        tabBarIcon(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(!h, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().on_mouse_up("left", (_e, cx) => this.release(cx)).child(this.consoleRow(t, now)).children([this.watcherRow(t, h, now)].filter(Boolean)).children(rows));

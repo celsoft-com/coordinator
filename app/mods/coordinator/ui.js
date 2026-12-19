@@ -5,7 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
-import { ROW, DOT, CROWN_OUT } from "./ui-scale.js";
+import { ROW, DOT, CROWN_OUT, BUTTONS_GAP } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
@@ -197,11 +197,12 @@ export const rowButton = (t, id, path, title, onClick) => div().absolute().right
 // enough to leave its name as it was: [id, icon path, what it does, onClick].
 export const rowButtons = (t, items) => h_flex().flex_none().gap(2).children(items.map(([id, path, title, onClick]) => iconButton(t, id, path, title, onClick)));
 
-// A sidebar section's header, as Herdr's own: its name, dim, and links on the right.
+// A sidebar section's header, as Herdr's own: its name, dim, and links on the right, spaced as the tab bar's buttons.
+// The right keeps its width; the name, on one line, gives way to it.
 export const sidebarHeader = (t, title, right) =>
-  h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
-    .child(words(t, title, { size: "meta", tone: "dim", weight: "medium" }))
-    .child(h_flex().gap(10).children(right.filter(Boolean)));
+  h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().gap(8)
+    .child(words(t, title, { size: "meta", tone: "dim", weight: "medium", truncate: true, grow: true }))
+    .child(h_flex().flex_none().gap(BUTTONS_GAP).items_center().children(right.filter(Boolean)));
 
 // A section in a side panel, as Files and Changes title theirs: a small dim name, and an action on its right.
 export const panelSection = (t, title, right = null) =>

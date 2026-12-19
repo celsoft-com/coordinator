@@ -68,6 +68,12 @@ export const iconButton = (t, id, path, tooltip, onClick) =>
     }))
     .child(svg(path).size(ICON.tiny));
 
+// An icon that only says something, in a tone, its words the tooltip: a panel button's footprint, so it lines up
+// beside them, with no hover and no click.
+export const noteIcon = (t, id, path, tooltip, tone = "warning") =>
+  h_flex().id(id).h(BUTTON.panel.h).px(BUTTON.panel.px).flex_none().items_center().tooltip(tooltip)
+    .child(svg(path).size(BUTTON.panel.icon).flex_none().text_color(t[TONE[tone] ?? tone] ?? t.muted));
+
 // A handle a row is dragged by (Lucide's grip-vertical), with the grab cursor: pressed, `onPress` starts the drag, the
 // press kept from what's under it.
 export const grip = (t, id, onPress, tooltip = "Drag to reorder") =>

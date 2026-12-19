@@ -25,6 +25,8 @@ export const BUTTON = {
   dialog: { h: 34, px: 14, gap: 6, radius: 8, type: "text", icon: 14 },
   panel: { h: 26, px: 8, gap: 5, radius: 6, type: "small", icon: 14 },
 };
+// Between buttons side by side, as Herdr's tab bar spaces its own.
+export const BUTTONS_GAP = 3;
 
 // Corner rounding, by what's rounded.
 export const RADIUS = { frame: 10, card: 8, row: 7, chip: 12, badge: 5, key: 5, check: 4 };
