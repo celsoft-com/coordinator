@@ -304,3 +304,51 @@ test("a refusal the hub answers a view's action with is shown there and never re
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(lines(join(home, LOG)).map((l) => l.message), ["a bug after it"], "the refusal not reported; the bug is");
 });
+
+// Last in this file: it leaves its load marked as replaced, as the real reload discards it.
+test("a draw Mod sync's reload of the mod stops isn't reported; one Herdr stops once a sync changed nothing still is", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "dev", target: "u@dev" }] }), stderr: "" });
+  const rest = fake.exec;
+  t.after(() => Object.assign(fake, { exec: rest, hc: null, bin: null }));
+  const { marked } = await import(join(MOD, "errors.js"));
+  const { Syncer } = await import(join(MOD, "sync.js"));
+  // A draw stopped as Herdr stops one: termination, which runs no catch or finally.
+  const stopped = (source) => assert.throws(() => runInNewContext("draw()", { draw: () => marked(source, () => { for (;;); }) }, { timeout: 100 }), /timed out/);
+  let rsync = "";
+  fake.exec = async (cmd, args, opts) => {
+    if (cmd === "rsync") {
+      // Herdr reloading the mod as rsync's new files land, in the middle of a draw.
+      if (rsync) stopped("reload test: draw");
+      return { code: 0, stdout: rsync, stderr: "" };
+    }
+    if (opts?.on === "dev" && String(args?.[1]).includes("version.json")) return { code: 0, stdout: 'coordinator\t{"version":999999}\n', stderr: "" };
+    return (rest ?? realExec)(cmd, args, opts);
+  };
+  const logged = async () => {
+    await new Promise((r) => setTimeout(r, 300));
+    for (let i = 0; i < 40 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+    return lines(join(home, LOG)).map((l) => l.source);
+  };
+
+  rsync = ">f.st...... main.js\n";
+  assert.equal((await new Syncer().tick({ machine: "dev", folder: "~/m" })).error, null);
+  assert.equal(marked("reload test: next draw", () => "drawn"), "drawn", "the old load's next call");
+  assert.deepEqual(await logged(), [], "the reload's doing, not a bug");
+
+  // A sync that copied nothing reloads nothing: this load runs on, and a draw Herdr stops is reported.
+  rsync = "";
+  assert.equal((await new Syncer().tick({ machine: "dev", folder: "~/m" })).error, null);
+  stopped("too long test: draw");
+  marked("too long test: next draw", () => "drawn");
+  assert.deepEqual(await logged(), ["too long test: draw"]);
+});

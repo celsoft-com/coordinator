@@ -4,7 +4,7 @@
 
 import { exec, hc, appHome, shared, setShared, readTextFile } from "herdr";
 import { keepState } from "./hub-state.js";
-import { reportError } from "./errors.js";
+import { reportError, beingReplaced } from "./errors.js";
 import { isBug } from "./shared/errors.js";
 import { keepDrafts } from "./drafts.js";
 
@@ -82,13 +82,20 @@ export class Syncer {
     if (!stale.length) return false;
     for (const mod of stale) {
       // The coordinator mod's new files reload it, and its copy of State and the text typed in its fields with it:
-      // kept for the next load to draw.
-      if (mod === "coordinator") {
+      // kept for the next load to draw; a draw or click the reload stops is no bug (errors.js).
+      const own = mod === "coordinator";
+      if (own) {
         keepState();
         keepDrafts();
+        beingReplaced(true);
       }
-      if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) mods[mod] = Date.now();
-      else mods[mod] ??= null;
+      let changed = false;
+      try {
+        changed = await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`]);
+      } finally {
+        if (own && !changed) beingReplaced(false);
+      }
+      mods[mod] = changed ? Date.now() : mods[mod] ?? null;
     }
     for (const mod of Object.keys(mods)) if (!names.includes(mod)) delete mods[mod];
     return true;

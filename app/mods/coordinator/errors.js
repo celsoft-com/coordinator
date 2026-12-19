@@ -31,6 +31,12 @@ export function reportError(source, error) {
 // that runs too long with an error nothing catches (no catch or finally runs), so a mark still there the next time
 // Herdr calls in is one it interrupted.
 const running = [];
+// Set as Mod sync copies a new version of this mod in: Herdr reloads it then, stopping whatever this load runs, which
+// is the reload's doing and no bug.
+let replacing = false;
+export const beingReplaced = (on) => {
+  replacing = on;
+};
 
 // Runs `fn` for Herdr, marked as `source` while it runs, after reporting any it interrupted before.
 export function marked(source, fn) {
@@ -43,9 +49,11 @@ export function marked(source, fn) {
   }
 }
 
-// Each draw or click Herdr interrupted reported, with how State stood, which says whether it was big or kept.
+// Each draw or click Herdr interrupted reported, with how State stood, which says whether it was big or kept; none
+// once Mod sync began replacing this load.
 export function interrupted() {
   if (!running.length) return;
+  if (replacing) return void running.splice(0);
   const s = hubState();
   const st = hubStatus();
   const how = s ? `State ${st.kept ? "kept from before Mod sync's reload" : "from the hub"}, Event ${s.seq}: ${Object.keys(s.slots ?? {}).length} slots, ${Object.keys(s.groups ?? {}).length} groups, ${Object.values(s.issues ?? {}).reduce((n, l) => n + Object.keys(l ?? {}).length, 0)} issues` : "no State yet";
