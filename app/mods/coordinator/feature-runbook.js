@@ -1,7 +1,8 @@
 // Runbook, its UI side: the Slot view's Runbook section (its data side is shared/feature-runbook.js). With none, or
 // one done, a Start button per Template; otherwise its Steps in order, each Section and Lanes labelled, the Step its
 // agent is on selected, each unfinished Step with Done and each unstarted one with Skip, the header's Approve while
-// it's held and Hold otherwise, and the Overrides its Templates' edits set aside.
+// it's held and Hold otherwise, and the Overrides its Templates' edits set aside. A Step waiting for the user has
+// Approve in place of Done, and is posted as a notice.
 
 import { h_flex } from "gpui-base";
 import { hubState } from "./hub-state.js";
@@ -41,12 +42,13 @@ class RunbookSection {
       if (x.kind === "section") return [label(t, `${x.address}: ${x.template}`), ...this.rows(t, slot, x.items)];
       if (x.kind === "lanes") return [label(t, `${x.address}: side by side`), ...this.rows(t, slot, x.lanes)];
       const open = !FINISHED.includes(x.state);
+      const yours = x.kind === "wait" && x.with?.for === "user";
       return [panelRow(t, idOf(x.address), {
         name: x.address,
         detail: [STATE[x.state], x.text].filter(Boolean).join(" · "),
         selected: x.state === "running",
         right: [
-          open ? button(t, `${idOf(x.address)}-done`, "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: "quiet", tooltip: "Mark this Step done" }) : null,
+          open ? button(t, `${idOf(x.address)}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this Step done" }) : null,
           open && x.state !== "running" ? button(t, `${idOf(x.address)}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this Step" }) : null,
         ],
       })];
@@ -74,4 +76,20 @@ class RunbookSection {
   }
 }
 
-export default { name: "runbook", slotSection: RunbookSection };
+// A notice for each Step that waits for the user, once per time it began.
+function notices(state) {
+  const lib = libraryOf(state);
+  return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
+    const runbook = r.plugins?.runbook;
+    if (!runbook?.template) return [];
+    try {
+      return next(resolve(runbook, lib)).running
+        .filter((x) => x.kind === "wait" && x.with?.for === "user")
+        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} Approve it in its Slot view's Runbook.` }));
+    } catch {
+      return [];
+    }
+  });
+}
+
+export default { name: "runbook", slotSection: RunbookSection, notices };

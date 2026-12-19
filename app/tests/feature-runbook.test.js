@@ -5,6 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { textOf, find } from "gpui-kit";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
+import { over, waitsOver, watcher } from "../mods/coordinator/hub/feature-runbook.js";
+import runbookUi from "../mods/coordinator/feature-runbook.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SHIP = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
@@ -28,12 +30,12 @@ test("a Runbook started by the user hands its agent the first Step; closing each
   assert.match(told[0], /^Your current Step, read:\nRead your issue/);
   assert.match(out(current), /^Your current Step, read:/);
   assert.doesNotMatch(out(current), /Write the test/, "only the current Step");
-  assert.match(out(second), /^Your current Step, test:\nWrite the test/);
-  assert.match(out(third), /^Your current Step, build:/);
+  assert.match(out(second), /^Your current Step, plan:\nPlan the change/);
+  assert.match(out(third), /^Nothing in your Runbook is yours to do now: end your turn/, "the next Step waits for the plan's approval");
   assert.equal(toAgent(r.sent).length, 1, "its own closes are answered, never messaged");
   const { states } = r.plugins.runbook;
   assert.deepEqual([states.read.state, states.read.note, states.read.by], ["done", "It holds.", SLOT]);
-  assert.equal(states.build.state, "running");
+  assert.equal(states.approve.state, "running");
 });
 
 test("the agent adds a Step of its own where it's allowed, and is refused what its Template keeps from it", (t) => {
@@ -56,7 +58,7 @@ test("the user's edit to the Step its agent is on is told to it; a held Runbook 
   assert.match(told[1], /^The user changed your current Step\.\nYour current Step, read:\nRead the issue and its comments\./);
   assert.match(out(r.results[3]), /waits for the user to approve it: end your turn/);
   assert.equal(told.length, 3);
-  assert.match(told[2], /^Your current Step, test:/, "released: the next Step is sent");
+  assert.match(told[2], /^Your current Step, plan:/, "released: the next Step is sent");
 });
 
 test("a slot with no Runbook says so, and refuses any change but starting one", (t) => {
@@ -96,4 +98,52 @@ test("the Slot view's Runbook shows its Steps in order, Sections and Lanes label
   for (const id of ["slot-step-both-types-run-done", "slot-step-ship-skip", "slot-runbook-release"]) find(view.render(theme), id).handlers.on_click(null, cx);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ close: "both/types/run" }, { skip: "ship" }, { release: true }]);
+});
+
+test("a Wait Step closed (the user's Approve, or the watcher once its wait is over) hands the agent its next Step as a message", (t) => {
+  const r = hubCalls(t, [user({ use: "change" }), step({ close: true }), step({ close: true }), user({ close: "approve" })], { setup: SHIP });
+  const told = toAgent(r.sent);
+  assert.equal(told.length, 2);
+  assert.match(told[1], /^Your current Step, test:/);
+  assert.equal(r.plugins.runbook.states.approve.state, "done");
+});
+
+const WAITS = {
+  ...SHIPPED,
+  gate: { items: [{ id: "you", kind: "wait", text: "Waits for you.", with: { for: "user" } }, { id: "plan", kind: "wait", text: "Waits for the plan.", with: { for: "plan" } }, { id: "other", kind: "wait", text: "Waits for b.", with: { for: "step", slot: "demo@b", step: "read" } }] },
+};
+const waiting = (address, at = "2026-12-19T10:00:00.000Z") => ({ template: "gate", held: false, next: 1, sections: {}, states: { ...(address === "you" ? {} : { you: { state: "done" } }), ...(address === "other" ? { plan: { state: "done" } } : {}), [address]: { state: "running", at } } });
+const stateWith = (slots, issues = {}) => ({ ...templatesIn(WAITS), issues, slots });
+
+test("a Wait Step on the plan is over once a plan of the slot's issue is approved after it began; on another slot's Step, once that's finished; on the user, never by itself", () => {
+  const plans = (at) => ({ demo: { work: { plans: [{ name: "p", approved: at ? { at } : null }] } } });
+  const slot = (runbook) => ({ "demo@t1": { issue: "demo#work", plugins: { runbook } } });
+  assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans("2026-12-19T09:00:00.000Z"))), [], "approved before it began");
+  assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans(null))), []);
+  assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans("2026-12-19T11:00:00.000Z"))), [["demo@t1", "plan"]]);
+  const b = (state) => ({ "demo@b": { plugins: { runbook: { template: "change", held: false, next: 1, sections: {}, states: { read: { state } } } } } });
+  assert.deepEqual(waitsOver(stateWith({ ...slot(waiting("other")), ...b("running") })), []);
+  assert.deepEqual(waitsOver(stateWith({ ...slot(waiting("other")), ...b("done") })), [["demo@t1", "other"]]);
+  assert.deepEqual(waitsOver(stateWith(slot(waiting("you")))), [], "the user's own");
+  assert.equal(over({}, "x", { with: { for: "nothing" } }), false);
+});
+
+test("the watcher closes each wait that's over once, asking again only after a minute", () => {
+  const closed = [];
+  const watch = watcher((slot, address) => closed.push([slot, address]));
+  const state = stateWith({ "demo@t1": { issue: "demo#work", plugins: { runbook: waiting("plan") } } }, { demo: { work: { plans: [{ approved: { at: "2026-12-19T11:00:00.000Z" } }] } } });
+  watch({ state, now: 0 });
+  watch({ state, now: 30_000 });
+  assert.deepEqual(closed, [["demo@t1", "plan"]]);
+  watch({ state, now: 61_000 });
+  assert.equal(closed.length, 2);
+});
+
+test("a Step waiting for the user shows Approve, and is posted as a notice once per time it began", async () => {
+  const runbook = waiting("you");
+  const { view, theme } = await slotView({ runbook }, { state: templatesIn(WAITS) });
+  assert.ok(textOf(find(view.render(theme), "slot-step-you-done")).includes("Approve"));
+  const notices = runbookUi.notices(stateWith({ "demo@t1": { plugins: { runbook } } }));
+  assert.deepEqual(notices.map((n) => [n.key, n.title]), [["runbook-wait:demo@t1:you:2026-12-19T10:00:00.000Z", "demo@t1 waits for you"]]);
+  assert.deepEqual(runbookUi.notices(stateWith({ "demo@t1": { plugins: { runbook: waiting("plan") } } })), [], "a wait on the plan is the plan's own notice");
 });
