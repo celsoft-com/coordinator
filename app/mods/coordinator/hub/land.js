@@ -145,6 +145,27 @@ export class Landings {
     this.advance(repo);
   }
 
+  // The slot's landing taken out of its repo's Landing Queue, its branch untouched: out of Waiting, or its Turn given up
+  // and the next Waiting slot's started. Refused while its landing runs (a Turn's `landing` whose process is alive),
+  // since a push may be under way. Where it was ({ turn: true } or { place }), or null when it wasn't in the queue.
+  withdraw(repo, name) {
+    const was = this.store.locked(() => {
+      const q = this.queue(repo);
+      if (q.turn?.slot === name) {
+        if (q.turn.step === "landing" && q.turn.pid && alive(q.turn.pid)) throw new Refusal(`${name} is landing in ${repo} now: it can't be taken out of the Landing Queue until that landing ends.`, 3);
+        this.setQueue(repo, { ...q, turn: null });
+        return { turn: true };
+      }
+      const at = q.waiting.findIndex((w) => w.slot === name);
+      if (at < 0) return null;
+      this.setQueue(repo, { ...q, waiting: q.waiting.filter((w) => w.slot !== name) });
+      return { place: at + 1 };
+    });
+    if (was) this.record(name, { method: "push", state: "withdrawn" });
+    if (was?.turn) this.advance(repo);
+    return was;
+  }
+
   // With the Turn free, the first Waiting slot takes it and its landing starts.
   advance(repo) {
     const next = this.store.locked(() => {

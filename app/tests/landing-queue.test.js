@@ -214,6 +214,41 @@ test("a Turn whose landing stopped, or held to rebase past its time or with no a
   assert.match(r.told[2], /^demo@s-b: You held demo's Turn to rebase with no agent running/);
 });
 
+test("withdraw takes a slot's landing out of the queue: out of Waiting, or its Turn given to the next slot; refused while it lands", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  for (const x of ["w-a", "w-b", "w-c"]) startSlot(home, "demo", x);
+  const r = node(home, `
+    const { Landings, logStore } = await import(mod + "/hub/land.js");
+    const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const started = [];
+    const l = new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, startTurn: (s) => started.push(s) });
+    const now = new Date().toISOString();
+    const put = (q) => hubLog().append({ type: "watch.put", kind: "queues", key: "demo", value: q });
+    const queue = () => hubLog().state().queues?.demo ?? null;
+    const w = (slot) => ({ slot, at: now, land: { summary: slot } });
+    put({ turn: { slot: "demo@w-a", since: now, step: "rebase", pid: null, land: {} }, waiting: [w("demo@w-b"), w("demo@w-c")] });
+    const waiting = { was: l.withdraw("demo", "demo@w-b"), q: queue(), started: [...started] };
+    const turn = { was: l.withdraw("demo", "demo@w-a"), q: queue(), started: [...started] };
+    const none = l.withdraw("demo", "demo@w-a");
+    put({ turn: { slot: "demo@w-c", since: now, step: "landing", pid: process.pid, land: {} }, waiting: [] });
+    let refused = null;
+    try { l.withdraw("demo", "demo@w-c"); } catch (e) { refused = e.message; }
+    console.log(JSON.stringify({ waiting, turn, none, refused, landing: hubLog().state().slots["demo@w-b"].landing.state, still: queue() }));`);
+  assert.deepEqual(r.waiting.was, { place: 1 });
+  assert.deepEqual(r.waiting.q.waiting.map((x) => x.slot), ["demo@w-c"]);
+  assert.equal(r.waiting.q.turn.slot, "demo@w-a", "the Turn untouched");
+  assert.deepEqual(r.waiting.started, []);
+  assert.deepEqual(r.turn.was, { turn: true });
+  assert.equal(r.turn.q.turn.slot, "demo@w-c", "the next Waiting slot takes the Turn");
+  assert.deepEqual(r.turn.started, ["demo@w-c"]);
+  assert.equal(r.none, null, "a slot not in the queue");
+  assert.match(r.refused, /demo@w-c is landing in demo now/);
+  assert.equal(r.still.turn.slot, "demo@w-c", "a running landing keeps its Turn");
+  assert.equal(r.landing, "withdrawn");
+});
+
 // A stand-in gh answering a PR's view from ~/.pr.json and its update-branch from ~/.update ("ok" or "conflict").
 function fakeGh(home) {
   const bin = join(home, "gh-bin");

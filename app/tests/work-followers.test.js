@@ -4,15 +4,15 @@
 // keeps its terminals), by the labels the Herdr app places terminals by. The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { makeRepo, env, slotRecord, fakeTerminals, node } from "./helpers.js";
-import { resetFake, slots, hubRun, workHub, slotsOf, branches, asAgent, landSlot, ledTeam, demoSlots } from "./work-helpers.js";
+import { resetFake, slots, hubRun, workHub, slotsOf, branches, asAgent, landSlot, ledTeam, demoSlots, stateOf } from "./work-helpers.js";
 
 beforeEach(resetFake);
 
-test("close_follower: a lead closes its own follower whose work is landed, completely; refused for a slot that isn't its follower, and for one holding work not landed", async (t) => {
+test("close_follower: a lead closes its own follower whose work is landed, completely; refused for a slot that isn't its follower, and for one holding work not pushed", async (t) => {
   const home = workHub(t);
   await ledTeam(home);
   hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
@@ -23,7 +23,7 @@ test("close_follower: a lead closes its own follower whose work is landed, compl
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "not landed"], { cwd: path, env: env(home) });
   const refused = asAgent(home, "api@lead", "close_follower", { slot: "demo@f1" });
   assert.equal(refused.code, 3);
-  assert.match(refused.stderr, /holds work not landed \(0 dirty, 1 unpushed, 1 unlanded\)/);
+  assert.match(refused.stderr, /holds work on no remote branch \(0 uncommitted files, 1 commits not pushed\)/);
   assert.ok(existsSync(path), "nothing removed");
   // Landed, it closes.
   execFileSync("git", ["reset", "-q", "--hard", "HEAD~1"], { cwd: path, env: env(home) });
@@ -35,6 +35,40 @@ test("close_follower: a lead closes its own follower whose work is landed, compl
   assert.ok(!slotsOf(home).slots.includes("demo@f1"), "the slot out of State");
   assert.deepEqual(demoSlots(home), []);
   assert.ok(!fakeTerminals(home).some((x) => x.labels?.["coord.slot"] === "demo@f1" || String(x.cwd) === path), "its agent ended");
+});
+
+test("close_follower closes a follower whose work is pushed but not landed, keeping its remote branch at its head and taking it out of the Landing Queue; a dirty file refuses it", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
+  assert.equal(asAgent(home, "api@lead", "start", { slug: "f1", keep: true, machine: "m" }).code, 0);
+  const path = join(home, ".herdr/worktrees/demo/f1");
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "pushed, not landed"], { cwd: path, env: env(home) });
+  const head = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: path, encoding: "utf8" }).trim();
+  writeFileSync(join(path, "draft.txt"), "uncommitted");
+  const pushed = asAgent(home, "demo@f1", "push", {});
+  assert.equal(pushed.code, 0, pushed.stderr);
+  const dirty = asAgent(home, "api@lead", "close_follower", { slot: "demo@f1" });
+  assert.equal(dirty.code, 3);
+  assert.match(dirty.stderr, /holds work on no remote branch \(1 uncommitted files, 0 commits not pushed\)/);
+  assert.ok(existsSync(path), "nothing removed");
+  rmSync(join(path, "draft.txt"));
+  // Waiting in demo's Landing Queue behind the lead's Turn.
+  const now = new Date().toISOString();
+  node(home, `const { logStore } = await import(mod + "/hub/land.js"); logStore().put("queues", "demo", ${JSON.stringify({ turn: { slot: "api@lead", since: now, step: "rebase", pid: null, land: {} }, waiting: [{ slot: "demo@f1", at: now, land: { summary: "f1" } }] })}); console.log("{}");`);
+  const closed = asAgent(home, "api@lead", "close_follower", { slot: "demo@f1" });
+  assert.equal(closed.code, 0, closed.stderr);
+  const said = JSON.parse(closed.stdout);
+  assert.deepEqual(said.remote, { branch: "origin/f1", commit: head }, "names the remote branch and its head");
+  assert.deepEqual(said.withdrawn, { place: 1 });
+  assert.equal(said.branch, "deleted");
+  assert.ok(!existsSync(path), "its worktree removed");
+  assert.ok(!branches(home).includes("f1"), "its local branch deleted");
+  const remote = execFileSync("git", ["--git-dir", join(home, "remotes/demo.git"), "rev-parse", "--short", "refs/heads/f1"], { encoding: "utf8" }).trim();
+  assert.equal(remote, head, "the remote branch left at its head");
+  assert.deepEqual(stateOf(home).queues.demo.waiting, [], "out of the Landing Queue");
+  assert.equal(stateOf(home).queues.demo.turn.slot, "api@lead");
+  assert.ok(!slotsOf(home).slots.includes("demo@f1"), "the slot out of State");
 });
 
 // A landing PR watched for a slot that then lands by push is replaced: an open one is closed with a comment, a merged

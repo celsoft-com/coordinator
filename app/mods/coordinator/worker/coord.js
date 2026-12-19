@@ -192,6 +192,24 @@ const attempt = async (method, params) => {
   return ready().then(() => request(method, params)).catch(() => null);
 };
 
+// The hub's landings, as a process of its own works them (a landing, the minute's watch, a lead closing a follower):
+// its messages kept in `told`, to wait on before it exits. `more`: options of its own.
+async function landingsHere(more = {}) {
+  const { Landings, logStore } = await import("../hub/land.js");
+  const { changes } = await import("../hub/changes.js");
+  const told = [];
+  const agents = (await attempt("ls")) ?? [];
+  const landings = new Landings(logStore(), {
+    hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
+    tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
+    addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
+    history: changes(),
+    startTurn,
+    ...more,
+  });
+  return { landings, told };
+}
+
 // Who's running this: an agent the hub's API knows by its token runs as its slot (COORD_AS_SLOT, set by the API
 // alone); else the slot of the worktree it's run in.
 function me() {
@@ -524,19 +542,9 @@ else if (command === "send") {
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
   // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the
   // server is asked only for quick things: the agents there are, and messages to send.
-  const { Landings, logStore } = await import("../hub/land.js");
-  const { changes } = await import("../hub/changes.js");
   const { readSlot } = await import("./records.js");
   const { BEHIND } = await import("./steps.js");
-  const told = [];
-  const agents = (await attempt("ls")) ?? [];
-  const landings = new Landings(logStore(), {
-    hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
-    tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
-    addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
-    history: changes(),
-    startTurn: startTurn,
-  });
+  const { landings, told } = await landingsHere();
   if (sub === "update") {
     if (!parseSlot(f.rest[1] ?? "")) fail(USAGE, 2);
     let r;
@@ -610,21 +618,11 @@ else if (command === "send") {
 } else if (command === "landings" && args[0] === "watch") {
   // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
   // server starts it each minute; one still running when the next is due lets it go).
-  const { Landings, logStore } = await import("../hub/land.js");
-  const { changes } = await import("../hub/changes.js");
   const { exclusive } = await import("./lock.js");
-  const told = [];
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
-    const agents = (await attempt("ls")) ?? [];
     const { hubLog } = await import("./hub-log.js");
-    new Landings(logStore(), {
-      hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
-      tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
-      addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
-      history: changes(),
-      startTurn,
-      running: (slot) => slot in (hubLog().state().agents ?? {}),
-    }).watch();
+    const { landings, told } = await landingsHere({ running: (slot) => slot in (hubLog().state().agents ?? {}) });
+    landings.watch();
     await Promise.all(told);
   }, async () => {});
 } else if (command === "step") {
@@ -1222,7 +1220,7 @@ else if (command === "send") {
   const f = flags(args.slice(1));
   const slot = f.rest[0];
   if (!parseSlot(slot ?? "")) fail(`coord slot ${args[0]} <repo@group>`, 2);
-  // A lead closes its own followers (--follower), with nothing on them unlanded; the user closes any slot.
+  // A lead closes its own followers (--follower), with nothing on them unpushed; the user closes any slot.
   if (["close", "move"].includes(args[0]) && io().as() && !(args[0] === "close" && f.follower)) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
@@ -1239,7 +1237,12 @@ else if (command === "send") {
       }
     }
     else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
-    else if (args[0] === "close") print(JSON.stringify(f.follower ? work.closeFollower(slot, io().as() ?? null) : work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
+    else if (args[0] === "close" && f.follower) {
+      const { landings, told } = await landingsHere();
+      const r = work.closeFollower(slot, io().as() ?? null, landings);
+      await Promise.all(told);
+      print(JSON.stringify(r));
+    } else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
     else if (args[0] === "move") {
       if (!f.to) fail(`coord slot move <repo@group> --to <machine>`, 2);
       const said = await work.move(slot, f.to, { shown: f.shown ? JSON.parse(f.shown) : {}, task: f.task ? io().input().trim() : "", kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });

@@ -271,19 +271,31 @@ export const here = {
     return { folder };
   },
   // What removing the slot's worktree would lose: { gone }, or its uncommitted files, commits on no remote, commits
-  // not landed (not on origin's default branch, else on no remote), its path and its repo's main checkout.
+  // not landed (not on origin's default branch, else on no remote), its path, its repo's main checkout, and, when its
+  // commits are pushed but not landed, `remote`: the remote branch holding them ({ branch, commit }, its own name's
+  // first).
   slotState({ name }) {
     const path = worktree(parseSlot(name));
     if (!existsSync(path)) return { gone: true };
     const count = (...args) => (tryGit(path, ...args) ?? "").split("\n").filter(Boolean).length;
     const base = tryGit(path, "rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD") ? "refs/remotes/origin/HEAD" : "--remotes";
+    const branch = tryGit(path, "symbolic-ref", "-q", "--short", "HEAD") || null;
+    const unpushed = count("log", "--oneline", "HEAD", "--not", "--remotes");
+    const unlanded = count("log", "--oneline", "HEAD", "--not", base);
+    let remote = null;
+    if (unlanded && !unpushed) {
+      const holding = (tryGit(path, "for-each-ref", "--contains", "HEAD", "--format=%(refname:short)", "refs/remotes") ?? "").split("\n").filter((r) => r && !r.endsWith("/HEAD"));
+      const at = holding.find((r) => r === `origin/${branch}`) ?? holding[0];
+      if (at) remote = { branch: at, commit: git(path, "rev-parse", "--short", at) };
+    }
     return {
       path,
       dirty: count("--no-optional-locks", "status", "--porcelain"),
-      unpushed: count("log", "--oneline", "HEAD", "--not", "--remotes"),
-      unlanded: count("log", "--oneline", "HEAD", "--not", base),
-      branch: tryGit(path, "symbolic-ref", "-q", "--short", "HEAD") || null,
+      unpushed,
+      unlanded,
+      branch,
       main: dirname(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")),
+      remote,
     };
   },
   // A worktree removed from its repo's main checkout (`force`: over uncommitted files), and its branch deleted when

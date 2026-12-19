@@ -173,7 +173,7 @@ export const TYPES = {
     args: (b) => ["group", "move", b.slot, b.group, "--json"],
   },
   close_follower: {
-    about: "As lead, closes a follower of your group whose work is done: its agent and space ended, its worktree removed, its branch deleted (its work is landed), and the slot taken out of the group's list (one whose landing PR is still watched stays listed, its answer's `waiting` naming the PR, until that PR settles: merged, closed, or replaced by a push landing). Refused for a slot that isn't your follower, and for one holding work not landed (uncommitted files, unpushed or unlanded commits): have it land, or tell the user, whose Close alone loses work.",
+    about: "As lead, closes a follower of your group: its landing taken out of the Landing Queue (answer's `withdrawn`), its agent and space ended, its worktree and local branch removed, and the slot taken out of the group's list (one whose landing PR is still watched stays listed, its answer's `waiting` naming the PR, until that PR settles: merged, closed, or replaced by a push landing). Work pushed but not landed stays on its remote branch, named with its head commit in the answer's `remote`. Refused for a slot that isn't your follower, for one landing right now, and for one holding work on no remote branch (uncommitted files, unpushed commits): have it push or land, or tell the user, whose Close alone loses work.",
     body: { slot: str("the follower, repo@group") },
     required: ["slot"],
     args: (b) => ["slot", "close", b.slot, "--follower"],

@@ -479,21 +479,24 @@ const COUNTS = ["dirty", "unpushed", "unlanded"];
 const holds = (state) => COUNTS.map((k) => `${state[k] ?? 0} ${k}`).join(", ");
 
 // The slot closed completely: its space's terminals ended, its agent's included, its worktree removed (forced over what
-// the user was shown), its branch deleted when nothing on it is unlanded (else kept), and the slot taken out of State
+// the user was shown), its branch deleted when nothing on it is unlanded (else kept; with `pushed`, deleted too when
+// nothing on it is unpushed, the remote branch holding its work named in `remote`), and the slot taken out of State
 // (groups.js dropSlot). One on no machine (machineOf finds none) is only taken out; one kept for a watched landing PR
 // says so (`waiting`). Refused when the worktree now holds more than `shown` said, and for the Error Watcher's slot.
-export function close(slot, shown, on = null) {
+export function close(slot, shown, on = null, { pushed = false } = {}) {
   if (hubLog().state().errorWatch?.slot === slot) throw new Refusal(`${slot} is the Error Watcher's: it isn't closed.`, 4);
   const machine = machineOf(slot, on);
   let ended = 0;
   let removed = false;
   let branch = null;
+  let remote = null;
   if (machine) {
     const state = lose(slot, machine);
     if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
       throw new Refusal(`${slot}'s worktree holds more than you were shown: ${holds(state)}, and closing loses what isn't pushed. Look again before closing it.`, 3);
     ended = closeSpace(slot, machine);
-    branch = !state.gone && !state.unlanded ? state.branch ?? null : null;
+    remote = !state.gone && state.unlanded ? state.remote ?? null : null;
+    branch = !state.gone && (!state.unlanded || (pushed && remote && !state.unpushed)) ? state.branch ?? null : null;
     if (!state.gone) stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty), branch });
     removed = !state.gone;
     readWorktrees(machine);
@@ -502,7 +505,7 @@ export function close(slot, shown, on = null) {
   const waiting = hubLog().state().landings?.[slot]?.url ?? null;
   if (waiting) writeSlot(slot, { machine: null, closed: new Date().toISOString() });
   else groups.dropSlot(slot);
-  return { slot, machine, ended, removed, branch: branch ? "deleted" : "kept", ...(waiting ? { waiting } : {}) };
+  return { slot, machine, ended, removed, branch: branch ? "deleted" : "kept", ...(remote ? { remote } : {}), ...(waiting ? { waiting } : {}) };
 }
 
 // The machine a slot is on: its record's, else `on` (where the user saw its space), else the machine whose worktrees
@@ -515,21 +518,27 @@ function machineOf(slot, on = null) {
   return Object.entries(hubLog().state().worktrees ?? {}).find(([, ws]) => at && ws.some((w) => w.path.endsWith(at)))?.[0] ?? null;
 }
 
-// A follower closed by its group's lead, as close does, only with nothing on it unlanded: refused for a slot that
-// isn't `lead`'s follower, and for a worktree holding uncommitted files or commits not landed, which only the user's
-// Close loses.
-export function closeFollower(slot, lead) {
+// A follower closed by its group's lead, as close does, only with nothing on it unpushed: refused for a slot that
+// isn't `lead`'s follower, and for a worktree holding uncommitted files or commits on no remote branch, which only the
+// user's Close loses. Work pushed but not landed stays on its remote branch (named in the answer's `remote`), its
+// worktree and local branch removed. Its landing is taken out of the Landing Queue first (`landings`, land.js
+// withdraw), refused while it's landing now.
+export function closeFollower(slot, lead, landings) {
   const state = hubLog().state();
   const p = parseSlot(slot ?? "");
   const listed = p && (state.groups?.[p.group]?.repos ?? []).includes(p.repo);
   const leads = listed ? state.groups?.[slotGroupOf(state, slot)]?.lead ?? null : null;
   if (!lead || slot === lead || leads !== lead) throw new Refusal(`${slot} isn't a follower of yours: a lead closes only its own group's followers.`, 4);
   const machine = machineOf(slot);
+  let held = { gone: true };
   if (machine) {
-    const held = lose(slot, machine);
-    if (!held.gone && COUNTS.some((k) => held[k])) throw new Refusal(`${slot}'s worktree holds work not landed (${holds(held)}): land it first, or tell the user, whose Close alone loses it.`, 3);
+    held = lose(slot, machine);
+    if (!held.gone && (held.dirty || held.unpushed))
+      throw new Refusal(`${slot}'s worktree holds work on no remote branch (${held.dirty ?? 0} uncommitted files, ${held.unpushed ?? 0} commits not pushed): have it commit and push (push) or land, or tell the user, whose Close alone loses it.`, 3);
   }
-  return close(slot, {}, machine);
+  const withdrawn = landings.withdraw(p.repo, slot);
+  const closed = close(slot, { unlanded: held.gone ? 0 : held.unlanded }, machine, { pushed: true });
+  return { ...closed, ...(withdrawn ? { withdrawn } : {}) };
 }
 
 // The slot moved to machine `to`: its space's terminals ended on its machine, its branch pushed so its commits go
