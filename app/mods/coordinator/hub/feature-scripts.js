@@ -105,10 +105,13 @@ async function propose(slot, { name, path, description, args }) {
   return { name, path, hash: read.hash, said: "It waits for the user's review: they're told now. Once they approve this exact content, any slot runs it with `script`." };
 }
 
+// The managed script `ref` names for `slot` (repo/name, or a bare name of its own repo's), refused when there's none.
+export const scriptFor = (slot, ref) => resolve(parseSlot(slot).repo, ref);
+
 // The approved script `s` run for `slot` as `script` runs it, with its own repo's secrets: { script, ok, status,
 // output }, each secret masked and its output whole, and `missing`, the secret names it uses that the slot's repo
 // lacks. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
-function runFor(slot, s, args, keep = null) {
+export function runFor(slot, s, args, keep = null) {
   const repo = parseSlot(slot).repo;
   const have = values(repo);
   const missing = usesOf(s.approved.content, allNames(), s.approved.path).filter((n) => !(n in have));

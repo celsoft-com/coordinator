@@ -139,7 +139,7 @@ export function resolve(runbook, lib) {
       const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...states[at] };
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
-      if (x.include) return { ...own, kind: "section", options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
+      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
       const { chosen: _c, ...item } = x;
       return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, options), with: renderAll(x.with, options) };
     };
@@ -169,7 +169,8 @@ export function next(tree) {
   const walk = (items) => {
     for (const x of items) {
       if (FINISHED.has(x.state)) continue;
-      if (x.kind === "section") {
+      // A Section handed to another slot is one Step here, run by Coordinator.
+      if (x.kind === "section" && !x.to) {
         if (!walk(x.items)) return false;
         continue;
       }
@@ -207,6 +208,7 @@ function checkItem(x) {
   if (x.lanes) return x.lanes.forEach((l) => (l.include ? checkItem(l) : refuse(`Lanes ${x.id} holds only Includes.`)));
   if (x.include) {
     if (!Array.isArray(x.include) || !x.include.length) refuse(`Include ${x.id} names at least one Template.`);
+    if (x.to !== undefined && x.to !== "slot") refuse(`Include ${x.id}'s to is slot, handing it to a slot of its own.`);
     return;
   }
   if (!KINDS.includes(x.kind)) refuse(`Step ${x.id}'s kind is one of ${KINDS.join(", ")}.`);
@@ -243,7 +245,7 @@ export function checkTemplate(name, t) {
 
 // The Runbook after one change by `by` (an agent's slot, or null for the user and the hub's executor), never touching
 // `runbook`. An agent may change only what each item's allow lets it, and always the items it added itself; only the
-// user begins, fails, holds or releases.
+// user begins, fails, marks waiting, holds or releases.
 export function change(runbook, c, { at, by = null, lib }) {
   const tree = resolve(runbook, lib);
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
@@ -276,6 +278,11 @@ export function change(runbook, c, { at, by = null, lib }) {
     may(x, "skip", "skip");
     unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
+  } else if (c.waiting) {
+    user("mark a Step waiting");
+    const x = find(c.waiting);
+    if (x.state !== "running") refuse(`${c.waiting} isn't running.`);
+    out.states[x.address] = { ...out.states[x.address], waiting: c.on };
   } else if (c.fail) {
     user("fail a Step");
     const x = find(c.fail);

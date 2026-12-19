@@ -1291,12 +1291,12 @@ else if (command === "send") {
   const f = flags(args);
   const [name, ref = me().slot] = f.rest;
   if (!name || !ref) fail("coord feature <name> <repo@group | group> --change <json> | --action <action>", 2);
-  // A Feature's data changed by `by` (an agent's slot, or null for the user), told as the Feature says when anyone but
-  // its record's owner changed it: its data after.
-  const changed = async (feature, change, by) => {
+  // A Feature's data on the record `at` names changed by `by` (an agent's slot, or null for the user), told as the
+  // Feature says when anyone but its record's owner changed it: its data after.
+  const changed = async (feature, change, by, at = ref) => {
     const { changeFeature } = await import("./records.js");
     const { featureOf, recordsOf, STORE } = await import("../shared/features.js");
-    const { before, after, key, owner, changed: done } = changeFeature(ref, feature, change, by);
+    const { before, after, key, owner, changed: done } = changeFeature(at, feature, change, by);
     if (!done) return after;
     const records = recordsOf(featureOf(feature));
     const to = records === "slots" ? (by === owner ? null : key) : by ? "user" : null;
@@ -1316,8 +1316,15 @@ else if (command === "send") {
       const { key, owner, records } = (await import("./records.js")).recordOf(recordsOfHub(name), ref);
       const no = refusedFor(action.writers, io().as(), owner, `run ${name}'s ${f.action}`, records);
       if (no) fail(no, 2);
-      // What it changes of its record's Features' data goes the way --change does, as whoever runs it.
-      const ctx = { change: (feature, change) => changed(feature, change, io().as()), send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }), by: io().as() };
+      // What it changes of Features' data (its record's, or another's `at` names) goes the way --change does, as
+      // whoever runs it; `bus` runs a bus type as a slot, as that slot's agent would, answering { code, stdout, stderr }.
+      const { handle } = await import("../hub/bus.js");
+      const ctx = {
+        change: (feature, change, at = ref) => changed(feature, change, io().as(), at),
+        send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
+        bus: (slot, type, body) => handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods })),
+        by: io().as(),
+      };
       print(JSON.stringify(await action.run(key, JSON.parse(io().input() || "{}"), ctx), null, 2));
     } catch (e) {
       failed(e);

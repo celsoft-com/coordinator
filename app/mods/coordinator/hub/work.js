@@ -315,7 +315,7 @@ export function onIssueIn(issue, group, state = hubLog().state()) {
 // A branch for a new slot of `repo` named for `name`: that name, else, while another slot of the repo is on it (one
 // working on the same issue in another group), the numbered id its slot is placed at, since a branch is checked out in
 // one worktree at a time.
-function freeBranch(state, repo, name) {
+export function freeBranch(state, repo, name) {
   const taken = Object.entries(state.slots ?? {}).some(([k, r]) => parseSlot(k)?.repo === repo && r?.branch === name);
   return taken ? groups.placeId(state, repo, name) : name;
 }

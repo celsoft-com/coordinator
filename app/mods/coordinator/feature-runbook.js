@@ -88,6 +88,8 @@ class RunbookSection {
   // A resolved Runbook's items in order, each Section and Lanes a label before what it holds.
   rows(t, slot, items, template) {
     return items.flatMap((x) => {
+      // A Section handed to a slot of its own shows where, its Steps being that slot's.
+      if (x.kind === "section" && x.to) return [label(t, `${x.address}: ${x.template}, ${x.state === "done" ? "done" : x.waiting?.slot ? `handed to ${x.waiting.slot}` : "for a slot of its own"}`)];
       if (x.kind === "section") return [label(t, `${x.address}: ${x.template}`), ...this.rows(t, slot, x.items, x.template)];
       if (x.kind === "lanes") return [label(t, `${x.address}: side by side`), ...this.rows(t, slot, x.lanes, template)];
       if (this.editing?.slot === slot && this.editing.address === x.address) return [this.editor(t)];

@@ -120,10 +120,10 @@ test("a Wait Step on the plan is over once a plan of the slot's issue is approve
   const slot = (runbook) => ({ "demo@t1": { issue: "demo#work", plugins: { runbook } } });
   assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans("2026-12-19T09:00:00.000Z"))), [], "approved before it began");
   assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans(null))), []);
-  assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans("2026-12-19T11:00:00.000Z"))), [["demo@t1", "plan"]]);
+  assert.deepEqual(waitsOver(stateWith(slot(waiting("plan")), plans("2026-12-19T11:00:00.000Z"))), [["demo@t1", "plan", "close"]]);
   const b = (state) => ({ "demo@b": { plugins: { runbook: { template: "change", held: false, next: 1, sections: {}, states: { read: { state } } } } } });
   assert.deepEqual(waitsOver(stateWith({ ...slot(waiting("other")), ...b("running") })), []);
-  assert.deepEqual(waitsOver(stateWith({ ...slot(waiting("other")), ...b("done") })), [["demo@t1", "other"]]);
+  assert.deepEqual(waitsOver(stateWith({ ...slot(waiting("other")), ...b("done") })), [["demo@t1", "other", "close"]]);
   assert.deepEqual(waitsOver(stateWith(slot(waiting("you")))), [], "the user's own");
   assert.equal(over({}, "x", { with: { for: "nothing" } }), false);
 });
@@ -211,4 +211,19 @@ test("a Step clicked in the Slot view is edited in place and kept for this slot 
   find(after.view.render(after.theme), "slot-runbook-bind-change").handlers.on_click(null, after.cx);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(after.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "change", on: ["start"] }]);
+});
+
+test("a Lane handed to a slot of its own shows in the Slot view as where it went, never its Steps, which are that slot's", async () => {
+  const templates = {
+    lead: { items: [{ id: "split", lanes: [{ id: "part", include: ["part"], to: "slot" }, { id: "here", include: ["part"] }] }] },
+    part: { items: [{ id: "do", kind: "work", text: "Do the part." }] },
+  };
+  const at = (states) => slotView({ runbook: { template: "lead", held: false, next: 1, sections: {}, states } }, { state: templatesIn(templates) });
+  const text = async (states) => { const v = await at(states); return textOf(v.view.render(v.theme)); };
+  const before = await text({});
+  assert.ok(before.includes("split/part: part, for a slot of its own"));
+  assert.ok(!before.includes("split/part/do"), "its Steps aren't this slot's");
+  assert.ok(before.includes("split/here/do"), "a Lane kept here lists its Steps");
+  assert.ok((await text({ "split/part": { state: "running", waiting: { slot: "demo@t1-part" } } })).includes("split/part: part, handed to demo@t1-part"));
+  assert.ok((await text({ "split/part": { state: "done" } })).includes("split/part: part, done"));
 });

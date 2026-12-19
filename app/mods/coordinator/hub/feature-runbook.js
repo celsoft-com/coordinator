@@ -1,45 +1,79 @@
-// Runbook, its hub side (hub/features.js): what moves a slot's Runbook on. After any change to it, each Work and Wait
-// Step due is begun, and the Work Step begun is handed to the slot's agent: in the answer to its own change, else told
-// to it as a message, which a slot with no agent keeps for its next one. A change the user makes to the Step its agent
-// is on is told to it too. Begun as the user, so a change racing it is refused by the model, never begun twice.
+// Runbook, its hub side (hub/features.js): what moves a slot's Runbook on. After any change to it, each Step due is
+// begun: the Work Step begun is handed to the slot's agent (in the answer to its own change, else told to it as a
+// message, which a slot with no agent keeps for its next one), and each Step Coordinator runs itself (Script, Action,
+// a Lane handed to a slot) is launched, by the action `run` in a process of its own. A change the user makes to the
+// Step its agent is on is told to it too. Begun as the user, so a change racing it is refused by the model, never begun
+// (or launched) twice.
 //
 // A Wait Step waits on what `with.for` names: the user, who closes it; its issue's plan approved after it began
-// ("plan"); or another slot's Step finished ("step": `with.slot`, `with.step`). The last two are watched with the
-// agents (`watchAgents`), from State in memory, and a wait that's over is closed by `coord feature runbook` as the
-// user in a process of its own, so it moves on as any change does.
+// ("plan"); or another slot's Step finished ("step": `with.slot`, `with.step`). A Step `run` marked waiting waits on
+// what it names: a script's review ("review"), run again once the user decided, or a slot its Lane was handed to
+// (`{ slot }`), closed once that slot's Runbook is done. All are watched with the agents (`watchAgents`), from State in
+// memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
-import { due, next, resolve, bound } from "../shared/runbook.js";
+import { workOn } from "../worker/issues.js";
+import { Refusal } from "../worker/refusal.js";
+import { parseSlot, slotGroupOf } from "../shared/shared.js";
+import { due, next, resolve, bound, itemAt } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText } from "../shared/feature-runbook.js";
+import { placeSlot, freeBranch } from "./work.js";
+import { scriptFor, runFor } from "./feature-scripts.js";
 
 const runbookOf = (state, slot) => state.slots?.[slot]?.plugins?.runbook;
 const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
-// How long a wait closed is left to close before it's asked again.
+// How long what's asked of a process is left to it before it's asked again.
 const AGAIN_MS = 60_000;
+const AS_USER = { ...process.env, COORD_AS_SLOT: "" };
 
-// Begins each Work and Wait Step due on the slot's Runbook; whether a Work Step was.
+// The Step at `address` of a slot's Runbook, launched: run by `run` in a process of its own.
+let launch = (slot, address) => {
+  const p = spawn(process.execPath, [RUN, "feature", "runbook", slot, "--action", "run"], { detached: true, stdio: ["pipe", "ignore", "ignore"], env: AS_USER });
+  p.stdin.end(JSON.stringify({ address }));
+  p.unref();
+};
+// For tests: what launches a Step instead.
+export const setLaunch = (f) => (launch = f);
+
+// Begins each Step due on the slot's Runbook, launching each Coordinator runs; whether a Work Step was begun.
 function begin(slot) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
   if (!runbook?.template) return false;
   let handed = false;
-  for (const x of due(resolve(runbook, libraryOf(state))).filter((s) => s.kind === "work" || s.kind === "wait")) {
+  for (const x of due(resolve(runbook, libraryOf(state)))) {
     try {
       changeFeature(slot, "runbook", { begin: x.address });
-      handed ||= x.kind === "work";
     } catch (e) {
       if (!e.refused) throw e;
+      continue;
     }
+    if (x.kind === "work") handed = true;
+    else if (x.kind !== "wait") launch(slot, x.address);
   }
   return handed;
 }
 
-// Whether a running Wait Step's wait is over, from State.
+// The script a Script Step names, as State has it: { repo, name, item } (item null when there's none).
+function scriptIn(state, slot, ref) {
+  const [repo, name] = String(ref ?? "").includes("/") ? ref.split("/") : [parseSlot(slot).repo, ref];
+  return { repo, name, item: state.repoPlugins?.[repo]?.plugins?.scripts?.items?.find((s) => s.name === name) ?? null };
+}
+
+// Whether a running Step's wait is over, from State.
 export function over(state, slot, x) {
+  if (x.waiting === "review") {
+    const { item } = scriptIn(state, slot, x.with?.script);
+    return !item?.proposed || Boolean(item.approved);
+  }
+  if (x.waiting?.slot) {
+    const other = runbookOf(state, x.waiting.slot);
+    return Boolean(other?.template) && next(resolve(other, libraryOf(state))).done;
+  }
   const w = x.with ?? {};
   if (w.for === "plan") {
     const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
@@ -49,14 +83,15 @@ export function over(state, slot, x) {
   return false;
 }
 
-// Each slot's running Wait Steps whose wait is over, as [slot, address].
+// Each slot's running Steps whose wait is over, as [slot, address, how]: "run" again for a script reviewed, else
+// "close".
 export function waitsOver(state) {
   const lib = libraryOf(state);
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!runbook?.template) return [];
     try {
-      return next(resolve(runbook, lib)).running.filter((x) => x.kind === "wait" && over(state, slot, x)).map((x) => [slot, x.address]);
+      return next(resolve(runbook, lib)).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
     } catch {
       return [];
     }
@@ -65,20 +100,21 @@ export function waitsOver(state) {
 
 // A change to a slot's Runbook made as the user, in a process of its own.
 const ask = (slot, change) =>
-  spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
-// What's watched with the agents: each wait that's over closed once, asked again only after AGAIN_MS; and a slot whose
-// issue changed while watching (an issue started in it) given a Runbook from the Template bound to start, unless it
-// has one for that issue already. Slots as they were when watching began are left as they are.
+// What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
+// AGAIN_MS; and a slot whose issue changed while watching (an issue started in it) given a Runbook from the Template
+// bound to start, unless it has one for that issue already. Slots as they were when watching began are left as they are.
 export function watcher(run = ask) {
   const asked = new Map();
   let issues = null;
   return ({ state, now }) => {
-    for (const [slot, address] of waitsOver(state)) {
+    for (const [slot, address, how] of waitsOver(state)) {
       const key = `${slot} ${address}`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
       asked.set(key, now);
-      run(slot, { close: address });
+      if (how === "run") launch(slot, address);
+      else run(slot, { close: address });
     }
     const start = bound(libraryOf(state), "start");
     const was = issues;
@@ -89,8 +125,56 @@ export function watcher(run = ask) {
   };
 }
 
+const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines).join("\n");
+
+// Runs the Step at `address` (running) of the slot's Runbook, Coordinator's to run, and closes it, fails it (a fix
+// Step put before it) or marks it waiting: { address, done | failed | waiting }.
+async function run(slot, { address }, { change, bus }) {
+  const state = hubLog().state();
+  const runbook = runbookOf(state, slot);
+  const x = runbook?.template ? itemAt(resolve(runbook, libraryOf(state)), address) : null;
+  if (x?.state !== "running") throw new Refusal(`${address} isn't a running Step of ${slot}'s Runbook.`, 2);
+  const done = async (note) => (await change("runbook", { close: address, note }), { address, done: note });
+  const failed = async (why) => (await change("runbook", { fail: address, why }), { address, failed: why });
+  const waiting = async (on) => (await change("runbook", { waiting: address, on }), { address, waiting: on });
+
+  if (x.kind === "script") {
+    const { repo, name, item } = scriptIn(state, slot, x.with?.script);
+    if (item?.proposed && !item.approved) return waiting("review");
+    let s;
+    try {
+      s = scriptFor(slot, x.with?.script);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      return failed(e.message);
+    }
+    if (!s.approved) return failed(`There's no managed script ${name} of ${repo} to run: the user declined or removed it.`);
+    const r = runFor(slot, s, (x.with?.args ?? []).map(String));
+    const said = r.said ? `\n${r.said}` : "";
+    if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`);
+    return failed(`the script ${r.script} failed (exit status ${r.status ?? "none"}); ${r.output ? `the end of its output:\n${end(r.output, 20)}` : "it printed nothing"}${said}`);
+  }
+  if (x.kind === "action") {
+    const { action, ...body } = x.with ?? {};
+    const r = await bus(slot, action, body);
+    if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
+    return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`);
+  }
+  if (x.kind === "section" && x.to === "slot") {
+    const issue = state.slots[slot].issue;
+    if (!issue) return failed(`${slot} works on no issue, so its Lane can't be handed to a slot on it`);
+    const { repo } = parseSlot(slot);
+    const other = placeSlot(repo, slotGroupOf(state, slot), freeBranch(state, repo, `${issue.split("#")[1]}-${x.id}`));
+    workOn(other, issue);
+    await change("runbook", { use: x.template, for: issue }, other);
+    return waiting({ slot: other });
+  }
+  throw new Refusal(`${address} is the agent's or the user's, not Coordinator's to run.`, 2);
+}
+
 export default {
   name: "runbook",
+  actions: { run: { writers: "user", run } },
   watchAgents: () => watcher(),
   changed: async (slot, _change, before, _after, { state, by, send }) => {
     const handed = begin(slot);

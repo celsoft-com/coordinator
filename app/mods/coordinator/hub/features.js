@@ -3,8 +3,8 @@
 // process of its own: { name, on?, actions: { <action>: { writers, run(key, input, { change, send }) } } }, `on` the records
 // it runs for as a Feature's data says them ("slots", the default, or "groups"), `writers` as a Feature's data says
 // them (a group's own agent being its lead), `run` given the record's key (the slot, or the group's id), its input
-// (JSON), `change(feature, change)`, which changes a Feature's data on that record as `--change` does (told as that
-// Feature says), `send(to, message)`, a message from whoever runs it, and `by`, the agent's slot running it (null for
+// (JSON), `change(feature, change, at?)`, which changes a Feature's data on that record (or the one `at` names) as `--change`
+// does (told as that Feature says), `bus(slot, type, body)`, a bus type run as that slot, `send(to, message)`, a message from whoever runs it, and `by`, the agent's slot running it (null for
 // the user), and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its
 // input on stdin. Optionally `bus`, a bus type (or a list of them) for agents running one of its actions for their own slot (or their
 // group, `on: "groups"`): `{ type, action, about, short, body, required }`, the body its input (bus.js). Optionally
