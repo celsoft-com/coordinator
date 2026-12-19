@@ -44,7 +44,7 @@ export function bound(lib, event) {
 
 // A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold and allow, its own
 // else its parent's.
-function templateOf(lib, name, below = -1, seen = []) {
+export function templateOf(lib, name, below = -1, seen = []) {
   const found = lib.find(name, below) ?? refuse(`There's no Template ${name}.`);
   const key = `${found.scope}:${name}`;
   if (seen.includes(key)) refuse(`Template ${name} inherits from itself.`);

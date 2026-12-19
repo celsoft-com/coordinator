@@ -98,12 +98,31 @@ export function waitsOver(state) {
   });
 }
 
+// The slots whose Runbook is done while their issue is still open, landed with more since its last Step: each to start
+// again from `start`, the Template every issue starts with. A landing asked for but not landed yet is none.
+export function renewing(state, start) {
+  if (!start) return [];
+  const lib = libraryOf(state);
+  return Object.entries(state.slots ?? {}).filter(([, r]) => {
+    const runbook = r.plugins?.runbook;
+    const landing = r.landing;
+    if (!r.issue || !runbook?.template || landing?.state !== "landed" || !landing.more) return false;
+    const last = Object.values(runbook.states ?? {}).map((x) => x.at ?? "").sort().at(-1) ?? "";
+    if (landing.at <= last) return false;
+    try {
+      return next(resolve(runbook, lib)).done;
+    } catch {
+      return false;
+    }
+  }).map(([slot]) => slot);
+}
+
 // A change to a slot's Runbook made as the user, in a process of its own.
 const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
-// AGAIN_MS; and a slot whose issue changed while watching (an issue started in it) given a Runbook from the Template
+// AGAIN_MS; a Runbook done with its issue still open renewed (`renewing`); and a slot whose issue changed while watching (an issue started in it) given a Runbook from the Template
 // bound to start, unless it has one for that issue already. Slots as they were when watching began are left as they are.
 export function watcher(run = ask) {
   const asked = new Map();
@@ -117,6 +136,12 @@ export function watcher(run = ask) {
       else run(slot, { close: address });
     }
     const start = bound(libraryOf(state), "start");
+    for (const slot of renewing(state, start)) {
+      const key = `${slot} renew`;
+      if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
+      asked.set(key, now);
+      run(slot, { use: start, for: state.slots[slot].issue });
+    }
     const was = issues;
     issues = new Map(Object.entries(state.slots ?? {}).map(([slot, r]) => [slot, r.issue ?? null]));
     if (!was || !start) return;
