@@ -232,9 +232,9 @@ export class PanelView {
       .child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
-  // A slot the hub manages, as its State has it: its track (its address after the @, what the user knows it by) alone
+  // A slot the hub manages, as its State has it: its worktree's name (its address after the @, what the user knows it by) alone
   // in the accent on its first line, and `repo@machine` on its second (`slotWhere`), with its branch when that isn't
-  // the track's name, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
+  // the worktree's name, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
   // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
   // status chip or word, which only the Slot view shows; no action on it, which the Slot view and its group's
   // settings have; a click selects it (`select`).

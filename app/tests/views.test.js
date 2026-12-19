@@ -94,7 +94,7 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.ok(!find(view.render(cx), "co-start"), "no Start an agent in the header: a group's + makes a slot");
   find(view.render(cx), "co-group").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group" }, "the + makes a group");
-  assert.deepEqual(lines(view.render(cx), ROW_ID), ["herdr-mod", "coordinator@mini"], "its track, then its repo on its machine (its branch is the track's name)");
+  assert.deepEqual(lines(view.render(cx), ROW_ID), ["herdr-mod", "coordinator@mini"], "its worktree's name, then its repo on its machine (its branch is the worktree's name)");
   await cx.settle();
   // A group with a started issue: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
@@ -123,7 +123,7 @@ test("slots moved into a group that aren't started each show as their own row, w
   assert.ok(fake.runs.some(([n, a]) => n === "layout.select" && a.child === "slot"), "its Slot view opens");
 });
 
-test("a slot's row shows its track alone in the accent on its first line, and repo@machine on its second, the @ dimmer; its branch only when it isn't the track's name", async () => {
+test("a slot's row shows its worktree's name alone in the accent on its first line, and repo@machine on its second, the @ dimmer; its branch only when it isn't the worktree's name", async () => {
   const { TYPE } = await import(join(MOD, "ui-scale.js"));
   await hubSlot({
     groups: { team: { name: "Team", repos: [] } },
@@ -135,11 +135,11 @@ test("a slot's row shows its track alone in the accent on its first line, and re
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  const [track, below] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
-  assert.deepEqual(track.texts, ["secrets-popup"], "the track alone on its line");
-  assert.equal(track.color, theme.accent, "in the accent");
-  assert.equal(track.size, TYPE.body);
-  assert.ok(track.truncated);
+  const [name, below] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
+  assert.deepEqual(name.texts, ["secrets-popup"], "the worktree's name alone on its line");
+  assert.equal(name.color, theme.accent, "in the accent");
+  assert.equal(name.size, TYPE.body);
+  assert.ok(name.truncated);
   const [where, branch] = below.kids;
   const [repo, at, machine] = where.kids;
   assert.deepEqual([textOf(repo), textOf(at), textOf(machine)], ["coordinator", "@", "mini"], "repo@machine, no words");
@@ -147,8 +147,8 @@ test("a slot's row shows its track alone in the accent on its first line, and re
   assert.equal(repo.color, machine.color, "the names in one tone");
   assert.notEqual(at.color, repo.color, "the @ set apart");
   assert.ok(machine.truncated && !repo.truncated, "the machine truncates, the repo keeps its width");
-  assert.equal(textOf(branch), "fix/secrets", "its branch after, since it isn't the track's name");
-  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"], "a branch that is the track's name isn't said twice");
+  assert.equal(textOf(branch), "fix/secrets", "its branch after, since it isn't the worktree's name");
+  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"], "a branch that is the worktree's name isn't said twice");
   // A repo of the group's issue not started yet: its worktree's name beside it, the same way.
   const unstarted = find(tree, "ns-herdr-mod-api");
   assert.ok(unstarted, "the unstarted row");
