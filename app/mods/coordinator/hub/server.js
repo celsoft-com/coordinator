@@ -31,6 +31,7 @@ import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf, LABEL as WATCHER } from "./watcher.js";
 import { HUB_FEATURES } from "./features.js";
+import { FEATURES } from "../shared/features.js";
 import { createInterface } from "node:readline";
 
 import { STATE, SOCKET } from "../worker/issues.js";
@@ -120,6 +121,14 @@ export function dropReceived(log) {
 // The code this server runs (its version.json) in State for the user to see, only when State has it otherwise.
 export function recordCode(log, code = versionFile(ROOT)) {
   if (code && JSON.stringify(log.state().server?.code) !== JSON.stringify(code)) log.append({ type: "server.code", code });
+}
+
+// Each Feature kept on the hub brought in line with Coordinator's code, as its `shipped` says, as the user.
+export function shipFeatures(log) {
+  for (const f of FEATURES.filter((f) => f.shipped && f.on === "hub")) {
+    const change = f.shipped(log.state().hubPlugins?.hub?.plugins?.[f.name] ?? f.empty());
+    if (change) log.append({ type: "plugin.changed", feature: f.name, hub: "hub", change, by: null });
+  }
 }
 
 
@@ -489,6 +498,7 @@ export function serve(path) {
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
   recordCode(hubLog);
+  shipFeatures(hubLog);
   dropReceived(hubLog);
   // A GitHub sign-in a server before this one was running ended with it.
   const signIn = hubLog.state().signIn;

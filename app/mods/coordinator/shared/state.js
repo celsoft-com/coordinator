@@ -40,6 +40,8 @@ const RECORDS = {
   groups: { of: (s, id) => s.groups?.[id] ?? {}, there: (s, id) => Boolean(s.groups?.[id]), put: (s, id, record) => ({ ...s, groups: { ...(s.groups ?? {}), [id]: record } }) },
   // A repo's, by its short name, on the hub's list.
   repos: { of: (s, repo) => s.repoPlugins?.[repo] ?? {}, there: (s, repo) => (s.repos ?? []).some((r) => r.split("/").pop() === repo), put: (s, repo, record) => ({ ...s, repoPlugins: { ...(s.repoPlugins ?? {}), [repo]: record } }) },
+  // The hub's one, named hub.
+  hub: { of: (s) => s.hubPlugins?.hub ?? {}, there: (_s, key) => key === "hub", put: (s, _key, record) => ({ ...s, hubPlugins: { hub: record } }) },
 };
 
 // State with a Feature's data on its record (the Event's `slot` or `group`) changed by `run(data, ctx)` and kept on

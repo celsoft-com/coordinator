@@ -51,6 +51,10 @@ export function setBadge(slot, { name, label, tone = "neutral", by }) {
 // A record of `records` ("slots" or "groups") as `ref` names it (a slot, or a group by its id or name): { records,
 // key (the slot, or the group's id), owner (its own agent: the slot, or the group's lead) }.
 export function recordOf(records, ref) {
+  if (records === "hub") {
+    if (ref !== "hub") throw refusal(`The hub's own record is named hub, not ${ref}.`);
+    return { records, key: "hub", owner: null };
+  }
   if (records === "repos") {
     const state = hubLog().state();
     const key = (ref ?? "").split("@")[0].split("/").pop();

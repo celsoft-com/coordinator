@@ -215,6 +215,23 @@ function checkItem(x) {
 }
 
 
+// Refuses a Template that isn't well formed: a base's items each well formed, their ids unique; an inheriting one's
+// Overrides each of a known kind.
+export function checkTemplate(name, t) {
+  if (!ID.test(name ?? "")) refuse(`A Template's name is lowercase words joined by dashes, not ${JSON.stringify(name)}.`);
+  if (t.from) {
+    if (t.items) refuse(`Template ${name} inherits from ${t.from}, so it changes it by Overrides, not items.`);
+    for (const op of t.overrides ?? []) if (!verbOf(op)) refuse(`Template ${name} has an Override that's none of ${VERBS.join(", ")}.`);
+    return;
+  }
+  const ids = new Set();
+  for (const x of [...(t.items ?? []), ...(t.items ?? []).flatMap((x) => x.lanes ?? [])]) {
+    checkItem(x);
+    if (ids.has(x.id)) refuse(`Template ${name} has two items ${x.id}.`);
+    ids.add(x.id);
+  }
+}
+
 // The Runbook after one change by `by` (an agent's slot, or null for the user and the hub's executor), never touching
 // `runbook`. An agent may change only what each item's allow lets it, and always the items it added itself; only the
 // user begins, fails, holds or releases.
@@ -291,7 +308,7 @@ export function change(runbook, c, { at, by = null, lib }) {
     const x = find(c.edit);
     if (x.kind === "section" || x.kind === "lanes") refuse(`${c.edit} isn't a Step.`);
     may(x, "edit", "edit");
-    unstarted(x, "edited");
+    if (FINISHED.has(x.state)) refuse(`${x.address} is finished, so it can't be edited.`);
     const step = { ...x.item, ...c.step, id: x.id };
     checkItem(step);
     override(x.section, { edit: x.id, step });

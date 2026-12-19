@@ -1304,7 +1304,8 @@ else if (command === "send") {
     if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
     const heard = (await import("../hub/features.js")).changedOf(feature);
     if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }) });
-    return after;
+    // As it is once its hub side has run, which may have changed it again.
+    return hubLog().state()[STORE[records]]?.[key]?.plugins?.[feature] ?? after;
   };
   if (f.action) {
     try {
@@ -1329,7 +1330,11 @@ else if (command === "send") {
       fail("--change is the change as JSON.", 2);
     }
     try {
-      print(JSON.stringify(await changed(name, change, io().as()), null, 2));
+      const after = await changed(name, change, io().as());
+      const { featureOf, recordsOf } = await import("../shared/features.js");
+      const f = featureOf(name);
+      const answer = f.answer ? f.answer(after, { state: hubLog().state(), key: (await import("./records.js")).recordOf(recordsOf(f), ref).key, by: io().as() }) : after;
+      print(typeof answer === "string" ? answer : JSON.stringify(answer, null, 2));
     } catch (e) {
       failed(e);
     }

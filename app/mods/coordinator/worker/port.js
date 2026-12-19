@@ -46,7 +46,7 @@ export function sendTool(types, what = "Everything you do with Coordinator: mess
 // (`short`, by type), so the whole fits where a long description would be cut off.
 export function compactTool(types, short, what) {
   const listed = types.map((t) => `- ${t.type}(${Object.keys(t.body.properties).map((k) => (t.body.required.includes(k) ? k : `${k}?`)).join(", ")}): ${short[t.type] ?? t.about}`).join("\n");
-  return { ...sendTool(types, what), description: `${what} One request, typed, its body's fields in brackets (? optional):\n${listed}` };
+  return { ...sendTool(types, what), description: `${what} Each type's body fields in brackets, ? optional:\n${listed}` };
 }
 
 // The answer to one MCP message (JSON-RPC), or null for a notification: `describe()` gives the tool, `ask(type, body)`

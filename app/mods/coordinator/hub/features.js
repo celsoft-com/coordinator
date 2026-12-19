@@ -23,8 +23,9 @@ import followers from "./feature-followers.js";
 import scripts from "./feature-scripts.js";
 import wake from "./feature-wake.js";
 import tenets from "./feature-tenets.js";
+import runbook from "./feature-runbook.js";
 
-export const HUB_FEATURES = [feedback, followers, scripts, wake, tenets];
+export const HUB_FEATURES = [feedback, followers, scripts, wake, tenets, runbook];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

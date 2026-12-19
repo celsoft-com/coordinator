@@ -495,7 +495,7 @@ export const SHORT = {
 for (const b of [...FEATURES, ...HUB_FEATURES].flatMap((f) => [f.bus ?? []].flat())) SHORT[b.type] = b.short;
 
 // The tools' descriptions, short: each type on one line, its full description from `catalog`.
-export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. Send catalog for any type's full description before you first use it.");
+export const AGENT_TOOL = () => compactTool(catalog(TYPES), SHORT, "Everything you do with Coordinator: messages, issues, plans, landing, your slot, repos, profiles, skills, machines. Send catalog for a type in full before you first use it.");
 export const USER_TOOL = () => compactTool(catalog(USER_TYPES), USER_SHORT, "Everything you do with Coordinator, as the user. Send catalog for any type's full description before you first use it.");
 
 // Each console type in a few words, for its tool's description (port.js compactTool), which lists every type on one

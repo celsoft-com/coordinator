@@ -1,6 +1,7 @@
 // The Features' data sides (CLAUDE.md, Features as plugins): each a `shared/feature-<name>.js` module whose default
-// export declares a Feature's data on a record, a slot's, a group's or a repo's, kept under
-// `<slots|groups|repoPlugins>.<key>.plugins.<name>` (a repo's keyed by its short name, since State's `repos` is a list),
+// export declares a Feature's data on a record, a slot's, a group's, a repo's or the hub's one, kept under
+// `<slots|groups|repoPlugins|hubPlugins>.<key>.plugins.<name>` (a repo's keyed by its short name, since State's `repos`
+// is a list; the hub's by `hub`),
 // which the core keeps without knowing any Feature: the schema declares its fields (schema.js), the one Event
 // `plugin.changed` runs its change (state.js), the one command `coord feature` checks who may and appends it (coord.js),
 // and its bus type is made from it (bus.js). A new Feature is a module listed here and its UI side listed in
@@ -8,8 +9,8 @@
 //
 // A Feature declares:
 // - `name`: its key under `plugins`, lowercase words joined by dashes.
-// - `on`, optional: the records it keeps its data on, "slots" (the default), "groups" or "repos" (a repo's own agent
-//   being none: `own` is the user alone there).
+// - `on`, optional: the records it keeps its data on, "slots" (the default), "groups", "repos" or "hub" (the hub's one
+//   record, named `hub`; neither a repo nor the hub has an agent of its own, so `own` is the user alone there).
 // - `fields`: the paths it keeps under its key, in schema.js's own form (`next`, `items.[].id`); anything else is
 //   refused as the hub appends it.
 // - `references`, optional: those of its fields that name something State keeps, as schema.js's REFERENCES say them,
@@ -26,6 +27,10 @@
 //   `by` who changed it. A change `change` answers with `data` itself (a read) writes nothing and tells no one.
 // - `bus`, optional: its bus type for agents, changing their own slot's data (or their group's, `on: "groups"`):
 //   `{ type, about, short, body, required }`, the body being the change.
+// - `answer(after, { state, key, by })`, optional: what a change is answered with (its bus type's answer included),
+//   instead of its data after.
+// - `shipped(data)`, optional, for one kept on the hub: the change that brings its data in line with Coordinator's
+//   code, or null when it is; the hub's server makes it as it starts, as the user.
 // - `from`, `moved(old)` and `replays`, a Feature converted from data the core kept before: the record's field it was
 //   kept in, moved under `plugins` once as `moved` says (`plugin.moved`, which the hub appends as it opens its log),
 //   and its Events then, { type: (data, event, { at, slot, by, refuse }) => data }, replayed there until it's moved.
@@ -38,16 +43,18 @@ import followerAsks from "./feature-follower-asks.js";
 import wake from "./feature-wake.js";
 import scripts from "./feature-scripts.js";
 import tenets from "./feature-tenets.js";
+import templates from "./feature-templates.js";
+import runbook from "./feature-runbook.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 
 // The records a Feature keeps its data on, and the field its Events name one by.
 export const recordsOf = (f) => f.on ?? "slots";
-export const KEY = { slots: "slot", groups: "group", repos: "repo" };
+export const KEY = { slots: "slot", groups: "group", repos: "repo", hub: "hub" };
 // Where State keeps each kind of record's Features' data.
-export const STORE = { slots: "slots", groups: "groups", repos: "repoPlugins" };
+export const STORE = { slots: "slots", groups: "groups", repos: "repoPlugins", hub: "hubPlugins" };
 
 // A Feature's refusal: shown as it is, and code 2, as the hub's other refusals.
 export const refusal = (why) => Object.assign(new Error(why), { refused: true, code: 2 });
