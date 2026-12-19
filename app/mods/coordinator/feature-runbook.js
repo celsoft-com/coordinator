@@ -4,7 +4,8 @@
 // tasks added by hand. Each unfinished task has Done (Approve while it waits for the user, which is posted as a
 // notice), each unstarted one Skip and Remove; a click edits it in place for this slot alone, and its grip drags it
 // into place within its Runbook. Add puts a Runbook or a task after the rest; the header's Approve while it's held,
-// Hold otherwise, and what a Runbook's edits set aside.
+// Hold otherwise, and what a Runbook's edits set aside. Finished tasks, and Runbooks whose tasks are all finished, are
+// hidden until the header's eye shows them.
 
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
@@ -20,6 +21,13 @@ const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
 const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
+
+// A task, Runbook or Lanes in the tree with nothing left to do.
+const finished = (x) => (x.kind === "section" ? (x.to ? x.state === "done" : x.items.every(finished)) : x.kind === "lanes" ? x.lanes.every(finished) : FINISHED.includes(x.state));
+const anyFinished = (items) => items.some((x) => finished(x) || (x.kind === "section" && !x.to && anyFinished(x.items)) || (x.kind === "lanes" && anyFinished(x.lanes)));
+
+// Whether finished tasks are shown: this computer's, the same for every slot, kept in the module as long as the mod runs.
+let showDone = false;
 
 class RunbookSection {
   constructor(host) {
@@ -190,6 +198,7 @@ class RunbookSection {
   // task would land.
   rows(t, slot, items, depth) {
     return items.flatMap((x) => {
+      if (!showDone && finished(x)) return [];
       const at = depth ? { depth } : {};
       if (x.kind === "section" && x.to) return [stepRow(t, rbIdOf(x.address), { ...at, glyph: icon(t, KIND_ICON.section), text: `${x.template}, ${x.state === "done" ? "done" : x.waiting?.slot ? `handed to ${x.waiting.slot}` : "for a slot of its own"}` })];
       if (x.kind === "section") return this.runbook(t, slot, x, depth);
@@ -219,12 +228,17 @@ class RunbookSection {
       : data.held ? button(t, "slot-runbook-release", "Approve", (cx) => this.ask(cx, name, { release: true }), { kind: "primary", tooltip: "Approve these tasks, so they start" })
       : button(t, "slot-runbook-hold", "Hold", (cx) => this.ask(cx, name, { hold: true }), { kind: "quiet", tooltip: "Hold: nothing more starts until you approve" });
     const count = `${steps.filter((x) => FINISHED.includes(x.state)).length} of ${steps.length}`;
+    const eye = anyFinished(tree.items) ? button(t, "slot-runbook-show-done", "", (cx) => {
+      showDone = !showDone;
+      cx.notify();
+    }, { size: "icon", kind: "quiet", icon: showDone ? "mods/coordinator/eye-off.svg" : "mods/coordinator/eye.svg", tooltip: showDone ? "Hide done tasks" : "Show done tasks" }) : null;
     return [
-      panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).children([hold, library, add].filter(Boolean))),
+      panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).children([hold, eye, library, add].filter(Boolean))),
       ...this.addMenu(t, name, tree.items.at(-1)?.address ?? null),
       v_flex().id("slot-runbook-tree").w_full()
         .when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name, tree)))
         .children(this.rows(t, name, tree.items, 0)),
+      done && !showDone ? note(t, "All done.") : null,
       ...(tree.orphans.length ? [label(t, "Set aside: their task or place is gone"), ...tree.orphans.map((o, i) => panelRow(t, `slot-runbook-orphan-${i}`, { name: o.section || o.template || "top", detail: JSON.stringify(o.op) }))] : []),
     ].filter(Boolean);
   }

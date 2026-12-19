@@ -88,6 +88,7 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   const runbook = holding(["checks"], { "checks/both/lint/run": { state: "done", at: "t", by: null }, "checks/both/types/run": { state: "running", at: "t", by: null } }, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]);
   const { view, cx, calls, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
   const tree = () => view.render(theme);
+  find(tree(), "slot-runbook-show-done").handlers.on_click(null, cx);
   const text = textOf(tree());
   assert.ok(textOf(find(tree(), "slot-rb-checks")).includes("1 of 3"));
   assert.ok(textOf(find(tree(), "slot-rb-checks-both-lint")).includes("done"), "a Runbook whose tasks are all done");
@@ -106,6 +107,30 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   for (const id of ["slot-step-checks-both-types-run-done", "slot-step-checks-ship-skip", "slot-step-s1-remove", "slot-runbook-hold"]) find(tree(), id).handlers.on_click(null, cx);
   await settle();
   assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ close: "checks/both/types/run" }, { skip: "checks/ship" }, { remove: "s1" }, { hold: true }]);
+  find(tree(), "slot-runbook-show-done").handlers.on_click(null, cx);
+});
+
+test("done and skipped tasks, and a Runbook whose tasks are all finished, are hidden until the header's eye shows them; the eye hides them again, and is there only while something is finished", async () => {
+  const runbook = holding(["checks"], {
+    "checks/both/lint/run": { state: "done", at: "t", by: null },
+    "checks/both/types/run": { state: "skipped", at: "t", by: null },
+    s1: { state: "done", at: "t", by: null },
+  }, [{ id: "s1", kind: "work", text: "Tell the docs slot." }, { id: "s2", kind: "work", text: "Tidy up." }]);
+  const { view, cx, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
+  const tree = () => view.render(theme);
+  const hidden = () => !find(tree(), "slot-rb-checks-both-lint") && !find(tree(), "slot-step-checks-both-lint-run") && !find(tree(), "slot-step-checks-both-types-run") && !find(tree(), "slot-step-s1");
+  assert.ok(hidden(), "finished Runbooks and tasks hidden");
+  assert.ok(find(tree(), "slot-rb-checks") && find(tree(), "slot-step-checks-ship") && find(tree(), "slot-step-s2"), "what's left shown");
+  assert.ok(textOf(find(tree(), "slot-rb-checks")).includes("2 of 3"), "a Runbook's count still counts every task");
+  const eye = () => find(tree(), "slot-runbook-show-done");
+  assert.equal(eye().tooltip, "Show done tasks");
+  eye().handlers.on_click(null, cx);
+  assert.ok(find(tree(), "slot-rb-checks-both-lint") && find(tree(), "slot-step-checks-both-types-run") && find(tree(), "slot-step-s1"), "shown");
+  assert.equal(eye().tooltip, "Hide done tasks");
+  eye().handlers.on_click(null, cx);
+  assert.ok(hidden(), "hidden again");
+  const none = await slotView({ runbook: holding(["checks"]) }, { state: templatesIn(LANES) });
+  assert.ok(!find(none.view.render(none.theme), "slot-runbook-show-done"), "nothing finished: no eye");
 });
 
 test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or Approve", async () => {
@@ -113,6 +138,7 @@ test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or A
   const { view, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
   const tree = view.render(theme);
   assert.ok(textOf(tree).includes("Runbooks · done"));
+  assert.ok(textOf(tree).includes("All done.") && !find(tree, "slot-step-s1"), "a line instead of an empty section");
   assert.ok(!find(tree, "slot-runbook-hold") && !find(tree, "slot-runbook-release"));
 });
 
@@ -180,7 +206,11 @@ test("a Lane handed to a slot of its own shows in the Slot view as where it went
   assert.ok(before.includes("part, for a slot of its own"));
   assert.ok(!before.includes("Do the part.") || before.indexOf("Do the part.") === before.lastIndexOf("Do the part."), "its tasks aren't this slot's: only the Lane kept here lists them");
   assert.ok((await text({ "lead/split/part": { state: "running", waiting: { slot: "demo@t1-part" } } })).includes("part, handed to demo@t1-part"));
-  assert.ok((await text({ "lead/split/part": { state: "done" } })).includes("part, done"));
+  const done = await slotView({ runbook: holding(["lead"], { "lead/split/part": { state: "done" } }) }, { state: templatesIn(templates) });
+  assert.ok(!textOf(done.view.render(done.theme)).includes("part, done"), "done: hidden with the finished tasks");
+  find(done.view.render(done.theme), "slot-runbook-show-done").handlers.on_click(null, done.cx);
+  assert.ok(textOf(done.view.render(done.theme)).includes("part, done"), "shown by the eye");
+  find(done.view.render(done.theme), "slot-runbook-show-done").handlers.on_click(null, done.cx);
 });
 
 test("a Wait Step closed (the user's Approve, or the watcher once its wait is over) hands the agent its next Step as a message", (t) => {
