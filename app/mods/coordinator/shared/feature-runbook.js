@@ -5,7 +5,7 @@
 // Node and by the mod.
 
 import { adding, change, resolve, next, onRunbook, copied } from "./runbook.js";
-import { parseIssue, parseSlot } from "./shared.js";
+import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
 const EMPTY = { template: null };
@@ -31,13 +31,36 @@ export function withTasks(runbook, tasks, state, at) {
   return { ...base, sections: { ...base.sections, "": [...(base.sections?.[""] ?? []), ...ops] } };
 }
 
+// What a slot knows of itself, named in its tasks as {repo}, {branch}...; null where it knows nothing.
+export function factsOf(state, slot) {
+  const r = state.slots?.[slot] ?? {};
+  const { repo = null, group: id = null } = parseSlot(slot) ?? {};
+  const group = slotGroupOf(state, slot);
+  const issue = r.issue ? (parseIssue(r.issue) ? r.issue : `${repo}#${r.issue}`) : null;
+  const i = parseIssue(issue);
+  return {
+    repo,
+    slot,
+    branch: r.branch ?? id,
+    worktree: repo && id ? `~/${WORKTREE(repo, id)}` : null,
+    machine: state.agents?.[slot]?.machine ?? r.machine ?? null,
+    group: state.groups?.[group]?.name ?? group,
+    lead: state.groups?.[group]?.lead ?? null,
+    issue,
+    issue_title: i ? (state.issues?.[i.repo]?.[i.slug]?.title ?? null) : null,
+  };
+}
+
+// A slot's Runbook as it stands, its tasks filled with its facts.
+export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state), { facts: factsOf(state, slot) });
+
 // The Work Step a slot's agent is on, or null.
-export const currentOf = (runbook, state) => (onRunbook(runbook) ? next(resolve(runbook, libraryOf(state))).running.find((x) => x.kind === "work") ?? null : null);
+export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find((x) => x.kind === "work") ?? null : null);
 
 // What a slot's agent is told of its Runbook: its current Step alone, how to close it, and nothing ahead of it.
-export function stepText(runbook, state) {
+export function stepText(runbook, state, slot) {
   if (!onRunbook(runbook)) return "Your slot isn't on a Runbook.";
-  const tree = resolve(runbook, libraryOf(state));
+  const tree = treeOf(runbook, state, slot);
   const x = next(tree).running.find((s) => s.kind === "work");
   if (x) {
     const options = Object.entries(x.options).map(([name, o]) => `${name}: ${o.value} (of ${o.choices.join(", ")}${o.owner === "user" ? "; the user's to choose" : ""})`);
@@ -89,11 +112,11 @@ export default {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
     }
-    const close = c.close === true ? (currentOf(runbook, state)?.address ?? refuse("You have no Step running to close.")) : c.close;
+    const close = c.close === true ? (currentOf(runbook, state, slot)?.address ?? refuse("You have no Step running to close.")) : c.close;
     return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib });
   },
   writers: "own",
-  answer: (runbook, { state, by }) => (by ? stepText(runbook, state) : runbook),
+  answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
     about: "Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Shape your Runbook only when your Step needs it, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one, remove, skip, move or edit one, choose an Option, or add a whole Runbook after the rest with use (its name). Each is refused where its Runbook doesn't let you; the Steps you added are always yours.",

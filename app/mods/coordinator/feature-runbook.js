@@ -15,8 +15,8 @@ import { changeFeature } from "./hub-features.js";
 import { button, inputField, icon, dropLine } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
-import { resolve, next, onRunbook } from "./shared/runbook.js";
-import { libraryOf } from "./shared/feature-templates.js";
+import { next, onRunbook } from "./shared/runbook.js";
+import { treeOf } from "./shared/feature-runbook.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
@@ -220,7 +220,7 @@ class RunbookSection {
     if (!onRunbook(data)) return [panelSection(t, "Runbooks", h_flex().gap(2).child(library).child(add)), note(t, "No tasks yet: add a Runbook or a task."), ...this.addMenu(t, name, null)];
     let tree;
     try {
-      tree = resolve(data, libraryOf(hubState()));
+      tree = treeOf(data, hubState(), name);
     } catch (e) {
       return [panelSection(t, "Runbooks", add), panelRow(t, "slot-runbook-failed", { name: "Can't be read", detail: e.message }), ...this.addMenu(t, name, null)];
     }
@@ -248,12 +248,11 @@ class RunbookSection {
 
 // A notice for each Step that waits for the user, once per time it began.
 function notices(state) {
-  const lib = libraryOf(state);
   return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return next(resolve(runbook, lib)).running
+      return next(treeOf(runbook, state, slot)).running
         .filter((x) => x.kind === "wait" && x.with?.for === "user")
         .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} Approve it in its Slot view's Runbooks.` }));
     } catch {

@@ -106,7 +106,12 @@ function applied(items, ops) {
     }
     const x = at.list[at.i];
     if (verb === "remove") at.list.splice(at.i, 1);
-    if (verb === "edit") at.list[at.i] = { ...copy(op.step), id: x.id, ...(x.chosen ? { chosen: x.chosen } : {}) };
+    // An edit's {original} is the text of the task it replaces.
+    if (verb === "edit") {
+      const step = copy(op.step);
+      if (typeof step.text === "string") step.text = step.text.replaceAll("{original}", x.text ?? "");
+      at.list[at.i] = { ...step, id: x.id, ...(x.chosen ? { chosen: x.chosen } : {}) };
+    }
     if (verb === "choose") at.list[at.i] = { ...x, chosen: { ...x.chosen, [op.option]: { value: op.value, by: op.by ?? null, why: op.why ?? null } } };
     if (verb === "move") {
       at.list.splice(at.i, 1);
@@ -127,13 +132,15 @@ const valuesOf = (x) =>
     }),
   );
 
-const render = (text, options) => (typeof text === "string" ? text.replace(/\{([a-z0-9-]+)\}/g, (all, name) => (name in options ? String(options[name].value) : all)) : text);
+const render = (text, options) => (typeof text === "string" ? text.replace(/\{([a-z0-9_-]+)\}/g, (all, name) => (name in options ? String(options[name].value) : all)) : text);
 const renderAll = (v, options) => (typeof v === "string" ? render(v, options) : Array.isArray(v) ? v.map((x) => renderAll(x, options)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options)])) : v);
 
 // A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
-// `with` filled from its Options, and the Overrides set aside. Each Section is read from the slot's copy of its
-// Runbook, else from the library, the copy it would keep then put in `copying` by its path.
-export function resolve(runbook, lib, copying = null) {
+// `with` filled from its Options, then the slot's `facts` (its repo, branch...), and the Overrides set aside. Each
+// Section is read from the slot's copy of its Runbook, else from the library, the copy it would keep then put in
+// `copying` by its path.
+export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
+  const known = Object.fromEntries(Object.entries(facts).filter(([, v]) => v != null).map(([k, v]) => [k, { value: v }]));
   const orphans = [];
   const states = runbook.states ?? {};
   const section = (path, name, stack) => {
@@ -155,9 +162,10 @@ export function resolve(runbook, lib, copying = null) {
       const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
+      const filled = { ...known, ...options };
       if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
       const { chosen: _c, ...item } = x;
-      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, options), with: renderAll(x.with, options) };
+      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, filled), with: renderAll(x.with, filled) };
     };
     return { template: name, hold: t.hold, allow: t.allow, items: items.map((x) => node(x)) };
   };
@@ -215,7 +223,7 @@ export function due(tree) {
 // and copies no Section reads any more let go.
 export function copied(runbook, lib) {
   const copying = {};
-  const tree = resolve(runbook, lib, copying);
+  const tree = resolve(runbook, lib, { copying });
   const paths = new Set();
   const walk = (items) => items.forEach((x) => (x.kind === "section" ? (paths.add(x.address), walk(x.items)) : walk(x.lanes ?? [])));
   if (runbook.template) paths.add("");
@@ -331,6 +339,13 @@ export function change(runbook, c, { at, by = null, lib }) {
     may(x, "skip", "skip");
     unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
+  } else if (c.ask) {
+    // A running Script Step handed to the agent as a Work Step with `text`, begun again as one.
+    user("hand a Step to the agent");
+    const x = find(c.ask);
+    if (x.kind !== "script" || x.state !== "running") refuse(`${c.ask} isn't a running Script Step.`);
+    override(x.section, { edit: x.id, step: { ...x.item, kind: "work", text: c.text } });
+    delete out.states[x.address];
   } else if (c.waiting) {
     user("mark a Step waiting");
     const x = find(c.waiting);

@@ -17,6 +17,7 @@ import { showSlot } from "./layout.js";
 import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
+import { factsOf } from "./shared/feature-runbook.js";
 import { libraryOf, EVENTS } from "./shared/feature-templates.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
@@ -174,6 +175,7 @@ class RunbooksDialog {
     const e = this.editing;
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
       .child(inputField(t, "tpl-step-text", this.stepText))
+      .child(words(t, `Name what the slot knows in braces, filled as the task is handed out: ${Object.keys(factsOf({}, "repo@group")).map((k) => `{${k}}`).join(", ")}; {original} is the text of the task it replaces.`, { size: "meta", tone: "dim" }))
       .child(segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();

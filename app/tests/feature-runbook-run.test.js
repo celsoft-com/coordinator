@@ -42,7 +42,7 @@ function drive(t, templates, calls) {
     const methods = { send: (m) => (sent.push({ from: m.from?.slot ?? m.from?.name, to: m.to, message: m.message }), { state: "delivered" }) };
     const go = (args, as, input) => runHere(args, { as, input, methods });
     for (const name of Object.keys(files))
-      await handle(${JSON.stringify(SLOT)}, "script_propose", { name, path: "tools/" + name + ".mjs", description: name }, (args, env, input) => go(args, env.COORD_AS_SLOT, input));
+      await handle(${JSON.stringify(SLOT)}, "script_propose", { name, path: "tools/" + name + ".mjs", description: name, ...(name === "show" ? { args: "<what> <who>" } : {}) }, (args, env, input) => go(args, env.COORD_AS_SLOT, input));
     for (const [name, hash] of ${JSON.stringify([["show", hash(SHOW)], ["bad", hash(BAD)]])})
       await go(["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name, hash } })], null);
     await go(["feature", "templates", "hub", "--change", JSON.stringify({ ship: ${JSON.stringify(templates)} })], null);
@@ -57,11 +57,12 @@ function drive(t, templates, calls) {
         const these = asked.splice(0);
         for (const [slot, change] of these) await go(["feature", "runbook", slot, "--change", JSON.stringify(change)], null);
         results.push(these);
-      } else results.push(kind === "run" ? await go(["feature", "runbook", c[0], "--action", "run"], null, JSON.stringify({ address: c[1] })) : await go(c[0], null));
+      } else if (kind === "agent") results.push(await go(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c[0])], ${JSON.stringify(SLOT)}));
+      else results.push(kind === "run" ? await go(["feature", "runbook", c[0], "--action", "run"], null, JSON.stringify({ address: c[1] })) : await go(c[0], null));
     }
     const s = hubLog().state();
     const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => [k, { issue: r.issue ?? null, runbook: r.plugins?.runbook ?? null, properties: r.plugins?.properties ?? null }]));
-    console.log(JSON.stringify({ results, sent, launched, slots }));`);
+    console.log(JSON.stringify({ results, sent, launched, slots, machine: s.slots[${JSON.stringify(SLOT)}].machine ?? null }));`);
   const pushed = execFileSync("git", ["--git-dir", `${home}/remotes/demo.git`, "branch", "--format=%(refname:short)"], { encoding: "utf8" }).split("\n").filter(Boolean);
   return { ...out, pushed };
 }
@@ -89,6 +90,23 @@ test("a Script Step runs its approved script for the slot, launched once as it's
   const [told] = toSlot(r);
   assert.match(told, /^Your current Step, scripted\/fix-1:\nscripted\/bad failed: the script demo\/bad failed \(exit status 3\); the end of its output:\none\nboom \[API_KEY\]/);
   assert.ok(!JSON.stringify(r).includes("s3cret-value"), "never a value");
+});
+
+test("a Script Step whose script takes arguments the Step doesn't give is handed to the agent as its task, naming the script and its arguments, and done once the agent closes it", (t) => {
+  const r = drive(t, { asks: { items: [{ id: "ask", kind: "script", text: "Show the slot.", with: { script: "show" } }, { id: "after", kind: "work", text: "After." }] } },
+    [use("asks"), ["run", SLOT, "asks/ask"], ["agent", { close: true }]]);
+  ran(r, 1);
+  assert.deepEqual(r.launched, [[SLOT, "asks/ask"]]);
+  assert.equal(JSON.parse(r.results[1].stdout).asked, "demo/show");
+  assert.equal(toSlot(r)[0], "Your current Step, asks/ask:\nRun the managed script demo/show with `script`, giving its arguments (<what> <who>): Show the slot.\nDo only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.");
+  assert.equal(stateOf(r, "asks/ask").state, "done");
+  assert.match(r.results[2].stdout, /^Your current Step, asks\/after:/, "the agent's close answered with its next");
+});
+
+test("a task names the slot's facts, filled as it's handed out; an Option of the same name wins, and a name that's neither stays as written", (t) => {
+  const r = drive(t, { facts: { items: [{ id: "go", kind: "work", text: "In {repo} ({slot}) on {branch} at {worktree}, {group}, for {issue}: {issue_title}; {machine}; {nope}; {who}.", options: { who: { choices: ["me"] }, repo: { choices: ["mine"] } } }] } }, [use("facts")]);
+  ran(r, 0);
+  assert.equal(toSlot(r)[0].split("\n")[1], "In mine (demo@t1) on t1 at ~/.herdr/worktrees/demo/t1, Default, for demo#t1: Work; " + r.machine + "; {nope}; me.");
 });
 
 test("a Script Step whose script waits for review waits too, never failing for it: it runs once the user approves, and fails once they decline", (t) => {

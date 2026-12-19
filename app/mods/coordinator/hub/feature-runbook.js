@@ -20,7 +20,7 @@ import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, resolve, bound, itemAt, onRunbook } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
-import { currentOf, stepText } from "../shared/feature-runbook.js";
+import { currentOf, stepText, treeOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 
@@ -152,7 +152,7 @@ const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines)
 async function run(slot, { address }, { change, bus }) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
-  const x = onRunbook(runbook) ? itemAt(resolve(runbook, libraryOf(state)), address) : null;
+  const x = onRunbook(runbook) ? itemAt(treeOf(runbook, state, slot), address) : null;
   if (x?.state !== "running") throw new Refusal(`${address} isn't a running Step of ${slot}'s Runbook.`, 2);
   const done = async (note) => (await change("runbook", { close: address, note }), { address, done: note });
   const failed = async (why) => (await change("runbook", { fail: address, why }), { address, failed: why });
@@ -169,6 +169,11 @@ async function run(slot, { address }, { change, bus }) {
       return failed(e.message);
     }
     if (!s.approved) return failed(`There's no managed script ${name} of ${repo} to run: the user declined or removed it.`);
+    // One taking arguments the Step doesn't give is the agent's to run.
+    if (s.approved.args && !x.with?.args?.length) {
+      await change("runbook", { ask: address, text: `Run the managed script ${repo}/${name} with \`script\`, giving its arguments (${s.approved.args}): ${x.text}` });
+      return { address, asked: `${repo}/${name}` };
+    }
     const r = runFor(slot, s, (x.with?.args ?? []).map(String));
     const said = r.said ? `\n${r.said}` : "";
     if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`);
@@ -200,9 +205,9 @@ export default {
     const handed = begin(slot);
     if (by === slot) return;
     const now = hubLog().state();
-    if (handed) return send(slot, stepText(runbookOf(now, slot), now));
-    const was = currentOf(before, state);
-    const is = currentOf(runbookOf(now, slot), now);
-    if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now)}`);
+    if (handed) return send(slot, stepText(runbookOf(now, slot), now, slot));
+    const was = currentOf(before, state, slot);
+    const is = currentOf(runbookOf(now, slot), now, slot);
+    if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);
   },
 };

@@ -151,6 +151,22 @@ test("a failed Step gets a Work Step put before it naming why, then runs again a
   assert.ok(ids(due(resolve(r, l))).includes("checks/lint/run"), "it runs again");
 });
 
+test("an edit's {original} is the text of the task it overrides, in a clone and in a slot", () => {
+  const clone = { fix: { from: "fix", overrides: [{ edit: "read", step: { kind: "work", text: "{original} Then say what's missing." } }] } };
+  const l = lib({}, clone, shipped());
+  let r = adding(null, "fix", { at: AT, lib: l });
+  assert.equal(itemAt(resolve(r, l), "fix/read").text, "Read the issue. Then say what's missing.");
+  r = run(r, l, { edit: "fix/read", step: { text: "First: {original}" } });
+  assert.equal(itemAt(resolve(r, l), "fix/read").text, "First: Read the issue. Then say what's missing.");
+});
+
+test("a task's text and with name the slot's facts, given as it's resolved; an Option of the same name wins", () => {
+  const l = lib({ go: { items: [{ id: "go", kind: "script", text: "In {repo} on {branch}, {who}.", options: { who: { choices: ["me"] } }, with: { script: "x", args: ["{branch}", "{who}"] } }] } });
+  const tree = resolve(adding(null, "go", { at: AT, lib: l }), l, { facts: { repo: "demo", branch: "b1", who: "them" } });
+  assert.equal(itemAt(tree, "go/go").text, "In demo on b1, me.");
+  assert.deepEqual(itemAt(tree, "go/go").with.args, ["b1", "me"]);
+});
+
 test("a Runbook added to a slot is copied there: editing or removing the Runbook changes nothing in the slot; Re-apply copies it again into the unstarted tasks, a slot's edit to a task now gone set aside", () => {
   const templates = shipped();
   const l = () => lib(templates);
