@@ -443,7 +443,7 @@ export const USER_TYPES = {
 // Each agent's type in a few words, for its tool's description (port.js compactTool): Claude Code keeps only 4,096
 // characters of a tool loaded up front, so each type is one short line there and `catalog` gives it in full.
 export const SHORT = {
-  message: "message a slot, a group's lead, or the user",
+  message: "message a slot, a lead or the user",
   read: "your slot's latest messages",
   stage: "say which part of the work you're in",
   issue: "an issue (default: yours) as it stands now",
