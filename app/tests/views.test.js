@@ -275,6 +275,47 @@ test("the default group heads the list below the console, holding every loose sl
   await cx.settle();
 });
 
+test("a group's lead heads its rows, whatever its status or how it came in, as followers come in and the lead changes", async () => {
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  const base = {
+    groups: { team: { name: "Team", repos: ["api", "web", "db"], lead: "home@x", created: "t" }, x: { name: "x", repos: ["home"], loose: true } },
+    slots: { "api@team": SLOT, "web@team": SLOT, "db@team": { properties: [], badges: [] }, "home@x": { ...SLOT, group: "team" } },
+    agents: { "api@team": { machine: "mini", address: "mini/t5", status: "working" }, "home@x": { machine: "mini", address: "mini/t6", status: "working" } },
+    issues: {},
+  };
+  await hubSlot(base);
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: HUB };
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const rows = () => {
+    const ids = find(view.render(cx), "co-list").kids.map((k) => k._id);
+    const from = ids.indexOf("gr-team") + 1;
+    const end = ids.findIndex((id, n) => n >= from && !/^(hs|ns)-/.test(id));
+    return ids.slice(from, end < 0 ? undefined : end);
+  };
+  // Moved in from its loose group, it's last in the group's slots, yet its row comes first.
+  assert.deepEqual(rows(), ["hs-home@x", "hs-api@team", "hs-web@team", "hs-db@team"]);
+  // Followers added after it leads: a repo brought in, another slot moved in.
+  const more = async (change) => {
+    fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), ...change(fake.hubState) };
+    await followHub(() => {});
+  };
+  await more((s) => ({
+    groups: { ...s.groups, team: { ...s.groups.team, repos: [...s.groups.team.repos, "ops"] }, y: { name: "y", repos: ["docs"], loose: true } },
+    slots: { ...s.slots, "ops@team": SLOT, "docs@y": { ...SLOT, group: "team" } },
+  }));
+  assert.deepEqual(rows(), ["hs-home@x", "hs-api@team", "hs-web@team", "hs-ops@team", "hs-docs@y", "hs-db@team"]);
+  // The lead given to another: it heads the rows, and the old lead falls back to its place.
+  await more((s) => ({ groups: { ...s.groups, team: { ...s.groups.team, lead: "web@team" } } }));
+  assert.deepEqual(rows(), ["hs-web@team", "hs-api@team", "hs-ops@team", "hs-home@x", "hs-docs@y", "hs-db@team"]);
+  // A lead not started yet still heads them, above its started followers.
+  await more((s) => ({ groups: { ...s.groups, team: { ...s.groups.team, lead: "db@team" } } }));
+  assert.deepEqual(rows(), ["hs-db@team", "hs-api@team", "hs-web@team", "hs-ops@team", "hs-home@x", "hs-docs@y"]);
+  await cx.settle();
+});
+
 test("a group made from the header's +, named and colored; an open group renamed and recolored from its dialog, its slots and issues not listed there; the default group only that; a group's + makes a slot of a repo picked, on the branch named", async (t) => {
   const { GroupDialog } = await import(join(MOD, "group-dialog.js"));
   const { StartDialog } = await import(join(MOD, "start-dialog.js"));

@@ -332,7 +332,7 @@ export class PanelView {
   }
 
   // The panel's list under the hub: every group in the order the user dragged their headings into (the default group
-  // first until moved), the default group heading its started slots (its loose groups'), every other group in the hub's State, at work or not (one with nothing in it shows its heading and its +), each heading its started
+  // first until moved), the default group heading its started slots (its loose groups'), every other group in the hub's State, at work or not (one with nothing in it shows its heading and its +), each heading its lead, then its started
   // slots and its repos not started yet (none while it's folded; its heading's click folds and unfolds it, its gear
   // opens its settings, its + makes a slot in it); then the spaces in this app's Herdr that aren't the hub's slots,
   // under Other.
@@ -374,10 +374,12 @@ export class PanelView {
     for (const g of groups) {
       rows.push(header(g));
       if (this.folded.has(g.id)) continue;
-      for (const x of started(g)) rows.push(this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }));
+      // Its lead first, whatever its status, then its started slots, then those not started (none in the default group).
       // A slot with a record (moved in, or started once) is its own row, its worktree's name telling it from others of its repo.
-      if (g.id === DEFAULT_GROUP) continue;
-      for (const y of g.slots.filter((x) => x.status === "not started")) rows.push(state.slots?.[y.slot] ? this.hubSlotRow(t, { h, x: y, local: now.slots.get(y.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, y.repo, y.slot, issues));
+      const listed = [...started(g), ...(g.id === DEFAULT_GROUP ? [] : g.slots.filter((x) => x.status === "not started"))];
+      for (const x of [...listed.filter((x) => x.slot === g.lead), ...listed.filter((x) => x.slot !== g.lead)]) {
+        rows.push(x.status !== "not started" || state.slots?.[x.slot] ? this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, x.repo, x.slot, issues));
+      }
     }
     if (others.length) {
       rows.push(groupLabel(t, "Other"));
