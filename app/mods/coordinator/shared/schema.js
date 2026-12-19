@@ -65,6 +65,7 @@ function pluginsOf(f) {
 export const REFERENCES = [
   // Machines.
   { at: "hub.last_machine", to: "machine" },
+  { at: "hub.runbooks_repo", to: "repoFull" },
   { at: "slots.*.machine", to: "machine" },
   { at: "landings.*.machine", to: "machine", remove: "landings.*" },
   { at: "stuck.*.machine", to: "machine", remove: "stuck.*" },

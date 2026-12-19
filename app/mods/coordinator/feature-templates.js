@@ -16,9 +16,10 @@ import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
 import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton } from "./ui.js";
-import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
+import { resolve, next, bound, templateOf, onRunbook, library } from "./shared/runbook.js";
 import { factsOf } from "./shared/feature-runbook.js";
-import { libraryOf, EVENTS } from "./shared/feature-templates.js";
+import { libraryOf, repoRunbooks, EVENTS } from "./shared/feature-templates.js";
+import { writeHubSettings } from "./hub.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"]];
@@ -107,16 +108,31 @@ class RunbooksDialog {
     closeOverlay(props().overlay);
   }
 
-  // Every Runbook by name: { name, mine (the user's own or copy), copy (the user's copy of Coordinator's), on (the
-  // events that run it) }, by name.
+  // Every Runbook: { key, name, mine (the user's own or copy), copy (the user's copy of Coordinator's), on (the events
+  // that run it), repo (the repo keeping it, read-only here) }: those every slot can use by name (the Runbooks repo's,
+  // the user's, Coordinator's), then each repo's own, keyed "org/repo:name".
   entries(state) {
     const { shipped = {}, yours = {} } = templatesOf(state);
-    return [...new Set([...Object.keys(yours), ...Object.keys(shipped)])].sort().map((name) => ({
+    const shared = state.hub?.runbooks_repo ?? null;
+    const lib = libraryOf(state);
+    const names = [...new Set([...Object.keys(repoRunbooks(state, shared ?? "") ?? {}), ...Object.keys(yours), ...Object.keys(shipped)])].sort();
+    const everyone = names.map((name) => ({
+      key: name,
       name,
-      mine: Boolean(yours[name]),
+      mine: Boolean(yours[name]) && lib.find(name).scope === 2,
       copy: Boolean(yours[name] && shipped[name]),
-      on: EVENTS.filter((e) => bound(libraryOf(state), e).includes(name)),
+      on: EVENTS.filter((e) => bound(lib, e).includes(name)),
+      repo: lib.find(name).scope === 1 ? shared : null,
     }));
+    const own = (state.repos ?? []).filter((full) => full !== shared).flatMap((full) =>
+      Object.entries(repoRunbooks(state, full) ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, t]) => ({ key: `${full}:${name}`, name, mine: false, copy: false, on: t.on ?? [], repo: full, own: true })));
+    return [...everyone, ...own];
+  }
+
+  // The library a Runbook of the popup is read from: a repo's own over every slot's.
+  libFor(state, e) {
+    const lib = libraryOf(state);
+    return e.own ? library(repoRunbooks(state, e.repo), ...lib.scopes.slice(1)) : lib;
   }
 
   // The left list: those an event runs, under it, then the rest.
@@ -124,17 +140,21 @@ class RunbooksDialog {
     // A Runbook under several events is listed under each, its id its name the first time.
     const seen = new Set();
     const item = (e, ev = null) => {
-      const id = seen.has(e.name) ? `runbooks-template-${e.name}-${ev}` : `runbooks-template-${e.name}`;
-      seen.add(e.name);
-      return navItem(t, id, KIND_ICON.section, e.name, e.name === this.template, (cx) => this.go(cx, { template: e.name }));
+      const base = `runbooks-template-${e.key.replace(/[/:]/g, "-")}`;
+      const id = seen.has(e.key) ? `${base}-${ev}` : base;
+      seen.add(e.key);
+      return navItem(t, id, KIND_ICON.section, e.name, e.key === this.template, (cx) => this.go(cx, { template: e.key }));
     };
+    const everyone = all.filter((e) => !e.own);
+    const repos = [...new Set(all.filter((e) => e.own).map((e) => e.repo))];
     return [
       ...EVENTS.flatMap((ev) => {
-        const on = all.filter((e) => e.on.includes(ev));
+        const on = everyone.filter((e) => e.on.includes(ev));
         return on.length ? [label(t, `Runs when ${WHEN[ev]}`, { first: true }), ...on.map((e) => item(e, ev))] : [];
       }),
       label(t, "Included or added by hand"),
-      ...all.filter((e) => !e.on.length).map(item),
+      ...everyone.filter((e) => !e.on.length).map((e) => item(e)),
+      ...repos.flatMap((repo) => [label(t, `In ${repo.split("/").pop()}`), ...all.filter((e) => e.own && e.repo === repo).map((e) => item(e))]),
     ];
   }
 
@@ -281,12 +301,14 @@ class RunbooksDialog {
   pane(t, state, e) {
     const name = e.name;
     const { shipped = {}, yours = {} } = templatesOf(state);
+    const lib = this.libFor(state, e);
     let items;
     try {
-      items = templateOf(libraryOf(state), name).items;
+      items = templateOf(lib, name).items;
     } catch (err) {
       return [failure(t, err.message)];
     }
+    if (e.repo) return this.kept(t, state, e, lib, items);
     const mine = yours[name];
     const changed = new Set((mine?.from === name ? mine.overrides ?? [] : []).flatMap((o) => [o.edit, o.add?.id].filter(Boolean)));
     const used = runbooks(state).filter(([, tree]) => uses(tree, name));
@@ -318,6 +340,59 @@ class RunbooksDialog {
     ];
   }
 
+  // A Runbook kept in a repo, read-only here (changed in the repo, by a landing): its tasks, the events it runs on,
+  // and Duplicate, making the user's own copy.
+  kept(t, state, e, lib, items) {
+    const t0 = lib.find(e.name).template;
+    let count = 0;
+    try {
+      count = stepsOf(resolve({ sections: { "": [{ add: { id: e.name, include: [e.name] } }] } }, lib).items).length;
+    } catch {}
+    const rows = items.map((x) => stepRow(t, `tpl-step-${x.id}`, {
+      glyph: icon(t, x.include ? KIND_ICON.section : x.lanes ? KIND_ICON.lanes : KIND_ICON[x.kind] ?? KIND_ICON.work),
+      text: x.include ? x.include.join(", ") : x.lanes ? `Side by side: ${x.lanes.map((l) => l.include.join(", ")).join(" · ")}` : x.text,
+      detail: x.include || x.lanes ? null : detailOf(x),
+    }));
+    const on = (t0.on ?? []).filter((ev) => WHEN[ev]);
+    return [
+      h_flex().items_center().gap(6)
+        .child(words(t, e.name, { size: "title", weight: "bold", grow: true }))
+        .child(button(t, "tpl-duplicate", "Duplicate", (cx) => this.ask(cx, { save: `${e.name}-copy`, template: t0 }), { kind: "quiet" })),
+      note(t, [`${count} task${count === 1 ? "" : "s"}.`, `Kept in ${e.repo}: change it there, in .coordinator/runbooks/${e.name}.json.`, e.own ? `Its slots use it over any other of its name.` : `Every slot uses it over yours and Coordinator's of its name.`].join(" ")),
+      ...(on.length ? [note(t, `Runs when ${on.map((ev) => WHEN[ev]).join(", ")}${e.own ? `, in ${e.repo.split("/").pop()}'s slots` : ""}.`)] : []),
+      label(t, "Tasks"),
+      v_flex().id("tpl-steps").w_full().children(rows),
+    ];
+  }
+
+  // The repo whose Runbooks every slot uses over the user's and Coordinator's (the hub's `runbooks_repo`), picked
+  // from the hub's repos.
+  sharedRepo(t, state) {
+    const now = state.hub?.runbooks_repo ?? null;
+    const errors = (state.repos ?? []).flatMap((full) => state.repoOwn?.[full]?.runbookErrors ?? []);
+    return [
+      h_flex().gap(6).items_center().pt(8)
+        .child(words(t, "Runbooks repo", { size: "small", tone: "muted" }))
+        .child(button(t, "runbooks-repo", now ?? "None", (cx) => {
+          this.pickingRepo = !this.pickingRepo;
+          cx.notify();
+        }, { kind: "quiet", selected: this.pickingRepo, tooltip: "A repo whose .coordinator/runbooks every slot uses, over yours and Coordinator's" })),
+      ...(this.pickingRepo
+        ? [h_flex().gap(6).flex_wrap().children([null, ...(state.repos ?? [])].map((full) => button(t, full ? `runbooks-repo-${full.replace("/", "-")}` : "runbooks-repo-none", full ?? "None", (cx) => {
+          this.pickingRepo = false;
+          cx.spawn(async (cx) => {
+            await writeHubSettings({ runbooks_repo: full }).catch((err) => {
+              this.error = err.message;
+            });
+            cx.notify();
+          });
+          cx.notify();
+        }, { kind: full === now ? "secondary" : "quiet" })))]
+        : []),
+      ...errors.map((x) => failure(t, x)),
+    ];
+  }
+
   // Runs `name` on the event `ev` too, or no longer; the others run on it stay.
   bind(cx, state, name, ev, on) {
     const was = this.entries(state).find((e) => e.name === name)?.on ?? [];
@@ -334,8 +409,8 @@ class RunbooksDialog {
   render(t) {
     const state = hubState();
     const all = state ? this.entries(state) : [];
-    const shown = all.find((e) => e.name === this.template) ?? all.find((e) => e.on.length) ?? all[0] ?? null;
-    if (shown) this.template = shown.name;
+    const shown = all.find((e) => e.key === this.template) ?? all.find((e) => e.on.length) ?? all[0] ?? null;
+    if (shown) this.template = shown.key;
     const naming = this.naming
       ? [h_flex().gap(6).pt(8).items_center()
         .child(inputField(t, "runbooks-new-name", this.newName))
@@ -344,6 +419,7 @@ class RunbooksDialog {
     const nav = surface(v_flex().id("runbooks-nav").flex_none().w(220).h_full().p(10).gap(2).overflow_y_scrollbar(), t, "divider").children(this.nav(t, all));
     const body = v_flex().id("runbooks-pane").flex_1().min_w(0).h_full().px(20).py(14).gap(4).overflow_y_scrollbar()
       .children(naming)
+      .children(state ? this.sharedRepo(t, state) : [])
       .children(!state ? [note(t, "Waiting for the hub's State.")] : shown ? this.pane(t, state, shown) : [note(t, "No Runbooks yet.")])
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return dialogFrame(v_flex().id("runbooks").size_full().min_h(0).p(18).gap(10), t)

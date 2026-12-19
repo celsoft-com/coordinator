@@ -52,7 +52,7 @@ export function factsOf(state, slot) {
 }
 
 // A slot's Runbook as it stands, its tasks filled with its facts.
-export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state), { facts: factsOf(state, slot) });
+export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state, slot), { facts: factsOf(state, slot) });
 
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find((x) => x.kind === "work") ?? null : null);
@@ -90,7 +90,7 @@ export const copiedAll = (state) =>
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [k, r];
     try {
-      return [k, { ...r, plugins: { ...r.plugins, runbook: copied(runbook, libraryOf(state)) } }];
+      return [k, { ...r, plugins: { ...r.plugins, runbook: copied(runbook, libraryOf(state, k)) } }];
     } catch {
       return [k, r];
     }
@@ -106,7 +106,7 @@ export default {
   change: (runbook, asked, { at, by, state, slot, refuse }) => {
     const { change: shaped, ...rest } = asked;
     const c = { ...rest, ...shaped };
-    const lib = libraryOf(state);
+    const lib = libraryOf(state, slot);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
     if (!onRunbook(runbook)) {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;

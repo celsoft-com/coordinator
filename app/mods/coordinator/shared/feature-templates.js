@@ -9,15 +9,22 @@ import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
 
-// The events a Runbook can run on: an issue started in a slot, and an agent started in one.
 // The moments a Runbook can be bound to, each adding it to a slot (hub/feature-runbook.js `watcher`): an issue started in
 // it, an issue handed to it as a follower, an issue another slot worked on, any new agent, an agent in another's place.
 export const EVENTS = ["start", "handed", "taken", "agent", "replaced"];
 
-// The Templates a slot's Runbook resolves from, in State: the user's over Coordinator's.
-export const libraryOf = (state) => {
+// A repo's own Runbooks (read from its default branch into State), by its org/repo or short name.
+export const repoRunbooks = (state, repo) => {
+  const full = (state?.repos ?? []).find((r) => r === repo || r.split("/").pop() === repo) ?? repo;
+  return state?.repoOwn?.[full]?.runbooks ?? null;
+};
+
+// The Runbooks a slot can use, highest scope first: its repo's own, the Runbooks repo's (the hub's `runbooks_repo`,
+// for every slot), the user's, Coordinator's. With no slot, every scope but a repo's own.
+export const libraryOf = (state, slot = null) => {
   const t = state?.hubPlugins?.hub?.plugins?.templates ?? EMPTY;
-  return library(t.yours, t.shipped);
+  const shared = state?.hub?.runbooks_repo ? repoRunbooks(state, state.hub.runbooks_repo) : null;
+  return library(slot ? repoRunbooks(state, slot.split("@")[0]) : null, shared, t.yours, t.shipped);
 };
 
 export default {

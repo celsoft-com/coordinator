@@ -45,7 +45,7 @@ function begin(slot) {
   const runbook = runbookOf(state, slot);
   if (!onRunbook(runbook)) return false;
   let handed = false;
-  for (const x of due(resolve(runbook, libraryOf(state)))) {
+  for (const x of due(resolve(runbook, libraryOf(state, slot)))) {
     try {
       changeFeature(slot, "runbook", { begin: x.address });
     } catch (e) {
@@ -72,7 +72,7 @@ export function over(state, slot, x) {
   }
   if (x.waiting?.slot) {
     const other = runbookOf(state, x.waiting.slot);
-    return onRunbook(other) && next(resolve(other, libraryOf(state))).done;
+    return onRunbook(other) && next(resolve(other, libraryOf(state, x.waiting.slot))).done;
   }
   const w = x.with ?? {};
   if (w.for === "plan") {
@@ -86,12 +86,11 @@ export function over(state, slot, x) {
 // Each slot's running Steps whose wait is over, as [slot, address, how]: "run" again for a script reviewed, else
 // "close".
 export function waitsOver(state) {
-  const lib = libraryOf(state);
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return next(resolve(runbook, lib)).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
+      return next(resolve(runbook, libraryOf(state, slot))).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
     } catch {
       return [];
     }
@@ -103,7 +102,7 @@ function unfinished(state, slot, name) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
   if (!onRunbook(runbook)) return false;
   try {
-    return resolve(runbook, libraryOf(state)).items.some((x) => x.kind === "section" && x.template === name && !next({ items: [x] }).done);
+    return resolve(runbook, libraryOf(state, slot)).items.some((x) => x.kind === "section" && x.template === name && !next({ items: [x] }).done);
   } catch {
     return false;
   }
@@ -130,8 +129,7 @@ export function watcher(run = ask) {
       if (how === "run") launch(slot, address);
       else run(slot, { close: address });
     }
-    const lib = libraryOf(state);
-    const on = (event) => bound(lib, event);
+    const on = (event, slot) => bound(libraryOf(state, slot), event);
     // A new agent: every Runbook bound to agent, and to replaced when another agent was there before it, put next
     // unless the slot holds it unfinished.
     const before = agents;
@@ -139,7 +137,7 @@ export function watcher(run = ask) {
     if (before)
       for (const [slot, address] of agents) {
         if (!address || before.get(slot) === address) continue;
-        const names = [...on("agent"), ...(before.get(slot) ? on("replaced") : [])];
+        const names = [...on("agent", slot), ...(before.get(slot) ? on("replaced", slot) : [])];
         for (const name of names) if (!unfinished(state, slot, name)) run(slot, { use: name, next: true });
       }
     // An issue started in a slot: every Runbook bound to start after the rest, then those bound to handed (a follower of
@@ -152,8 +150,8 @@ export function watcher(run = ask) {
       const lead = state.groups?.[slotGroupOf(state, slot)]?.lead;
       const handed = Boolean(lead) && lead !== slot;
       const taken = Object.entries(state.slots).some(([other, r]) => other !== slot && (r.issue === issue || r.landing?.issue === issue));
-      for (const name of on("start")) run(slot, { use: name, for: issue });
-      for (const name of [...(handed ? on("handed") : []), ...(taken ? on("taken") : [])]) run(slot, { use: name, for: issue, next: true });
+      for (const name of on("start", slot)) run(slot, { use: name, for: issue });
+      for (const name of [...(handed ? on("handed", slot) : []), ...(taken ? on("taken", slot) : [])]) run(slot, { use: name, for: issue, next: true });
     }
   };
 }

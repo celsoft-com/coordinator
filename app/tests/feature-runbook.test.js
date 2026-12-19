@@ -408,3 +408,61 @@ test("a hub's slots' Runbooks are copied into them once as the hub opens its log
   assert.equal(itemAt(resolve(edited.slots[SLOT].plugins.runbook, libraryOf(edited)), "one/go").text, "Go.");
   assert.deepEqual(apply(s, { type: "runbooks.copied", seq: 2, at: "t" }).slots, s.slots, "once");
 });
+
+test("a repo keeps Runbooks of its own in .coordinator/runbooks on its default branch, read by the hub with its settings; a broken one is named, the rest kept", async (t) => {
+  const { scratch, makeHub, makeRepo, coord, node, sh } = await import("./helpers.js");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const home = scratch(t);
+  makeHub(home);
+  const checkout = makeRepo(home, "demo", "push");
+  coord(home, ["repos", "add", "org/demo"]);
+  mkdirSync(`${checkout}/.coordinator/runbooks`, { recursive: true });
+  writeFileSync(`${checkout}/.coordinator/runbooks/deploy.json`, JSON.stringify({ on: ["start"], items: [{ id: "ship", kind: "work", text: "Ship {repo}." }] }));
+  writeFileSync(`${checkout}/.coordinator/runbooks/bad.json`, JSON.stringify({ items: [{ id: "Bad Id", kind: "work", text: "x" }] }));
+  sh(home, "git add .coordinator && git commit -q -m runbooks && git push -q", checkout);
+  coord(home, ["repos", "read"]);
+  const own = node(home, `const { hubState } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubState().repoOwn["org/demo"]));`);
+  assert.deepEqual(Object.keys(own.runbooks), ["deploy"]);
+  assert.match(own.runbookErrors[0], /^\.coordinator\/runbooks\/bad\.json: An item's id is lowercase words/);
+  assert.deepEqual(own.settings, { land: "push" }, "its settings untouched by a broken Runbook");
+  coord(home, ["hub", "settings", "--set", JSON.stringify({ runbooks_repo: "org/demo" })]);
+  const hub = () => node(home, `const { hubState } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubState().hub.runbooks_repo ?? null));`);
+  assert.equal(hub(), "org/demo", "the Runbooks repo set");
+  assert.notEqual(coord(home, ["hub", "settings", "--set", JSON.stringify({ runbooks_repo: "org/nope" })]).code, 0, "only a repo on the hub's list");
+});
+
+test("a slot's Runbooks come from its repo's own, then the Runbooks repo the hub names for every slot, then yours, then Coordinator's; each scope's events run in the slots it reaches", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const { libraryOf } = await import("../mods/coordinator/shared/feature-templates.js");
+  const { bound } = await import("../mods/coordinator/shared/runbook.js");
+  const work = (text, on) => ({ ...(on ? { on } : {}), items: [{ id: "go", kind: "work", text }] });
+  const base = templatesIn({ ...SHIPPED, deploy: work("Coordinator's deploy.") });
+  base.hubPlugins.hub.plugins.templates.yours = { deploy: work("Your deploy.") };
+  const state = { ...base, repos: ["org/demo", "org/team", "org/other"], repoOwn: { "org/demo": { runbooks: { deploy: work("Demo's deploy.", ["start"]) } }, "org/team": { runbooks: { review: work("The team's review.") } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const text = (s, slot, name) => feature.change(feature.empty(), { use: name }, { at: "t", by: null, state: s, slot, refuse }).copies[name].items[0].text;
+  assert.equal(text(state, "demo@t1", "deploy"), "Demo's deploy.");
+  assert.equal(text(state, "other@t1", "deploy"), "Your deploy.");
+  assert.throws(() => text(state, "other@t1", "review"), /There's no Runbook review/);
+  const shared = { ...state, hub: { runbooks_repo: "org/team" } };
+  assert.equal(text(shared, "other@t1", "review"), "The team's review.");
+  assert.ok(bound(libraryOf(state, "demo@t1"), "start").includes("deploy"));
+  assert.ok(!bound(libraryOf(state, "other@t1"), "start").includes("deploy"), "a repo's events reach only its slots");
+});
+
+test("the Runbooks popup lists each repo's own Runbooks under it, read-only but for Duplicate, and picks the Runbooks repo for every slot", async () => {
+  const state = { ...templatesIn(SHIPPED), repos: ["org/demo", "org/team"], repoOwn: { "org/demo": { runbooks: { deploy: { items: [{ id: "ship", kind: "work", text: "Ship it." }] } }, runbookErrors: [".coordinator/runbooks/bad.json: broken"] } } };
+  const v = await slotView({}, { state });
+  const p = v.popup({ dialog: "runbooks", template: "org/demo:deploy" });
+  const text = textOf(p.render(v.cx));
+  assert.ok(text.includes("In demo") && text.includes("Ship it.") && text.includes("Kept in org/demo"), text);
+  assert.ok(text.includes(".coordinator/runbooks/bad.json: broken"));
+  assert.ok(!find(p.render(v.cx), "tpl-add-step") && !find(p.render(v.cx), "tpl-step-ship-remove") && !find(p.render(v.cx), "tpl-on-start"), "read-only");
+  find(p.render(v.cx), "tpl-duplicate").handlers.on_click(null, v.cx);
+  find(p.render(v.cx), "runbooks-repo").handlers.on_click(null, v.cx);
+  find(p.render(v.cx), "runbooks-repo-org-team").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  const sent = v.calls.map((c) => c.join(" "));
+  assert.ok(sent.some((c) => c.includes(`feature templates hub --change ${JSON.stringify({ save: "deploy-copy", template: { items: [{ id: "ship", kind: "work", text: "Ship it." }] } })}`)), JSON.stringify(sent));
+  assert.ok(sent.some((c) => c.includes(`hub settings --set ${JSON.stringify({ runbooks_repo: "org/team" })}`)), JSON.stringify(sent));
+});

@@ -17,6 +17,7 @@ import { panelSection, panelRow, label, stepRow, runbookRow, note } from "./ui.j
 import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
 import { next, onRunbook } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
+import { libraryOf } from "./shared/feature-templates.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
@@ -114,8 +115,7 @@ class RunbookSection {
   // Add's menu: a task, or any Runbook, after the rest.
   addMenu(t, slot, after) {
     const state = hubState();
-    const templates = state?.hubPlugins?.hub?.plugins?.templates ?? {};
-    const names = [...new Set([...Object.keys(templates.yours ?? {}), ...Object.keys(templates.shipped ?? {})])].sort();
+    const names = [...new Set(libraryOf(state, slot).scopes.flatMap((scope) => Object.keys(scope ?? {})))].sort();
     if (this.writing) return [stepRow(t, "slot-runbook-new", { glyph: icon(t, KIND_ICON.work), text: "", editor: this.editor(t, "slot-runbook-new", (cx) => {
       const text = this.newTask.value().trim();
       this.writing = false;
