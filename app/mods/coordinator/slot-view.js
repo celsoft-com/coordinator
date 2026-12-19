@@ -19,7 +19,7 @@ import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
 import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction } from "./ui.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction, actionRow } from "./ui.js";
 import { post } from "./notices.js";
 import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
@@ -313,7 +313,7 @@ export class SlotView {
       // Its buttons, icons named by their tooltips: Resume (an agent started on its machine), Restart its agent (its
       // conversation carried on as the slot's agent, on the latest code, bus and profiles), Zed on its machine (where its
       // focused terminal is, else its worktree) and Move to group (the groups to move it into), each where it applies.
-      .child(h_flex().pt(8).gap(6).items_center()
+      .child(actionRow().pt(8)
         .when(resumable, (el) => el.child(iconAction(t, "slot-resume", "mods/coordinator/resume.svg", this.resuming ? "Resuming…" : "Resume", (cx) => this.resume(cx, c), { kind: "primary" })))
         .when(Boolean(a), (el) => el.child(iconAction(t, "slot-restart", "mods/coordinator/restart.svg", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a))))
         .when(Boolean(c.space && placeOf(c.space)), (el) => el.child(iconAction(t, "slot-zed", "mods/coordinator/code.svg", "Open in Zed", () => {

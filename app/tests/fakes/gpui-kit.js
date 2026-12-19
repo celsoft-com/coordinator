@@ -10,7 +10,7 @@ const HANDLERS = new Set(["on_click", "on_link_click", "on_selection_change", "o
 let inRows = false;
 
 export function el() {
-  const node = { texts: [], kids: [], handlers: {}, _id: null, truncated: false, error: null, rowKey: null };
+  const node = { texts: [], kids: [], handlers: {}, _id: null, truncated: false, error: null, rowKey: null, styles: {} };
   const proxy = new Proxy(node, {
     get(target, k) {
       if (k in target) return target[k];
@@ -32,7 +32,8 @@ export function el() {
       // A press or release of one button, kept by it: handlers.on_mouse_down_left, handlers.on_window_mouse_up_left...
       if (k === "on_mouse_down" || k === "on_mouse_up" || k === "on_window_mouse_up") return (button, fn) => ((target.handlers[`${k}_${button}`] = fn), proxy);
       if (HANDLERS.has(k)) return (fn) => ((target.handlers[k] = fn), proxy);
-      return () => proxy;
+      // Every other call is kept by name with what it was given (true for none), so a test can measure what's drawn.
+      return (...args) => ((target.styles[k] = args.length > 1 ? args : args.length ? args[0] : true), proxy);
     },
   });
   return proxy;

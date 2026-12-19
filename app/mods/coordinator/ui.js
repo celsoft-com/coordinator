@@ -163,8 +163,11 @@ export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, t
 // The same with its icon alone, its title the tooltip, as the sidebar header's.
 export const tabBarIcon = (t, id, path, title, on, onClick) => button(t, id, "", () => onClick(), { kind: "quiet", icon: path, selected: on, tooltip: title });
 
-// A button with its icon alone and its name as the tooltip, in a view's row of actions (the Slot view's).
-export const iconAction = (t, id, path, title, onClick, { kind = "secondary" } = {}) => button(t, id, "", (cx) => onClick(cx), { kind, icon: path, tooltip: title });
+// A button with its icon alone and its name as the tooltip, in a view's row of actions (the Slot view's): Herdr's
+// icon button, framed only while hovered unless it's the one main action.
+export const iconAction = (t, id, path, title, onClick, { kind = "quiet" } = {}) => button(t, id, "", (cx) => onClick(cx), { size: "icon", kind, icon: path, tooltip: title });
+// A row of those, spaced as Herdr spaces its own.
+export const actionRow = () => h_flex().gap(BUTTONS_GAP).items_center();
 
 // An icon button with how many wait on it (none drawn at 0), its name the tooltip, red while `error`.
 export const countButton = (t, id, path, title, count, onClick, { error = false } = {}) =>

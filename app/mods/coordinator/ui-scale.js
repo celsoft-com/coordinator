@@ -20,10 +20,11 @@ export const TYPE = {
 export const LINE = { intro: "19px", text: "18px", small: "17px", meta: "16px" };
 
 // Buttons, in Herdr's two sizes: a dialog's (confirm, machine-add) and a panel's or row's (the tab bar's Files and
-// Changes, exactly).
+// Changes, exactly); and an icon's alone, a square (`w`), as Herdr's chrome, tabs and spaces draw theirs.
 export const BUTTON = {
   dialog: { h: 34, px: 14, gap: 6, radius: 8, type: "text", icon: 14 },
   panel: { h: 26, px: 8, gap: 5, radius: 6, type: "small", icon: 14 },
+  icon: { h: 26, w: 26, px: 0, gap: 0, radius: 6, type: "small", icon: 14 },
 };
 // Between buttons side by side, as Herdr's tab bar spaces its own.
 export const BUTTONS_GAP = 3;

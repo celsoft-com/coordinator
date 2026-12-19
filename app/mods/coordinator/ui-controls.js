@@ -26,11 +26,12 @@ export function words(t, s, { size = "text", tone = "foreground", weight, trunca
 // An icon: `size` an ICON name, in a tone.
 export const icon = (t, path, { size = "small", tone = "muted" } = {}) => svg(path).size(ICON[size]).flex_none().text_color(t[tone] ?? t.muted);
 
-// A button: `size` dialog or panel; `kind` primary (the one main action, filled), secondary (outlined) or quiet
+// A button: `size` dialog, panel or icon (a square, its icon centered); `kind` primary (the one main action, filled), secondary (outlined) or quiet
 // (no frame until hovered, as the tab bar's); `selected` holds a quiet one highlighted.
 export function button(t, id, label, onClick, { size = "panel", kind = "secondary", icon: path, disabled = false, selected = false, stop = false, tooltip = null } = {}) {
   const m = BUTTON[size];
   return h_flex().id(id).h(m.h).px(m.px).gap(m.gap).flex_none().items_center().rounded(m.radius).text_size(TYPE[m.type])
+    .when(Boolean(m.w), (el) => el.w(m.w).justify_center())
     .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground).font_medium())
     .when(kind === "secondary", (el) => el.border_1().border_color(t.input ?? t.border).bg(t.raised).text_color(t.foreground))
     .when(kind === "quiet", (el) => el.bg(selected ? t.selected : t.chrome).text_color(selected ? t.foreground : t.muted))

@@ -1416,6 +1416,29 @@ test("the Slot view's buttons are icons alone, each named by its tooltip, what i
   assert.equal(icons(view.render(theme), "slot-resume").tooltip, "Resuming…");
 });
 
+test("the Slot view's icon buttons are Herdr's compact ones: frameless squares close together, each named and clickable", async () => {
+  const { BUTTON, BUTTONS_GAP } = await import(join(MOD, "ui-scale.js"));
+  hubAnswers({ record: { machine: "mini" } });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const row = (function holder(n) { return n.kids.some((k) => k._id === "slot-restart") ? n : n.kids.map(holder).find(Boolean); })(tree);
+  const buttons = row.kids;
+  assert.ok(buttons.length >= 6, `several buttons shown: ${buttons.map((b) => b._id)}`);
+  for (const b of buttons) {
+    assert.equal(b.styles.w, BUTTON.icon.h, `${b._id} is a square`);
+    assert.equal(b.styles.h, BUTTON.icon.h, `${b._id} is a square`);
+    assert.ok(!b.styles.border_1, `${b._id} has no frame`);
+    assert.ok(b.tooltip, `${b._id} keeps its tooltip`);
+    assert.equal(typeof b.handlers.on_click, "function", `${b._id} is clickable`);
+  }
+  assert.equal(row.styles.gap, BUTTONS_GAP);
+  const width = (each, gap) => buttons.length * each + (buttons.length - 1) * gap;
+  const before = width(2 * BUTTON.panel.px + BUTTON.panel.icon + 2, 6);
+  assert.ok(width(BUTTON.icon.h, row.styles.gap) < 0.8 * before, "the row takes far less room than the outlined buttons did");
+});
+
 test("the Slot view shows the plans its own agent made, waiting ones first with Approve; never another slot's", async () => {
   const calls = hubAnswers({
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
