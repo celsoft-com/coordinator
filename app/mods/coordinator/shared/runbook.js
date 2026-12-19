@@ -1,0 +1,311 @@
+// Runbooks, the pure model: Templates, a slot's Runbook made from them, and what runs next. A Runbook is a tree of
+// Sections, each an instance of a Template read as it's resolved, so a Template's edit reaches every Runbook that
+// hasn't got there yet; a slot's own changes are its Overrides, kept per Section, and its progress is each reached
+// Step's state. Pure: loaded by Node on the hub and machines, and by the mod.
+//
+// A Template: { from?, hold?, allow?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
+// - a Step: { id, kind, text, options?, allow?, skills?, with? }, `kind` one of KINDS; `options` by name, each
+//   { choices, default?, owner? ("user" or "agent") }; `{name}` in its text or `with` is that Option's value.
+// - an Include: { id, include: [template names], owner? }, a Section made from the first, or the one its `template`
+//   Option picks.
+// - Lanes: { id, lanes: [Includes] }, Sections run side by side, done once all are.
+// An Override is one of { add, after?, into? }, { remove }, { move, after? }, { edit, step }, { choose, option, value,
+// why? }, each with `by` and `at`; one whose item or anchor is gone is set aside, never placed by guesswork.
+
+import { refusal } from "./features.js";
+
+export const KINDS = ["work", "wait", "script", "action"];
+const ALLOW = { options: true, add: true, edit: false, skip: false, remove: false };
+const VERBS = ["add", "remove", "move", "edit", "choose"];
+const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const FINISHED = new Set(["done", "skipped"]);
+
+const refuse = (why) => {
+  throw refusal(why);
+};
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const verbOf = (op) => VERBS.find((v) => v in op);
+
+// The Templates a slot can use, highest scope first (a repo's, the user's, Coordinator's own), each a map by name.
+// A name is found in the highest scope holding it; a Template inheriting its own name gets the next one below.
+export function library(...scopes) {
+  const find = (name, below = -1) => {
+    for (let i = below + 1; i < scopes.length; i++) if (scopes[i]?.[name]) return { template: scopes[i][name], scope: i };
+    return null;
+  };
+  return { find, scopes };
+}
+
+// The Template bound to an event, from the highest scope binding it, or null.
+export function bound(lib, event) {
+  for (const scope of lib.scopes) for (const [name, t] of Object.entries(scope ?? {})) if ((t.on ?? []).includes(event)) return name;
+  return null;
+}
+
+// A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold and allow, its own
+// else its parent's.
+function templateOf(lib, name, below = -1, seen = []) {
+  const found = lib.find(name, below) ?? refuse(`There's no Template ${name}.`);
+  const key = `${found.scope}:${name}`;
+  if (seen.includes(key)) refuse(`Template ${name} inherits from itself.`);
+  const t = found.template;
+  if (!t.from) return { hold: Boolean(t.hold), allow: { ...ALLOW, ...t.allow }, items: t.items ?? [], orphans: [] };
+  const parent = templateOf(lib, t.from, t.from === name ? found.scope : -1, [...seen, key]);
+  const { items, orphans } = applied(parent.items, t.overrides ?? []);
+  return {
+    hold: t.hold ?? parent.hold,
+    allow: { ...parent.allow, ...t.allow },
+    items,
+    orphans: [...parent.orphans, ...orphans.map((op) => ({ template: name, op }))],
+  };
+}
+
+// Where an item of a Section is: its list (the Section's, or a Lanes item's) and its place in it.
+function locate(items, id) {
+  for (const [i, x] of items.entries()) {
+    if (x.id === id) return { list: items, i };
+    const j = (x.lanes ?? []).findIndex((l) => l.id === id);
+    if (j >= 0) return { list: x.lanes, i: j };
+  }
+  return null;
+}
+
+// Puts an item just after `after` in the list holding it, or first in `list` when `after` is null; false when the
+// anchor is gone.
+function place(items, list, x, after) {
+  if (after == null) return list.unshift(x), true;
+  const at = locate(items, after);
+  if (!at) return false;
+  at.list.splice(at.i + 1, 0, x);
+  return true;
+}
+
+// A Section's items with Overrides applied in order, and the Overrides set aside.
+function applied(items, ops) {
+  const out = copy(items);
+  const orphans = [];
+  for (const op of ops) {
+    const verb = verbOf(op);
+    if (verb === "add") {
+      const lanes = op.into == null ? null : locate(out, op.into);
+      const list = op.into == null ? out : lanes?.list[lanes.i].lanes;
+      if (!list || !place(out, list, copy(op.add), op.after ?? null)) orphans.push(op);
+      continue;
+    }
+    const at = locate(out, op[verb]);
+    if (!at) {
+      orphans.push(op);
+      continue;
+    }
+    const x = at.list[at.i];
+    if (verb === "remove") at.list.splice(at.i, 1);
+    if (verb === "edit") at.list[at.i] = { ...copy(op.step), id: x.id, ...(x.chosen ? { chosen: x.chosen } : {}) };
+    if (verb === "choose") at.list[at.i] = { ...x, chosen: { ...x.chosen, [op.option]: { value: op.value, by: op.by ?? null, why: op.why ?? null } } };
+    if (verb === "move") {
+      at.list.splice(at.i, 1);
+      if (!place(out, at.list, x, op.after ?? null)) at.list.splice(at.i, 0, x), orphans.push(op);
+    }
+  }
+  return { items: out, orphans };
+}
+
+// An item's Options, an Include's being the Template it's made from.
+const optionsOf = (x) => (x.include ? { template: { choices: x.include, owner: x.owner } } : x.options ?? {});
+
+const valuesOf = (x) =>
+  Object.fromEntries(
+    Object.entries(optionsOf(x)).map(([name, o]) => {
+      const chosen = x.chosen?.[name];
+      return [name, { ...o, owner: o.owner ?? "agent", value: chosen?.value ?? o.default ?? o.choices[0], by: chosen?.by ?? null, why: chosen?.why ?? null }];
+    }),
+  );
+
+const render = (text, options) => (typeof text === "string" ? text.replace(/\{([a-z0-9-]+)\}/g, (all, name) => (name in options ? String(options[name].value) : all)) : text);
+const renderAll = (v, options) => (typeof v === "string" ? render(v, options) : Array.isArray(v) ? v.map((x) => renderAll(x, options)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options)])) : v);
+
+// A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
+// `with` filled from its Options, and the Overrides set aside.
+export function resolve(runbook, lib) {
+  const orphans = [];
+  const states = runbook.states ?? {};
+  const section = (path, name, stack) => {
+    if (stack.includes(name)) refuse(`Template ${name} includes itself.`);
+    const t = templateOf(lib, name);
+    const { items, orphans: lost } = applied(t.items, runbook.sections?.[path] ?? []);
+    orphans.push(...t.orphans, ...lost.map((op) => ({ section: path, op })));
+    // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
+    const node = (x, base = path) => {
+      const at = base ? `${base}/${x.id}` : x.id;
+      const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...states[at] };
+      if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
+      const options = valuesOf(x);
+      if (x.include) return { ...own, kind: "section", options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
+      const { chosen: _c, ...item } = x;
+      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, options), with: renderAll(x.with, options) };
+    };
+    return { template: name, hold: t.hold, allow: t.allow, items: items.map((x) => node(x)) };
+  };
+  return { ...section("", runbook.template, []), held: Boolean(runbook.held), orphans };
+}
+
+// The item at an address in a resolved Runbook, or null.
+export function itemAt(tree, address) {
+  const walk = (items) => {
+    for (const x of items) {
+      if (x.address === address) return x;
+      const found = walk(x.items ?? x.lanes ?? []);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(tree.items);
+}
+
+// Where a resolved Runbook stands: every Step running, every Step ready (the first unfinished one of each path, none
+// while the Runbook is held), and whether all is done.
+export function next(tree) {
+  const ready = [];
+  const running = [];
+  const walk = (items) => {
+    for (const x of items) {
+      if (FINISHED.has(x.state)) continue;
+      if (x.kind === "section") {
+        if (!walk(x.items)) return false;
+        continue;
+      }
+      if (x.kind === "lanes") {
+        if (!x.lanes.map((l) => walk([l])).every(Boolean)) return false;
+        continue;
+      }
+      (x.state === "running" ? running : ready).push(x);
+      return false;
+    }
+    return true;
+  };
+  const done = walk(tree.items);
+  return { done, running, ready: tree.held ? [] : ready };
+}
+
+// The Steps to start now: every ready Step Coordinator runs itself, and the first ready Work Step while none runs,
+// since an agent does one at a time.
+export function due(tree) {
+  const { ready, running } = next(tree);
+  const working = running.some((x) => x.kind === "work");
+  return [...ready.filter((x) => x.kind !== "work"), ...(working ? [] : ready.filter((x) => x.kind === "work").slice(0, 1))];
+}
+
+// A new Runbook from a Template, held when the Template says so.
+export function make(template, lib) {
+  const runbook = { template, held: false, sections: {}, states: {}, next: 1 };
+  return { ...runbook, held: resolve(runbook, lib).hold };
+}
+
+// Refuses an item that isn't a well-formed Step, Include or Lanes.
+function checkItem(x) {
+  if (!x || typeof x !== "object") refuse("An item must be a Step, an Include or Lanes.");
+  if (!ID.test(x.id ?? "")) refuse(`An item's id is lowercase words joined by dashes, not ${JSON.stringify(x.id)}.`);
+  if (x.lanes) return x.lanes.forEach((l) => (l.include ? checkItem(l) : refuse(`Lanes ${x.id} holds only Includes.`)));
+  if (x.include) {
+    if (!Array.isArray(x.include) || !x.include.length) refuse(`Include ${x.id} names at least one Template.`);
+    return;
+  }
+  if (!KINDS.includes(x.kind)) refuse(`Step ${x.id}'s kind is one of ${KINDS.join(", ")}.`);
+  if (typeof x.text !== "string" || !x.text.trim()) refuse(`Step ${x.id} needs its text.`);
+  for (const [name, o] of Object.entries(x.options ?? {})) if (!Array.isArray(o.choices) || !o.choices.length) refuse(`Option ${name} of ${x.id} needs its choices.`);
+}
+
+
+// The Runbook after one change by `by` (an agent's slot, or null for the user and the hub's executor), never touching
+// `runbook`. An agent may change only what each item's allow lets it, and always the items it added itself; only the
+// user begins, fails, holds or releases.
+export function change(runbook, c, { at, by = null, lib }) {
+  const tree = resolve(runbook, lib);
+  const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
+  const user = (what) => by && refuse(`Only the user can ${what}.`);
+  const may = (x, what, words) => by && x.by !== by && !x.allow?.[what] && refuse(`An agent can't ${words} ${x.address} here.`);
+  const unstarted = (x, words) => (x.state === "running" || FINISHED.has(x.state)) && refuse(`${x.address} has started, so it can't be ${words}.`);
+  const out = { ...runbook, sections: { ...runbook.sections }, states: { ...runbook.states } };
+  const override = (path, op) => {
+    out.sections[path] = [...(out.sections[path] ?? []), { ...op, by, at }];
+  };
+  const state = (address, s) => {
+    out.states[address] = { ...s, at, by };
+  };
+
+  if (c.release || c.hold) {
+    user(c.release ? "release a Runbook" : "hold a Runbook");
+    out.held = Boolean(c.hold);
+  } else if (c.begin) {
+    user("begin a Step");
+    const x = find(c.begin);
+    if (!due(tree).some((d) => d.address === c.begin)) refuse(`${c.begin} isn't due.`);
+    state(x.address, { state: "running" });
+  } else if (c.close) {
+    const x = find(c.close);
+    if (by && (x.kind !== "work" || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
+    if (FINISHED.has(x.state)) refuse(`${c.close} is finished already.`);
+    state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}) });
+  } else if (c.skip) {
+    const x = find(c.skip);
+    may(x, "skip", "skip");
+    unstarted(x, "skipped");
+    state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
+  } else if (c.fail) {
+    user("fail a Step");
+    const x = find(c.fail);
+    if (x.state !== "running") refuse(`${c.fail} isn't running.`);
+    const why = c.why ?? "it failed";
+    const id = `fix-${out.next}`;
+    const path = x.section;
+    const siblings = path ? find(path).items : tree.items;
+    const before = siblings[siblings.findIndex((s) => s.address === x.address) - 1];
+    out.next += 1;
+    override(path, { add: { id, kind: "work", text: `${x.address} failed: ${why}. Fix what made it fail, then close this Step; ${x.address} runs again after it.` }, after: before?.id ?? null });
+    const { at: _a, by: _b, state: _s, ...kept } = out.states[x.address] ?? {};
+    out.states[x.address] = { ...kept, failed: [...(kept.failed ?? []), { at, why }] };
+  } else if (c.add) {
+    const item = { ...c.add, id: c.add.id ?? `s${out.next}`, ...(by ? { by } : {}) };
+    checkItem(item);
+    out.next += 1;
+    const anchor = c.after ? find(c.after) : null;
+    const lanes = c.into ? find(c.into) : null;
+    if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
+    const path = (anchor ?? lanes)?.section ?? c.section ?? "";
+    if (anchor) may(anchor, "add", "add a Step after");
+    else if (by && !(path ? find(path) : tree).allow.add) refuse(`An agent can't add Steps to ${path || "this Runbook"}.`);
+    if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
+    override(path, { add: item, after: anchor?.id ?? null, ...(lanes ? { into: lanes.id } : {}) });
+  } else if (c.remove) {
+    const x = find(c.remove);
+    may(x, "remove", "remove");
+    unstarted(x, "removed");
+    override(x.section, { remove: x.id });
+  } else if (c.move) {
+    const x = find(c.move);
+    may(x, "edit", "move");
+    unstarted(x, "moved");
+    const after = c.after ? find(c.after) : null;
+    if (after && after.section !== x.section) refuse("A Step moves only within its Section.");
+    override(x.section, { move: x.id, after: after?.id ?? null });
+  } else if (c.edit) {
+    const x = find(c.edit);
+    if (x.kind === "section" || x.kind === "lanes") refuse(`${c.edit} isn't a Step.`);
+    may(x, "edit", "edit");
+    unstarted(x, "edited");
+    const step = { ...x.item, ...c.step, id: x.id };
+    checkItem(step);
+    override(x.section, { edit: x.id, step });
+  } else if (c.choose) {
+    const x = find(c.choose);
+    const o = x.options?.[c.option] ?? refuse(`${c.choose} has no Option ${c.option}.`);
+    if (!o.choices.includes(c.value)) refuse(`${c.option} is one of ${o.choices.join(", ")}.`);
+    if (by && o.owner === "user") refuse(`Option ${c.option} of ${c.choose} is the user's to choose.`);
+    may(x, "options", "change the Options of");
+    unstarted(x, "changed");
+    override(x.section, { choose: x.id, option: c.option, value: c.value, ...(c.why ? { why: c.why } : {}) });
+  } else {
+    return runbook;
+  }
+  resolve(out, lib);
+  return out;
+}

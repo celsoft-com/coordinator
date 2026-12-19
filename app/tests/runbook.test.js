@@ -1,0 +1,182 @@
+// Runbooks, the pure model (shared/runbook.js): Templates inheriting and including each other, a slot's Runbook made
+// from them with its Overrides and progress, what runs next, and who may change what.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { library, bound, resolve, next, due, make, change, itemAt } from "../mods/coordinator/shared/runbook.js";
+
+const AT = "2026-12-19T00:00:00.000Z";
+const AGENT = "demo@t1";
+
+const shipped = () => ({
+  fix: {
+    on: ["start"],
+    items: [
+      { id: "read", kind: "work", text: "Read the issue." },
+      { id: "plan", include: ["plan-page", "no-plan"] },
+      { id: "build", kind: "work", text: "Build it; run {tests} tests.", options: { tests: { choices: ["changed", "all"] }, size: { choices: ["small", "big"], owner: "user" } } },
+      { id: "checks", lanes: [{ id: "lint", include: ["lint"] }, { id: "types", include: ["types"] }] },
+      { id: "approve", kind: "wait", text: "Wait for the user.", with: { for: "user" } },
+      { id: "land", kind: "action", text: "Land.", with: { action: "land", tests: "{tests}" } },
+    ],
+  },
+  "plan-page": { items: [{ id: "write", kind: "work", text: "Write the plan page." }, { id: "ok", kind: "wait", text: "Wait for approval.", with: { for: "user" } }] },
+  "no-plan": { items: [] },
+  lint: { items: [{ id: "run", kind: "script", text: "Lint.", with: { script: "lint" } }] },
+  types: { items: [{ id: "run", kind: "script", text: "Types.", with: { script: "tsc" } }] },
+});
+// The user's own fix: Coordinator's, held for their approval of the list, with no plan.
+const yours = () => ({ fix: { from: "fix", hold: true, overrides: [{ choose: "plan", option: "template", value: "no-plan" }] } });
+
+const lib = (...scopes) => library(...scopes);
+const ids = (steps) => steps.map((x) => x.address);
+// Applies changes in order, as [change, by] pairs or changes by the user.
+const run = (runbook, l, ...changes) => changes.reduce((r, c) => (Array.isArray(c) ? change(r, c[0], { at: AT, by: c[1], lib: l }) : change(r, c, { at: AT, lib: l })), runbook);
+const refused = (fn, words) => assert.throws(fn, (e) => e.refused === true && (words ? e.message.includes(words) : true));
+const freeze = (x) => (x && typeof x === "object" ? Object.freeze(Object.values(x).forEach(freeze) ?? x) : x);
+
+test("a Template inheriting its own name gets the one below it, its hold and Overrides on top; an event's binding is found from the highest scope", () => {
+  const l = lib({}, yours(), shipped());
+  const tree = resolve(make("fix", l), l);
+  assert.equal(tree.hold, true, "the user's hold, over Coordinator's none");
+  assert.equal(itemAt(tree, "plan").template, "no-plan", "its Override picks the plan's Template");
+  assert.deepEqual(ids(tree.items), ["read", "plan", "build", "checks", "approve", "land"]);
+  assert.equal(bound(l, "start"), "fix");
+  assert.equal(bound(l, "resume"), null);
+  refused(() => resolve(make("nope", l), l), "There's no Template nope.");
+});
+
+test("a held Runbook runs nothing until the user releases it; then Steps come in order, Sections inside them, an empty Section passed", () => {
+  const l = lib({}, yours(), shipped());
+  let r = make("fix", l);
+  assert.deepEqual(due(resolve(r, l)), [], "held: nothing due");
+  refused(() => run(r, l, [{ release: true }, AGENT]), "Only the user can release");
+  r = run(r, l, { release: true });
+  assert.deepEqual(ids(due(resolve(r, l))), ["read"]);
+  r = run(r, l, { begin: "read" }, [{ close: "read", note: "Holds." }, AGENT]);
+  assert.equal(r.states.read.state, "done");
+  assert.equal(r.states.read.note, "Holds.");
+  assert.deepEqual(ids(due(resolve(r, l))), ["build"], "no-plan's Section is empty, so build is next");
+});
+
+test("a Section's Steps are addressed by its path, and the plan page Template runs its own Steps before build", () => {
+  const l = lib(shipped());
+  let r = run(make("fix", l), l, { begin: "read" }, { close: "read" });
+  assert.deepEqual(ids(due(resolve(r, l))), ["plan/write"]);
+  r = run(r, l, { begin: "plan/write" }, { close: "plan/write" });
+  assert.deepEqual(ids(due(resolve(r, l))), ["plan/ok"], "a Wait Step is the hub's to start");
+});
+
+test("Lanes run side by side, Coordinator's Steps in every Lane at once, and what follows waits for all of them", () => {
+  const l = lib({}, yours(), shipped());
+  let r = run(make("fix", l), l, { release: true }, { begin: "read" }, { close: "read" }, { begin: "build" }, { close: "build" });
+  assert.deepEqual(ids(due(resolve(r, l))), ["checks/lint/run", "checks/types/run"]);
+  r = run(r, l, { begin: "checks/lint/run" }, { begin: "checks/types/run" }, { close: "checks/lint/run" });
+  assert.deepEqual(ids(next(resolve(r, l)).running), ["checks/types/run"]);
+  assert.deepEqual(due(resolve(r, l)), [], "approve waits for the other Lane");
+  r = run(r, l, { close: "checks/types/run" });
+  assert.deepEqual(ids(due(resolve(r, l))), ["approve"]);
+  r = run(r, l, { begin: "approve" }, { close: "approve" }, { begin: "land" }, { close: "land" });
+  assert.equal(next(resolve(r, l)).done, true);
+});
+
+test("an agent gets one Work Step at a time, even when Lanes have several ready", () => {
+  const l = lib({
+    two: { items: [{ id: "both", lanes: [{ id: "a", include: ["one"] }, { id: "b", include: ["one"] }] }] },
+    one: { items: [{ id: "do", kind: "work", text: "Do it." }] },
+  });
+  let r = make("two", l);
+  assert.deepEqual(ids(next(resolve(r, l)).ready), ["both/a/do", "both/b/do"]);
+  assert.deepEqual(ids(due(resolve(r, l))), ["both/a/do"]);
+  r = run(r, l, { begin: "both/a/do" });
+  assert.deepEqual(due(resolve(r, l)), [], "the other waits while one is running");
+  refused(() => run(r, l, { begin: "both/b/do" }), "isn't due");
+});
+
+test("Options fill a Step's text and with; the agent picks with a reason, an Option the user owns is theirs alone", () => {
+  const l = lib(shipped());
+  let r = make("fix", l);
+  assert.equal(itemAt(resolve(r, l), "build").text, "Build it; run changed tests.");
+  r = run(r, l, [{ choose: "build", option: "tests", value: "all", why: "It touches the schema." }, AGENT]);
+  const build = itemAt(resolve(r, l), "build");
+  assert.equal(build.text, "Build it; run all tests.");
+  assert.deepEqual([build.options.tests.by, build.options.tests.why], [AGENT, "It touches the schema."]);
+  assert.equal(itemAt(resolve(r, l), "land").with.tests, "{tests}", "only a Step's own Options fill it; another name is left as it is");
+  refused(() => run(r, l, [{ choose: "build", option: "size", value: "big" }, AGENT]), "the user's to choose");
+  refused(() => run(r, l, { choose: "build", option: "tests", value: "some" }), "tests is one of changed, all");
+  assert.equal(itemAt(resolve(run(r, l, { choose: "build", option: "size", value: "big" }), l), "build").options.size.value, "big");
+});
+
+test("an agent adds Steps where the Template lets it, and changes only those it added; the user changes anything not started", () => {
+  const l = lib(shipped());
+  let r = make("fix", l);
+  refused(() => run(r, l, [{ remove: "approve" }, AGENT]), "An agent can't remove approve");
+  refused(() => run(r, l, [{ skip: "approve" }, AGENT]), "An agent can't skip approve");
+  refused(() => run(r, l, [{ edit: "build", step: { text: "x" } }, AGENT]), "An agent can't edit build");
+  r = run(r, l, [{ add: { kind: "work", text: "Write the migration." }, after: "build" }, AGENT]);
+  const added = itemAt(resolve(r, l), "s1");
+  assert.deepEqual([added.text, added.by], ["Write the migration.", AGENT]);
+  assert.deepEqual(ids(resolve(r, l).items).slice(2, 4), ["build", "s1"]);
+  r = run(r, l, [{ edit: "s1", step: { text: "Write both migrations." } }, AGENT]);
+  assert.equal(itemAt(resolve(r, l), "s1").text, "Write both migrations.");
+  r = run(r, l, [{ remove: "s1" }, AGENT], { remove: "approve" }, { skip: "land" });
+  assert.deepEqual(ids(resolve(r, l).items), ["read", "plan", "build", "checks", "land"]);
+  assert.equal(r.states.land.state, "skipped");
+  refused(() => run(r, l, [{ add: { kind: "work", text: "x" }, after: "nope" }, AGENT]), "There's no nope");
+  refused(() => run(r, l, { add: { id: "build", kind: "work", text: "x" }, after: "read" }), "There's already a build");
+  refused(() => run(r, l, { add: { kind: "dance", text: "x" } }), "kind is one of");
+  r = run(r, l, { begin: "read" });
+  refused(() => run(r, l, { remove: "read" }), "read has started");
+});
+
+test("an agent closes only its running Work Step, once", () => {
+  const l = lib(shipped());
+  let r = make("fix", l);
+  refused(() => run(r, l, [{ close: "read" }, AGENT]), "only its running Work Step");
+  refused(() => run(r, l, [{ begin: "read" }, AGENT]), "Only the user can begin");
+  r = run(r, l, { begin: "read" }, [{ close: "read" }, AGENT]);
+  refused(() => run(r, l, { close: "read" }), "finished already");
+});
+
+test("a failed Step gets a Work Step put before it naming why, then runs again after it", () => {
+  const l = lib(shipped());
+  let r = run(make("fix", l), l, ...["read", "plan/write", "plan/ok", "build"].flatMap((s) => [{ begin: s }, { close: s }]), { begin: "checks/lint/run" });
+  refused(() => run(r, l, [{ fail: "checks/lint/run", why: "x" }, AGENT]), "Only the user can fail");
+  r = run(r, l, { fail: "checks/lint/run", why: "3 lint errors" });
+  const tree = resolve(r, l);
+  assert.deepEqual(ids(itemAt(tree, "checks/lint").items), ["checks/lint/fix-1", "checks/lint/run"]);
+  assert.match(itemAt(tree, "checks/lint/fix-1").text, /checks\/lint\/run failed: 3 lint errors/);
+  assert.deepEqual(ids(due(tree)), ["checks/types/run", "checks/lint/fix-1"]);
+  assert.deepEqual(r.states["checks/lint/run"].failed, [{ at: AT, why: "3 lint errors" }]);
+  r = run(r, l, { begin: "checks/lint/fix-1" }, { close: "checks/lint/fix-1" });
+  assert.ok(ids(due(resolve(r, l))).includes("checks/lint/run"), "it runs again");
+});
+
+test("a Template's edit reaches a running Runbook's Steps not yet reached; a slot's own edit is copied and keeps its text; one whose Step is gone is set aside, not placed", () => {
+  const templates = shipped();
+  let r = run(make("fix", lib(templates)), lib(templates), { begin: "read" }, { close: "read" }, { edit: "land", step: { text: "Land it carefully." } });
+  templates.fix.items[2] = { ...templates.fix.items[2], text: "Build it well; run {tests} tests." };
+  templates.fix.items[5] = { ...templates.fix.items[5], text: "Land it now." };
+  let tree = resolve(r, lib(templates));
+  assert.equal(itemAt(tree, "build").text, "Build it well; run changed tests.", "the Template's edit is read as it's resolved");
+  assert.equal(itemAt(tree, "land").text, "Land it carefully.", "the slot's copy, not the Template's new text");
+  assert.equal(itemAt(tree, "read").state, "done", "progress kept");
+  templates.fix.items.splice(5, 1);
+  tree = resolve(r, lib(templates));
+  assert.equal(itemAt(tree, "land"), null);
+  assert.deepEqual(tree.orphans.map((o) => [o.section, o.op.edit, o.op.step.text]), [["", "land", "Land it carefully."]]);
+});
+
+test("a Template including or inheriting itself is refused", () => {
+  const loop = lib({ a: { items: [{ id: "b", include: ["b"] }] }, b: { items: [{ id: "a", include: ["a"] }] } });
+  refused(() => resolve(make("a", loop), loop), "includes itself");
+  const inherit = lib({ a: { from: "b" }, b: { from: "a" } });
+  refused(() => resolve(make("a", inherit), inherit), "inherits from itself");
+});
+
+test("a change never touches the Runbook or Templates it's given", () => {
+  const l = lib(freeze(shipped()));
+  const r = freeze(make("fix", l));
+  const after = run(r, l, { begin: "read" }, { close: "read" }, { add: { kind: "work", text: "More." }, after: "build" }, { choose: "build", option: "tests", value: "all" });
+  assert.equal(after.states.read.state, "done");
+  assert.deepEqual(r.states, {});
+});
