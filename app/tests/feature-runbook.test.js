@@ -109,6 +109,14 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ close: "checks/both/types/run" }, { skip: "checks/ship" }, { remove: "s1" }, { hold: true }]);
 });
 
+test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or Approve", async () => {
+  const runbook = holding([], { s1: { state: "done", at: "t", by: null } }, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]);
+  const { view, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
+  const tree = view.render(theme);
+  assert.ok(textOf(tree).includes("Runbooks · done"));
+  assert.ok(!find(tree, "slot-runbook-hold") && !find(tree, "slot-runbook-release"));
+});
+
 test("Add puts a Runbook or a task after the rest; a Runbook's Edit opens it in the Runbooks popup and its Re-apply puts it back as it is now", async () => {
   const { view, cx, calls, section, fake, theme } = await slotView({ runbook: holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]) }, { state: templatesIn(LANES) });
   const click = (id) => find(view.render(theme), id).handlers.on_click(null, cx);

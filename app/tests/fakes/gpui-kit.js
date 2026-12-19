@@ -15,7 +15,12 @@ export function el() {
     get(target, k) {
       if (k in target) return target[k];
       if (inRows && HANDLERS.has(k)) throw new TypeError(`\`${k}\` cannot be registered from a virtual list's item renderer`);
-      if (k === "child") return (c) => (c == null ? proxy : (typeof c === "object" ? target.kids.push(c) : target.texts.push(String(c)), proxy));
+      // Herdr refuses anything else: "child(value) expects an element, a string, or an entity from cx.new(Class, props)".
+      if (k === "child") return (c) => {
+        if (c == null || typeof c === "boolean") throw new TypeError("child(value) expects an element, a string, or an entity from cx.new(Class, props)");
+        typeof c === "object" ? target.kids.push(c) : target.texts.push(String(c));
+        return proxy;
+      };
       if (k === "children") return (list) => {
         if (!Array.isArray(list)) throw new Error("children() takes an array");
         for (const c of list) if (c != null) target.kids.push(c);

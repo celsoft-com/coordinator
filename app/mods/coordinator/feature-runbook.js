@@ -220,7 +220,7 @@ class RunbookSection {
       : button(t, "slot-runbook-hold", "Hold", (cx) => this.ask(cx, name, { hold: true }), { kind: "quiet", tooltip: "Hold: nothing more starts until you approve" });
     const count = `${steps.filter((x) => FINISHED.includes(x.state)).length} of ${steps.length}`;
     return [
-      panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).child(hold).child(library).child(add)),
+      panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).children([hold, library, add].filter(Boolean))),
       ...this.addMenu(t, name, tree.items.at(-1)?.address ?? null),
       v_flex().id("slot-runbook-tree").w_full()
         .when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name, tree)))
