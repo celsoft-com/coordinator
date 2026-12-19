@@ -594,6 +594,55 @@ test("the panel brings nothing back the throttle readied: the hub does", async (
   assert.deepEqual(calls.filter((c) => /throttle|resume|issue start|wake/.test(c)), [], "no resume, start or throttle done from the panel");
 });
 
+test("a machine switched on while the user's Herdr couldn't reach it, or the hub, is brought under the hub once Herdr reaches both, as State changes", async (t) => {
+  const calls = [];
+  const reach = { mini: "unavailable", box: "connecting" };
+  const herdr = () => [{ name: null, layout: "ready" }, { name: "mini", layout: reach.mini }, { name: "box", layout: reach.box }];
+  fake.machines = herdr();
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "mini", target: "u@mini" }, { name: "box", target: "u@box" }] }), stderr: "" });
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    const api = a.includes("hub-run.js");
+    if (api) calls.push(a.slice(a.indexOf("hub-run.js") + 11));
+    // Herdr reaches a machine only while it says it's ready (the hub's API is reached over Tailscale either way).
+    if (!api && opts?.on && reach[opts.on] !== "ready") return { code: 1, stdout: "", stderr: `${opts.on} is ${reach[opts.on]}` };
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("ssh_host_")) return { code: 0, stdout: "ssh-ed25519 AAAAhost root@box\n", stderr: "" };
+    if (a.includes("node --version")) return { code: 0, stdout: "node\tv22.0.0\n", stderr: "" };
+    if (api && a.includes(" hub key")) return { code: 0, stdout: JSON.stringify({ key: "ssh-ed25519 AAAAhub coordinator-hub@mini" }), stderr: "" };
+    if (api && a.includes(" machine ls")) return { code: 0, stdout: JSON.stringify({ machines: [] }), stderr: "" };
+    if (api && a.includes(" machine add box")) return { code: 0, stdout: JSON.stringify({ name: "box", added: true, changed: [] }), stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  t.after(() => {
+    Object.assign(fake, { exec: null, hc: null });
+    delete fake.shared["coordinator.machines"];
+  });
+  delete fake.shared["coordinator.machines"];
+  // box switched on just now, as the hub's State has it.
+  await hubSlot({ hub: { machines: ["mini", "box"], self: "mini" } });
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const step = async (now) => {
+    Object.assign(reach, now);
+    fake.machines = herdr();
+    await hubSlot({ hub: { machines: ["mini", "box"], self: "mini" } });
+    view.shown.onState(cx);
+    for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 10));
+    await cx.settle();
+  };
+  const added = () => calls.filter((c) => c.startsWith("machine add box")).length;
+  await step({});
+  assert.equal(added(), 0, "Herdr reaches neither yet");
+  await step({ box: "ready" });
+  assert.equal(added(), 0, "Herdr reaches box, but not the hub, which can't be checked");
+  await step({ mini: "ready" });
+  assert.equal(added(), 1, "brought under the hub once Herdr reaches both");
+  await step({});
+  assert.equal(added(), 1, "once: nothing changed since");
+});
+
 test("the hub's address moved: a running console whose MCP config names the old one is restarted onto the new one, carrying its conversation on; a stopped one is left for its next start", async (t) => {
   const { folder } = await import(join(MOD, "console.js"));
   const { realExec } = await import("herdr");

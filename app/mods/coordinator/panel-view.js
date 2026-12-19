@@ -6,7 +6,8 @@
 // machine it runs on and its worktree's branch, a crown on its icon when it leads, its agent's glyph,
 // and no action). Everything it shows comes from Herdr
 // live, and from the hub's State as its Events arrive. Nothing here runs on a timer: notices come from State changing,
-// and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes.
+// and the hub is kept working (upkeep.js) when the app loads and when the hub chosen, or whether it's reached, changes,
+// and as State changes while a machine switched on isn't brought under it and Herdr's reach of it, or the hub, changed.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -21,7 +22,7 @@ import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
 import { shownGroups, moveSlotTo, orderGroup } from "./hub-groups.js";
 import { openMoveGroup } from "./move-group-dialog.js";
-import { upkeep } from "./upkeep.js";
+import { upkeep, bringDue } from "./upkeep.js";
 import { herdrNow, agentMachines, selected, pick, dropMovedPick } from "./slots.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hub } from "./store.js";
@@ -142,6 +143,9 @@ export class PanelView {
           }
         });
     }
+    // A machine switched on but not brought under the hub yet, tried again as Herdr's reach of it, or the hub, changes.
+    const due = bringDue(hubState(), hub());
+    if (due !== this.bringSeen && (!due || this.keep(cx, hub()))) this.bringSeen = due;
     this.keepConsole();
   }
 
@@ -155,13 +159,14 @@ export class PanelView {
 
   // A hub kept working (upkeep.js), one at a time each.
   keep(cx, h) {
-    if (this.checking.has(machineKey(h.machine))) return;
+    if (this.checking.has(machineKey(h.machine))) return false;
     this.checking.add(machineKey(h.machine));
     cx.spawn(async (cx) => {
       await upkeep(h);
       this.checking.delete(machineKey(h.machine));
       cx.notify();
     });
+    return true;
   }
 
   // The hub's notes for the panel's header: out of reach, its setup notes, a GitHub account lacking a scope
