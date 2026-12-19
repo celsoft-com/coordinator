@@ -282,3 +282,25 @@ test("the hub's State reports what's wrong with it to the hub's log, never the h
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(reported().map((l) => l.message.split(":")[0]), ["There's no Event no.such.event in this code"], "the unknown Event reported; the hub out of reach not");
 });
+
+test("a refusal the hub answers a view's action with is shown there and never reported: the hub's own log has any bug behind it", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.exec = null;
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.bin = standIns(home);
+  t.after(() => { fake.bin = null; });
+  const { approveLanding } = await import(join(MOD, "hub-issues.js"));
+  const { reportError } = await import(join(MOD, "errors.js"));
+  const refused = await approveLanding("coordinator@nowhere").then(() => null, (e) => e);
+  assert.ok(refused?.message, "the hub refused the Land");
+  reportError("slot view", refused);
+  reportError("slot view", new TypeError("a bug after it"));
+  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual(lines(join(home, LOG)).map((l) => l.message), ["a bug after it"], "the refusal not reported; the bug is");
+});

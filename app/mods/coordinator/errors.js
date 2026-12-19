@@ -1,7 +1,8 @@
 // Errors the mod meets (a view's draw or a click throwing, or Herdr interrupting one, a notice of an error), reported to
 // the hub's error log (`coord errors add`, through its API) for agents to read there. Each is reported at most once in
-// QUIET_MS by its key, so a view failing on every draw reports once. Reporting never throws, and never posts a notice
-// of its own.
+// QUIET_MS by its key, so a view failing on every draw reports once. A refusal the hub answered with (`refused`,
+// install.js coordJson) isn't reported: the hub logs any bug behind it itself. Reporting never throws, and never posts
+// a notice of its own.
 
 import { errorLine } from "./shared/errors.js";
 import { coordAsIs } from "./install.js";
@@ -14,7 +15,7 @@ const sent = new Map();
 
 export function reportError(source, error) {
   try {
-    if (!hub()) return;
+    if (!hub() || error?.refused) return;
     const line = errorLine({ place: "mod", source, error });
     if (Date.now() - (sent.get(line.key) ?? -Infinity) < QUIET_MS) return;
     sent.set(line.key, Date.now());

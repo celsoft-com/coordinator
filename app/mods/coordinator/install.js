@@ -136,9 +136,10 @@ export async function keepCurrent() {
 // start can run).
 export const briefed = (term) => Boolean(term?.labels?.[LABEL.slot]) || ((term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`)) && Boolean(slotOf(term?.cwd)));
 
-// coord's JSON answer, or its refusal as an error.
+// coord's JSON answer, or its refusal as an error marked `refused`: the hub's answer, never reported from the mod,
+// since a bug behind one is in the hub's own log already.
 export async function coordJson(args, options) {
   const r = await coord([...args, "--json"], options);
-  if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
+  if (r.code !== 0) throw Object.assign(new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`), { refused: true });
   return JSON.parse(r.stdout);
 }
