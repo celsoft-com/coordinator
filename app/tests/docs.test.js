@@ -401,6 +401,13 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
       await b.until('getComputedStyle(document.getElementById("approve")).display !== "none"');
       await b.evaluate('document.getElementById("approve").click()');
       out.approved = await b.until('document.getElementById("bar").dataset.state === "approved" && document.getElementById("approved-v").textContent');
+      out.kept = await b.until('getComputedStyle(document.querySelector("#bar .kept")).display !== "none" && document.querySelector("#bar .kept").textContent');
+      // Opened in a tab of its own, as Coordinator opens a plan's page: approving it closes the tab.
+      const fresh = await b.tab(made.url + "/docs/fix-quiet/plan/");
+      await fresh.until('document.readyState === "complete" && getComputedStyle(document.getElementById("approve")).display !== "none"');
+      await fresh.evaluate('document.getElementById("approve").click()');
+      for (const end = Date.now() + 5000; Date.now() < end && (await fresh.open()); ) await new Promise((d) => setTimeout(d, 50));
+      out.freshOpen = await fresh.open();
       for (const slug of ["fix-login", "fix-twin"]) {
         await b.send("Page.navigate", { url: out[slug].frame });
         out[slug].inFrame = await b.until('document.getElementById("title")?.textContent === "Sign in again" ? "Sign in again" : document.getElementById("notice")?.hidden === false && document.getElementById("notice").textContent');
@@ -421,4 +428,7 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
   assert.deepEqual([r.forged.load, r.forged.approve], ["loading", false], "only the bar's own frame says the plan rendered");
   assert.equal(r.approved, "1", "approved from real Chrome");
   assert.equal(json(home, ["issue", "fix-login"]).plans[0].approved.version, 1);
+  assert.equal(r.kept, "You can close this tab.", "a tab the browser keeps (paired first, so it has history) says it can be closed");
+  assert.equal(r.freshOpen, false, "approving in a tab of its own closed the tab");
+  assert.equal(json(home, ["issue", "fix-quiet"]).plans[0].approved.version, 1, "the plan was approved before its tab closed");
 });

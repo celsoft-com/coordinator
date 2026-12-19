@@ -22,17 +22,9 @@ function sweep(since, profile) {
       }
 }
 
-// A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), close() }.
-// `spki`: the base64 SHA-256 of a certificate's public key it trusts, as the hub's would be by a public authority.
-export async function chrome({ spki } = {}) {
-  const since = Date.now();
-  const profile = mkdtempSync(join(tmpdir(), "coord-chrome-"));
-  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
-  const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((d) => setTimeout(d, 50));
-  const port = readFileSync(portFile, "utf8").split("\n")[0];
-  const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "page");
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
+// One page of the browser, driven over its own WebSocket: { send(method, params), evaluate(expression), until(expression) }.
+async function drive(url) {
+  const ws = new WebSocket(url);
   await new Promise((done, fail) => ((ws.onopen = done), (ws.onerror = fail)));
   let id = 0;
   const waiting = new Map();
@@ -55,8 +47,31 @@ export async function chrome({ spki } = {}) {
     for (const end = Date.now() + ms; Date.now() < end; await new Promise((d) => setTimeout(d, 50))) if ((value = await evaluate(expression))) return value;
     return value;
   };
+  return { ws, send, evaluate, until };
+}
+
+// A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), tab(url), close() }.
+// tab(url) opens a new tab on the url, as a link opened from another app does (nothing before it in its history), and
+// gives it driven as the first page is, with open(): whether the tab is still there.
+// `spki`: the base64 SHA-256 of a certificate's public key it trusts, as the hub's would be by a public authority.
+export async function chrome({ spki } = {}) {
+  const since = Date.now();
+  const profile = mkdtempSync(join(tmpdir(), "coord-chrome-"));
+  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
+  const portFile = join(profile, "DevToolsActivePort");
+  for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((d) => setTimeout(d, 50));
+  const port = readFileSync(portFile, "utf8").split("\n")[0];
+  const pages = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((t) => t.type === "page");
+  const first = await drive((await pages())[0].webSocketDebuggerUrl);
+  const tabs = [first];
+  const tab = async (url) => {
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" })).json();
+    const page = await drive(target.webSocketDebuggerUrl);
+    tabs.push(page);
+    return { ...page, open: async () => (await pages()).some((t) => t.id === target.id) };
+  };
   const close = async () => {
-    ws.close();
+    for (const page of tabs) page.ws.close();
     if (proc.exitCode === null) {
       proc.kill();
       await new Promise((d) => proc.once("exit", d));
@@ -65,5 +80,5 @@ export async function chrome({ spki } = {}) {
     sweep(since, profile);
     rmSync(profile, { recursive: true, force: true });
   };
-  return { send, evaluate, until, close };
+  return { send: first.send, evaluate: first.evaluate, until: first.until, tab, close };
 }

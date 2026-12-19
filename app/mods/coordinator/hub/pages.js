@@ -173,7 +173,9 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 // it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
 // { plan (its name), version and at (the version on screen and when it was published), newest (its number),
 // approved ({ version, session? } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
-// says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }.
+// says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }. Once the hub
+// approved it the page closes its tab, which a browser allows only for a tab with nothing before it in its history (as
+// Coordinator opens one); a tab it keeps says it can be closed.
 export function shell({ title, frame, bar }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
@@ -181,6 +183,7 @@ export function shell({ title, frame, bar }) {
 ${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
 <span class="approved badge">Approved${bar.approved?.session ? " in the session" : ""} · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
 <span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
+<span class="kept">You can close this tab.</span>
 <span class="failed" id="failed"></span>
 </header>
 ${state !== "waiting" ? "" : `<script>
@@ -195,7 +198,7 @@ btn.onclick = async () => {
   btn.disabled = true; btn.textContent = "Approving…"; document.getElementById("failed").textContent = "";
   const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)} }) }).catch(() => null);
   const a = r && await r.json().catch(() => null);
-  if (r?.ok || (r?.status === 409 && a?.approved)) { document.getElementById("approved-v").textContent = (a.approved ?? a).version ?? ${bar.version}; bar.dataset.state = "approved"; return; }
+  if (r?.ok || (r?.status === 409 && a?.approved)) { document.getElementById("approved-v").textContent = (a.approved ?? a).version ?? ${bar.version}; bar.dataset.state = "approved"; close(); bar.dataset.kept = ""; return; }
   if (r?.status === 409 && a?.newest) { document.getElementById("newest").textContent = a.newest; bar.dataset.state = "replaced"; return; }
   document.getElementById("failed").textContent = a?.error ?? "The hub didn't answer. Try again.";
   btn.disabled = false; btn.textContent = "Approve version ${bar.version}";
@@ -208,7 +211,7 @@ body{display:flex;flex-direction:column}iframe{flex:1;border:0;width:100%;backgr
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px;background:#1d2026;border-bottom:1px solid #2c3038}
 header .name{font-weight:600}header>*{display:none}header .name,header .failed{display:inline}
 header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
-header[data-state=waiting][data-load=loading] .loading{display:inline-block}header[data-load=loading] #approve,header[data-load=failed] #approve{display:none}
+header[data-state=waiting][data-load=loading] .loading{display:inline-block}header[data-kept] .kept{display:inline}header[data-load=loading] #approve,header[data-load=failed] #approve{display:none}
 button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
 a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}span.replaced{color:#e0b45c}.failed{color:#ff7a7a}</style></head>
 <body>${strip}<iframe src="${esc(frame)}" sandbox="${SANDBOX.replace(/^sandbox /, "")}" title="${esc(title)}"></iframe></body></html>`;
