@@ -166,6 +166,36 @@ export class Landings {
     return was;
   }
 
+  // Landings withdrawn on `as`'s word (a slot, or null for the user): a slot's own, or a follower's of the group it
+  // leads, and with `all` every follower's in any Landing Queue (a lead's pause: one landing now is named and left);
+  // the user's any slot's. A slot withdrawn by another is told, so it waits for no Turn. [{ slot, repo, turn | place
+  // | queued: false | landing }].
+  withdrawFor(as, { slot = null, all = false } = {}) {
+    if (all && !as) throw new Refusal("all is a lead's, for its followers: name the slot to withdraw.", 2);
+    if (all) {
+      const queued = Object.values(this.store.get().queues).flatMap((q) => [q.turn?.slot, ...(q.waiting ?? []).map((w) => w.slot)]);
+      return queued.filter((s) => s && s !== as && this.leadOf(s) === as).map((s) => this.withdrawOne(as, s, true));
+    }
+    const name = slot ?? as;
+    if (!parseSlot(name ?? "")) throw new Refusal("Name the slot to withdraw, repo@group.", 2);
+    if (as && name !== as && this.leadOf(name) !== as) throw new Refusal(`${name} isn't a follower of yours: a slot withdraws its own landing, and a lead its own group's followers'.`, 4);
+    return [this.withdrawOne(as, name, false)];
+  }
+
+  withdrawOne(as, name, gentle) {
+    const { repo } = parseSlot(name);
+    let was;
+    try {
+      was = this.withdraw(repo, name);
+    } catch (e) {
+      if (gentle && e instanceof Refusal) return { slot: name, repo, landing: e.message };
+      throw e;
+    }
+    if (was && name !== as)
+      this.tell(name, `${as ? `${as}, your lead,` : "The user"} took your landing out of ${repo}'s Landing Queue${was.turn ? ", where it held the Turn" : ""}; your branch is as it was. Land again only when ${as ? "your lead" : "the user"} says so.`);
+    return { slot: name, repo, ...(was ?? { queued: false }) };
+  }
+
   // With the Turn free, the first Waiting slot takes it and its landing starts.
   advance(repo) {
     const next = this.store.locked(() => {

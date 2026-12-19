@@ -532,8 +532,8 @@ else if (command === "send") {
   const f = flags(args);
   // land ask: the slot's Landing Ask, for the user to approve; land approve <slot>: the user's approval, which lands it;
   // land update <slot>: the user's Update of its landing PR; land --queued: a Waiting slot's landing, its Turn come,
-  // started by the hub.
-  const sub = ["ask", "approve", "update"].includes(f.rest[0]) ? f.rest[0] : null;
+  // started by the hub; land withdraw [<slot>] [--all]: landings taken out of their Landing Queues.
+  const sub = ["ask", "approve", "update", "withdraw"].includes(f.rest[0]) ? f.rest[0] : null;
   if (sub === "approve" && io().as()) fail("Only the user approves a landing.", 2);
   if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
@@ -557,6 +557,16 @@ else if (command === "send") {
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
     else print(r.conflict ? `${r.url} conflicts with its base: its agent is asked to rebase it, and it will need review again.` : `Updated ${r.url} with its base.`);
+  } else if (sub === "withdraw") {
+    let r;
+    try {
+      r = landings.withdrawFor(io().as() ?? null, { slot: f.rest[1] ?? null, all: Boolean(f.all) });
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      failed(e);
+    }
+    await Promise.all(told);
+    print(JSON.stringify({ withdrawn: r }, null, 2));
   } else if (f.queued) {
     // Its Turn come: landed now, the slot told how it went (it asked long ago, so no one waits on this answer).
     const slot = io().as();

@@ -215,7 +215,7 @@ export default {
       type: "script",
       action: "run",
       about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: the user is asked then, you're answered `asked`, and once they decide its result (or their decline) comes to you as a message. Never hold back or ask the user yourself. Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes as a message names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
-      short: "run a managed script, any repo's, with your repo's secrets (the user is asked if unapproved)",
+      short: "run a managed script with your repo's secrets (asks the user if unapproved)",
       body: {
         name: { type: "string", description: "repo/name, or a bare name for your repo's" },
         args: { type: "array", items: { type: "string" }, description: "its arguments (optional)" },

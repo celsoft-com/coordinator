@@ -249,6 +249,83 @@ test("withdraw takes a slot's landing out of the queue: out of Waiting, or its T
   assert.equal(r.landing, "withdrawn");
 });
 
+// `withdraw` on the agents' bus (`as` a slot) or the console's (null), as coord runs it.
+const { TYPES, USER_TYPES } = await import(join(MOD, "hub/bus.js"));
+const withdrawArgs = (as, body) => (as ? TYPES : USER_TYPES).withdraw.args(body);
+const head = (w) => execFileSync("git", ["rev-parse", "HEAD"], { cwd: w, encoding: "utf8" }).trim();
+
+test("a slot withdraws the land it sent: out of the queue, its branch untouched; one holding the Turn gives it to the next slot, whose landing starts", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  const [, , c] = ["a", "b", "c"].map((x) => {
+    const w = startSlot(home, "demo", `x-${x}`);
+    commit(home, w, x);
+    return w;
+  });
+  const was = head(c);
+  const r = runAll(home, [
+    [["land", "--summary", "a"], "demo@x-a"],
+    [["land", "--summary", "b"], "demo@x-b"],
+    [["land", "--summary", "c"], "demo@x-c"],
+    [withdrawArgs("demo@x-c", {}), "demo@x-c"],
+  ]);
+  assert.match(r.out[0].out, /^Landed demo@x-a/);
+  assert.match(r.out[2].out, /^demo@x-c waits 1st in line/);
+  assert.equal(r.out[3].code, 0, r.out[3].err);
+  assert.deepEqual(JSON.parse(r.out[3].out).withdrawn, [{ slot: "demo@x-c", repo: "demo", place: 1 }]);
+  assert.deepEqual(r.sent, [], "a slot withdrawing its own is told only by the answer");
+  const q = stateOf(home).queues.demo;
+  assert.deepEqual([q.turn.slot, q.turn.step, q.waiting], ["demo@x-b", "rebase", []]);
+  assert.equal(head(c), was, "its branch untouched");
+  assert.ok(!onMain(home, "demo").includes("c.txt"));
+  assert.equal(slotRecord(home, "demo@x-c").landing.state, "withdrawn");
+  // c waits again; b, holding the Turn, withdraws: c's landing starts, and being behind a it holds the Turn to rebase.
+  const again = runAll(home, [[["land", "--summary", "c"], "demo@x-c"], [withdrawArgs("demo@x-b", {}), "demo@x-b"]]);
+  assert.deepEqual(JSON.parse(again.out[1].out).withdrawn, [{ slot: "demo@x-b", repo: "demo", turn: true }]);
+  const s = await until(home, (s) => s.queues?.demo?.turn?.slot === "demo@x-c" && s.queues.demo.turn.step === "rebase", "c's Turn");
+  assert.deepEqual(s.queues.demo.waiting, []);
+  assert.ok(!onMain(home, "demo").includes("b.txt"), "b never landed");
+});
+
+test("a lead withdraws a follower's queued landing, or with all every follower's, each told; another group's slot and a landing now are left", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  for (const x of ["l-lead", "f-1", "f-2", "f-3"]) startSlot(home, "demo", x, "team");
+  startSlot(home, "demo", "o-1");
+  const now = new Date().toISOString();
+  const w = (slot) => ({ slot, at: now, land: { summary: slot } });
+  // f-2 lands right now (its process, pid 1, alive); the rest wait.
+  node(home, `const { logStore } = await import(mod + "/hub/land.js"); logStore().put("queues", "demo", ${JSON.stringify({ turn: { slot: "demo@f-2", since: now, step: "landing", pid: 1, land: {} }, waiting: [w("demo@o-1"), w("demo@f-1"), w("demo@f-3")] })}); console.log("{}");`);
+  const r = runAll(home, [
+    [["group", "lead", "team", "demo@l-lead"], null],
+    [withdrawArgs("demo@l-lead", { slot: "demo@o-1" }), "demo@l-lead"],
+    [withdrawArgs("demo@f-1", { slot: "demo@f-3" }), "demo@f-1"],
+    [withdrawArgs("demo@l-lead", { slot: "demo@f-1" }), "demo@l-lead"],
+    [withdrawArgs("demo@l-lead", { all: true }), "demo@l-lead"],
+  ]);
+  assert.equal(r.out[0].code, 0, r.out[0].err);
+  assert.match(r.out[1].err, /demo@o-1 isn't a follower of yours/);
+  assert.match(r.out[2].err, /demo@f-3 isn't a follower of yours/);
+  assert.deepEqual(JSON.parse(r.out[3].out).withdrawn, [{ slot: "demo@f-1", repo: "demo", place: 2 }]);
+  const all = JSON.parse(r.out[4].out).withdrawn;
+  assert.deepEqual(all.map((x) => x.slot), ["demo@f-2", "demo@f-3"]);
+  assert.match(all[0].landing, /demo@f-2 is landing in demo now/);
+  assert.equal(all[1].place, 2);
+  const told = r.sent.filter((m) => !/lead/.test(m.split(":")[0]));
+  assert.deepEqual(told.map((m) => m.split(" from ")[0]), ["demo@f-1", "demo@f-3"]);
+  assert.match(told[0], /demo@l-lead, your lead, took your landing out of demo's Landing Queue; your branch is as it was\. Land again only when your lead says so\./);
+  let q = stateOf(home).queues.demo;
+  assert.deepEqual([q.turn.slot, q.waiting.map((x) => x.slot)], ["demo@f-2", ["demo@o-1"]], "the landing now and another group's slot left");
+  // The user withdraws any slot's, from the console.
+  const u = runAll(home, [[withdrawArgs(null, { slot: "demo@o-1" }), null]]);
+  assert.deepEqual(JSON.parse(u.out[0].out).withdrawn, [{ slot: "demo@o-1", repo: "demo", place: 1 }]);
+  assert.match(u.sent[0], /^demo@o-1 from coordinator: The user took your landing out of demo's Landing Queue; .* Land again only when the user says so\./);
+  q = stateOf(home).queues.demo;
+  assert.deepEqual(q.waiting, []);
+});
+
 // A stand-in gh answering a PR's view from ~/.pr.json and its update-branch from ~/.update ("ok" or "conflict").
 function fakeGh(home) {
   const bin = join(home, "gh-bin");

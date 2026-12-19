@@ -28,7 +28,7 @@ export default {
   bus: {
     type: "wake",
     about: `Your wake-up: while it's on, the hub wakes you each time you've rested (idle or done, never working or blocked on a prompt) for every minutes (${EVERY.least} to ${EVERY.most}, ${EVERY.default} by default), typing your note to yourself, such as what to check. Sending it again replaces it; off true turns it off. Use it to keep work moving while you wait on others (a lead on its followers, say), and turn it off once there's nothing to wait on.`,
-    short: "wake yourself each time you've rested every minutes, or stop",
+    short: "wake yourself after resting every minutes, or stop",
     body: {
       every: { type: "integer", description: `minutes resting before each wake-up (optional, ${EVERY.default})` },
       note: { type: "string", description: "what you're told as you wake (optional)" },
