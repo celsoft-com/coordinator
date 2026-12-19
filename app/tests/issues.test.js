@@ -91,6 +91,9 @@ test("refusals name what's wrong", (t) => {
   assert.match(coord(home, ["issue", "new", "t5", "", "--repos", "demo"]).err, /Give it a title/);
   assert.match(coord(home, ["issue", "new", "t5", "x", "--repos", "demo", "--type", "epic"]).err, /A type is bug, feature, task, chore/);
   assert.match(coord(home, ["issue", "nope"]).err, /No issue nope/);
+  const gone = coord(home, ["issue", "demo#nope"]);
+  assert.match(gone.err, /No issue demo#nope/);
+  assert.doesNotMatch(gone.err, /TypeError/);
 });
 
 test("inside a slot's worktree, coord issue shows the issue it works on", (t) => {

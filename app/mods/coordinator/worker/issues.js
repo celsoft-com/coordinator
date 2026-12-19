@@ -32,7 +32,7 @@ export function idOf(ref, repo = null) {
   if (!ref) throw new Refusal("Name the issue: repo#name, or its name.", 2);
   if (!parseIssue(ref) && !/^[A-Za-z0-9._-]+$/.test(ref)) throw new Refusal(slugError(ref) ?? `${ref} isn't an issue's name.`, 2);
   const id = issueRefOf(hubLog().state(), ref, parseIssue(ref) ? null : repo);
-  if (id) return id;
+  if (id && read(id)) return id;
   if (!parseIssue(ref) && !repo) {
     const many = Object.keys(hubLog().state().issues ?? {}).filter((r) => hubLog().state().issues[r]?.[ref]);
     if (many.length > 1) throw new Refusal(`${many.length} repos have an issue ${ref} (${many.map((r) => issueId(r, ref)).join(", ")}): name one as repo#${ref}.`, 2);
