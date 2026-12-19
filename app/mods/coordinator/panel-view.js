@@ -38,7 +38,7 @@ import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon, noteIcon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName, slotWhere } from "./ui.js";
 import { guarded, reportError } from "./errors.js";
 import { ensureIcons, iconsWanted } from "./icons.js";
 
@@ -232,9 +232,9 @@ export class PanelView {
       .child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" }));
   }
 
-  // A slot the hub manages, as its State has it: its repo and its worktree's name (its address after the @, what the
-  // user knows it by) on its first line, and the machine it runs on on its second, with its branch when that isn't
-  // the worktree's name, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
+  // A slot the hub manages, as its State has it: its track (its address after the @, what the user knows it by) alone
+  // in the accent on its first line, and `repo@machine` on its second (`slotWhere`), with its branch when that isn't
+  // the track's name, a gold crown on its icon when it leads its group, its unread messages, and its agent's live glyph
   // while one runs (the hub reads it from herdr-core on its machine), else its slot's glyph at its start; never a
   // status chip or word, which only the Slot view shows; no action on it, which the Slot view and its group's
   // settings have; a click selects it (`select`).
@@ -245,7 +245,6 @@ export class PanelView {
     const unread = inbox[x.slot]?.unread ?? 0;
     const leads = Boolean(group && group.lead === x.slot);
     const chosen = this.selection?.name === x.slot;
-    const tone = chosen || (agent && agent.status !== "idle") ? "foreground" : "muted";
     const worktree = parseSlot(x.slot)?.group ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slotTwoLines).flex_none().items_center().gap(9), t, "row", { selected: chosen, hover: true })
       .on_click(guarded("click a panel row", () => this.select(x.slot, local)))
@@ -254,9 +253,9 @@ export class PanelView {
       .on_mouse_down("right", () => openMoveGroup(x.slot))
       .child(crowned(t, `crown-${id}`, agent ? programIcon(t, local?.agent?.program) : div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, x.status)), leads ? `It leads ${group.name}: its other slots follow it.` : null))
       .child(v_flex().flex_1().min_w(0)
-        .child(slotName(t, x.repo, worktree, { tone, worktreeTone: "accent" }))
+        .child(words(t, worktree, { size: "body", tone: "accent", truncate: true }))
         .child(h_flex().gap(6).min_w(0)
-          .when(Boolean(x.machine), (el) => el.child(words(t, machineLabel(x.machine, h), { truncate: true, size: "tiny", tone: "dim" })))
+          .child(slotWhere(t, x.repo, x.machine ? machineLabel(x.machine, h) : null))
           .when(Boolean(x.branch) && x.branch !== worktree, (el) => el.child(words(t, x.branch, { truncate: true, size: "tiny", tone: "dim" })))))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you, in the bell; cleared as its Slot view opens" })))
       .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));

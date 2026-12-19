@@ -244,6 +244,15 @@ export const slotName = (t, repo, worktree, { tone, worktreeTone }) =>
     .child(words(t, repo, { size: "body", truncate: true, tone }))
     .when(Boolean(worktree), (el) => el.child(words(t, worktree, { size: "body", truncate: true, fixed: true, tone: worktreeTone })));
 
+// Where a slot is, small: `repo@machine`, read as "this repo on this machine" the way `user@host` is, the @ a shade
+// dimmer than the names. The repo keeps its width and the machine truncates; a slot on no machine shows its repo alone.
+export const slotWhere = (t, repo, machine) =>
+  h_flex().min_w(0).overflow_hidden()
+    .child(words(t, repo, { size: "tiny", tone: "muted", fixed: true }))
+    .when(Boolean(machine), (el) => el
+      .child(words(t, "@", { size: "tiny", tone: "dim", fixed: true }))
+      .child(words(t, machine, { size: "tiny", tone: "muted", truncate: true })));
+
 // A slot's status as a glyph: working spins, landed is a check, one not started a dim ring.
 export function slotGlyph(t, status) {
   if (status === "working") return spinner(t);

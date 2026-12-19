@@ -77,6 +77,8 @@ async function hubSlot(more = {}) {
   await followHub(() => {});
 }
 const ROW_ID = "hs-coordinator@herdr-mod";
+// A slot row's two lines as read, `repo@machine` closed up as it's drawn.
+const lines = (tree, id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").replace(/ @ /g, "@").trim());
 
 test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine and its worktree's branch; its header's + makes a group", async () => {
   await hubSlot();
@@ -92,7 +94,7 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.ok(!find(view.render(cx), "co-start"), "no Start an agent in the header: a group's + makes a slot");
   find(view.render(cx), "co-group").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group" }, "the + makes a group");
-  assert.deepEqual(find(view.render(cx), ROW_ID).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["coordinator herdr-mod", "mini"], "its repo and its worktree's name, then its machine (its branch is the worktree's name)");
+  assert.deepEqual(lines(view.render(cx), ROW_ID), ["herdr-mod", "coordinator@mini"], "its track, then its repo on its machine (its branch is the track's name)");
   await cx.settle();
   // A group with a started issue: a plan waiting for the user, and a repo not started yet, to start from here.
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
@@ -121,7 +123,7 @@ test("slots moved into a group that aren't started each show as their own row, w
   assert.ok(fake.runs.some(([n, a]) => n === "layout.select" && a.child === "slot"), "its Slot view opens");
 });
 
-test("a slot's row names its repo and its worktree on its first line, both at body size, the worktree set apart by tone and kept whole as the repo truncates; its branch only when it isn't the worktree's name", async () => {
+test("a slot's row shows its track alone in the accent on its first line, and repo@machine on its second, the @ dimmer; its branch only when it isn't the track's name", async () => {
   const { TYPE } = await import(join(MOD, "ui-scale.js"));
   await hubSlot({
     groups: { team: { name: "Team", repos: [] } },
@@ -133,15 +135,20 @@ test("a slot's row names its repo and its worktree on its first line, both at bo
   const cx = fakeCx();
   view.init({}, cx);
   const tree = view.render(cx);
-  const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
-  const [name] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
-  const [repo, worktree] = name.kids;
-  assert.deepEqual([textOf(repo), textOf(worktree)], ["coordinator", "secrets-popup"], "the repo, then the worktree's name, on one line");
-  assert.deepEqual([repo.size, worktree.size], [TYPE.body, TYPE.body], "both at body size");
-  assert.notEqual(worktree.color, repo.color, "the worktree set apart by tone");
-  assert.ok(repo.truncated && worktree.truncated, "both truncate when they must");
-  assert.deepEqual(lines("hs-coordinator@secrets-popup"), ["coordinator secrets-popup", "mini fix/secrets"], "its branch beside its machine, since it isn't the worktree's name");
-  assert.deepEqual(lines(ROW_ID), ["coordinator herdr-mod", "mini"], "a branch that is the worktree's name isn't said twice");
+  const [track, below] = find(tree, "hs-coordinator@secrets-popup").kids[1].kids;
+  assert.deepEqual(track.texts, ["secrets-popup"], "the track alone on its line");
+  assert.equal(track.color, theme.accent, "in the accent");
+  assert.equal(track.size, TYPE.body);
+  assert.ok(track.truncated);
+  const [where, branch] = below.kids;
+  const [repo, at, machine] = where.kids;
+  assert.deepEqual([textOf(repo), textOf(at), textOf(machine)], ["coordinator", "@", "mini"], "repo@machine, no words");
+  assert.ok([repo, at, machine].every((k) => k.size === TYPE.tiny), "small");
+  assert.equal(repo.color, machine.color, "the names in one tone");
+  assert.notEqual(at.color, repo.color, "the @ set apart");
+  assert.ok(machine.truncated && !repo.truncated, "the machine truncates, the repo keeps its width");
+  assert.equal(textOf(branch), "fix/secrets", "its branch after, since it isn't the track's name");
+  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"], "a branch that is the track's name isn't said twice");
   // A repo of the group's issue not started yet: its worktree's name beside it, the same way.
   const unstarted = find(tree, "ns-herdr-mod-api");
   assert.ok(unstarted, "the unstarted row");
@@ -222,7 +229,7 @@ test("the default group heads the list below the console, holding every loose sl
   assert.equal(find(tree, "gr-team").kids[0].path, `coordinator/icons/${ICONS_VERSION}/rocket.svg`, "the icon picked for it");
   assert.ok(existsSync(join(fake.appHome, find(tree, "gr-team").kids[0].path)), "unpacked where Herdr draws it from");
   assert.equal(find(tree, "gr-default").kids[0].color, "#foreground", "the default group's, plain");
-  assert.deepEqual(find(tree, "hs-api@team").kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim()), ["api team", "mini api-work"]);
+  assert.deepEqual(lines(tree, "hs-api@team"), ["team", "api@mini api-work"]);
   // Its +: a new slot in it, its repo and branch picked there.
   fake.overlays = [];
   find(tree, "gr-new-team").handlers.on_click(null, cx);
@@ -457,9 +464,8 @@ test("a group's slots on two machines: each slot's row names its own machine and
   const tree = view.render(cx);
   const heading = textOf(find(tree, "gr-herdr-mod"));
   assert.ok(heading.includes("herdr-mod") && !heading.includes("mini") && !heading.includes("laptop"), "a group has no machine");
-  const lines = (id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").trim());
-  assert.deepEqual(lines(ROW_ID), ["coordinator herdr-mod", "mini"]);
-  assert.deepEqual(lines("hs-api@herdr-mod"), ["api herdr-mod", "laptop"]);
+  assert.deepEqual(lines(tree, ROW_ID), ["herdr-mod", "coordinator@mini"]);
+  assert.deepEqual(lines(tree, "hs-api@herdr-mod"), ["herdr-mod", "api@laptop"]);
   await cx.settle();
 });
 
