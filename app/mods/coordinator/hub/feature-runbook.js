@@ -18,7 +18,7 @@ import { changeFeature } from "../worker/records.js";
 import { workOn } from "../worker/issues.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
-import { due, next, resolve, bound, itemAt } from "../shared/runbook.js";
+import { due, next, resolve, bound, itemAt, onRunbook } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
@@ -43,7 +43,7 @@ export const setLaunch = (f) => (launch = f);
 function begin(slot) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
-  if (!runbook?.template) return false;
+  if (!onRunbook(runbook)) return false;
   let handed = false;
   for (const x of due(resolve(runbook, libraryOf(state)))) {
     try {
@@ -72,7 +72,7 @@ export function over(state, slot, x) {
   }
   if (x.waiting?.slot) {
     const other = runbookOf(state, x.waiting.slot);
-    return Boolean(other?.template) && next(resolve(other, libraryOf(state))).done;
+    return onRunbook(other) && next(resolve(other, libraryOf(state))).done;
   }
   const w = x.with ?? {};
   if (w.for === "plan") {
@@ -89,7 +89,7 @@ export function waitsOver(state) {
   const lib = libraryOf(state);
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
-    if (!runbook?.template) return [];
+    if (!onRunbook(runbook)) return [];
     try {
       return next(resolve(runbook, lib)).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
     } catch {
@@ -99,14 +99,15 @@ export function waitsOver(state) {
 }
 
 // The slots whose Runbook is done while their issue is still open, landed with more since its last Step: each to start
-// again from `start`, the Template every issue starts with. A landing asked for but not landed yet is none.
+// again from `start`, the Runbook every issue starts with, added after the rest. A landing asked for but not landed yet
+// is none.
 export function renewing(state, start) {
   if (!start) return [];
   const lib = libraryOf(state);
   return Object.entries(state.slots ?? {}).filter(([, r]) => {
     const runbook = r.plugins?.runbook;
     const landing = r.landing;
-    if (!r.issue || !runbook?.template || landing?.state !== "landed" || !landing.more) return false;
+    if (!r.issue || !onRunbook(runbook) || landing?.state !== "landed" || !landing.more) return false;
     const last = Object.values(runbook.states ?? {}).map((x) => x.at ?? "").sort().at(-1) ?? "";
     if (landing.at <= last) return false;
     try {
@@ -157,7 +158,7 @@ const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines)
 async function run(slot, { address }, { change, bus }) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
-  const x = runbook?.template ? itemAt(resolve(runbook, libraryOf(state)), address) : null;
+  const x = onRunbook(runbook) ? itemAt(resolve(runbook, libraryOf(state)), address) : null;
   if (x?.state !== "running") throw new Refusal(`${address} isn't a running Step of ${slot}'s Runbook.`, 2);
   const done = async (note) => (await change("runbook", { close: address, note }), { address, done: note });
   const failed = async (why) => (await change("runbook", { fail: address, why }), { address, failed: why });

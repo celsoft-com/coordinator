@@ -79,29 +79,29 @@ test("a Script Step runs its approved script for the slot, launched once as it's
       { id: "bad", kind: "script", text: "Fail.", with: { script: "bad" } },
       { id: "after", kind: "work", text: "After." },
     ] },
-  }, [use("scripted"), ["run", SLOT, "show"], ["run", SLOT, "bad"]]);
+  }, [use("scripted"), ["run", SLOT, "scripted/show"], ["run", SLOT, "scripted/bad"]]);
   ran(r, 1);
   ran(r, 2);
-  assert.deepEqual(r.launched, [[SLOT, "show"], [SLOT, "bad"]], "each launched once, as it was begun");
-  assert.equal(stateOf(r, "show").state, "done");
-  assert.equal(stateOf(r, "show").note, "It succeeded: key [API_KEY] args a,b");
-  assert.deepEqual(stateOf(r, "bad").failed.map((f) => f.why.split("\n")[0]), ["the script demo/bad failed (exit status 3); the end of its output:"]);
+  assert.deepEqual(r.launched, [[SLOT, "scripted/show"], [SLOT, "scripted/bad"]], "each launched once, as it was begun");
+  assert.equal(stateOf(r, "scripted/show").state, "done");
+  assert.equal(stateOf(r, "scripted/show").note, "It succeeded: key [API_KEY] args a,b");
+  assert.deepEqual(stateOf(r, "scripted/bad").failed.map((f) => f.why.split("\n")[0]), ["the script demo/bad failed (exit status 3); the end of its output:"]);
   const [told] = toSlot(r);
-  assert.match(told, /^Your current Step, fix-1:\nbad failed: the script demo\/bad failed \(exit status 3\); the end of its output:\none\nboom \[API_KEY\]/);
+  assert.match(told, /^Your current Step, scripted\/fix-1:\nscripted\/bad failed: the script demo\/bad failed \(exit status 3\); the end of its output:\none\nboom \[API_KEY\]/);
   assert.ok(!JSON.stringify(r).includes("s3cret-value"), "never a value");
 });
 
 test("a Script Step whose script waits for review waits too, never failing for it: it runs once the user approves, and fails once they decline", (t) => {
   const later = { items: [{ id: "later", kind: "script", text: "Later.", with: { script: "later" } }, { id: "after", kind: "work", text: "After." }] };
-  const approved = drive(t, { later }, [use("later"), ["run", SLOT, "later"], ["watch"], scripts({ approve: { name: "later", hash: hash(LATER) } }), ["watch"], ["run", SLOT, "later"], ["watch"]]);
+  const approved = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], ["watch"], scripts({ approve: { name: "later", hash: hash(LATER) } }), ["watch"], ["run", SLOT, "later/later"], ["watch"]]);
   ran(approved, 1);
   assert.equal(JSON.parse(approved.results[1].stdout).waiting, "review");
-  assert.deepEqual(approved.launched, [[SLOT, "later"], [SLOT, "later"]], "launched again once, after the approval");
-  assert.equal(stateOf(approved, "later").state, "done");
-  assert.match(toSlot(approved).at(-1), /^Your current Step, after:/);
-  const declined = drive(t, { later }, [use("later"), ["run", SLOT, "later"], scripts({ decline: "later" }), ["watch"], ["run", SLOT, "later"]]);
-  assert.deepEqual(declined.launched, [[SLOT, "later"], [SLOT, "later"]]);
-  assert.match(toSlot(declined).at(-1), /^Your current Step, fix-1:\nlater failed: There's no managed script later of demo/, "after the Scripts Feature's own word of the decline");
+  assert.deepEqual(approved.launched, [[SLOT, "later/later"], [SLOT, "later/later"]], "launched again once, after the approval");
+  assert.equal(stateOf(approved, "later/later").state, "done");
+  assert.match(toSlot(approved).at(-1), /^Your current Step, later\/after:/);
+  const declined = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], scripts({ decline: "later" }), ["watch"], ["run", SLOT, "later/later"]]);
+  assert.deepEqual(declined.launched, [[SLOT, "later/later"], [SLOT, "later/later"]]);
+  assert.match(toSlot(declined).at(-1), /^Your current Step, later\/fix-1:\nlater\/later failed: There's no managed script later of demo/, "after the Scripts Feature's own word of the decline");
 });
 
 test("an Action Step runs one of the slot's bus types as the slot, closing with its answer: a message, a property, a push", (t) => {
@@ -113,13 +113,13 @@ test("an Action Step runs one of the slot's bus types as the slot, closing with 
       { id: "bad", kind: "action", text: "Nothing.", with: { action: "nope" } },
       { id: "end", kind: "work", text: "End." },
     ] },
-  }, [use("acts"), ["run", SLOT, "tell"], ["run", SLOT, "show"], ["run", SLOT, "push"], ["run", SLOT, "bad"]]);
-  assert.deepEqual(["tell", "show", "push"].map((a) => stateOf(r, a).state), ["done", "done", "done"]);
+  }, [use("acts"), ["run", SLOT, "acts/tell"], ["run", SLOT, "acts/show"], ["run", SLOT, "acts/push"], ["run", SLOT, "acts/bad"]]);
+  assert.deepEqual(["tell", "show", "push"].map((a) => stateOf(r, `acts/${a}`).state), ["done", "done", "done"]);
   assert.deepEqual(r.sent.filter((m) => m.to === "user").map((m) => [m.from, m.message]), [[SLOT, "Checks started."]], "sent as the slot");
   assert.deepEqual(r.slots[SLOT].properties.items.map((p) => [p.name, p.value]), [["checks", "running"]]);
   assert.ok(r.pushed.includes("t1"), "its branch is on origin");
-  assert.match(stateOf(r, "push").note, /^Pushed t1 at /);
-  assert.match(toSlot(r).at(-1), /^Your current Step, fix-1:\nbad failed: There's no type nope/);
+  assert.match(stateOf(r, "acts/push").note, /^Pushed t1 at /);
+  assert.match(toSlot(r).at(-1), /^Your current Step, acts\/fix-1:\nacts\/bad failed: There's no type nope/);
 });
 
 test("a Lane marked to a slot runs in a new slot of the same repo on the same issue, given a Runbook from the Lane's Template; the Lane is done once that Runbook is", (t) => {
@@ -128,14 +128,14 @@ test("a Lane marked to a slot runs in a new slot of the same repo on the same is
     part: { items: [{ id: "do", kind: "work", text: "Do the part." }] },
   };
   const other = "demo@t1-part";
-  const r = drive(t, templates, [use("lead"), ["run", SLOT, "split/part"], ["watch"], ["user", ["feature", "runbook", other, "--change", JSON.stringify({ close: "do" })]], ["watch"]]);
+  const r = drive(t, templates, [use("lead"), ["run", SLOT, "lead/split/part"], ["watch"], ["user", ["feature", "runbook", other, "--change", JSON.stringify({ close: "part/do" })]], ["watch"]]);
   ran(r, 1);
-  assert.deepEqual(r.launched, [[SLOT, "split/part"]]);
+  assert.deepEqual(r.launched, [[SLOT, "lead/split/part"]]);
   assert.equal(r.slots[other].issue, "demo#t1", "a new slot of demo, on the same issue");
-  assert.equal(r.slots[other].runbook.template, "part");
-  assert.match(toSlot(r, other)[0], /^Your current Step, do:\nDo the part\./, "told its first Step, which starts its agent");
+  assert.deepEqual(r.slots[other].runbook.sections[""].map((o) => o.add.include), [["part"]], "a Runbook holding part");
+  assert.match(toSlot(r, other)[0], /^Your current Step, part\/do:\nDo the part\./, "told its first Step, which starts its agent");
   assert.deepEqual(r.results[2], [], "nothing while that slot works");
-  assert.deepEqual(r.results[4], [[SLOT, { close: "split/part" }]], "closed once its Runbook is done");
-  assert.deepEqual([stateOf(r, "split/part").state, stateOf(r, "split/part").waiting], ["done", undefined]);
-  assert.match(toSlot(r).at(-1), /^Your current Step, wrap:/);
+  assert.deepEqual(r.results[4], [[SLOT, { close: "lead/split/part" }]], "closed once its Runbook is done");
+  assert.deepEqual([stateOf(r, "lead/split/part").state, stateOf(r, "lead/split/part").waiting], ["done", undefined]);
+  assert.match(toSlot(r).at(-1), /^Your current Step, lead\/wrap:/);
 });

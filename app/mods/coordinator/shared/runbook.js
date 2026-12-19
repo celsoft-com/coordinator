@@ -1,7 +1,9 @@
-// Runbooks, the pure model: Templates, a slot's Runbook made from them, and what runs next. A Runbook is a tree of
-// Sections, each an instance of a Template read as it's resolved, so a Template's edit reaches every Runbook that
-// hasn't got there yet; a slot's own changes are its Overrides, kept per Section, and its progress is each reached
-// Step's state. Pure: loaded by Node on the hub and machines, and by the mod.
+// Runbooks, the pure model. A Runbook (kept as a Template, its name in code) is a reusable list of tasks (Steps) and
+// other Runbooks it includes. A slot's own Runbook is a tree: the Runbooks added to it, each a Section named for it
+// after the last, and tasks added by hand, each Section read from its Runbook as it's resolved, so a Runbook's edit
+// reaches every slot that hasn't got there yet; a slot's own changes are its Overrides, kept per Section, and its
+// progress is each reached Step's state. A slot's Runbook from before has a `template`, its root that Runbook itself.
+// Pure: loaded by Node on the hub and machines, and by the mod.
 //
 // A Template: { from?, hold?, allow?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
 // - a Step: { id, kind, text, options?, allow?, skills?, with? }, `kind` one of KINDS; `options` by name, each
@@ -26,6 +28,9 @@ const refuse = (why) => {
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const verbOf = (op) => VERBS.find((v) => v in op);
 
+// Whether a slot has a Runbook: one from before, or Runbooks or tasks added to it.
+export const onRunbook = (runbook) => Boolean(runbook?.template || runbook?.sections?.[""]?.length);
+
 // The Templates a slot can use, highest scope first (a repo's, the user's, Coordinator's own), each a map by name.
 // A name is found in the highest scope holding it; a Template inheriting its own name gets the next one below.
 export function library(...scopes) {
@@ -45,9 +50,9 @@ export function bound(lib, event) {
 // A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold and allow, its own
 // else its parent's.
 export function templateOf(lib, name, below = -1, seen = []) {
-  const found = lib.find(name, below) ?? refuse(`There's no Template ${name}.`);
+  const found = lib.find(name, below) ?? refuse(`There's no Runbook ${name}.`);
   const key = `${found.scope}:${name}`;
-  if (seen.includes(key)) refuse(`Template ${name} inherits from itself.`);
+  if (seen.includes(key)) refuse(`Runbook ${name} inherits from itself.`);
   const t = found.template;
   if (!t.from) return { hold: Boolean(t.hold), allow: { ...ALLOW, ...t.allow }, items: t.items ?? [], orphans: [] };
   const parent = templateOf(lib, t.from, t.from === name ? found.scope : -1, [...seen, key]);
@@ -129,14 +134,16 @@ export function resolve(runbook, lib) {
   const orphans = [];
   const states = runbook.states ?? {};
   const section = (path, name, stack) => {
-    if (stack.includes(name)) refuse(`Template ${name} includes itself.`);
-    const t = templateOf(lib, name);
-    const { items, orphans: lost } = applied(t.items, runbook.sections?.[path] ?? []);
+    if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
+    const t = name ? templateOf(lib, name) : { hold: false, allow: { ...ALLOW }, items: [], orphans: [] };
+    const ops = runbook.sections?.[path] ?? [];
+    const added = new Set(ops.filter((o) => o.add && o.into == null).map((o) => o.add.id));
+    const { items, orphans: lost } = applied(t.items, ops);
     orphans.push(...t.orphans, ...lost.map((op) => ({ section: path, op })));
     // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
     const node = (x, base = path) => {
       const at = base ? `${base}/${x.id}` : x.id;
-      const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...states[at] };
+      const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
       if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
@@ -145,7 +152,7 @@ export function resolve(runbook, lib) {
     };
     return { template: name, hold: t.hold, allow: t.allow, items: items.map((x) => node(x)) };
   };
-  return { ...section("", runbook.template, []), held: Boolean(runbook.held), orphans };
+  return { ...section("", runbook.template ?? null, []), held: Boolean(runbook.held), orphans };
 }
 
 // The item at an address in a resolved Runbook, or null.
@@ -195,6 +202,20 @@ export function due(tree) {
   return [...ready.filter((x) => x.kind !== "work"), ...(working ? [] : ready.filter((x) => x.kind === "work").slice(0, 1))];
 }
 
+// A slot's Runbook with the Runbook `name` added after the rest, a Section named for it (numbered when the slot has one
+// of that name already). One with none, or a done one from before, starts afresh, held when that Runbook says so.
+export function adding(runbook, name, { at, by = null, lib }) {
+  const t = templateOf(lib, name);
+  const fresh = !onRunbook(runbook) || (runbook.template && next(resolve(runbook, lib)).done);
+  const base = fresh ? { template: null, held: t.hold, sections: {}, states: {}, next: 1, ...(runbook?.for ? { for: runbook.for } : {}) } : runbook;
+  if (base.template) refuse("This slot's Runbook from before isn't done, so nothing can be added to it.");
+  const items = resolve(base, lib).items;
+  let id = name;
+  for (let n = 2; items.some((x) => x.id === id); n++) id = `${name}-${n}`;
+  const op = { add: { id, include: [name] }, after: items.at(-1)?.id ?? null, by, at };
+  return { ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } };
+}
+
 // A new Runbook from a Template, held when the Template says so.
 export function make(template, lib) {
   const runbook = { template, held: false, sections: {}, states: {}, next: 1 };
@@ -207,7 +228,7 @@ function checkItem(x) {
   if (!ID.test(x.id ?? "")) refuse(`An item's id is lowercase words joined by dashes, not ${JSON.stringify(x.id)}.`);
   if (x.lanes) return x.lanes.forEach((l) => (l.include ? checkItem(l) : refuse(`Lanes ${x.id} holds only Includes.`)));
   if (x.include) {
-    if (!Array.isArray(x.include) || !x.include.length) refuse(`Include ${x.id} names at least one Template.`);
+    if (!Array.isArray(x.include) || !x.include.length) refuse(`Include ${x.id} names at least one Runbook.`);
     if (x.to !== undefined && x.to !== "slot") refuse(`Include ${x.id}'s to is slot, handing it to a slot of its own.`);
     return;
   }
@@ -222,23 +243,23 @@ function checkItem(x) {
 export function withOverride(t, op) {
   if (t.from) return { ...t, overrides: [...(t.overrides ?? []), op] };
   const { items, orphans } = applied(t.items ?? [], [op]);
-  if (orphans.length) refuse("That Step isn't in the Template.");
+  if (orphans.length) refuse("That Step isn't in the Runbook.");
   return { ...t, items };
 }
 
 // Refuses a Template that isn't well formed: a base's items each well formed, their ids unique; an inheriting one's
 // Overrides each of a known kind.
 export function checkTemplate(name, t) {
-  if (!ID.test(name ?? "")) refuse(`A Template's name is lowercase words joined by dashes, not ${JSON.stringify(name)}.`);
+  if (!ID.test(name ?? "")) refuse(`A Runbook's name is lowercase words joined by dashes, not ${JSON.stringify(name)}.`);
   if (t.from) {
-    if (t.items) refuse(`Template ${name} inherits from ${t.from}, so it changes it by Overrides, not items.`);
-    for (const op of t.overrides ?? []) if (!verbOf(op)) refuse(`Template ${name} has an Override that's none of ${VERBS.join(", ")}.`);
+    if (t.items) refuse(`Runbook ${name} inherits from ${t.from}, so it changes it by Overrides, not items.`);
+    for (const op of t.overrides ?? []) if (!verbOf(op)) refuse(`Runbook ${name} has an Override that's none of ${VERBS.join(", ")}.`);
     return;
   }
   const ids = new Set();
   for (const x of [...(t.items ?? []), ...(t.items ?? []).flatMap((x) => x.lanes ?? [])]) {
     checkItem(x);
-    if (ids.has(x.id)) refuse(`Template ${name} has two items ${x.id}.`);
+    if (ids.has(x.id)) refuse(`Runbook ${name} has two items ${x.id}.`);
     ids.add(x.id);
   }
 }
@@ -296,6 +317,21 @@ export function change(runbook, c, { at, by = null, lib }) {
     override(path, { add: { id, kind: "work", text: `${x.address} failed: ${why}. Fix what made it fail, then close this Step; ${x.address} runs again after it.` }, after: before?.id ?? null });
     const { at: _a, by: _b, state: _s, ...kept } = out.states[x.address] ?? {};
     out.states[x.address] = { ...kept, failed: [...(kept.failed ?? []), { at, why }] };
+  } else if (c.reapply) {
+    user("re-apply a Runbook");
+    const x = find(c.reapply);
+    if (x.kind !== "section" || x.to) refuse(`${c.reapply} isn't a Runbook in this slot.`);
+    // Every Override in its Section and those under it is dropped, but one changing what has started or finished.
+    const started = (address) => Boolean(out.states[address]?.state);
+    for (const path of Object.keys(out.sections).filter((p) => p === x.address || p.startsWith(`${x.address}/`))) {
+      const kept = out.sections[path].filter((op) => {
+        const verb = verbOf(op);
+        const id = verb === "add" ? op.add.id : op[verb];
+        return started(op.into ? `${path}/${op.into}/${id}` : `${path}/${id}`);
+      });
+      if (kept.length) out.sections[path] = kept;
+      else delete out.sections[path];
+    }
   } else if (c.add) {
     const item = { ...c.add, id: c.add.id ?? `s${out.next}`, ...(by ? { by } : {}) };
     checkItem(item);

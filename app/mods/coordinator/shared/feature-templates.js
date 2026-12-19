@@ -3,7 +3,7 @@
 // brought in line with its code as the hub starts; `yours`, the user's, which inherit from them. Kept in State so a
 // Runbook resolves the same on the hub, in replay and in every mod. Pure: loaded by Node and by the mod.
 
-import { library, checkTemplate, withOverride, resolve } from "./runbook.js";
+import { library, checkTemplate, withOverride, resolve, onRunbook } from "./runbook.js";
 import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
@@ -34,16 +34,16 @@ export default {
       checkTemplate(name, t);
       return { ...data, yours: { ...data.yours, [name]: t } };
     };
-    const own = (name) => data.yours?.[name] ?? (data.shipped?.[name] ? { from: name } : refuse(`There's no Template ${name}.`));
-    if (save) return yours(save, template ?? refuse("Give the Template to save."));
+    const own = (name) => data.yours?.[name] ?? (data.shipped?.[name] ? { from: name } : refuse(`There's no Runbook ${name}.`));
+    if (save) return yours(save, template ?? refuse("Give the Runbook to save."));
     if (remove) {
-      if (!data.yours?.[remove]) refuse(`You have no Template ${remove}.`);
+      if (!data.yours?.[remove]) refuse(`You have no Runbook ${remove}.`);
       const { [remove]: _gone, ...rest } = data.yours;
       // Never one a slot's Runbook still needs: each must resolve without it.
       const lib = library(rest, data.shipped);
       const needing = Object.entries(state?.slots ?? {}).filter(([, r]) => {
         const runbook = r.plugins?.runbook;
-        if (!runbook?.template) return false;
+        if (!onRunbook(runbook)) return false;
         try {
           resolve(runbook, lib);
           return false;

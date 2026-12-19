@@ -2,7 +2,7 @@
 // from them with its Overrides and progress, what runs next, and who may change what.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { library, bound, resolve, next, due, make, change, itemAt } from "../mods/coordinator/shared/runbook.js";
+import { library, bound, resolve, next, due, make, change, itemAt, adding } from "../mods/coordinator/shared/runbook.js";
 
 const AT = "2026-12-19T00:00:00.000Z";
 const AGENT = "demo@t1";
@@ -42,7 +42,7 @@ test("a Template inheriting its own name gets the one below it, its hold and Ove
   assert.deepEqual(ids(tree.items), ["read", "plan", "build", "checks", "approve", "land"]);
   assert.equal(bound(l, "start"), "fix");
   assert.equal(bound(l, "resume"), null);
-  refused(() => resolve(make("nope", l), l), "There's no Template nope.");
+  refused(() => resolve(make("nope", l), l), "There's no Runbook nope.");
 });
 
 test("a held Runbook runs nothing until the user releases it; then Steps come in order, Sections inside them, an empty Section passed", () => {
@@ -179,4 +179,41 @@ test("a change never touches the Runbook or Templates it's given", () => {
   const after = run(r, l, { begin: "read" }, { close: "read" }, { add: { kind: "work", text: "More." }, after: "build" }, { choose: "build", option: "tests", value: "all" });
   assert.equal(after.states.read.state, "done");
   assert.deepEqual(r.states, {});
+});
+
+test("a slot's Runbook holds the Runbooks added to it, each a Section named for it after the last, and tasks added by hand, run in order", () => {
+  const l = lib({}, {}, shipped());
+  const add = (r, name, by = null) => adding(r, name, { at: AT, by, lib: l });
+  let r = add(add(add(null, "lint"), "plan-page"), "lint", AGENT);
+  r = run(r, l, { add: { kind: "work", text: "Tell the docs slot." }, after: "lint-2" });
+  const tree = resolve(r, l);
+  assert.deepEqual(ids(tree.items), ["lint", "plan-page", "lint-2", "s1"], "each after the last; the same Runbook twice gets its own name");
+  assert.deepEqual(tree.items.map((x) => x.template ?? x.text), ["lint", "plan-page", "lint", "Tell the docs slot."]);
+  assert.equal(itemAt(tree, "plan-page/write").text, "Write the plan page.");
+  assert.ok(tree.items[3].added, "a task added here says so");
+  assert.ok(!itemAt(tree, "plan-page/write").added, "a Runbook's own task doesn't");
+  assert.deepEqual(ids(due(tree)), ["lint/run"]);
+  assert.equal(r.held, false);
+  assert.equal(add(null, "fix").held, false);
+  const held = lib({}, yours(), shipped());
+  assert.equal(adding(null, "fix", { at: AT, lib: held }).held, true, "a slot's first Runbook holds it when that Runbook says so");
+  refused(() => add(null, "nope"), "There's no Runbook nope.");
+  const finished = run(add(null, "no-plan"), l);
+  assert.ok(next(resolve(finished, l)).done);
+  assert.deepEqual(ids(resolve(add(finished, "lint"), l).items), ["no-plan", "lint"], "one added after the rest are done runs next");
+});
+
+test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes to its unfinished tasks dropped, those to finished ones kept; the user's alone", () => {
+  const l = lib({}, {}, shipped());
+  let r = adding(null, "plan-page", { at: AT, lib: l });
+  r = run(r, l,
+    { edit: "plan-page/write", step: { text: "Write it twice." } },
+    { begin: "plan-page/write" }, { close: "plan-page/write" },
+    { edit: "plan-page/ok", step: { text: "Wait twice." } },
+    { add: { kind: "work", text: "Tell the lead." }, after: "plan-page/ok" });
+  assert.deepEqual(resolve(r, l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait twice.", "Tell the lead."]);
+  refused(() => run(r, l, [{ reapply: "plan-page" }, AGENT]), "Only the user can re-apply");
+  refused(() => run(r, l, { reapply: "plan-page/ok" }), "plan-page/ok isn't a Runbook in this slot.");
+  const back = run(r, l, { reapply: "plan-page" });
+  assert.deepEqual(resolve(back, l).items[0].items.map((x) => [x.text, x.state ?? null]), [["Write it twice.", "done"], ["Wait for approval.", null]]);
 });
