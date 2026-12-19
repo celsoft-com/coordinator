@@ -200,6 +200,28 @@ test("the default group: an issue started with no group named goes into it on a 
   assert.match(as.stderr, /Only the user makes a slot/);
 });
 
+test("a group's + whose start is refused before reaching its machine leaves no slot, so the same + again makes exactly one, at the branch's own address", (t) => {
+  const home = workHub(t);
+  // Switched on in Settings, but not in the hub's herdr-core, as mediaserver was.
+  setHub(home, { machines: ["m", "gone"] });
+  hubRun(home, "group", "new", "Streaming");
+  const run = (args) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify(out));`);
+  const slotsOnBranch = () => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    console.log(JSON.stringify(Object.entries(hubLog().state().slots ?? {}).filter(([, r]) => r?.branch === "media").map(([k]) => k)));`);
+  let r = run(["slot", "new", "demo", "--group", "Streaming", "--branch", "media", "--on", "gone"]);
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr, /gone isn't one of the hub's machines/);
+  assert.deepEqual(slotsOnBranch(), [], "the slot it placed is taken back out");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "streaming", "--json")).slots, [], "and out of the group");
+  r = run(["slot", "new", "demo", "--group", "Streaming", "--branch", "media", "--on", "m"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).said, /^demo@media: started on m/, "not demo@media-2");
+  assert.deepEqual(slotsOnBranch(), ["demo@media"], "exactly one slot");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "streaming", "--json")).slots.map((x) => x.slot), ["demo@media"]);
+});
+
 test("an issue names no group: two slots in two groups start it and both run, each listed with its group, and it closes once both have landed", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");

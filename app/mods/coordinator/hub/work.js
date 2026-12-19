@@ -229,12 +229,18 @@ export function placeSlot(repo, ref, branch) {
 }
 
 // The user's + on a group: a new slot of `repo` on `branch` in the group `ref` names (placeSlot), its agent started on
-// machine `on` (machineFor). { slot, said }.
+// machine `on` (machineFor). A start refused before the slot reached its machine takes the slot back out, so a retry
+// places it at the same address rather than beside it. { slot, said }.
 export async function newSlot(repo, ref, branch, picked, { kept }) {
   const on = machineFor(picked);
   const slot = placeSlot(repo, ref, branch);
-  const g = { id: parseSlot(slot).group };
-  const said = await startSlot(repo, g.id, on, { kept });
+  let said;
+  try {
+    said = await startSlot(repo, parseSlot(slot).group, on, { kept });
+  } catch (e) {
+    if (!readSlot(slot)?.machine) groups.dropSlot(slot);
+    throw e;
+  }
   return { slot, said: `${slot}: ${said}${offSync(slot, repo, on)}` };
 }
 
