@@ -4,6 +4,7 @@
 // slot, from the panel); and deleting a worktree with no space. Each says what it will do before the button.
 
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { closeOverlay, openOverlay, props, theme, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { groupNameError, slugError, branchError, DEFAULT_GROUP } from "./shared/shared.js";
@@ -43,7 +44,7 @@ export class StartDialog {
     this.picking = ["start", "slot"].includes(this.mode) && !this.repo;
     // The group a new slot comes into (slot), by its id.
     this.into = this.mode === "slot" ? p.group : null;
-    this.filter = InputState.new({ placeholder: "Find a repo" });
+    this.filter = fieldState("repos", InputState, { placeholder: "Find a repo" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("focus", (_e, cx) => { this.focused = "repo"; cx.notify(); });
     this.filter.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
@@ -53,16 +54,16 @@ export class StartDialog {
     this.error = null;
     this.busy = false;
     // Its group, issue and branch, typed (each new or one there is); a worktree taken on goes into the group typed.
-    this.group = InputState.new({ value: (this.mode === "slot" ? null : p.group) ?? "", placeholder: "the default group" });
-    this.issue = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
-    this.branch = InputState.new({ value: "", placeholder: this.mode === "slot" ? "fix/login" : "its issue's name" });
+    this.group = fieldState("group", InputState, { value: (this.mode === "slot" ? null : p.group) ?? "", placeholder: "the default group" });
+    this.issue = fieldState("issue", InputState, { value: p.issue ?? "", placeholder: "issue-name" });
+    this.branch = fieldState("branch", InputState, { value: "", placeholder: this.mode === "slot" ? "fix/login" : "its issue's name" });
     for (const [id, input] of [["group", this.group], ["issue", this.issue], ["branch", this.branch]]) {
       input.on("change", (_e, cx) => cx.notify());
       input.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
       input.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
     }
     const th = theme();
-    this.task = EditorState.new({ language: "markdown", value: p.task ?? "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
+    this.task = fieldState("task", EditorState, { language: "markdown", value: p.task ?? "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
     this.focused = null;
     this.handle = cx.focus_handle();
     this.handle.focus();

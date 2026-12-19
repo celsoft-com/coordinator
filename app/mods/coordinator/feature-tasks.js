@@ -5,6 +5,7 @@
 // work its top task, or every task by priority, in parallel where safe.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { button, inputField, dropLine } from "./ui-controls.js";
 import { panelSection, taskRow, panelRow, label } from "./ui.js";
 
@@ -21,14 +22,14 @@ class TasksSection {
     this.host = host;
     // The slot drawn last, which the box adds to.
     this.slot = null;
-    this.newTask = InputState.new({ placeholder: "Add a task" });
+    this.newTask = fieldState("tasks.new", InputState, { placeholder: "Add a task" });
     this.newTask.on("submit", (_e, cx) => this.add(cx));
     this.newTask.on("change", (_e, cx) => cx.notify());
     this.newTask.on("focus", (_e, cx) => { this.focusedNew = true; cx.notify(); });
     this.newTask.on("blur", (_e, cx) => { this.focusedNew = false; cx.notify(); });
     // The one box editing a task in place (`editing`: its slot and id).
     this.editing = null;
-    this.editTask = InputState.new({});
+    this.editTask = fieldState("tasks.edit", InputState);
     this.editTask.on("submit", (_e, cx) => this.save(cx));
     this.editTask.on("focus", (_e, cx) => { this.focusedEdit = true; cx.notify(); });
     this.editTask.on("blur", (_e, cx) => { this.focusedEdit = false; this.save(cx); });

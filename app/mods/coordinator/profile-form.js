@@ -3,6 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { EVENTS } from "./hub-profiles.js";
 import { onFor } from "./shared/shared.js";
 import { words, button, link, field, box, segmented, chip } from "./ui-controls.js";
@@ -16,7 +17,8 @@ export class ProfileForm {
   // body: the profile as saved (without its name); groups: [{ name, title, skills }] to pick from; onFocus(id):
   // which field has focus.
   // repos: the hub's list (org/repo), to show which an On for takes in.
-  constructor(body, groups, onFocus, { repos = [] } = {}) {
+  constructor(body, groups, onFocus, { repos = [], scope = "profile" } = {}) {
+    this.scope = scope;
     this.groups = groups ?? [];
     this.repos = repos;
     this.onFocus = onFocus;
@@ -25,7 +27,7 @@ export class ProfileForm {
   }
 
   input(value, placeholder, id) {
-    const s = InputState.new({ value: value ?? "", placeholder });
+    const s = fieldState(`${this.scope}:${id}`, InputState, { value: value ?? "", placeholder });
     s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
     s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
     return s;
@@ -37,7 +39,7 @@ export class ProfileForm {
     this.onFor.on("change", (_e, cx) => cx.notify());
     this.agent = { ...(body.agent ?? {}) };
     this.skills = JSON.parse(JSON.stringify(body.skills ?? {}));
-    this.handlers = Object.fromEntries(EVENTS.map(([e]) => [e, EditorState.new({ language: "markdown", value: (body.handlers?.[e] ?? []).join("\n\n"), font_size: 12.5 })]));
+    this.handlers = Object.fromEntries(EVENTS.map(([e]) => [e, fieldState(`${this.scope}:handler:${e}`, EditorState, { language: "markdown", value: (body.handlers?.[e] ?? []).join("\n\n"), font_size: 12.5 })]));
     this.actions = (body.actions ?? []).map((a) => ({ ...a }));
     this.reminders = (body.reminders ?? []).map((r) => ({ ...r }));
     this.newAction = { label: this.input("", "Label, such as Review", "pf-al"), task: this.input("", "What its agent is asked to do", "pf-at") };
@@ -66,7 +68,7 @@ export class ProfileForm {
       this.load(JSON.parse(this.editor.value()));
       this.json = false;
     } else {
-      this.editor = EditorState.new({ language: "json", value: `${JSON.stringify(this.value(), null, 2)}\n`, font_size: 12.5 });
+      this.editor = fieldState(`${this.scope}:json`, EditorState, { language: "json", value: `${JSON.stringify(this.value(), null, 2)}\n`, font_size: 12.5 });
       this.json = true;
     }
     cx.notify();

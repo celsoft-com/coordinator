@@ -6,6 +6,7 @@ import { exec, hc, appHome, shared, setShared, readTextFile } from "herdr";
 import { keepState } from "./hub-state.js";
 import { reportError } from "./errors.js";
 import { isBug } from "./shared/errors.js";
+import { keepDrafts } from "./drafts.js";
 
 export const STATUS = "coordinator.sync";
 
@@ -80,8 +81,12 @@ export class Syncer {
     const stale = names.filter((mod) => theirs[mod] !== mine[mod]);
     if (!stale.length) return false;
     for (const mod of stale) {
-      // The coordinator mod's new files reload it, and its copy of State with it: kept for the next load to draw.
-      if (mod === "coordinator") keepState();
+      // The coordinator mod's new files reload it, and its copy of State and the text typed in its fields with it:
+      // kept for the next load to draw.
+      if (mod === "coordinator") {
+        keepState();
+        keepDrafts();
+      }
       if (await pull([`${target}:${there}/${mod}/`, `${appHome()}/mods/${mod}/`])) mods[mod] = Date.now();
       else mods[mod] ??= null;
     }

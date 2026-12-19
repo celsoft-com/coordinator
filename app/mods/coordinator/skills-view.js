@@ -4,6 +4,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { hubState } from "./hub-state.js";
@@ -38,7 +39,7 @@ export class SkillsSettings {
   }
 
   input(id, placeholder) {
-    const s = InputState.new({ placeholder });
+    const s = fieldState(id, InputState, { placeholder });
     s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
     s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
     s.on("submit", (_e, cx) => this.add(cx));

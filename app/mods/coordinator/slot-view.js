@@ -4,6 +4,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { focused, agents, terminals } from "herdr";
 import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
@@ -33,7 +34,7 @@ export class SlotView {
     this.key = null;
     this.error = null;
     this.sending = false;
-    this.draft = InputState.new({ placeholder: "Message its agent" });
+    this.draft = fieldState("message", InputState, { placeholder: "Message its agent" });
     this.draft.on("submit", (_e, cx) => this.send(cx));
     this.draft.on("change", (_e, cx) => cx.notify());
     this.focusedDraft = false;

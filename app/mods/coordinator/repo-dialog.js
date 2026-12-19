@@ -3,6 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { fieldState, restored } from "./drafts.js";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { openLink } from "./machine.js";
 import { addRepo, setRepoSetting } from "./hub-repos.js";
@@ -56,7 +57,7 @@ export class RepoDialog {
     const s = this.settings;
     if (this.filled || !s) return;
     this.filled = true;
-    for (const [key, input] of Object.entries(this.inputs)) input.set_value(s.from[key] === "default" ? "" : String(s[key] ?? ""));
+    for (const [key, input] of Object.entries(this.inputs)) if (!restored(input)) input.set_value(s.from[key] === "default" ? "" : String(s[key] ?? ""));
   }
 
   // The repo's Change Summaries from State, newest first.
@@ -66,7 +67,7 @@ export class RepoDialog {
 
 
   input(id, placeholder, submit) {
-    const s = InputState.new({ placeholder });
+    const s = fieldState(id, InputState, { placeholder });
     s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
     s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; this.save(cx, id.slice(3)); cx.notify(); });
     s.on("submit", (_e, cx) => submit(cx));
@@ -204,7 +205,7 @@ export class AddRepoDialog {
     this.error = null;
     this.busy = false;
     this.focused = true;
-    this.draft = InputState.new({ placeholder: "org/repo or its GitHub URL" });
+    this.draft = fieldState("repo", InputState, { placeholder: "org/repo or its GitHub URL" });
     this.draft.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
     this.draft.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
     this.draft.on("submit", (_e, cx) => this.add(cx));

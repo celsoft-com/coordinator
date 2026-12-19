@@ -6,6 +6,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { openOverlay, closeOverlay, props, run } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
@@ -45,7 +46,7 @@ class IssuePopup {
     // The issue's own fields: a comment, a link (label, URL), and an issue it waits on; each submits on Enter.
     this.focused = null;
     const input = (id, placeholder, submit) => {
-      const s = InputState.new({ placeholder });
+      const s = fieldState(id, InputState, { placeholder });
       s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
       s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
       s.on("submit", (_e, cx) => submit(cx));

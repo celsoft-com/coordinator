@@ -3,6 +3,7 @@
 // edited in place, its trash removing it, and a box adding one. What changes comes back as State's Events.
 
 import { v_flex, h_flex, InputState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
@@ -14,13 +15,13 @@ const open = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 
 export class TenetsDialog {
   constructor(_view, cx) {
     this.error = null;
-    this.newTenet = InputState.new({ placeholder: "Add a tenet" });
+    this.newTenet = fieldState("new", InputState, { placeholder: "Add a tenet" });
     this.newTenet.on("submit", (_e, cx) => this.add(cx));
     this.newTenet.on("focus", (_e, cx) => { this.focusedNew = true; cx.notify(); });
     this.newTenet.on("blur", (_e, cx) => { this.focusedNew = false; cx.notify(); });
     // The one tenet edited in place: { id, text }.
     this.editing = null;
-    this.editTenet = InputState.new({});
+    this.editTenet = fieldState("edit", InputState);
     this.editTenet.on("submit", (_e, cx) => this.save(cx));
     this.editTenet.on("focus", (_e, cx) => { this.focusedEdit = true; cx.notify(); });
     this.editTenet.on("blur", (_e, cx) => { this.focusedEdit = false; this.save(cx); });

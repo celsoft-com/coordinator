@@ -22,6 +22,7 @@ import { NoticesDialog } from "./notices-dialog.js";
 import { MoveGroupDialog } from "./move-group-dialog.js";
 import { reportError, marked, interrupted } from "./errors.js";
 import { featureDialogs } from "./features.js";
+import { forgetDrafts } from "./drafts.js";
 
 const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
@@ -30,6 +31,7 @@ const VIEWS = { slot: SlotView, repos: ReposView, machines: MachinesView, "issue
 export default class Coordinator extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    this.copyProps = p;
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
     this.what = p.dialog ? `${p.dialog} dialog` : p.view ? `${p.view} view` : "panel";
     try {
@@ -50,6 +52,11 @@ export default class Coordinator extends View {
         for (;;) handle(await nextCommand(), cx);
       });
     }
+  }
+
+  // Its overlay or block gone, or the app quitting: what Mod sync kept of its fields goes with it (drafts.js).
+  close() {
+    forgetDrafts(this.copyProps);
   }
 
   render(cx) {

@@ -6,6 +6,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { secretsOf, setSecrets } from "./hub-secrets.js";
 import { hubState } from "./hub-state.js";
 import { openScripts } from "./feature-scripts.js";
@@ -27,7 +28,7 @@ export class SecretsEditor {
   }
 
   input(key, placeholder, masked = true) {
-    const s = InputState.new({ value: "", placeholder, masked });
+    const s = fieldState(key, InputState, { value: "", placeholder, masked });
     s.on("focus", (_e, cx) => { this.focused = key; cx.notify(); });
     s.on("blur", (_e, cx) => { if (this.focused === key) this.focused = null; cx.notify(); });
     return s;

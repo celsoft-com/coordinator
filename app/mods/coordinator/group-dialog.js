@@ -4,6 +4,7 @@
 // panel and the issue popup, not here. The default group always exists, so it has no Remove.
 
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { closeOverlay, openOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { groupOf, groupNameTaken } from "./shared/derive.js";
@@ -36,11 +37,11 @@ export class GroupDialog {
     this.error = null;
     this.busy = null;
     this.focused = null;
-    this.nameInput = InputState.new({ value: this.group?.name ?? "", placeholder: "Web team" });
+    this.nameInput = fieldState("name", InputState, { value: this.group?.name ?? "", placeholder: "Web team" });
     this.nameInput.on("change", (_e, cx) => cx.notify());
     this.nameInput.on("focus", (_e, cx) => { this.focused = "name"; cx.notify(); });
     this.nameInput.on("blur", (_e, cx) => { if (this.focused === "name") this.focused = null; cx.notify(); });
-    this.filterInput = InputState.new({ placeholder: "Filter icons: rocket, home, database…" });
+    this.filterInput = fieldState("icons", InputState, { placeholder: "Filter icons: rocket, home, database…" });
     this.filterInput.on("change", (_e, cx) => cx.notify());
     this.filterInput.on("focus", (_e, cx) => { this.focused = "filter"; cx.notify(); });
     this.filterInput.on("blur", (_e, cx) => { if (this.focused === "filter") this.focused = null; cx.notify(); });

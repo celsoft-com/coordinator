@@ -3,6 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { machines, closeOverlay, props, settings as appSettings } from "herdr";
 import { settings, hubOf, load, writeLocal, publish, applyPanels, hub as chosenHub } from "./store.js";
 import { syncer, syncStatus, ownVersion } from "./sync.js";
@@ -94,8 +95,8 @@ export class SettingsDialog {
   }
 
   // A text field that saves when it loses focus or on Enter.
-  input(value, placeholder, id, save) {
-    const state = InputState.new({ value: value ?? "", placeholder });
+  input(value, placeholder, id, save, name = id) {
+    const state = fieldState(name, InputState, { value: value ?? "", placeholder });
     state.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
     state.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; save(cx); cx.notify(); });
     state.on("submit", (_e, cx) => save(cx));
@@ -348,7 +349,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const o = this.orgInfo?.orgs?.[org] ?? {};
-    this.openOrg = { org, login: o.login ?? null, name: this.input(o.name ?? "", "Your Name", "org-name", () => {}), email: this.input(o.email ?? "", "you@example.com", "org-email", () => {}) };
+    this.openOrg = { org, login: o.login ?? null, name: this.input(o.name ?? "", "Your Name", "org-name", () => {}, `org-name:${org}`), email: this.input(o.email ?? "", "you@example.com", "org-email", () => {}, `org-email:${org}`) };
     cx.notify();
   }
 
@@ -398,7 +399,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
-    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, this.skillsView.groups(), undefined, { repos: this.repos ?? [] }) };
+    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, this.skillsView.groups(), undefined, { repos: this.repos ?? [], scope: `profile:${name}` }) };
     if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
     cx.notify();
   }

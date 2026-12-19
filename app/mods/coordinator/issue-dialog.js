@@ -7,6 +7,7 @@ import { hubState, follow } from "./hub-state.js";
 import { issueOf, groupIdOf, groupOf, groupNameOf, workingOn } from "./shared/derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { fieldState, restored } from "./drafts.js";
 import { openOverlay, closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
@@ -39,12 +40,12 @@ export class IssueDialog {
     this.chosen = new Set(p.repos ?? []);
     this.error = null;
     this.busy = null;
-    this.slugInput = InputState.new({ value: p.issue ?? "", placeholder: "issue-name" });
+    this.slugInput = fieldState("slug", InputState, { value: p.issue ?? "", placeholder: "issue-name" });
     // The group Start puts its slot in, typed (a new one or one there is).
-    this.groupInput = InputState.new({ value: p.group ? groupNameOf(hubState(), p.group) : "", placeholder: "the default group" });
+    this.groupInput = fieldState("group", InputState, { value: p.group ? groupNameOf(hubState(), p.group) : "", placeholder: "the default group" });
     this.groupInput.on("change", (_e, cx) => cx.notify());
-    this.title = InputState.new({ placeholder: "What it's about, in a line" });
-    this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to add" });
+    this.title = fieldState("title", InputState, { placeholder: "What it's about, in a line" });
+    this.filter = fieldState("repos", InputState, { placeholder: "Find a repo, or org/repo to add" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     this.type = "task";
@@ -73,7 +74,7 @@ export class IssueDialog {
 
   editor(value) {
     const t = theme();
-    return EditorState.new({ language: "markdown", value, font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim } });
+    return fieldState("body", EditorState, { language: "markdown", value, font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim } });
   }
 
   // The issue being edited, from this copy's State: set into the form once State has it.
@@ -84,12 +85,12 @@ export class IssueDialog {
       if (!issue) return;
       this.loaded = true;
       this.issue = issue;
-      this.title.set_value(issue.title);
+      if (!restored(this.title)) this.title.set_value(issue.title);
       this.type = issue.type ?? "task";
       this.priority = issue.priority ?? PRIORITY;
       this.leash = issue.leash ?? "gated";
       this.chosen = new Set([issue.repo]);
-      this.body = this.editor(issue.body);
+      if (!restored(this.body)) this.body = this.editor(issue.body);
       cx.notify();
     };
     this.fill = fill;

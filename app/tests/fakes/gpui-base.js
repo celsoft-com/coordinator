@@ -26,4 +26,10 @@ export class TextareaState extends InputState {
   }
 }
 export const Textarea = { new: () => el() };
-export const EditorState = { new: ({ value = "" } = {}) => ({ value: () => value }) };
+// An editor's state: its text, as Herdr's has it.
+export const EditorState = {
+  new: ({ value = "" } = {}) => {
+    let text = value;
+    return { value: () => text, set_value: (v) => { text = v; } };
+  },
+};

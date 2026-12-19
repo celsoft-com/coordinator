@@ -4,6 +4,7 @@
 // the screenshots its document, and adds it to the slot's tasks.
 
 import { v_flex, h_flex, TextareaState } from "gpui-base";
+import { fieldState } from "./drafts.js";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { words, button, textArea, screenshot } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, iconAction } from "./ui.js";
@@ -15,7 +16,7 @@ const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "dialog", w
 
 export class FeedbackDialog {
   constructor(_view, cx) {
-    this.text = TextareaState.new({ placeholder: "What's wrong, or wanted?", rows: 5 });
+    this.text = fieldState("text", TextareaState, { placeholder: "What's wrong, or wanted?", rows: 5 });
     this.text.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.text.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
     this.text.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
