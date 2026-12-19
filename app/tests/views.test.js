@@ -1344,7 +1344,7 @@ test("the Slot view's buttons are icons alone, each named by its tooltip, what i
     { tooltip: "Restart", paths: ["mods/coordinator/restart.svg"], text: "" },
     { tooltip: "Open in Zed", paths: ["mods/coordinator/code.svg"], text: "" },
     { tooltip: "Move to group", paths: ["mods/coordinator/take.svg"], text: "" },
-    { tooltip: "Close", paths: ["mods/workspace-chrome/x.svg"], text: "" },
+    { tooltip: "Close", paths: ["mods/coordinator/trash.svg"], text: "" },
   ]);
   for (const word of ["Restart", "Zed", "Move to group", "Close"]) assert.ok(!textOf(tree).includes(word), `no ${word} written out`);
   view.adopting = true;

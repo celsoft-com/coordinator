@@ -129,7 +129,12 @@ test("the Slot view's Close, an issue's popup's Close and its dialog's Close ope
   const { view, cx, popup, fake, theme, event } = await slotView({}, { state: { issues }, record: { issue: "the-work" } });
   assert.ok(!find(view.render(theme), "slot-close"), "no space here: nothing to close from it");
   fake.spaces = [{ id: "sp9", folder: "/Users/u/.herdr/worktrees/demo/t1", machine: "mini", name: "t1", status: "idle" }];
-  find(view.render(theme), "slot-close").handlers.on_click(null, cx);
+  const close = find(view.render(theme), "slot-close");
+  const paths = [];
+  const walk = (n) => { if (typeof n.path === "string") paths.push(n.path); n.kids.forEach(walk); };
+  walk(close);
+  assert.deepEqual([close.tooltip, paths], ["Close", ["mods/coordinator/trash.svg"]], "Close is a trash can");
+  close.handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", space: "sp9" });
   find(popup({ dialog: "issue-show", repo: "demo", slug: "the-work" }).render(cx), "iv-state").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slug: "demo#the-work" });

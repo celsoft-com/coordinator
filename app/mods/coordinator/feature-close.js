@@ -199,5 +199,5 @@ export default {
   name: "close",
   dialogs: { close: CloseDialog },
   // Close, for a slot with its space open here; never the Error Watcher's.
-  slotButtons: (t, slot) => (slot.space && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/workspace-chrome/x.svg", "Close", () => openClose({ space: slot.space.id }))] : []),
+  slotButtons: (t, slot) => (slot.space && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ space: slot.space.id }))] : []),
 };
