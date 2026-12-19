@@ -1,7 +1,7 @@
-// The Templates Feature's UI side (feature-templates.js): the Runbooks panel in the side panel, opened from its icon
-// in the panel's header. Its Templates tab lists every Template (the one every issue starts with, then the user's,
-// then Coordinator's) and opens one in its editor, which changes it whole through the Templates Feature; its Running
-// tab lists every slot's Runbook, those waiting for the user first.
+// The Templates Feature's UI side (feature-templates.js): the Runbooks popup, opened from its icon in the panel's
+// header and from a Runbook's Edit in the Slot view. It lists every Runbook, those an event runs first, and shows the
+// one picked: its tasks by kind, changed whole through the Templates Feature, the events that run it, and the slots
+// using it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { textOf, find } from "gpui-kit";
@@ -16,12 +16,13 @@ const CHANGE = { items: [
 const QUICK = { items: [{ id: "fix", kind: "work", text: "Fix it." }] };
 const templates = (yours = {}) => ({ hubPlugins: { hub: { plugins: { templates: { shipped: { change: CHANGE, quick: QUICK }, yours } } } } });
 const MINE = { change: { from: "change", on: ["start"], overrides: [{ edit: "build", step: { id: "build", kind: "work", text: "Build it small." } }] }, release: { items: [{ id: "tag", kind: "action", text: "Tag it.", with: { action: "push" } }, { id: "all", include: ["change"] }] } };
-const runbook = (template, states = {}) => ({ runbook: { template, held: false, next: 1, sections: {}, states } });
+// A slot's Runbook holding the Runbooks named, in order.
+const holding = (names, states = {}) => ({ runbook: { template: null, held: false, next: 1, sections: { "": names.map((name, i) => ({ add: { id: name, include: [name] }, after: names[i - 1] ?? null })) }, states } });
 
-// The Runbooks panel as Herdr draws it from its block's props, and the changes it sent.
-async function panel(state = templates(MINE), record = {}) {
+// The Runbooks popup as Herdr draws it from its props, and the changes it sent.
+async function popup(state = templates(MINE), record = {}, props = {}) {
   const v = await slotView(record.plugins ?? {}, { state });
-  const p = v.popup({ view: "runbooks" });
+  const p = v.popup({ dialog: "runbooks", ...props });
   const tree = () => p.render(v.cx);
   const click = async (id) => {
     find(tree(), id).handlers.on_click(null, v.cx);
@@ -31,30 +32,30 @@ async function panel(state = templates(MINE), record = {}) {
   return { ...v, tree, click, sent, shown: () => p.shown };
 }
 
-test("the panel's header opens the Runbooks panel, which lists the Template every issue starts with first, then the user's, then Coordinator's, each with its Steps and who uses it", async () => {
-  const v = await panel(templates(MINE), { plugins: runbook("release", { tag: { state: "done" } }) });
-  const header = v.popup({}).render(v.cx);
-  const icon = find(header, "co-runbooks");
+test("the panel's header opens the Runbooks popup, which lists the Runbooks an event runs first, then the rest, and shows the one picked with its tasks and the slots using it", async () => {
+  const v = await popup(templates(MINE), { plugins: holding(["release"], { "release/tag": { state: "done" } }) });
+  const icon = find(v.popup({}).render(v.cx), "co-runbooks");
   assert.equal(icon.tooltip, "Runbooks");
+  const runs = v.fake.runs.length;
   icon.handlers.on_click(null, v.cx);
-  assert.ok(v.fake.runs.some((r) => r[0] === "layout.select" && r[1].child === "runbooks"), "shown in the side panel");
+  assert.equal(v.fake.overlays.at(-1).props.dialog, "runbooks", "a popup, not the side panel");
+  assert.equal(v.fake.runs.length, runs, "the side panel stays as it was");
   const text = textOf(v.tree());
   const at = (s) => text.indexOf(s);
-  assert.ok(at("Every issue starts with") < at("change") && at("change") < at("Your Templates") && at("Your Templates") < at("release") && at("release") < text.lastIndexOf("Coordinator's") && text.lastIndexOf("Coordinator's") < at("quick"), "the heading Coordinator's last");
-  assert.ok(textOf(find(v.tree(), "runbooks-template-change")).includes("yours, from Coordinator's"));
-  assert.ok(textOf(find(v.tree(), "runbooks-template-change")).includes("4 Steps"));
-  assert.ok(textOf(find(v.tree(), "runbooks-template-release")).includes("1 slot"), "release is used by demo@t1");
-  assert.ok(textOf(find(v.tree(), "runbooks-template-change")).includes("1 slot"), "and change through release's Include");
-  assert.ok(!find(v.tree(), "runbooks-template-quick-mine"), "Coordinator's own, not yours");
+  assert.ok(at("Runs when an issue starts") < at("change") && at("change") < at("Included or added by hand") && at("Included or added by hand") < at("quick") && at("quick") < at("release"), "the Runbook an issue's start runs first");
+  assert.ok(find(v.tree(), "tpl-step-read"), "the first is shown");
+  assert.ok(text.includes("4 tasks"));
+  assert.ok(textOf(find(v.tree(), `tpl-used-${SLOT}`)).includes(SLOT), "used by demo@t1, through release's Include");
+  await v.click("runbooks-template-quick");
+  assert.ok(find(v.tree(), "tpl-step-fix") && !find(v.tree(), "tpl-step-read"), "another picked");
+  assert.ok(!find(v.tree(), `tpl-used-${SLOT}`), "no slot uses quick");
 });
 
-test("a Template's editor shows its Steps by kind and changes it whole: a Step edited, added, removed, dragged into place, an Include, Lanes; every issue, Duplicate, Delete and Reset", async () => {
-  const v = await panel();
-  await v.click("runbooks-template-change");
+test("a Runbook's tasks are shown by kind and changed whole: a task edited, added, removed, an Include, Lanes; and the events that run it", async () => {
+  const v = await popup();
   const text = textOf(v.tree());
   assert.ok(["Read your issue.", "Wait for the plan's approval.", "Build it small.", "Land it."].every((s) => text.includes(s)), "inheriting Coordinator's, with the user's edit");
   assert.ok(textOf(find(v.tree(), "tpl-step-build")).includes("changed from Coordinator's"));
-  assert.ok(text.includes("demo@t1") === false, "no slot uses it");
   assert.equal(find(v.tree(), "tpl-step-approve-kind").kids[0].path, "mods/coordinator/hourglass.svg", "a wait's icon");
 
   await v.click("tpl-step-read");
@@ -74,7 +75,8 @@ test("a Template's editor shows its Steps by kind and changes it whole: a Step e
   await v.click("tpl-lanes");
   await v.click("tpl-include-quick");
   await v.click("tpl-step-land-remove");
-  await v.click("tpl-every-issue");
+  assert.ok(find(v.tree(), "tpl-on-start").selected, "an issue's start runs it");
+  await v.click("tpl-on-start");
   const apply = (op) => ["templates", { apply: "change", op }];
   assert.deepEqual(v.sent(), [
     apply({ edit: "read", step: { id: "read", kind: "work", text: "Read your issue twice." } }),
@@ -86,11 +88,8 @@ test("a Template's editor shows its Steps by kind and changes it whole: a Step e
   ]);
 });
 
-test("a Step dragged by its grip onto another takes its place in the Template", async () => {
-  const v = await panel();
-  await v.click("runbooks-template-quick");
-  await v.click("runbooks-back");
-  await v.click("runbooks-template-change");
+test("a task dragged by its grip onto another takes its place in the Runbook", async () => {
+  const v = await popup(templates(MINE), {}, { template: "change" });
   const s = v.shown();
   const ROW_H = 28;
   const ids = ["read", "approve", "build", "land"];
@@ -110,16 +109,14 @@ test("a Step dragged by its grip onto another takes its place in the Template", 
   assert.deepEqual(v.sent(), [["templates", { apply: "change", op: { move: "land", after: "read" } }]], "dragged up onto approve: where approve was");
 });
 
-test("Duplicate saves a copy of the user's own, Delete removes it, Reset takes the user's copy of Coordinator's away, and New Template starts an empty one", async () => {
-  const v = await panel();
-  await v.click("runbooks-template-release");
+test("Duplicate saves a copy of the user's own, Delete removes it, Reset takes the user's copy of Coordinator's away, and New Runbook starts an empty one", async () => {
+  const v = await popup(templates(MINE), {}, { template: "release" });
   assert.ok(!find(v.tree(), "tpl-reset"), "release is the user's alone: nothing to reset to");
   await v.click("tpl-duplicate");
   await v.click("tpl-delete");
   await v.click("runbooks-template-change");
   assert.ok(!find(v.tree(), "tpl-delete"), "the user's copy of Coordinator's is reset, not deleted");
   await v.click("tpl-reset");
-  await v.click("runbooks-back");
   await v.click("runbooks-new");
   v.shown().newName.set_value("hotfix");
   await v.click("runbooks-new-save");
@@ -131,14 +128,9 @@ test("Duplicate saves a copy of the user's own, Delete removes it, Reset takes t
   ]);
 });
 
-test("the Running tab lists every slot's Runbook with its Template, its current Step and how far it is, those waiting for the user first; a click opens its Slot view", async () => {
-  const state = { ...templates(MINE), slots: { "demo@t2": { machine: "mini", plugins: runbook("change", { read: { state: "done" }, approve: { state: "running", at: "t" } }) } } };
-  const v = await panel(state, { plugins: runbook("change", { read: { state: "done" }, approve: { state: "done" }, build: { state: "running" } }) });
-  await v.click("runbooks-tab-running");
-  const text = textOf(v.tree());
-  assert.ok(text.indexOf("demo@t2") < text.indexOf(SLOT), "waiting for the user first");
-  assert.ok(textOf(find(v.tree(), `runbooks-slot-${SLOT}`)).includes("change · on build, 2 of 4"));
-  assert.ok(textOf(find(v.tree(), "runbooks-slot-demo@t2")).includes("waits for the plan's approval"));
-  await v.click(`runbooks-slot-${SLOT}`);
+test("a slot using the Runbook, clicked, closes the popup and shows its Slot view", async () => {
+  const v = await popup(templates(MINE), { plugins: holding(["change"]) });
+  await v.click(`tpl-used-${SLOT}`);
   assert.ok(v.fake.runs.some((r) => r[0] === "layout.select" && r[1].child === "slot"), "its Slot view shown");
+  assert.ok(v.fake.closed.length, "the popup closed");
 });

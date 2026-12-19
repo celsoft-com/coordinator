@@ -7,7 +7,6 @@ import { surface } from "./ui-controls.js";
 import { tabBarButton, bellButton } from "./ui.js";
 import { notices } from "./notices.js";
 import { openNotices } from "./notices-dialog.js";
-import { featurePanels } from "./features.js";
 
 export function findNode(node, id) {
   if (node?.id === id) return node;
@@ -19,15 +18,15 @@ export function findNode(node, id) {
 }
 // Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button: Repos an icon in the
 // sidebar's header, Machines after the tab bar, and the Slot view none, since it follows the sidebar's
-// selection (`followSlot`); then each Feature's (features.js `panels`).
-const PANELS = [
+// selection (`followSlot`).
+export const PANELS = [
   { id: "slot", title: "Slot", button: false },
   { id: "repos", title: "Repos", icon: "mods/coordinator/github.svg", button: "sidebar" },
   { id: "machines", title: "Machines", icon: "frame/settings/server.svg" },
 ];
-export const panels = () => [...PANELS, ...featurePanels()];
-// Views Coordinator once had in the side panel: an issue's details are a popup now (feature-issue.js).
-const RETIRED = ["issues"];
+// Views Coordinator once had in the side panel: an issue's details are a popup now (feature-issue.js), and so are
+// Runbooks (feature-templates.js).
+const RETIRED = ["issues", "runbooks"];
 export const panelShown = (id) => {
   const panel = findNode(current(), "panel");
   return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
@@ -39,10 +38,10 @@ const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_P
 // their buttons after Herdr's tab bar. They also join the panels Herdr's tab bar remembers per space.
 export function ensureLayout() {
   if (shared("layout") !== "coordinator") return;
-  const remembered = shared("workspace.panels") ?? ["files", "changes"];
-  const missing = panels().map((p) => p.id).filter((id) => !remembered.includes(id));
-  const kept = remembered.filter((id) => !RETIRED.includes(id));
-  if (missing.length || kept.length < remembered.length) setShared("workspace.panels", [...kept, ...missing]);
+  const panels = shared("workspace.panels") ?? ["files", "changes"];
+  const missing = PANELS.map((p) => p.id).filter((id) => !panels.includes(id));
+  const kept = panels.filter((id) => !RETIRED.includes(id));
+  if (missing.length || kept.length < panels.length) setShared("workspace.panels", [...kept, ...missing]);
   const tree = JSON.parse(JSON.stringify(current()));
   let changed = false;
   const stack = findNode(tree, "panel-body");
@@ -53,7 +52,7 @@ export function ensureLayout() {
     if (RETIRED.includes(stack.active)) stack.active = ours[0]?.id;
     changed = true;
   }
-  for (const p of panels())
+  for (const p of PANELS)
     if (stack && !stack.children?.some((c) => c.id === p.id)) {
       stack.children = [...(stack.children ?? []), { id: p.id, type: "block", content: { mod: "coordinator", props: { view: p.id } } }];
       changed = true;
@@ -96,15 +95,12 @@ export function showPanel(id) {
   run("layout.show", { id: "panel" });
 }
 
-// Shows a view of the side panel, never toggling it closed.
-export function openPanel(id) {
+// Shows the Slot view (it follows the focused space), never toggling it closed.
+export function showSlot() {
   ensureLayout();
-  run("layout.select", { stack: "panel-body", child: id });
+  run("layout.select", { stack: "panel-body", child: "slot" });
   run("layout.show", { id: "panel" });
 }
-
-// Shows the Slot view (it follows the focused space).
-export const showSlot = () => openPanel("slot");
 
 // The Slot view kept on the sidebar's selection: open on `slot` when it's one, else the panel closed if the Slot view
 // is what it shows, never another slot shown in its place.
@@ -126,7 +122,7 @@ export class PanelButtons {
 
   render(t) {
     return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
-      .children(panels().filter((p) => p.button === undefined).map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))))
+      .children(PANELS.filter((p) => p.button === undefined).map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))))
       .child(bellButton(t, "bell", notices().length, notices().some((n) => n.level === "error"), () => openNotices()));
   }
 }

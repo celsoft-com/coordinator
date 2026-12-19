@@ -27,45 +27,46 @@ test("a Runbook started by the user hands its agent the first Step; closing each
   assert.equal(started.code, 0, started.stderr);
   const told = toAgent(r.sent);
   assert.equal(told.length, 1, "told once, as it started");
-  assert.match(told[0], /^Your current Step, read:\nRead your issue/);
-  assert.match(out(current), /^Your current Step, read:/);
+  assert.match(told[0], /^Your current Step, change\/read:\nRead your issue/);
+  assert.match(out(current), /^Your current Step, change\/read:/);
   assert.doesNotMatch(out(current), /Write the test/, "only the current Step");
-  assert.match(out(second), /^Your current Step, plan:\nPlan the change/);
+  assert.match(out(second), /^Your current Step, change\/plan:\nPlan the change/);
   assert.match(out(third), /^Nothing in your Runbook is yours to do now: end your turn/, "the next Step waits for the plan's approval");
   assert.equal(toAgent(r.sent).length, 1, "its own closes are answered, never messaged");
   const { states } = r.plugins.runbook;
-  assert.deepEqual([states.read.state, states.read.note, states.read.by], ["done", "It holds.", SLOT]);
-  assert.equal(states.approve.state, "running");
+  assert.deepEqual([states["change/read"].state, states["change/read"].note, states["change/read"].by], ["done", "It holds.", SLOT]);
+  assert.equal(states["change/approve"].state, "running");
 });
 
-test("the agent adds a Step of its own where it's allowed, and is refused what its Template keeps from it", (t) => {
+test("the agent adds a task of its own where it's allowed, and a Runbook after the rest, and is refused what a Runbook keeps from it", (t) => {
   const r = hubCalls(t, [
-    user({ use: "change" }), step({ change: { add: { kind: "work", text: "Write the migration." }, after: "read" } }), step({ change: { remove: "land" } }), ["as", SLOT, ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "change" })]], step({ close: true }),
+    user({ use: "change" }), step({ change: { add: { kind: "work", text: "Write the migration." }, after: "change/read" } }), step({ change: { remove: "change/land" } }), ["as", SLOT, ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "change" })]], step({ close: true }),
   ], { setup: SHIP });
-  const [, added, removed, replaced, closed] = r.results;
-  assert.match(out(added), /^Your current Step, read:/);
-  assert.deepEqual([removed.code, removed.stderr.trim()], [2, "An agent can't remove land here."]);
-  assert.deepEqual([replaced.code, replaced.stderr.trim()], [2, "demo@t1's Runbook isn't done, so only the user can replace it."]);
-  assert.match(out(closed), /^Your current Step, s1:\nWrite the migration\./, "its own Step comes next");
+  const [, added, removed, another, closed] = r.results;
+  assert.match(out(added), /^Your current Step, change\/read:/);
+  assert.deepEqual([removed.code, removed.stderr.trim()], [2, "An agent can't remove change/land here."]);
+  assert.equal(another.code, 0, another.stderr);
+  assert.match(out(closed), /^Your current Step, change\/s1:\nWrite the migration\./, "its own task comes next");
+  assert.deepEqual(r.plugins.runbook.sections[""].map((o) => o.add.id), ["change", "change-2"], "the second after the first");
 });
 
 test("the user's edit to the Step its agent is on is told to it; a held Runbook hands nothing until the user releases it", (t) => {
   const r = hubCalls(t, [
-    user({ use: "change" }), user({ edit: "read", step: { text: "Read the issue and its comments." } }),
+    user({ use: "change" }), user({ edit: "change/read", step: { text: "Read the issue and its comments." } }),
     user({ hold: true }), step({ close: true }), user({ release: true }),
   ], { setup: SHIP });
   const told = toAgent(r.sent);
-  assert.match(told[1], /^The user changed your current Step\.\nYour current Step, read:\nRead the issue and its comments\./);
+  assert.match(told[1], /^The user changed your current Step\.\nYour current Step, change\/read:\nRead the issue and its comments\./);
   assert.match(out(r.results[3]), /waits for the user to approve it: end your turn/);
   assert.equal(told.length, 3);
-  assert.match(told[2], /^Your current Step, plan:/, "released: the next Step is sent");
+  assert.match(told[2], /^Your current Step, change\/plan:/, "released: the next Step is sent");
 });
 
-test("a slot with no Runbook says so, and refuses any change but starting one", (t) => {
+test("a slot with no Runbook says so, and refuses any change but adding a Runbook or a task", (t) => {
   const r = hubCalls(t, [step(), step({ close: true }), user({ use: "nope" })], { setup: SHIP });
   assert.equal(out(r.results[0]), "Your slot isn't on a Runbook.");
   assert.deepEqual([r.results[1].code, r.results[1].stderr.trim()], [2, "demo@t1 isn't on a Runbook."]);
-  assert.deepEqual([r.results[2].code, r.results[2].stderr.trim()], [2, "There's no Template nope."]);
+  assert.deepEqual([r.results[2].code, r.results[2].stderr.trim()], [2, "There's no Runbook nope."]);
 });
 
 const templatesIn = (shipped) => ({ hubPlugins: { hub: { plugins: { templates: { shipped, yours: {} } } } } });
@@ -75,37 +76,112 @@ const LANES = {
   one: { items: [{ id: "run", kind: "script", text: "Run it.", with: { script: "x" } }] },
 };
 
-test("the Slot view's Runbook offers a Start per Template while the slot has none, through the hub", async () => {
-  const { view, cx, calls, theme } = await slotView({}, { state: templatesIn(LANES) });
-  const text = textOf(view.render(theme));
-  assert.ok(text.includes("Runbook"));
-  assert.ok(text.indexOf("Runbook") < text.indexOf("Tasks"), "before Tasks");
-  for (const name of ["change", "checks", "one"]) assert.ok(find(view.render(theme), `slot-runbook-start-${name}`), name);
-  find(view.render(theme), "slot-runbook-start-change").handlers.on_click(null, cx);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(calls.filter((c) => c[0] === "feature").map((c) => [c[1], c[2], JSON.parse(c[4])]), [["runbook", SLOT, { use: "change" }]]);
+// A slot's Runbook holding the Runbooks named, in order, then tasks of its own.
+const holding = (names, states = {}, tasks = []) => {
+  const all = [...names.map((name) => ({ id: name, include: [name] })), ...tasks];
+  return { template: null, held: false, next: tasks.length + 1, sections: { "": all.map((x, i) => ({ add: x, after: all[i - 1]?.id ?? null })) }, states };
+};
+const sentBy = (calls) => calls.filter((c) => c[0] === "feature").map((c) => [c[1], JSON.parse(c[4])]);
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one tree in order, each Runbook with its progress, folded by a click; tasks with Done, Skip and Remove through the hub", async () => {
+  const runbook = holding(["checks"], { "checks/both/lint/run": { state: "done", at: "t", by: null }, "checks/both/types/run": { state: "running", at: "t", by: null } }, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]);
+  const { view, cx, calls, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
+  const tree = () => view.render(theme);
+  const text = textOf(tree());
+  assert.ok(text.indexOf("Runbooks") < text.indexOf("Tasks"), "before Tasks");
+  assert.ok(textOf(find(tree(), "slot-rb-checks")).includes("1 of 3"));
+  assert.ok(textOf(find(tree(), "slot-rb-checks-both-lint")).includes("done"), "a Runbook whose tasks are all done");
+  assert.ok(textOf(find(tree(), "slot-rb-checks-both-types")).includes("0 of 1"));
+  assert.ok(text.includes("side by side"));
+  assert.ok(text.indexOf("Run it.") < text.indexOf("Ship it.") && text.indexOf("Ship it.") < text.indexOf("Tell the docs slot."), "in order");
+  assert.ok(textOf(find(tree(), "slot-step-s1")).includes("added here"));
+  assert.ok(!textOf(find(tree(), "slot-step-checks-ship")).includes("added here"), "a Runbook's own task");
+  assert.ok(!find(tree(), "slot-step-checks-both-lint-run-done"), "a finished task has no Done");
+  assert.ok(find(tree(), "slot-step-checks-both-types-run-done") && !find(tree(), "slot-step-checks-both-types-run-skip"), "a running one has Done, not Skip");
+  assert.ok(!find(tree(), "slot-step-checks-both-types-run-remove"), "nor Remove");
+  find(tree(), "slot-rb-checks-both-lint").handlers.on_click(null, cx);
+  assert.ok(!find(tree(), "slot-step-checks-both-lint-run"), "folded");
+  find(tree(), "slot-rb-checks-both-lint").handlers.on_click(null, cx);
+  assert.ok(find(tree(), "slot-step-checks-both-lint-run"), "unfolded");
+  for (const id of ["slot-step-checks-both-types-run-done", "slot-step-checks-ship-skip", "slot-step-s1-remove", "slot-runbook-hold"]) find(tree(), id).handlers.on_click(null, cx);
+  await settle();
+  assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ close: "checks/both/types/run" }, { skip: "checks/ship" }, { remove: "s1" }, { hold: true }]);
 });
 
-test("the Slot view's Runbook shows its Steps in order, Sections and Lanes labelled, the running one selected, with Done, Skip and Approve through the hub", async () => {
-  const runbook = { template: "checks", held: true, next: 1, sections: {}, states: { "both/lint/run": { state: "done", at: "t", by: null }, "both/types/run": { state: "running", at: "t", by: null } } };
-  const { view, cx, calls, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });
-  const tree = view.render(theme);
-  const text = textOf(tree);
-  for (const want of ["Runbook: checks, waiting for your approval", "both: side by side", "both/lint: one", "both/lint/run", "done · Run it.", "both/types/run", "now · Run it.", "ship", "Ship it."]) assert.ok(text.includes(want), want);
-  assert.ok(text.indexOf("both/lint/run") < text.indexOf("both/types/run") && text.indexOf("both/types/run") < text.indexOf("Ship it."), "in order");
-  assert.ok(!find(tree, "slot-step-both-lint-run-done"), "a finished Step has no Done");
-  assert.ok(find(tree, "slot-step-both-types-run-done") && !find(tree, "slot-step-both-types-run-skip"), "a running one has Done, not Skip");
-  for (const id of ["slot-step-both-types-run-done", "slot-step-ship-skip", "slot-runbook-release"]) find(view.render(theme), id).handlers.on_click(null, cx);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ close: "both/types/run" }, { skip: "ship" }, { release: true }]);
+test("Add puts a Runbook or a task after the rest; a Runbook's Edit opens it in the Runbooks popup and its Re-apply puts it back as it is now", async () => {
+  const { view, cx, calls, section, fake, theme } = await slotView({ runbook: holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]) }, { state: templatesIn(LANES) });
+  const click = (id) => find(view.render(theme), id).handlers.on_click(null, cx);
+  click("slot-runbook-add");
+  assert.ok(find(view.render(theme), "slot-runbook-add-one") && find(view.render(theme), "slot-runbook-add-change"), "every Runbook offered");
+  click("slot-runbook-add-one");
+  click("slot-runbook-add");
+  click("slot-runbook-add-task");
+  section("runbook").newTask.set_value("Check the mockup.");
+  click("slot-runbook-new-save");
+  click("slot-rb-checks-reapply");
+  click("slot-rb-checks-edit");
+  await settle();
+  assert.deepEqual(sentBy(calls), [["runbook", { use: "one" }], ["runbook", { add: { kind: "work", text: "Check the mockup." }, after: "s1" }], ["runbook", { reapply: "checks" }]]);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "runbooks", template: "checks" });
+});
+
+test("a slot with no Runbook says so and offers Add, which adds the first", async () => {
+  const { view, cx, calls, theme } = await slotView({}, { state: templatesIn(LANES) });
+  assert.ok(textOf(view.render(theme)).includes("No tasks yet"));
+  find(view.render(theme), "slot-runbook-add").handlers.on_click(null, cx);
+  find(view.render(theme), "slot-runbook-add-change").handlers.on_click(null, cx);
+  await settle();
+  assert.deepEqual(sentBy(calls), [["runbook", { use: "change" }]]);
+});
+
+test("a task clicked is edited in place for this slot alone; one dragged by its grip moves within its Runbook", async () => {
+  const runbook = holding(["change"], { "change/read": { state: "running", at: "t", by: null } });
+  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn(SHIPPED) });
+  const tree = () => view.render(theme);
+  find(tree(), "slot-step-change-test").handlers.on_click(null, cx);
+  assert.ok(find(tree(), "slot-step-change-test-edit"), "a box in its row's place");
+  assert.ok(!find(tree(), "slot-step-change-test-to-template"), "never the Runbook itself from here");
+  const s = section("runbook");
+  assert.equal(s.editStep.value(), "Write the test your issue's Tests line names. Run only that test, and see it fail without your change.");
+  s.editStep.set_value("Write two tests.");
+  find(tree(), "slot-step-change-test-save").handlers.on_click(null, cx);
+  const ROW_H = 28;
+  const ids = ["read", "plan", "approve", "test", "build", "check", "errors", "land"];
+  const pointer = (y) => {
+    const r = tree();
+    ids.forEach((id, i) => {
+      const top = 100 + i * ROW_H;
+      find(r, `slot-step-change-${id}`).handlers.on_window_mouse_move?.({ position: { x: 150, y }, local_position: { x: 150, y: y - top }, bounds: { x: 0, y: top, width: 300, height: ROW_H }, pressed_button: "left" }, cx);
+    });
+  };
+  find(tree(), "slot-step-change-land-grip").handlers.on_mouse_down_left(null, cx);
+  pointer(100 + 7 * ROW_H + 14);
+  pointer(100 + 3 * ROW_H + 14);
+  find(tree(), "slot-runbook-tree").handlers.on_window_mouse_up_left({}, cx);
+  await settle();
+  assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ edit: "change/test", step: { text: "Write two tests." } }, { move: "change/land", after: "change/approve" }], "dragged up onto test: where test was");
+});
+
+test("a Lane handed to a slot of its own shows in the Slot view as where it went, never its tasks, which are that slot's", async () => {
+  const templates = {
+    lead: { items: [{ id: "split", lanes: [{ id: "part", include: ["part"], to: "slot" }, { id: "here", include: ["part"] }] }] },
+    part: { items: [{ id: "do", kind: "work", text: "Do the part." }] },
+  };
+  const text = async (states) => { const v = await slotView({ runbook: holding(["lead"], states) }, { state: templatesIn(templates) }); return textOf(v.view.render(v.theme)); };
+  const before = await text({});
+  assert.ok(before.includes("part, for a slot of its own"));
+  assert.ok(!before.includes("Do the part.") || before.indexOf("Do the part.") === before.lastIndexOf("Do the part."), "its tasks aren't this slot's: only the Lane kept here lists them");
+  assert.ok((await text({ "lead/split/part": { state: "running", waiting: { slot: "demo@t1-part" } } })).includes("part, handed to demo@t1-part"));
+  assert.ok((await text({ "lead/split/part": { state: "done" } })).includes("part, done"));
 });
 
 test("a Wait Step closed (the user's Approve, or the watcher once its wait is over) hands the agent its next Step as a message", (t) => {
-  const r = hubCalls(t, [user({ use: "change" }), step({ close: true }), step({ close: true }), user({ close: "approve" })], { setup: SHIP });
+  const r = hubCalls(t, [user({ use: "change" }), step({ close: true }), step({ close: true }), user({ close: "change/approve" })], { setup: SHIP });
   const told = toAgent(r.sent);
   assert.equal(told.length, 2);
-  assert.match(told[1], /^Your current Step, test:/);
-  assert.equal(r.plugins.runbook.states.approve.state, "done");
+  assert.match(told[1], /^Your current Step, change\/test:/);
+  assert.equal(r.plugins.runbook.states["change/approve"].state, "done");
 });
 
 const WAITS = {
@@ -165,7 +241,7 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
   assert.deepEqual(yours.on, ["start"]);
   assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start."]);
   assert.equal(r.results[6].code, 2, "an agent can't change Templates");
-  assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Template nope."]);
+  assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Runbook nope."]);
 });
 
 test("the watcher gives a slot whose issue started while watching a Runbook from the Template bound to start, never one already at work, nor twice", () => {
@@ -185,65 +261,6 @@ test("the watcher gives a slot whose issue started while watching a Runbook from
   unbound({ state: { ...templatesIn(SHIPPED), slots: {} }, now: 0 });
   unbound({ state: { ...templatesIn(SHIPPED), slots: { "demo@d": { issue: "demo#d" } } }, now: 1 });
   assert.equal(asked.length, 3, "nothing bound to start: nothing started");
-});
-
-test("a Step clicked in the Slot view is edited in place and kept for this slot alone or in its Template; the Start row binds a Template to every issue's start", async () => {
-  const runbook = { template: "change", held: false, next: 1, sections: {}, states: { read: { state: "running", at: "t", by: null } } };
-  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn(SHIPPED) });
-  const s = section("runbook");
-  const changes = () => calls.filter((c) => c[0] === "feature").map((c) => [c[1], c[2], JSON.parse(c[4])]);
-  find(view.render(theme), "slot-step-test").handlers.on_click(null, cx);
-  assert.ok(find(view.render(theme), "slot-step-test-edit"), "a box in its row's place");
-  assert.equal(s.editStep.value(), "Write the test your issue's Tests line names. Run only that test, and see it fail without your change.");
-  s.editStep.set_value("Write two tests.");
-  find(view.render(theme), "slot-step-test-to-slot").handlers.on_click(null, cx);
-  find(view.render(theme), "slot-step-build").handlers.on_click(null, cx);
-  s.editStep.set_value("Build it small.");
-  find(view.render(theme), "slot-step-build-to-template").handlers.on_click(null, cx);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(changes(), [
-    ["runbook", SLOT, { edit: "test", step: { text: "Write two tests." } }],
-    ["templates", "hub", { apply: "change", op: { edit: "build", step: { id: "build", kind: "work", text: "Build it small." } } }],
-  ]);
-  const done = { ...runbook, states: Object.fromEntries(SHIPPED.change.items.map((x) => [x.id, { state: "done" }])) };
-  const after = await slotView({ runbook: done }, { state: templatesIn(SHIPPED) });
-  assert.ok(find(after.view.render(after.theme), "slot-runbook-bind-none"), "a done Runbook offers Start again, with the binding");
-  find(after.view.render(after.theme), "slot-runbook-bind-change").handlers.on_click(null, after.cx);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(after.calls.filter((c) => c[0] === "feature").map((c) => JSON.parse(c[4])), [{ bind: "change", on: ["start"] }]);
-});
-
-test("a Lane handed to a slot of its own shows in the Slot view as where it went, never its Steps, which are that slot's", async () => {
-  const templates = {
-    lead: { items: [{ id: "split", lanes: [{ id: "part", include: ["part"], to: "slot" }, { id: "here", include: ["part"] }] }] },
-    part: { items: [{ id: "do", kind: "work", text: "Do the part." }] },
-  };
-  const at = (states) => slotView({ runbook: { template: "lead", held: false, next: 1, sections: {}, states } }, { state: templatesIn(templates) });
-  const text = async (states) => { const v = await at(states); return textOf(v.view.render(v.theme)); };
-  const before = await text({});
-  assert.ok(before.includes("split/part: part, for a slot of its own"));
-  assert.ok(!before.includes("split/part/do"), "its Steps aren't this slot's");
-  assert.ok(before.includes("split/here/do"), "a Lane kept here lists its Steps");
-  assert.ok((await text({ "split/part": { state: "running", waiting: { slot: "demo@t1-part" } } })).includes("split/part: part, handed to demo@t1-part"));
-  assert.ok((await text({ "split/part": { state: "done" } })).includes("split/part: part, done"));
-});
-
-test("the Slot view groups a Runbook's Steps by the Template each Section came from, each with its progress and a Template button opening that Template in the Runbooks panel; a click on its header folds it", async () => {
-  const runbook = { template: "checks", held: false, next: 1, sections: {}, states: { "both/lint/run": { state: "done", at: "t", by: null }, "both/types/run": { state: "running", at: "t", by: null } } };
-  const v = await slotView({ runbook }, { state: templatesIn(LANES) });
-  const tree = () => v.view.render(v.theme);
-  assert.ok(textOf(find(tree(), "slot-group-top")).includes("checks") && textOf(find(tree(), "slot-group-top")).includes("1 of 3"));
-  assert.ok(textOf(find(tree(), "slot-group-both-lint")).includes("1 of 1"));
-  assert.ok(textOf(find(tree(), "slot-group-both-types")).includes("0 of 1"));
-  find(tree(), "slot-group-both-lint").handlers.on_click(null, v.cx);
-  assert.ok(!find(tree(), "slot-step-both-lint-run"), "folded");
-  assert.ok(find(tree(), "slot-step-both-types-run"), "the others stay open");
-  find(tree(), "slot-group-both-lint").handlers.on_click(null, v.cx);
-  assert.ok(find(tree(), "slot-step-both-lint-run"), "unfolded");
-  find(tree(), "slot-group-both-types-template").handlers.on_click(null, v.cx);
-  assert.ok(v.fake.runs.some((r) => r[0] === "layout.select" && r[1].child === "runbooks"), "the Runbooks panel shown");
-  const panel = v.popup({ view: "runbooks" }).render(v.cx);
-  assert.ok(textOf(panel).includes("Run it.") && find(panel, "runbooks-back"), "on the Template one");
 });
 
 test("a slot whose Runbook is done, and that landed with more since, gets a new Runbook from the Template every issue starts with; never before that landing, after a final one, or with nothing bound", () => {

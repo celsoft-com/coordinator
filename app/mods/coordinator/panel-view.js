@@ -29,7 +29,7 @@ import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showSlot, followSlot, openSettings, panels, panelShown, showPanel } from "./layout.js";
+import { ensureLayout, showSlot, followSlot, openSettings, PANELS, panelShown, showPanel } from "./layout.js";
 import { openIssue, issueOverlay } from "./feature-issue.js";
 import { stageNotices, post } from "./notices.js";
 import { headerButtons, featureNotices } from "./features.js";
@@ -411,7 +411,7 @@ export class PanelView {
       .child(sidebarHeader(t, "Coordinator", [
         ...this.hubNotes(t, h),
         h?.online && tabBarIcon(t, "co-group", "mods/workspace-chrome/plus.svg", "New group", false, () => openGroup()),
-        ...panels().filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))),
+        ...PANELS.filter((p) => p.button === "sidebar").map((p) => tabBarIcon(t, `co-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))),
         ...(h ? headerButtons(t) : []),
         tabBarIcon(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))

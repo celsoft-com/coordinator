@@ -1,157 +1,231 @@
-// Runbook, its UI side: the Slot view's Runbook section (its data side is shared/feature-runbook.js). With none, or
-// one done, a Start button per Template; otherwise its Steps in order, grouped by the Section (the Template) each came
-// from, each group with its progress, folded by a click and opening its Template in the Runbooks panel, Lanes labelled, the Step its
-// agent is on selected, each unfinished Step with Done and each unstarted one with Skip, the header's Approve while
-// it's held and Hold otherwise, and the Overrides its Templates' edits set aside. A Step waiting for the user has
-// Approve in place of Done, and is posted as a notice. An unfinished Step clicked is edited in place, kept for this
-// slot alone or in its Template; the Start row also picks the Template every issue started in a slot gets.
+// Runbook, its UI side: the Slot view's Runbooks section (its data side is shared/feature-runbook.js). A slot's own
+// tasks as one tree: the Runbooks added to it, in order, each with how far it is, folded by a click, its Edit opening it
+// in the Runbooks popup and its Re-apply putting it back as the Runbook is now, nested as they include each other, and
+// tasks added by hand. Each unfinished task has Done (Approve while it waits for the user, which is posted as a
+// notice), each unstarted one Skip and Remove; a click edits it in place for this slot alone, and its grip drags it
+// into place within its Runbook. Add puts a Runbook or a task after the rest; the header's Approve while it's held,
+// Hold otherwise, and what a Runbook's edits set aside.
 
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
-import { button, inputField, meter } from "./ui-controls.js";
-import { panelSection, panelRow, label, groupHeader } from "./ui.js";
-import { openTemplate } from "./feature-templates.js";
-import { resolve, next, bound } from "./shared/runbook.js";
+import { button, inputField, icon, dropLine } from "./ui-controls.js";
+import { panelSection, panelRow, label, stepRow, runbookRow, note } from "./ui.js";
+import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
+import { resolve, next, onRunbook } from "./shared/runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
-const groupIdOf = (address) => `slot-group-${address ? address.split("/").join("-") : "top"}`;
-// The Steps under a resolved Section's items, a Lane handed to a slot one Step.
-const stepsOf = (items) => items.flatMap((x) => (x.kind === "section" && !x.to ? stepsOf(x.items) : x.kind === "lanes" ? stepsOf(x.lanes) : [x]));
+const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
 
 class RunbookSection {
   constructor(host) {
     this.host = host;
-    // The one Step being edited in place: its slot, address, id, raw item and the Template its Section is made from.
+    // The one task being edited in place: its slot and address and its text as it was.
     this.editing = null;
-    // The groups folded, by their ids.
+    // The Runbooks folded, by address; Add's menu open; a task being written.
     this.folded = new Set();
+    this.adding = false;
+    this.writing = false;
+    // A task dragged by its grip: its address, and the one it's over.
+    this.dragging = null;
+    this.overAt = null;
     this.editStep = fieldState("runbook.edit", InputState);
-    this.editStep.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
-    this.editStep.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
+    this.newTask = fieldState("runbook.new", InputState);
   }
 
-  ask(cx, slot, change, feature = "runbook") {
+  ask(cx, slot, change) {
     cx.spawn(async (cx) => {
-      await changeFeature(feature, slot, change).catch((e) => this.host.fail(e));
+      await changeFeature("runbook", slot, change).catch((e) => this.host.fail(e));
       cx.notify();
     });
   }
 
-  edit(cx, slot, x, template) {
-    this.editing = { slot, address: x.address, id: x.id, item: x.item, template };
+  edit(cx, slot, x) {
+    this.editing = { slot, address: x.address, text: x.text };
     this.editStep.set_value(x.item.text);
     this.editStep.focus();
     cx.notify();
   }
 
-  // The edit kept where the user chose: this slot alone, or the Template, which every Runbook made from it gets when
-  // it reaches that Step (the user's own copy of one of Coordinator's made first). Empty or unchanged text keeps what
-  // it had.
-  save(cx, where) {
+  save(cx) {
     const e = this.editing;
     this.editing = null;
     const text = this.editStep.value().trim();
     cx.notify();
-    if (!e || !text || text === e.item.text) return;
-    if (where === "slot") this.ask(cx, e.slot, { edit: e.address, step: { text } });
-    else this.ask(cx, "hub", { apply: e.template, op: { edit: e.id, step: { ...e.item, text } } }, "templates");
+    if (e && text && text !== e.text) this.ask(cx, e.slot, { edit: e.address, step: { text } });
   }
 
-  editor(t) {
-    const e = this.editing;
-    return h_flex().id(`${idOf(e.address)}-editor`).w_full().gap(6).py(3).items_center()
-      .child(inputField(t, `${idOf(e.address)}-edit`, this.editStep, { focused: this.focused }))
-      .child(button(t, `${idOf(e.address)}-to-slot`, "This slot", (cx) => this.save(cx, "slot"), { kind: "quiet", tooltip: "Change this Step for this slot alone" }))
-      .child(button(t, `${idOf(e.address)}-to-template`, "Template", (cx) => this.save(cx, "template"), { kind: "quiet", tooltip: `Change it in ${e.template}, for every Runbook made from it that hasn't reached it` }))
-      .child(button(t, `${idOf(e.address)}-cancel`, "Cancel", (cx) => { this.editing = null; cx.notify(); }, { kind: "quiet" }));
+  editor(t, id, onSave, onCancel, field) {
+    return h_flex().id(`${id}-editor`).flex_1().min_w(0).gap(6).items_center()
+      .child(inputField(t, `${id}-edit`, field))
+      .child(button(t, `${id}-save`, "Save", onSave, { kind: "primary" }))
+      .child(button(t, `${id}-cancel`, "Cancel", onCancel, { kind: "quiet" }));
   }
 
-  // Every Template the slot can start from, the user's then Coordinator's, and which one every issue started in a
-  // slot gets (none, or one bound to start; choosing another binds it instead).
-  starts(t, slot) {
+  // A task dragged onto another of the same Runbook takes its place: after it when it was above, before it when below.
+  press(cx, address) {
+    this.dragging = address;
+    this.overAt = null;
+    cx.notify();
+  }
+
+  pointer(cx, address, e) {
+    if (!this.dragging) return;
+    if (!e.pressed_button) return this.release(cx);
+    const { x, y } = e.local_position;
+    const inside = x >= 0 && y >= 0 && x < e.bounds.width && y < e.bounds.height;
+    if (inside === (this.overAt === address)) return;
+    this.overAt = inside ? address : null;
+    cx.notify();
+  }
+
+  release(cx) {
+    this.dragging = null;
+    this.overAt = null;
+    cx.notify();
+  }
+
+  drop(cx, slot, tree) {
+    const all = stepsOf(tree.items);
+    const dragged = all.find((x) => x.address === this.dragging);
+    const onto = all.find((x) => x.address === this.overAt);
+    this.release(cx);
+    if (!dragged || !onto || dragged === onto || dragged.section !== onto.section) return;
+    const siblings = all.filter((x) => x.section === dragged.section);
+    const from = siblings.indexOf(dragged);
+    const to = siblings.indexOf(onto);
+    const after = to > from ? onto : siblings[to - 1];
+    this.ask(cx, slot, { move: dragged.address, after: after?.address ?? null });
+  }
+
+  // Add's menu: a task, or any Runbook, after the rest.
+  addMenu(t, slot, after) {
     const state = hubState();
     const templates = state?.hubPlugins?.hub?.plugins?.templates ?? {};
-    const names = [...new Set([...Object.keys(templates.yours ?? {}), ...Object.keys(templates.shipped ?? {})])];
-    const current = bound(libraryOf(state), "start");
-    const bind = (cx, name) => {
-      if (current && current !== name) this.ask(cx, "hub", { bind: current, on: [] }, "templates");
-      if (name) this.ask(cx, "hub", { bind: name, on: ["start"] }, "templates");
-    };
-    return [
-      h_flex().id("slot-runbook-start").gap(6).flex_wrap().pt(4)
-        .children(names.map((name) => button(t, `slot-runbook-start-${name}`, `Start ${name}`, (cx) => this.ask(cx, slot, { use: name }), { kind: "quiet", tooltip: `Start this slot's Runbook from the Template ${name}` }))),
-      label(t, "Every issue started in a slot gets"),
-      h_flex().id("slot-runbook-bind").gap(6).flex_wrap()
-        .child(button(t, "slot-runbook-bind-none", "No Runbook", (cx) => bind(cx, null), { kind: "quiet", selected: !current }))
-        .children(names.map((name) => button(t, `slot-runbook-bind-${name}`, name, (cx) => bind(cx, name), { kind: "quiet", selected: current === name, tooltip: `Start ${name} for every issue started in a slot from now on` }))),
-    ];
-  }
-
-  // A Section as a group: its header (its Template, how far it is, and a button opening that Template in the Runbooks
-  // panel; a click folds it) over a bar of its progress, then its items unless folded.
-  group(t, slot, address, name, template, items) {
-    const id = groupIdOf(address);
-    const steps = stepsOf(items);
-    const done = steps.filter((x) => FINISHED.includes(x.state)).length;
-    const folded = this.folded.has(id);
-    const toggle = (cx) => {
-      if (folded) this.folded.delete(id);
-      else this.folded.add(id);
+    const names = [...new Set([...Object.keys(templates.yours ?? {}), ...Object.keys(templates.shipped ?? {})])].sort();
+    if (this.writing) return [stepRow(t, "slot-runbook-new", { glyph: icon(t, KIND_ICON.work), text: "", editor: this.editor(t, "slot-runbook-new", (cx) => {
+      const text = this.newTask.value().trim();
+      this.writing = false;
+      this.newTask.set_value("");
+      cx.notify();
+      if (text) this.ask(cx, slot, { add: { kind: "work", text }, ...(after ? { after } : {}) });
+    }, (cx) => {
+      this.writing = false;
+      cx.notify();
+    }, this.newTask) })];
+    if (!this.adding) return [];
+    const pick = (fn) => (cx) => {
+      this.adding = false;
+      fn(cx);
       cx.notify();
     };
+    return [v_flex().id("slot-runbook-menu").w_full().gap(2).py(4)
+      .child(panelRow(t, "slot-runbook-add-task", { glyph: icon(t, KIND_ICON.work), name: "A task", detail: "one of this slot's own", onClick: pick(() => {
+        this.writing = true;
+        this.newTask.focus();
+      }) }))
+      .children(names.map((name) => panelRow(t, `slot-runbook-add-${name}`, { glyph: icon(t, KIND_ICON.section), name, detail: "a Runbook, after the rest", onClick: pick((cx) => this.ask(cx, slot, { use: name })) })))];
+  }
+
+  // A Runbook in the tree: its row, then what it holds unless folded.
+  runbook(t, slot, x, depth) {
+    const steps = stepsOf(x.items);
+    const done = steps.filter((s) => FINISHED.includes(s.state)).length;
+    const folded = this.folded.has(x.address);
+    const id = rbIdOf(x.address);
     return [
-      v_flex().w_full()
-        .child(groupHeader(t, id, name, `${done} of ${steps.length}`, toggle, [button(t, `${id}-template`, "Template", () => openTemplate(template), { kind: "quiet", stop: true, tooltip: `Open ${template} in Runbooks, to change it for every Runbook made from it` })], { icon: "layers", folded }))
-        .child(h_flex().px(8).pb(4).child(meter(t, steps.length ? done / steps.length : 0, { tone: "done" }))),
-      ...(folded ? [] : this.rows(t, slot, items, template)),
+      runbookRow(t, id, {
+        name: x.template,
+        detail: done === steps.length ? "done" : `${done} of ${steps.length}`,
+        done: steps.length ? done / steps.length : 1,
+        folded,
+        depth,
+        onClick: (cx) => {
+          if (folded) this.folded.delete(x.address);
+          else this.folded.add(x.address);
+          cx.notify();
+        },
+        right: [
+          button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself, for every slot using it` }),
+          button(t, `${id}-reapply`, "Re-apply", (cx) => this.ask(cx, slot, { reapply: x.address }), { kind: "quiet", stop: true, tooltip: `Drop this slot's changes to ${x.template}'s unfinished tasks, so they're ${x.template} as it is now` }),
+        ],
+      }),
+      ...(folded ? [] : this.rows(t, slot, x.items, depth + 1)),
     ];
   }
 
-  // A resolved Runbook's items in order, each Section a group of what it holds and Lanes a label before theirs.
-  rows(t, slot, items, template) {
+  task(t, slot, x, depth) {
+    const id = idOf(x.address);
+    const open = !FINISHED.includes(x.state);
+    const unstarted = open && x.state !== "running";
+    const yours = x.kind === "wait" && x.with?.for === "user";
+    const editing = this.editing?.slot === slot && this.editing.address === x.address;
+    return stepRow(t, id, {
+      glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
+      text: x.text,
+      detail: [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ") || null,
+      done: !open,
+      depth,
+      dragged: this.dragging === x.address,
+      editor: editing ? this.editor(t, id, (cx) => this.save(cx), (cx) => {
+        this.editing = null;
+        cx.notify();
+      }, this.editStep) : null,
+      onPress: unstarted ? (cx) => this.press(cx, x.address) : null,
+      onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.address, e) : null,
+      onClick: open ? (cx) => this.edit(cx, slot, x) : null,
+      onRemove: unstarted ? (cx) => this.ask(cx, slot, { remove: x.address }) : null,
+      right: [
+        open ? button(t, `${id}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this task done", stop: true }) : null,
+        unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
+      ],
+    });
+  }
+
+  // A resolved tree's items in order, each Runbook nested, Lanes labelled before theirs, a drop line where a dragged
+  // task would land.
+  rows(t, slot, items, depth) {
     return items.flatMap((x) => {
-      // A Section handed to a slot of its own shows where, its Steps being that slot's.
-      if (x.kind === "section" && x.to) return [label(t, `${x.address}: ${x.template}, ${x.state === "done" ? "done" : x.waiting?.slot ? `handed to ${x.waiting.slot}` : "for a slot of its own"}`)];
-      if (x.kind === "section") return this.group(t, slot, x.address, `${x.address}: ${x.template}`, x.template, x.items);
-      if (x.kind === "lanes") return [label(t, `${x.address}: side by side`), ...this.rows(t, slot, x.lanes, template)];
-      if (this.editing?.slot === slot && this.editing.address === x.address) return [this.editor(t)];
-      const open = !FINISHED.includes(x.state);
-      const yours = x.kind === "wait" && x.with?.for === "user";
-      return [panelRow(t, idOf(x.address), {
-        name: x.address,
-        detail: [STATE[x.state], x.text].filter(Boolean).join(" · "),
-        selected: x.state === "running",
-        onClick: open ? (cx) => this.edit(cx, slot, x, template) : undefined,
-        right: [
-          open ? button(t, `${idOf(x.address)}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this Step done" , stop: true }) : null,
-          open && x.state !== "running" ? button(t, `${idOf(x.address)}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this Step" , stop: true }) : null,
-        ],
-      })];
+      const at = depth ? { depth } : {};
+      if (x.kind === "section" && x.to) return [stepRow(t, rbIdOf(x.address), { ...at, glyph: icon(t, KIND_ICON.section), text: `${x.template}, ${x.state === "done" ? "done" : x.waiting?.slot ? `handed to ${x.waiting.slot}` : "for a slot of its own"}` })];
+      if (x.kind === "section") return this.runbook(t, slot, x, depth);
+      if (x.kind === "lanes") return [stepRow(t, rbIdOf(x.address), { ...at, glyph: icon(t, KIND_ICON.lanes), text: "side by side" }), ...this.rows(t, slot, x.lanes, depth + 1)];
+      const row = this.task(t, slot, x, depth);
+      return this.dragging && this.overAt === x.address && this.dragging !== x.address ? [dropLine(t, `${idOf(x.address)}-drop`), row] : [row];
     });
   }
 
   render(t, { name, data }) {
-    if (!data?.template) return [panelSection(t, "Runbook"), ...this.starts(t, name)];
+    const add = button(t, "slot-runbook-add", "Add", (cx) => {
+      this.adding = !this.adding;
+      this.writing = false;
+      cx.notify();
+    }, { kind: "quiet", icon: "mods/workspace-chrome/plus.svg", tooltip: "Add a Runbook or a task after the rest" });
+    const library = button(t, "slot-runbook-library", "", () => openRunbook(), { size: "icon", kind: "quiet", icon: KIND_ICON.section, tooltip: "Runbooks" });
+    if (!onRunbook(data)) return [panelSection(t, "Runbooks", h_flex().gap(2).child(library).child(add)), note(t, "No tasks yet: add a Runbook or a task."), ...this.addMenu(t, name, null)];
     let tree;
     try {
       tree = resolve(data, libraryOf(hubState()));
     } catch (e) {
-      return [panelSection(t, "Runbook"), panelRow(t, "slot-runbook-failed", { name: data.template, detail: e.message })];
+      return [panelSection(t, "Runbooks", add), panelRow(t, "slot-runbook-failed", { name: "Can't be read", detail: e.message }), ...this.addMenu(t, name, null)];
     }
+    const steps = stepsOf(tree.items);
     const done = next(tree).done;
-    const header = done ? null
-      : data.held ? button(t, "slot-runbook-release", "Approve", (cx) => this.ask(cx, name, { release: true }), { kind: "primary", tooltip: "Approve this Runbook, so its Steps start" })
-      : button(t, "slot-runbook-hold", "Hold", (cx) => this.ask(cx, name, { hold: true }), { kind: "quiet", tooltip: "Hold this Runbook: nothing more starts until you approve it" });
+    const hold = done ? null
+      : data.held ? button(t, "slot-runbook-release", "Approve", (cx) => this.ask(cx, name, { release: true }), { kind: "primary", tooltip: "Approve these tasks, so they start" })
+      : button(t, "slot-runbook-hold", "Hold", (cx) => this.ask(cx, name, { hold: true }), { kind: "quiet", tooltip: "Hold: nothing more starts until you approve" });
+    const count = `${steps.filter((x) => FINISHED.includes(x.state)).length} of ${steps.length}`;
     return [
-      panelSection(t, `Runbook: ${data.template}${done ? ", done" : data.held ? ", waiting for your approval" : ""}`, header),
-      ...this.group(t, name, "", tree.template, tree.template, tree.items),
-      ...(tree.orphans.length ? [label(t, "Set aside: their Step or place is gone"), ...tree.orphans.map((o, i) => panelRow(t, `slot-runbook-orphan-${i}`, { name: o.section || o.template || "top", detail: JSON.stringify(o.op) }))] : []),
-      ...(done ? this.starts(t, name) : []),
+      panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).child(hold).child(library).child(add)),
+      ...this.addMenu(t, name, tree.items.at(-1)?.address ?? null),
+      v_flex().id("slot-runbook-tree").w_full()
+        .when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name, tree)))
+        .children(this.rows(t, name, tree.items, 0)),
+      ...(tree.orphans.length ? [label(t, "Set aside: their task or place is gone"), ...tree.orphans.map((o, i) => panelRow(t, `slot-runbook-orphan-${i}`, { name: o.section || o.template || "top", detail: JSON.stringify(o.op) }))] : []),
     ].filter(Boolean);
   }
 }
@@ -161,11 +235,11 @@ function notices(state) {
   const lib = libraryOf(state);
   return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
-    if (!runbook?.template) return [];
+    if (!onRunbook(runbook)) return [];
     try {
       return next(resolve(runbook, lib)).running
         .filter((x) => x.kind === "wait" && x.with?.for === "user")
-        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} Approve it in its Slot view's Runbook.` }));
+        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} Approve it in its Slot view's Runbooks.` }));
     } catch {
       return [];
     }

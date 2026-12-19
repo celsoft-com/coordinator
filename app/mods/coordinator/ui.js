@@ -5,7 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
-import { ROW, DOT, CROWN_OUT, BUTTONS_GAP } from "./ui-scale.js";
+import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
@@ -244,16 +244,27 @@ export const taskRow = (t, id, { number, text, editing = null, focused = false, 
 // while one is dragged, the one dragged faded, as taskRow's), its kind's glyph (in a box `<id>-kind`), its text with a
 // dim detail under it, or `editor` in their place while it's edited, what's on its right, and a trash button removing
 // it (`onRemove`). A click on the row edits it (`onClick`).
-export const stepRow = (t, id, { glyph, text, detail, editor = null, dragged = false, onPress = null, onPointer = null, onClick = null, onRemove = null, right = [] }) =>
-  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).gap(8).items_center(), t, "row", { dragged, onClick: editor ? null : onClick })
+export const stepRow = (t, id, { glyph, text, detail, editor = null, dragged = false, done = false, depth = 0, onPress = null, onPointer = null, onClick = null, onRemove = null, right = [] }) =>
+  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).pl(8 + depth * INDENT).gap(8).items_center(), t, "row", { dragged, onClick: editor ? null : onClick })
     .when(Boolean(onPointer), (el) => el.on_window_mouse_move((e, cx) => onPointer(cx, e)))
     .when(Boolean(onPress), (el) => el.child(grip(t, `${id}-grip`, onPress)))
     .child(div().id(`${id}-kind`).w(14).flex_none().flex().items_center().justify_center().child(glyph))
     .child(editor ?? v_flex().flex_1().min_w(0)
-      .child(words(t, text, { size: "body", truncate: true }))
+      .child(words(t, text, { size: "body", tone: done ? "muted" : "foreground", truncate: true }))
       .when(Boolean(detail), (el) => el.child(words(t, detail, { size: "meta", tone: "dim", truncate: true }))))
     .children(right.filter(Boolean))
     .when(Boolean(onRemove) && !editor, (el) => el.child(button(t, `${id}-remove`, "", (cx) => onRemove(cx), { size: "icon", kind: "quiet", icon: "mods/coordinator/trash.svg", tooltip: "Remove", stop: true })));
+
+// A Runbook in a slot's tree, set in by `depth`: a chevron (folded or not), its icon, its name, how far it is in
+// words and as a short bar, and what's on its right; a click folds it.
+export const runbookRow = (t, id, { name, detail, done, folded, depth = 0, onClick, right = [] }) =>
+  surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).pl(8 + depth * INDENT).gap(8).items_center(), t, "row", { onClick })
+    .child(icon(t, `mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`, { size: "tiny", tone: "dim" }))
+    .child(icon(t, "mods/coordinator/book-open-check.svg", { tone: "accent" }))
+    .child(words(t, name, { size: "body", weight: "bold", truncate: true }))
+    .child(words(t, detail, { size: "meta", tone: "muted", grow: true, truncate: true }))
+    .child(h_flex().w(BAR_W).flex_none().child(meter(t, done, { tone: "done" })))
+    .children(right.filter(Boolean));
 
 // A slot as the user knows it, on one line at body size: its repo in `tone`, then its worktree's name set apart in
 // `worktreeTone`. The repo truncates first; the worktree's name keeps its width.

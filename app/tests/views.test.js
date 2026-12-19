@@ -1755,7 +1755,7 @@ test("Repos is an icon alone in the sidebar's header, beside its gear, opening i
   view.init({}, cx);
   const header = view.render(cx).kids[0].kids[1];
   const ids = header.kids.map((k) => k._id);
-  assert.deepEqual(ids.slice(-4), ["co-repos", "co-runbooks", "co-scripts", "co-settings"], "beside the gear, then the Features' (Runbooks' panel, Scripts)");
+  assert.deepEqual(ids.slice(-4), ["co-repos", "co-runbooks", "co-scripts", "co-settings"], "beside the gear, then the Features' (Runbooks, Scripts)");
   assert.ok(!find(header, "co-issues"), "no Issues icon: an issue's details are a popup");
   for (const [id, title] of [["co-repos", "Repos"]]) {
     const b = find(header, id);
@@ -2948,10 +2948,10 @@ test("a saved layout's Issues view, which Coordinator no longer has, is taken ou
   fake.layout = { id: "root", children: [{ id: "panel", children: [{ id: "panel-body", active: "issues", children: [{ id: "files", type: "block" }, block("slot"), block("issues"), block("repos"), block("machines"), block("runbooks")] }] }, { id: "sidebar-lists", children: [{ id: "coordinator" }] }, { id: "row", children: [{ id: "tabs" }, { id: "issues-button", size: { px: 210 } }] }] };
   fake.runs = [];
   ensureLayout();
-  assert.deepEqual(fake.shared["workspace.panels"], ["files", "changes", "slot", "repos", "machines", "runbooks"]);
+  assert.deepEqual(fake.shared["workspace.panels"], ["files", "changes", "slot", "repos", "machines"]);
   const set = fake.runs.find(([n]) => n === "layout.set")?.[1].layout;
   const body = set.children[0].children[0];
-  assert.deepEqual(body.children.map((c) => c.id), ["files", "slot", "repos", "machines", "runbooks"]);
+  assert.deepEqual(body.children.map((c) => c.id), ["files", "slot", "repos", "machines"], "Runbooks, a popup now, taken out too");
   assert.equal(body.active, "files", "the panel shows what's first instead");
   fake.runs = [];
   fake.layout = set;
