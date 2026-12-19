@@ -340,7 +340,7 @@ async function issue(args) {
     else {
       const g = flags(args);
       const which = issueRef(g.rest[0]) ?? issueOfMe();
-      if (!which) fail(USAGE, 2);
+      if (!which) fail("Name the issue: this slot works on no issue now.", 2);
       printIssue(issues.show(which), g.json);
     }
   } catch (e) {

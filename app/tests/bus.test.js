@@ -61,6 +61,20 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   assert.ok(["coordinator#hub-one-loop", "api#fix-login", "web#fix-login", "web#listed"].every((x) => JSON.stringify(listed).includes(x)), "on the hub's list, for the user to start");
 });
 
+test("issue with no slug from a slot with no issue is refused in one line, never coord's usage", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = freePort();
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "repos", "add", "org/coordinator"], { env: env(home) });
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@coordinator": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken(); const s = await a.listen();
+    const mine = await fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type: "issue", body: {} }) }).then((r) => r.json());
+    s.forEach((x) => x.close()); console.log(JSON.stringify(mine));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr.trim(), "Name the issue: this slot works on no issue now.");
+});
+
 test("the hub's API answers an agent only by its own token, as its slot; the user's token isn't an agent's", async (t) => {
   const home = scratch(t);
   makeHub(home);
