@@ -81,7 +81,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
   for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.
-  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "When the user tells you in your own session to land, `land` with their words."]) assert.ok(prompt.includes(told), told);
+  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "Landing: your Runbook lands your work, never you"]) assert.ok(prompt.includes(told), told);
   assert.ok(!prompt.includes("through AskUserQuestion"), "AskUserQuestion is never offered for approval");
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));

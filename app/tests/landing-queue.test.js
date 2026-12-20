@@ -289,13 +289,13 @@ test("a lead withdraws a follower's queued landing, or with all every follower's
   assert.equal(all[1].place, 2);
   const told = r.sent.filter((m) => !/lead/.test(m.split(":")[0]));
   assert.deepEqual(told.map((m) => m.split(" from ")[0]), ["demo@f-1", "demo@f-3"]);
-  assert.match(told[0], /demo@l-lead, your lead, took your landing out of demo's Landing Queue; your branch is as it was\. Land again only when your lead says so\./);
+  assert.match(told[0], /demo@l-lead, your lead, took your landing out of demo's Landing Queue; your branch is as it was\. Land again \(add the land Runbook again: `step` with change \{ use: "land" \}\) only when your lead says so\./);
   let q = stateOf(home).queues.demo;
   assert.deepEqual([q.turn.slot, q.waiting.map((x) => x.slot)], ["demo@f-2", ["demo@o-1"]], "the landing now and another group's slot left");
   // The user withdraws any slot's, from the console.
   const u = runAll(home, [[withdrawArgs(null, { slot: "demo@o-1" }), null]]);
   assert.deepEqual(JSON.parse(u.out[0].out).withdrawn, [{ slot: "demo@o-1", repo: "demo", place: 1 }]);
-  assert.match(u.sent[0], /^demo@o-1 from coordinator: The user took your landing out of demo's Landing Queue; .* Land again only when the user says so\./);
+  assert.match(u.sent[0], /^demo@o-1 from coordinator: The user took your landing out of demo's Landing Queue; .* Land again .* only when the user says so\./);
   q = stateOf(home).queues.demo;
   assert.deepEqual(q.waiting, []);
 });

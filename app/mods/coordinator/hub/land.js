@@ -193,7 +193,7 @@ export class Landings {
       throw e;
     }
     if (was && name !== as)
-      this.tell(name, `${as ? `${as}, your lead,` : "The user"} took your landing out of ${repo}'s Landing Queue${was.turn ? ", where it held the Turn" : ""}; your branch is as it was. Land again only when ${as ? "your lead" : "the user"} says so.`);
+      this.tell(name, `${as ? `${as}, your lead,` : "The user"} took your landing out of ${repo}'s Landing Queue${was.turn ? ", where it held the Turn" : ""}; your branch is as it was. Land again (add the land Runbook again: \`step\` with change { use: "land" }) only when ${as ? "your lead" : "the user"} says so.`);
     return { slot: name, repo, ...(was ?? { queued: false }) };
   }
 
@@ -488,7 +488,7 @@ export class Landings {
     if (!l) throw new Refusal(`${name} has no landing PR open.`, 3);
     const r = this.stepsFor(l.machine ?? null).updatePr({ url: l.url, checkout: l.checkout });
     if (r.conflict) {
-      this.tell(name, `The user asked to update ${l.url} with ${l.base}, and it conflicts: rebase onto origin/${l.base}, check your work again, then land again to update the PR. It will need review again.`);
+      this.tell(name, `The user asked to update ${l.url} with ${l.base}, and it conflicts: rebase onto origin/${l.base}, check your work again, then add the land Runbook again (\`step\` with change { use: "land" }) to update the PR. It will need review again.`);
       return { slot: name, url: l.url, conflict: true };
     }
     this.store.put("landings", name, { ...l, behind: false });
@@ -520,10 +520,10 @@ export function feedback(l, pr) {
   }
   const failed = (pr.statusCheckRollup ?? []).filter((c) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(c.conclusion ?? c.state)).map((c) => c.name ?? c.context ?? "a check");
   const newly = failed.filter((n) => !told.failed.includes(n));
-  if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and land again.`);
+  if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and add the land Runbook again (\`step\` with change { use: "land" }) to update the PR.`);
   told.failed = failed;
   const conflict = pr.mergeable === "CONFLICTING";
-  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then land again to update the PR.`);
+  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then add the land Runbook again (\`step\` with change { use: "land" }) to update the PR.`);
   told.conflict = conflict;
   return { told, said };
 }

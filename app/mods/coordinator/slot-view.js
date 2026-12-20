@@ -17,7 +17,7 @@ import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { approvePlan, updatePr, openDoc } from "./hub-issues.js";
+import { updatePr, openDoc } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction, actionRow } from "./ui.js";
 import { post } from "./notices.js";
@@ -85,26 +85,16 @@ export class SlotView {
     cx.notify();
   }
 
-  // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
+  // The documents its agent put before the user on its issue (they're the issue's, made by this slot): Open, where the
+  // user approves one that waits; what an approval means is the slot's Runbook's.
   plans(t, c) {
     const slug = this.issue?.id;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
     const open = (p) => (p.doc ? () => openDoc(slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
-    const approve = (p) => (cx) => {
-      if (this.approving) return;
-      this.approving = p.target;
-      cx.notify();
-      cx.spawn(async (cx) => {
-        await approvePlan(slug, p.target).catch((e) => this.fail(e));
-        this.approving = null;
-        cx.notify();
-      });
-    };
     const live = this.issue?.state !== "closed";
     return {
-      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
-        button(t, `slot-plan-open-${n}`, "Open", open(p)),
-        button(t, `slot-plan-approve-${n}`, this.approving === p.target ? "Approving…" : "Approve", approve(p), { kind: "primary" }),
+      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your review. Open it to read it, and approve it there.`, [
+        button(t, `slot-plan-open-${n}`, "Open", open(p), { kind: "primary" }),
       ])) : [],
       rows: mine.map((p, n) => panelRow(t, `slot-plan-${n}`, {
         glyph: fileGlyph(t),

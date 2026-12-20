@@ -93,12 +93,7 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "badge", b.name, ...(b.label ? [b.label] : []), "--slot", me, ...(b.tone ? ["--tone", b.tone] : [])],
   },
-  land: {
-    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean, then pushes it to the default branch or opens its PR and watches it. A push lands one at a time in its repo: while another slot's landing holds the repo's Turn you wait in line (don't rebase), and the hub lands your branch as it stands when your Turn comes and messages you how it went; if the default branch moved on meanwhile you're asked to rebase once, holding the Turn until you land again. It records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. Your Runbook's land Steps land for you (an Action Step running this, after a Wait for the user's approval where your Runbook has one); use it yourself when your Runbook has no such Step, or when the user told you to land in your own session, giving their words.",
-    body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" }, words: str("the user's approval to land, word for word, when they gave it in your session (optional)") },
-    required: ["summary"],
-    args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), ...(b.words ? ["--words", b.words] : [])],
-  },
+
   withdraw: {
     about: "Takes a landing out of its repo's Landing Queue, its branch untouched: your own (default), or as lead a follower's of your group, or with all every follower's waiting or holding a Turn (a pause: tell them to land again only when you say). A withdrawn Turn goes to the next slot in line. One landing right now is refused (named and left, with all). A slot you withdraw is told. Each answered with where it was (turn, or place in line; queued false when it wasn't).",
     body: { slot: str("the slot, repo@group (optional; default yours)"), all: { type: "boolean", description: "as lead, every follower's queued landing (optional)" } },
@@ -299,9 +294,20 @@ const catalogType = (user) => ({
 });
 TYPES.catalog = catalogType(false);
 
+// The bus types only a Runbook's Action Step runs, as its slot (hub/feature-runbook.js, `handle`'s `runbook`): never on
+// an agent's own bus, so nothing it runs by itself lands its work.
+export const RUNBOOK_TYPES = {
+  land: {
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean, then pushes it to the default branch or opens its PR and watches it. A push lands one at a time in its repo: while another slot's landing holds the repo's Turn you wait in line (don't rebase), and the hub lands your branch as it stands when your Turn comes and messages you how it went; if the default branch moved on meanwhile you're asked to rebase once, holding the Turn until you land again. It records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. Run only by a Runbook's Action Step (Coordinator's land Runbook, after its Wait for the user's approval on a gated issue): no agent lands by itself.",
+    body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
+    required: ["summary"],
+    args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],
+  },};
+
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
+  land: "a Runbook's Action Step alone (RUNBOOK_TYPES)",
   feature: "each Feature's own bus type, made from it (shared/features.js)",
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land update": "the user's Update",
   "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
@@ -443,7 +449,6 @@ export const SHORT = {
   plan: "put a document (or URL) before the user for review, or withdraw one",
   approved: "record the user's approval given in your session",
   badge: "set or clear a label shown on your slot",
-  land: "land your committed work",
   withdraw: "take a landing out of its Landing Queue",
   push: "push your branch, landing nothing",
   pr: "open a PR that's part of the work, not a landing",
@@ -563,10 +568,12 @@ const issueOfSlot = (slot) => hubState().slots?.[slot]?.issue ?? "";
 
 // One request from `slot`'s agent: run as that slot by `run(args, env, input)` (a coord command), answered as
 // { code, stdout, stderr }. `issue`: the issue it works on (default: its record's).
-export async function handle(slot, type, body, run, issue = issueOfSlot(slot)) {
-  const bad = wrong(type, body);
+// `runbook`: run by a Runbook's Action Step, which may also run RUNBOOK_TYPES.
+export async function handle(slot, type, body, run, issue = issueOfSlot(slot), { runbook = false } = {}) {
+  const types = runbook ? { ...TYPES, ...RUNBOOK_TYPES } : TYPES;
+  const bad = wrong(type, body, types);
   if (bad) return { code: 2, stdout: "", stderr: bad };
-  const t = TYPES[type];
+  const t = types[type];
   body = joined(t, body);
   let dir = null;
   let file = null;

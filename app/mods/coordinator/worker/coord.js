@@ -1309,7 +1309,7 @@ else if (command === "send") {
       const ctx = {
         change: (feature, change, at = ref) => changed(feature, change, io().as(), at),
         send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
-        bus: (slot, type, body) => handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods })),
+        bus: (slot, type, body) => handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), undefined, { runbook: true }),
         by: io().as(),
       };
       print(JSON.stringify(await action.run(key, JSON.parse(io().input() || "{}"), ctx), null, 2));

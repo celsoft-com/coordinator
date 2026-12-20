@@ -547,3 +547,22 @@ test("Runbooks always drive a slot's work: Coordinator's change runs as an issue
   const other = templates.change(data, { save: "mine", template: { on: ["start"], items: [{ id: "go", kind: "work", text: "Go." }] } }, { at: "t", by: null, refuse });
   assert.deepEqual(templates.change(other, { bind: "change", on: [] }, { at: "t", by: null, refuse }).yours.change.on, [], "replaced by another, it can be unbound");
 });
+
+test("a Wait on a document shows Open in the Slot view, which opens the document to approve on its page; it has no Approve or Done of its own", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "The work", state: "held", leash: "gated" } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const made = feature.change(feature.empty(), { use: "plan", for: "demo#x" }, { at: "t", by: null, state: { ...state, slots: { [SLOT]: { issue: "demo#x" } } }, slot: SLOT, refuse });
+  const runbook = { ...made, states: { "plan/write": { state: "done", result: "store-design", at: "t", by: SLOT }, "plan/approve": { state: "running", at: "t", by: null } } };
+  const { view, cx, theme, fake } = await slotView({ runbook }, { state, record: { issue: "demo#x" } });
+  const tree = view.render(theme);
+  assert.ok(find(tree, "slot-step-plan-approve-open"), textOf(tree));
+  assert.ok(!find(tree, "slot-step-plan-approve-done"), "no Approve or Done here");
+  const opened = [];
+  const answer = fake.exec;
+  fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
+  find(tree, "slot-step-plan-approve-open").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  fake.exec = answer;
+  assert.match(opened[0] ?? "", /\/docs\/demo%23x\/store-design\/$/, "the document's own page, where it's approved");
+});

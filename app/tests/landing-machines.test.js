@@ -97,15 +97,17 @@ test("agents land, push, open work PRs and add secrets on the bus, each run on t
   assert.match(coord(home, ["land", "--summary", "s"], demo).err, /agents land with land on the bus/);
 });
 
-test("land on the bus runs coord land as the asking slot", async (t) => {
+test("land runs coord land as the slot only for a Runbook's Action Step; an agent's own bus has no land", async (t) => {
   const home = scratch(t);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
     const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
     const ran = [];
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "", stderr: "" }; };
-    await bus.handle("demo@t9", "land", { summary: "Does it", more: true }, run);
-    const bad = await bus.handle("demo@t9", "land", { summary: "s", more: "yes" }, run);
-    console.log(JSON.stringify({ ran, bad }));`], { env: env(home), encoding: "utf8" }).trim());
+    const agent = await bus.handle("demo@t9", "land", { summary: "Does it" }, run);
+    await bus.handle("demo@t9", "land", { summary: "Does it", more: true }, run, undefined, { runbook: true });
+    const bad = await bus.handle("demo@t9", "land", { summary: "s", more: "yes" }, run, undefined, { runbook: true });
+    console.log(JSON.stringify({ ran, bad, agent }));`], { env: env(home), encoding: "utf8" }).trim());
+  assert.match(r.agent.stderr, /There's no type land/, "an agent can't land by itself");
   assert.deepEqual(r.ran, [{ args: ["land", "--summary", "Does it", "--more"], env: { COORD_AS_SLOT: "demo@t9" } }]);
   assert.match(r.bad.stderr, /more is true or false/);
 });
@@ -194,16 +196,13 @@ test("land with the user's words from the session keeps them on its Change Summa
   assert.deepEqual(r.history[0].approved, { words: "yes, land it" });
 });
 
-test("landing has no ask of its own: an agent lands with land (its words when the user gave them in its session), and neither bus has ask_land or approve_land", async (t) => {
+test("landing has no ask of its own and no agent's path: neither bus has ask_land, approve_land or land", async (t) => {
   const home = scratch(t);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
     const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
-    const ran = [];
-    const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "{}", stderr: "" }; };
-    const ask = await bus.handle("demo@t9", "ask_land", { summary: "Does it", more: true }, run);
-    await bus.handle("demo@t9", "land", { summary: "Does it", words: "land it" }, run);
-    console.log(JSON.stringify({ ran, ask, user: Object.keys(bus.USER_TYPES).filter((x) => x.includes("land")) }));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.deepEqual(r.ran, [{ args: ["land", "--summary", "Does it", "--words", "land it"], env: { COORD_AS_SLOT: "demo@t9" } }]);
-  assert.notEqual(r.ask.code, 0, "no ask_land");
-  assert.ok(!r.user.includes("approve_land"), "no approve_land");
+    const run = async () => ({ code: 0, stdout: "{}", stderr: "" });
+    const asks = await Promise.all(["ask_land", "land"].map((type) => bus.handle("demo@t9", type, { summary: "Does it" }, run)));
+    console.log(JSON.stringify({ asks: asks.map((a) => a.code), user: Object.keys(bus.USER_TYPES).filter((x) => /^(approve_land|land)$/.test(x)) }));`], { env: env(home), encoding: "utf8" }).trim());
+  assert.ok(r.asks.every((c) => c !== 0), "no ask_land, no land");
+  assert.deepEqual(r.user, [], "nor the console's");
 });

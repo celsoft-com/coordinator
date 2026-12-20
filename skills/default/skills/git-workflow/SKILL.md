@@ -55,7 +55,7 @@ Committing never pushes.
 
 ### Pushing
 
-An agent Coordinator started never pushes itself: it lands with `land` on its bus tool (`send`), and sends `push` to push its branch without landing.
+An agent Coordinator started never pushes itself: its Runbook lands its work (Coordinator's land Runbook, after the user's approval on a gated issue), and it sends `push` on its bus tool (`send`) to push its branch without landing.
 
 Offer a push when the work is ready to share, or when the user asks for one. Even when
 the user says "push" in chat, show the summary and ask; the prompt exists so they see what

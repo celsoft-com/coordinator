@@ -13,12 +13,10 @@ async function issuePopup(slug, issues, { repo = "demo", state = {}, exec = null
   return { ...v, p: shown.shown, draw: () => shown.render(v.cx) };
 }
 
-test("an issue's popup: its waiting plan approved there, a comment added there, Edit opens its dialog", async () => {
+test("an issue's popup: its waiting plan opened from there to approve on its page (no Approve of its own), a comment added there, Edit opens its dialog", async () => {
   const { p, draw, cx, calls, fake } = await issuePopup("the-work", [{ slug: "the-work", title: "The work", repos: ["demo"], plans: [{ name: "Plan", doc: true, target: "plan", approved: null }] }]);
-  assert.ok(textOf(draw()).includes("A plan waits for your approval: Plan"));
-  find(draw(), "iv-plan-approve-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.join(" ").includes("plan approve plan --issue demo#the-work")), JSON.stringify(calls));
+  assert.ok(textOf(draw()).includes("Plan waits for your review. Open it to read it, and approve it there."));
+  assert.ok(find(draw(), "iv-plan-open-0") && !find(draw(), "iv-plan-approve-0"), "opened, never approved here");
   p.commentInput.set_value("Looks right");
   find(draw(), "iv-comment").handlers.on_click(null, cx);
   await cx.settle();
@@ -41,7 +39,7 @@ test("an issue's popup shows its slots, leash, plans and documents", async () =>
     slots: { "demo@old": { machine: "mini", properties: [], badges: [], issue: "t1", landing: { state: "landed", note: "abc123", at: "t" } } },
   } });
   const detail = textOf(draw());
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start demo@t1", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it."]) assert.ok(detail.includes(want), want);
+  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "Phase 1 waits for your review. Open it to read it, and approve it there.", "Start demo@t1", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it."]) assert.ok(detail.includes(want), want);
   for (const gone of ["Lead", "Make lead", "No lead", "works on it, in the group"]) assert.ok(!detail.includes(gone), `no ${gone}: an issue names no group or lead`);
   assert.ok(!detail.includes("other@t1"), "other's t1 is other's own issue");
   assert.ok(!detail.includes("plan · version 2"), "a plan's document is listed once, as the plan");
@@ -52,9 +50,6 @@ test("an issue's popup shows its slots, leash, plans and documents", async () =>
   assert.ok(detail.includes(textOf(group)));
   group.handlers.on_click(null, cx);
   assert.equal(fake.overlays.at(-1).props.dialog, "group");
-  find(draw(), "iv-plan-approve-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(said().some((c) => c.includes("plan approve plan --issue demo#t1")));
   // Its slot's space, here or on another machine.
   for (const [id, machine] of [["sp9", "mini"], ["sp10", "laptop"]]) {
     fake.spaces = [{ id, machine, folder: "/u/.herdr/worktrees/demo/t1" }];

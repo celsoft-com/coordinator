@@ -15,6 +15,7 @@ import { changeFeature } from "./hub-features.js";
 import { button, inputField, icon, dropLine } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note, decision } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
+import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
@@ -219,6 +220,9 @@ class RunbookSection {
     const open = !FINISHED.includes(x.state);
     const unstarted = open && x.state !== "running";
     const yours = x.kind === "wait" && x.with?.for === "user";
+    // A Wait on a document is approved on the document's own page, opened from here.
+    const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
+    const issue = hubState()?.slots?.[slot]?.issue;
     const editing = this.editing?.slot === slot && this.editing.address === x.address;
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
@@ -236,7 +240,8 @@ class RunbookSection {
       onClick: open ? (cx) => this.edit(cx, slot, x) : null,
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
-        open ? button(t, `${id}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this task done", stop: true }) : null,
+        review && issue ? button(t, `${id}-open`, "Open", (cx) => openDoc(issue, x.with.document).catch((e) => this.host.fail(e)), { kind: "primary", tooltip: `Read ${x.with.document}, and approve it there`, stop: true }) : null,
+        open && !review ? button(t, `${id}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
       ],
     });

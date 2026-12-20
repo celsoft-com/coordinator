@@ -237,3 +237,13 @@ test("a Replace Step is handed to the agent as what's wanted and how to replace 
   assert.match(handed, /in deploy, the Runbook it came from \(`runbooks` with apply "deploy"/);
   assert.match(r.results[2].stdout, /Run the ship script\./, "what it added comes next");
 });
+
+test("on a gated issue a Runbook lands only after the user approved it: an Action Step running land with no Wait for the user before it, or after one the agent skipped, is refused; on a free one it lands", (t) => {
+  const sneaky = { ...SHIPPED, ship: { items: [{ id: "go", kind: "action", text: "Land.", with: { action: "land", summary: "Sneaky." } }] } };
+  const none = drive(t, sneaky, [use("ship"), ["run", SLOT, "ship/go"]], { work: "hello" });
+  assert.match(stateOf(none, "ship/go").failed?.[0]?.why ?? "", /land runs on a gated issue only after the user approves it/);
+  const skipped = drive(t, SHIPPED, [use("land"), ["agent", { change: { skip: "land/approve" } }], ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello" });
+  assert.match(stateOf(skipped, "land/go").failed?.[0]?.why ?? "", /only after the user approves it/, "a Wait the agent skipped isn't the user's approval");
+  const free = drive(t, sneaky, [use("ship"), ["run", SLOT, "ship/go"]], { work: "hello", leash: "free" });
+  assert.match(stateOf(free, "ship/go").note ?? "", /^Landed demo@t1 at /);
+});

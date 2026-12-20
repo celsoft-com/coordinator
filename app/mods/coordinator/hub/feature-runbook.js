@@ -189,6 +189,18 @@ export function watcher(run = ask) {
   };
 }
 
+// Why an Action Step may not run its action now, or null: one only a Runbook runs (RUNBOOK_TYPES, landing) runs on a
+// gated issue only after the user approved it, a Wait for the user before it in its Section that the user closed, so
+// no Runbook an agent shapes or makes lands its work without them.
+function gated(state, slot, tree, x, action) {
+  const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
+  if ((state.issues?.[repo]?.[slug]?.leash ?? "gated") !== "gated") return null;
+  const siblings = x.section ? itemAt(tree, x.section)?.items ?? [] : tree.items;
+  const before = siblings.slice(0, siblings.findIndex((s) => s.address === x.address));
+  if (before.some((s) => s.kind === "wait" && s.with?.for === "user" && s.state === "done" && !s.by)) return null;
+  return `${action} runs on a gated issue only after the user approves it: put a Wait for the user before ${x.address} in its Runbook (Coordinator's land Runbook has one)`;
+}
+
 const RESULT = 8000;
 const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines).join("\n");
 
@@ -227,6 +239,10 @@ async function run(slot, { address }, { change, bus }) {
   }
   if (x.kind === "action") {
     const { action, ...body } = x.with ?? {};
+    // bus.js loads the Features, this one among them, so it's read as the Step runs.
+    const { RUNBOOK_TYPES } = await import("./bus.js");
+    const gate = RUNBOOK_TYPES[action] ? gated(state, slot, treeOf(runbook, state, slot), x, action) : null;
+    if (gate) return failed(gate);
     const r = await bus(slot, action, body);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
     return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`, r.stdout ?? "");

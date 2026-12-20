@@ -34,7 +34,7 @@ To change another repo rather than read it, that's its own slot: as lead, ask wi
 | You want | Through Coordinator |
 |---|---|
 | Push your branch | `push` |
-| Land your work (push or its PR, as the repo says) | `land` (or your Runbook's land Step) |
+| Land your work (push or its PR, as the repo says) | your Runbook's land Runbook (`step` with change { use: "land" } when it has none) |
 | A PR that's a step of the work, such as a preview | `pr` |
 | What landed in a repo before | `changes` |
 | Which account acts for each org | `github` |
@@ -47,7 +47,7 @@ git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`,
 
 Some installed skills assume `gh`; under Coordinator, this section wins over them:
 
-- **gh-stack** (`github/gh-stack`): `gh stack push` and `submit` push and open PRs outside the bus. Don't build stacks; land with `land`, or `message` the user if the work needs one.
+- **gh-stack** (`github/gh-stack`): `gh stack push` and `submit` push and open PRs outside the bus. Don't build stacks; land through your Runbook, or `message` the user if the work needs one.
 - **setup-matt-pocock-skills, triage, to-tickets** (`mattpocock/skills`): their GitHub issue tracker is `gh issue create/edit/comment/close`. Use the hub's issues (`open`, `comment`, `edit`, `close`) instead.
 - **wizard** (`mattpocock/skills`): its `set_secret` runs `gh secret set`. Add the name with `secret`; the user fills it.
 - **seanodell-start-work**: reads a GitHub issue with `gh issue view`, which is allowed; its clone step yields to *Reading code in another repo* above.

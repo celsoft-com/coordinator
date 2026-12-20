@@ -85,7 +85,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
     const call = (token, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
     const tool = await call("agent-token", { type: "tool" });
     const catalog = await call("agent-token", { type: "catalog", body: {} });
-    const one = await call("agent-token", { type: "catalog", body: { type: "land" } });
+    const one = await call("agent-token", { type: "catalog", body: { type: "push" } });
     const user = await call(made.token, { type: "catalog" });
     const nobody = await call("nope", { type: "catalog" });
     const bad = await call("agent-token", { type: "message", body: { to: "user" } });
@@ -93,7 +93,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   // The Port's own ask: its tool, every type on one short line, well within what Claude Code keeps of a tool.
   const tool = JSON.parse(r.tool.body.stdout);
   assert.equal(tool.name, "send");
-  assert.match(tool.description, /- land\(summary, built\?, challenges\?, title\?, more\?, words\?\): land your committed work/);
+  assert.ok(!/- land\(/.test(tool.description), "no agent lands by itself: only a Runbook's Action Step runs land");
   assert.ok(!tool.description.includes("ask_land"), "landing has no ask of its own: a Runbook's Steps approve and land");
   assert.match(tool.description, /- catalog\(type\?\): /);
   assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
@@ -103,7 +103,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   assert.match(r.catalog.body.stdout, /^- changes: What landed in a repo before, newest first\. Body: /m);
   const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
   assert.equal(r.catalog.body.stdout.split("\n")[0], `Coordinator version ${version}`, "the version running now first");
-  assert.match(r.one.body.stdout, /^Coordinator version \d+\n- land: Lands your committed work/);
+  assert.match(r.one.body.stdout, /^Coordinator version \d+\n- push: /);
   assert.equal(r.one.body.stdout.trim().split("\n").length, 2);
   assert.deepEqual([r.user, r.nobody], [401, 401]);
   assert.match(r.bad.body.stderr, /message needs text/);

@@ -1463,12 +1463,10 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["A plan waits for your approval: Rebuild plan. Open it to read it; Approve lets the agent build it.", "Plans", "Waiting for you", "Approved · v2", "Approved in the session · v1"]) assert.ok(text.includes(want), want);
-  assert.ok(!text.includes("A plan waits for your approval: Phase"), "a plan approved in the session waits no more");
+  for (const want of ["Rebuild plan waits for your review. Open it to read it, and approve it there.", "Plans", "Waiting for you", "Approved · v2", "Approved in the session · v1"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("Phase 1 waits for your review"), "a plan approved in the session waits no more");
   assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
-  find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("plan approve https://example.com/plan --issue coordinator#herdr-mod")));
+  assert.ok(!find(tree, "slot-plan-approve-0"), "approved on its page, never here");
   // A plan that's a document: opened on the hub, asking for no code (the hub's page asks if the browser needs one).
   const docCalls = hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
   const answer = fake.exec;
@@ -1570,12 +1568,11 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   assert.ok(textOf(view.render(theme)).includes("coordinator @ box"));
   find(view.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
   for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
-  find(view.render(theme), "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
   const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
-  for (const what of ["plan approve doc-plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  for (const what of ["seen coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
   assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
   fake.exec = answer;
 });

@@ -25,7 +25,6 @@ export const closeIssue = (slug) => coordJson(["issue", "close", slug]);
 export const reopenIssue = (slug) => coordJson(["issue", "reopen", slug]);
 
 // The user approves a plan; its slots are told.
-export const approvePlan = (slug, plan) => coordJson(["plan", "approve", plan, "--issue", slug]);
 // The user's Land for a slot's Landing Ask: the hub lands the commit it asked at and tells its agent.
 // The user's Update of a slot's landing PR that's behind its base: { updated } or { conflict }.
 export const updatePr = (slot) => coordJson(["land", "update", slot], { timeout: 600000 });

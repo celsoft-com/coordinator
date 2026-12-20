@@ -15,7 +15,7 @@ import { hubState, hubStatus, follow } from "./hub-state.js";
 import { issueOf, docsOf, actionsOf, approvalOf, groupNameOf, shownGroupOf, workingOn } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
-import { reopenIssue, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { reopenIssue, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { runAction } from "./hub-profiles.js";
 import { openClose } from "./feature-close.js";
 import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
@@ -190,9 +190,8 @@ class IssuePopup {
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().pt(6).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
-      .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
-        button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
-        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.id, p.target)), { kind: "primary" }),
+      .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `${p.name} waits for your review. Open it to read it, and approve it there.`, [
+        button(t, `iv-plan-open-${n}`, "Open", openPlan(p), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
