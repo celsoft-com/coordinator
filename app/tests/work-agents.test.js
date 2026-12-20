@@ -95,15 +95,15 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
   const said = (x) => x.replace(/ on .*$/, "");
   assert.equal(r.click, 200);
-  assert.deepEqual(r.idle.typed.map(said), ['From the user, about t1: Your plan "Plan"']);
-  assert.deepEqual(r.idle.sent, [['Your plan "Plan"', "delivered"]]);
+  assert.deepEqual(r.idle.typed.map(said), ['From the user, about t1: Your plan "Plan" (document plan, version 1)']);
+  assert.deepEqual(r.idle.sent, [['Your plan "Plan" (document plan, version 1)', "delivered"]]);
   assert.equal(r.blocked.typed, 1, "nothing typed into a program blocked on a prompt");
-  assert.deepEqual(r.blocked.sent.slice(1), [['Your plan "Next"', "held"], ["and this", "held"]]);
+  assert.deepEqual(r.blocked.sent.slice(1), [['Your plan "Next" (document next, version 1)', "held"], ["and this", "held"]]);
   assert.equal(r.blocked.peek, "", "held for the agent that runs, not kept for a next one");
-  assert.deepEqual(r.released.typed.map(said), ['From the user, about t1: Your plan "Plan"', 'From the user, about t1: Your plan "Next"', "From the user: and this"]);
+  assert.deepEqual(r.released.typed.map(said), ['From the user, about t1: Your plan "Plan" (document plan, version 1)', 'From the user, about t1: Your plan "Next" (document next, version 1)', "From the user: and this"]);
   assert.deepEqual(r.released.sent.map(([, st]) => st), ["delivered", "delivered", "delivered"]);
-  assert.deepEqual(r.ended.sent, ['Your plan "Last"', "queued"]);
-  assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" on t1 is approved/);
+  assert.deepEqual(r.ended.sent, ['Your plan "Last" (document last, version 1)', "queued"]);
+  assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" \(document last, version 1\) on t1 is approved/);
 });
 
 test("the console starts an issue's slot through the hub, its agent opening with the task; on a running slot the task goes to it as a message", async (t) => {
