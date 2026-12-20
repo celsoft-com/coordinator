@@ -10,7 +10,8 @@
 // A Feature declares:
 // - `name`: its key under `plugins`, lowercase words joined by dashes.
 // - `on`, optional: the records it keeps its data on, "slots" (the default), "groups", "repos" or "hub" (the hub's one
-//   record, named `hub`; neither a repo nor the hub has an agent of its own, so `own` is the user alone there).
+//   record, named `hub`; the hub has no agent of its own, so `own` is the user alone there, and a repo's are its slots'
+//   agents).
 // - `fields`: the paths it keeps under its key, in schema.js's own form (`next`, `items.[].id`); anything else is
 //   refused as the hub appends it.
 // - `references`, optional: those of its fields that name something State keeps, as schema.js's REFERENCES say them,
@@ -45,8 +46,9 @@ import scripts from "./feature-scripts.js";
 import tenets from "./feature-tenets.js";
 import templates from "./feature-templates.js";
 import runbook from "./feature-runbook.js";
+import repoRunbooks from "./feature-repo-runbooks.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook, repoRunbooks];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 
@@ -63,6 +65,7 @@ export { refusal } from "./refusal.js";
 // itself, a group's lead) as `writers` allow, or null when it may.
 export function refusedFor(writers, by, owner, what, records = "slots") {
   if (writers === "user" && by) return `Only the user can ${what}.`;
+  if (writers === "own" && by && records === "repos") return by.split("@")[0] === owner ? null : `An agent can ${what} only for its own repo.`;
   if (writers === "own" && by && by !== owner) return records === "groups" ? `Only the group's lead can ${what}.` : `An agent can ${what} only for its own slot.`;
   return null;
 }

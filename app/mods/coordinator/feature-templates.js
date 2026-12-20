@@ -16,9 +16,9 @@ import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
 import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton } from "./ui.js";
-import { resolve, next, bound, templateOf, onRunbook, library } from "./shared/runbook.js";
+import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
-import { libraryOf, repoRunbooks, EVENTS } from "./shared/feature-templates.js";
+import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
 
@@ -90,9 +90,10 @@ class RunbooksDialog {
     this.newName = fieldState("runbooks.new", InputState);
   }
 
-  ask(cx, change) {
+  // A change to the Runbooks the one shown is kept in: the user's (the Templates Feature), or a repo's (Repo Runbooks).
+  ask(cx, change, [feature, ref] = this.target ?? ["templates", "hub"]) {
     cx.spawn(async (cx) => {
-      await changeFeature("templates", "hub", change).catch((e) => {
+      await changeFeature(feature, ref, change).catch((e) => {
         this.error = e.message;
       });
       cx.notify();
@@ -112,8 +113,9 @@ class RunbooksDialog {
   }
 
   // Every Runbook: { key, name, mine (the user's own or copy), copy (the user's copy of Coordinator's), on (the events
-  // that run it), repo (the repo keeping it, read-only here) }: those every slot can use by name (the Runbooks repo's,
-  // the user's, Coordinator's), then each repo's own, keyed "org/repo:name".
+  // that run it), repo (the repo keeping it), kept (a repo's kept in State, changed here; else a repo's is read-only
+  // here) }: those every slot can use by name (the Runbooks repo's, the user's, Coordinator's), then each repo's own,
+  // keyed "org/repo:name".
   entries(state) {
     const { shipped = {}, yours = {} } = templatesOf(state);
     const shared = state.hub?.runbooks_repo ?? null;
@@ -122,20 +124,23 @@ class RunbooksDialog {
     const everyone = names.map((name) => ({
       key: name,
       name,
-      mine: Boolean(yours[name]) && lib.find(name).scope === 2,
+      mine: Boolean(yours[name]) && lib.find(name).scope === SCOPES.yours,
       copy: Boolean(yours[name] && shipped[name]),
       on: EVENTS.filter((e) => bound(lib, e).includes(name)),
-      repo: lib.find(name).scope === 1 ? shared : null,
+      repo: lib.find(name).scope === SCOPES.shared ? shared : null,
     }));
-    const own = (state.repos ?? []).filter((full) => full !== shared).flatMap((full) =>
-      Object.entries(repoRunbooks(state, full) ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, t]) => ({ key: `${full}:${name}`, name, mine: false, copy: false, on: t.on ?? [], repo: full, own: true })));
+    const own = (state.repos ?? []).flatMap((full) => {
+      const lib = libraryFor(state, full);
+      const kept = keptRunbooks(state, full) ?? {};
+      const names = [...new Set([...Object.keys(kept), ...(full === shared ? [] : Object.keys(repoRunbooks(state, full) ?? {}))])].sort();
+      return names.map((name) => ({ key: `${full}:${name}`, name, mine: Boolean(kept[name]), copy: Boolean(kept[name] && lib.find(name, SCOPES.kept)), on: EVENTS.filter((e) => bound(lib, e).includes(name)), repo: full, own: true, kept: Boolean(kept[name]) }));
+    });
     return [...everyone, ...own];
   }
 
   // The library a Runbook of the popup is read from: a repo's own over every slot's.
   libFor(state, e) {
-    const lib = libraryOf(state);
-    return e.own ? library(repoRunbooks(state, e.repo), ...lib.scopes.slice(1)) : lib;
+    return e.own ? libraryFor(state, e.repo) : libraryOf(state);
   }
 
   // The left list: those an event runs, under it, then the rest.
@@ -199,8 +204,8 @@ class RunbooksDialog {
     const { with: _w, ...base } = e.item ?? {};
     const given = WITH[kind] ? { ...rest, ...(extra ? { [WITH[kind][0]]: extra } : {}), ...(args.length ? { args } : {}) } : {};
     const step = { ...base, id: e.item?.id ?? this.freshId(items), kind, text, ...(Object.keys(given).length ? { with: given } : {}) };
-    if (e.item) this.ask(cx, { apply: this.template, op: { edit: e.item.id, step } });
-    else this.ask(cx, { apply: this.template, op: { add: step, after: items.at(-1)?.id ?? null } });
+    if (e.item) this.ask(cx, { apply: this.name, op: { edit: e.item.id, step } });
+    else this.ask(cx, { apply: this.name, op: { add: step, after: items.at(-1)?.id ?? null } });
   }
 
   edit(cx, item) {
@@ -228,7 +233,7 @@ class RunbooksDialog {
       .when(e.kind === "script", (el) => el.children(this.scriptPicker(t)))
       .when(Boolean(WITH[e.kind]), (el) => el.child(words(t, "Anything else it's given (JSON, optional)", { size: "meta", tone: "dim" })).child(inputField(t, "tpl-step-rest", this.stepRest)))
       .child(h_flex().gap(6)
-        .child(button(t, "tpl-step-save", `Save to ${this.template}`, (cx) => this.saveStep(cx, items), { kind: "primary" }))
+        .child(button(t, "tpl-step-save", `Save to ${this.name}`, (cx) => this.saveStep(cx, items), { kind: "primary" }))
         .child(button(t, "tpl-step-cancel", "Cancel", (cx) => {
           this.editing = null;
           cx.notify();
@@ -273,7 +278,7 @@ class RunbooksDialog {
     const id = this.dragging;
     this.release(cx);
     if (from < 0 || to < 0 || from === to) return;
-    this.ask(cx, { apply: this.template, op: { move: id, after: to > from ? items[to].id : items[to - 1]?.id ?? null } });
+    this.ask(cx, { apply: this.name, op: { move: id, after: to > from ? items[to].id : items[to - 1]?.id ?? null } });
   }
 
   release(cx) {
@@ -290,7 +295,7 @@ class RunbooksDialog {
       dragged: this.dragging === x.id,
       onPress: (cx) => this.press(cx, x.id),
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
-      onRemove: (cx) => this.ask(cx, { apply: this.template, op: { remove: x.id } }),
+      onRemove: (cx) => this.ask(cx, { apply: this.name, op: { remove: x.id } }),
     };
     if (x.include) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.section), text: x.include.join(", "), detail: x.to ? "run by a slot of its own" : "included: click to open it", onClick: (cx) => this.go(cx, { template: x.include[0] }) });
     if (x.lanes) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.lanes), text: `Side by side: ${x.lanes.map((l) => l.include.join(", ")).join(" · ")}` });
@@ -314,12 +319,12 @@ class RunbooksDialog {
   adder(t, state, items) {
     if (this.editing && !this.editing.item) return [stepRow(t, "tpl-step-new", { glyph: icon(t, KIND_ICON[this.editing.kind]), text: "", editor: this.editor(t, items) })];
     const after = items.at(-1)?.id ?? null;
-    const others = this.entries(state).map((e) => e.name).filter((n) => n !== this.template);
+    const others = this.entries(state).map((e) => e.name).filter((n) => n !== this.name);
     const picked = (cx, name) => {
       const id = this.freshId(items);
       const item = this.adding === "lanes" ? { id, lanes: [{ id: this.freshId(items), include: [name] }] } : { id, include: [name] };
       this.adding = null;
-      this.ask(cx, { apply: this.template, op: { add: item, after } });
+      this.ask(cx, { apply: this.name, op: { add: item, after } });
     };
     return [
       h_flex().gap(6).pt(6)
@@ -335,39 +340,62 @@ class RunbooksDialog {
   // The Runbook picked: what it is, the events that run it, its tasks, what adds to them, the slots using it.
   pane(t, state, e) {
     const name = e.name;
-    const { shipped = {}, yours = {} } = templatesOf(state);
+    const { yours = {} } = templatesOf(state);
     const lib = this.libFor(state, e);
+    this.target = e.kept ? ["repo-runbooks", e.repo.split("/").pop()] : ["templates", "hub"];
+    // The Runbook's name, which its changes name it by (its key names a repo's with its repo).
+    this.name = name;
     let items;
     try {
       items = templateOf(lib, name).items;
     } catch (err) {
       return [failure(t, err.message)];
     }
-    if (e.repo) return this.kept(t, state, e, lib, items);
-    const mine = yours[name];
+    if (e.repo && !e.kept) return this.kept(t, state, e, lib, items);
+    const mine = e.kept ? keptRunbooks(state, e.repo)[name] : yours[name];
+    // What it inherits of its name from below: Coordinator's for the user's, any below the repo's for a repo's.
+    const below = lib.find(name, e.kept ? SCOPES.kept : SCOPES.yours);
+    const short = e.repo?.split("/").pop();
     const changed = new Set((mine?.from === name ? mine.overrides ?? [] : []).flatMap((o) => [o.edit, o.add?.id].filter(Boolean)));
     const used = runbooks(state).filter(([, tree]) => uses(tree, name));
     let count = 0;
     try {
-      count = stepsOf(resolve({ sections: { "": [{ add: { id: name, include: [name] } }] } }, libraryOf(state)).items).length;
+      count = stepsOf(resolve({ sections: { "": [{ add: { id: name, include: [name] } }] } }, lib).items).length;
     } catch {}
     const rows = items.map((x) => this.itemRow(t, x, items, changed));
+    const whose = e.kept
+      ? [`${short}'s own, kept by the hub: its slots use it over any other of its name, and its agents change it too.`, below && mine?.from === name ? "What you haven't changed follows the one below it." : null]
+      : [e.copy ? "Yours, from Coordinator's: what you haven't changed follows Coordinator's." : mine ? "Yours." : "Coordinator's: a change makes your copy of it."];
     const over = items.findIndex((x) => x.id === this.overId);
     const from = items.findIndex((x) => x.id === this.dragging);
     if (this.dragging && over >= 0 && over !== from) rows.splice(over > from ? over + 1 : over, 0, dropLine(t, "tpl-drop"));
     return [
       h_flex().items_center().gap(6)
         .child(words(t, name, { size: "title", weight: "bold", grow: true }))
-        .child(button(t, "tpl-duplicate", "Duplicate", (cx) => this.ask(cx, { save: `${name}-copy`, template: mine ?? shipped[name] }), { kind: "quiet" }))
-        .when(Boolean(mine) && !shipped[name], (el) => el.child(button(t, "tpl-delete", "Delete", (cx) => {
+        .child(button(t, "tpl-duplicate", "Duplicate", (cx) => this.ask(cx, { save: `${name}-copy`, template: mine ?? below.template }), { kind: "quiet" }))
+        .when(!e.kept, (el) => el.child(button(t, "tpl-for-repo", "Copy for a repo", (cx) => {
+          this.forRepo = !this.forRepo;
+          cx.notify();
+        }, { kind: "quiet", selected: this.forRepo, tooltip: "A repo's own copy, inheriting this one: its slots use it instead" })))
+        .when(Boolean(mine) && !below, (el) => el.child(button(t, "tpl-delete", "Delete", (cx) => {
           this.ask(cx, { remove: name });
           this.go(cx, { template: null });
         }, { kind: "quiet" })))
-        .when(Boolean(mine) && Boolean(shipped[name]), (el) => el.child(button(t, "tpl-reset", "Reset to Coordinator's", (cx) => this.ask(cx, { remove: name }), { kind: "quiet" }))),
-      note(t, [`${count} task${count === 1 ? "" : "s"}.`, e.copy ? "Yours, from Coordinator's: what you haven't changed follows Coordinator's." : mine ? "Yours." : "Coordinator's: a change makes your copy of it.", `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
+        .when(Boolean(mine) && Boolean(below), (el) => el.child(button(t, "tpl-reset", e.kept ? "Reset" : "Reset to Coordinator's", (cx) => {
+          this.ask(cx, { remove: name });
+          if (e.kept) this.go(cx, { template: null });
+        }, { kind: "quiet", tooltip: e.kept ? `Remove ${short}'s own, so its slots use the one below` : "Remove your changes" }))),
+      ...(this.forRepo && !e.kept
+        ? [h_flex().gap(6).flex_wrap().children((state.repos ?? []).map((full) => button(t, `tpl-for-repo-${full.replace("/", "-")}`, full, (cx) => {
+          this.forRepo = false;
+          this.ask(cx, { save: name, template: { from: name } }, ["repo-runbooks", full.split("/").pop()]);
+          this.go(cx, { template: `${full}:${name}` });
+        }, { kind: "quiet" })))]
+        : []),
+      note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
       h_flex().gap(6).pt(4).items_center()
         .child(words(t, "Runs when", { size: "small", tone: "muted" }))
-        .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, state, name, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),
+        .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),
       label(t, "Tasks"),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),
       ...this.adder(t, state, items),
@@ -428,10 +456,9 @@ class RunbooksDialog {
     ];
   }
 
-  // Runs `name` on the event `ev` too, or no longer; the others run on it stay.
-  bind(cx, state, name, ev, on) {
-    const was = this.entries(state).find((e) => e.name === name)?.on ?? [];
-    this.ask(cx, { bind: name, on: on ? [...was, ev] : was.filter((x) => x !== ev) });
+  // Runs the Runbook `e` on the event `ev` too, or no longer; the others run on it stay.
+  bind(cx, e, ev, on) {
+    this.ask(cx, { bind: e.name, on: on ? [...e.on, ev] : e.on.filter((x) => x !== ev) });
   }
 
   openSlot(cx, slot) {

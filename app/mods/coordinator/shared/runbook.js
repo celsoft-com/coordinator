@@ -35,17 +35,21 @@ export const onRunbook = (runbook) => Boolean(runbook?.template || runbook?.sect
 
 // The Templates a slot can use, highest scope first (a repo's, the user's, Coordinator's own), each a map by name.
 // A name is found in the highest scope holding it; a Template inheriting its own name gets the next one below.
+// `own`: how many of the first scopes are one repo's own, whose choice for an event replaces the rest's (bound).
 export function library(...scopes) {
   const find = (name, below = -1) => {
     for (let i = below + 1; i < scopes.length; i++) if (scopes[i]?.[name]) return { template: scopes[i][name], scope: i };
     return null;
   };
-  return { find, scopes };
+  return { find, scopes, own: 0 };
 }
 
 // The Runbooks bound to an event, by name: each as the highest scope holding it has it, a copy of one below with its
-// own name that sets no events keeping that one's.
+// own name that sets no events keeping that one's. A repo that binds Runbooks of its own to the event (lib.own) runs
+// those alone: its choice replaces the default for its slots.
 export function bound(lib, event) {
+  const mine = [...new Set(lib.scopes.slice(0, lib.own).flatMap((scope) => Object.entries(scope ?? {}).filter(([, t]) => (t.on ?? []).includes(event)).map(([name]) => name)))];
+  if (mine.length) return mine.sort();
   const onOf = (name, below = -1) => {
     const found = lib.find(name, below);
     if (!found) return [];

@@ -59,7 +59,7 @@ export function recordOf(records, ref) {
     const state = hubLog().state();
     const key = (ref ?? "").split("@")[0].split("/").pop();
     if (!(state.repos ?? []).some((r) => r.split("/").pop() === key)) throw refusal(`${ref} isn't one of the hub's repos.`);
-    return { records, key, owner: null };
+    return { records, key, owner: key };
   }
   if (records === "groups") {
     const state = hubLog().state();
