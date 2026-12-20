@@ -15,7 +15,7 @@ import { changeFeature } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
 import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton } from "./ui.js";
+import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
@@ -101,7 +101,35 @@ class RunbooksDialog {
     });
   }
 
+  // Asks the user first: `change` is made only once they say so (then `then`, a go).
+  confirm(cx, what) {
+    this.confirming = { ...what, target: this.target };
+    cx.notify();
+  }
+
+  confirmation(t) {
+    const c = this.confirming;
+    if (!c) return [];
+    return [decision(t, "tpl-confirm", {
+      title: c.title,
+      about: c.about,
+      buttons: [
+        button(t, "tpl-confirm-yes", c.label, (cx) => {
+          this.confirming = null;
+          this.ask(cx, c.change, c.target);
+          if (c.then) this.go(cx, c.then);
+          cx.notify();
+        }, { kind: "secondary" }),
+        button(t, "tpl-confirm-no", "Cancel", (cx) => {
+          this.confirming = null;
+          cx.notify();
+        }, { kind: "quiet" }),
+      ],
+    })];
+  }
+
   go(cx, what) {
+    this.confirming = null;
     Object.assign(this, what);
     this.editing = null;
     this.adding = null;
@@ -296,7 +324,7 @@ class RunbooksDialog {
       dragged: this.dragging === x.id,
       onPress: (cx) => this.press(cx, x.id),
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
-      onRemove: (cx) => this.ask(cx, { apply: this.name, op: { remove: x.id } }),
+      onRemove: (cx) => this.confirm(cx, { title: `Remove ${x.text ?? x.include?.join(", ") ?? "these Lanes"} from ${this.name}?`, about: "Slots using it keep their own copy until you Re-apply it there.", label: "Remove", change: { apply: this.name, op: { remove: x.id } } }),
     };
     if (x.include) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.section), text: x.include.join(", "), detail: x.to ? "run by a slot of its own" : "included: click to open it", onClick: (cx) => this.go(cx, { template: x.include[0] }) });
     if (x.lanes) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.lanes), text: `Side by side: ${x.lanes.map((l) => l.include.join(", ")).join(" · ")}` });
@@ -378,10 +406,7 @@ class RunbooksDialog {
           this.forRepo = !this.forRepo;
           cx.notify();
         }, { kind: "quiet", selected: this.forRepo, tooltip: "A repo's own copy, inheriting this one: its slots use it instead" })))
-        .when(Boolean(mine) && !below, (el) => el.child(button(t, "tpl-delete", "Delete", (cx) => {
-          this.ask(cx, { remove: name });
-          this.go(cx, { template: null });
-        }, { kind: "quiet" })))
+        .when(Boolean(mine) && !below, (el) => el.child(button(t, "tpl-delete", "Delete", (cx) => this.confirm(cx, { title: `Delete ${name}?`, about: "Slots using it keep their own copy.", label: "Delete", change: { remove: name }, then: { template: null } }), { kind: "quiet" })))
         .when(Boolean(mine) && Boolean(below), (el) => el.child(button(t, "tpl-reset", e.kept ? "Reset" : "Reset to Coordinator's", (cx) => {
           this.ask(cx, { remove: name });
           if (e.kept) this.go(cx, { template: null });
@@ -482,6 +507,7 @@ class RunbooksDialog {
     const nav = surface(v_flex().id("runbooks-nav").flex_none().w(220).h_full().p(10).gap(2).overflow_y_scrollbar(), t, "divider").children(this.nav(t, all));
     const body = v_flex().id("runbooks-pane").flex_1().min_w(0).h_full().px(20).py(14).gap(4).overflow_y_scrollbar()
       .children(naming)
+      .children(this.confirmation(t))
       .children(state ? this.sharedRepo(t, state) : [])
       .children(!state ? [note(t, "Waiting for the hub's State.")] : shown ? this.pane(t, state, shown) : [note(t, "No Runbooks yet.")])
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));

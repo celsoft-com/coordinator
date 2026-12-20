@@ -75,6 +75,8 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
   await v.click("tpl-lanes");
   await v.click("tpl-include-quick");
   await v.click("tpl-step-land-remove");
+  assert.ok(find(v.tree(), "tpl-confirm"), "asked first");
+  await v.click("tpl-confirm-yes");
   assert.ok(find(v.tree(), "tpl-on-start").selected, "an issue's start runs it");
   await v.click("tpl-on-start");
   const apply = (op) => ["templates", { apply: "change", op }];
@@ -114,6 +116,7 @@ test("Duplicate saves a copy of the user's own, Delete removes it, Reset takes t
   assert.ok(!find(v.tree(), "tpl-reset"), "release is the user's alone: nothing to reset to");
   await v.click("tpl-duplicate");
   await v.click("tpl-delete");
+  await v.click("tpl-confirm-yes");
   await v.click("runbooks-template-change");
   assert.ok(!find(v.tree(), "tpl-delete"), "the user's copy of Coordinator's is reset, not deleted");
   await v.click("tpl-reset");

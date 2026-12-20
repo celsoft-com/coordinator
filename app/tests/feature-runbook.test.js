@@ -123,7 +123,7 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   assert.ok(!find(tree(), "slot-step-checks-both-lint-run"), "folded");
   find(tree(), "slot-rb-checks-both-lint").handlers.on_click(null, cx);
   assert.ok(find(tree(), "slot-step-checks-both-lint-run"), "unfolded");
-  for (const id of ["slot-step-checks-both-types-run-done", "slot-step-checks-ship-skip", "slot-step-s1-remove", "slot-runbook-hold"]) find(tree(), id).handlers.on_click(null, cx);
+  for (const id of ["slot-step-checks-both-types-run-done", "slot-step-checks-ship-skip", "slot-step-s1-remove", "slot-runbook-confirm-yes", "slot-runbook-hold"]) find(tree(), id).handlers.on_click(null, cx);
   await settle();
   assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ close: "checks/both/types/run" }, { skip: "checks/ship" }, { remove: "s1" }, { hold: true }]);
   find(tree(), "slot-runbook-show-done").handlers.on_click(null, cx);
@@ -161,17 +161,27 @@ test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or A
   assert.ok(!find(tree, "slot-runbook-hold") && !find(tree, "slot-runbook-release"));
 });
 
-test("Add puts a Runbook or a task after the rest; a Runbook's Edit opens it in the Runbooks popup and its Re-apply puts it back as it is now", async () => {
+test("Add puts a Runbook (once the user says so) or a task after the rest, and its menu is dismissed by Cancel; a Runbook's Edit opens it in the Runbooks popup and its Re-apply, once confirmed, puts it back as it is now", async () => {
   const { view, cx, calls, section, fake, theme } = await slotView({ runbook: holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]) }, { state: templatesIn(LANES) });
   const click = (id) => find(view.render(theme), id).handlers.on_click(null, cx);
   click("slot-runbook-add");
   assert.ok(find(view.render(theme), "slot-runbook-add-one") && find(view.render(theme), "slot-runbook-add-change"), "every Runbook offered");
+  click("slot-runbook-add-cancel");
+  assert.ok(!find(view.render(theme), "slot-runbook-menu"), "Cancel dismisses the menu");
+  click("slot-runbook-add");
   click("slot-runbook-add-one");
+  assert.ok(textOf(find(view.render(theme), "slot-runbook-confirm")).includes("Add one to this slot?"), "asked first");
+  click("slot-runbook-confirm-no");
+  assert.ok(!find(view.render(theme), "slot-runbook-confirm"), "Cancel adds nothing");
+  click("slot-runbook-add");
+  click("slot-runbook-add-one");
+  click("slot-runbook-confirm-yes");
   click("slot-runbook-add");
   click("slot-runbook-add-task");
   section("runbook").newTask.set_value("Check the mockup.");
   click("slot-runbook-new-save");
   click("slot-rb-checks-reapply");
+  click("slot-runbook-confirm-yes");
   click("slot-rb-checks-edit");
   await settle();
   assert.deepEqual(sentBy(calls), [["runbook", { use: "one" }], ["runbook", { add: { kind: "work", text: "Check the mockup." }, after: "s1" }], ["runbook", { reapply: "checks" }]]);
@@ -183,6 +193,9 @@ test("a slot with no Runbook says so and offers Add, which adds the first", asyn
   assert.ok(textOf(view.render(theme)).includes("No tasks yet"));
   find(view.render(theme), "slot-runbook-add").handlers.on_click(null, cx);
   find(view.render(theme), "slot-runbook-add-change").handlers.on_click(null, cx);
+  await settle();
+  assert.deepEqual(sentBy(calls), [], "nothing added before the user says so");
+  find(view.render(theme), "slot-runbook-confirm-yes").handlers.on_click(null, cx);
   await settle();
   assert.deepEqual(sentBy(calls), [["runbook", { use: "change" }]]);
 });
@@ -342,6 +355,10 @@ test("a Runbook added for an issue is a Goal named for the issue's title; the Sl
   const row = find(view.render(theme), "slot-rb-change");
   assert.ok(textOf(row).includes("Add the login form") && textOf(row).includes("x · change"), textOf(row));
   find(view.render(theme), "slot-rb-change-remove").handlers.on_click(null, cx);
+  assert.match(textOf(find(view.render(theme), "slot-runbook-confirm")), /Remove Add the login form\?.*of its tasks go from this slot/);
+  await settle();
+  assert.deepEqual(sentBy(calls), [], "asked first");
+  find(view.render(theme), "slot-runbook-confirm-yes").handlers.on_click(null, cx);
   await settle();
   assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ remove: "change" }]);
 });

@@ -13,9 +13,9 @@ import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { button, inputField, icon, dropLine } from "./ui-controls.js";
-import { panelSection, panelRow, label, stepRow, runbookRow, note } from "./ui.js";
+import { panelSection, panelRow, label, stepRow, runbookRow, note, decision } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
-import { next, onRunbook } from "./shared/runbook.js";
+import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 
@@ -48,8 +48,40 @@ class RunbookSection {
     // A task dragged by its grip: its address, and the one it's over.
     this.dragging = null;
     this.overAt = null;
+    // What waits for the user's word before it's done (adding a Runbook, removing or re-applying): { slot, title,
+    // lines, about, label, change }.
+    this.confirming = null;
     this.editStep = fieldState("runbook.edit", InputState);
     this.newTask = fieldState("runbook.new", InputState);
+  }
+
+  // Asks the user first: `change` is made only once they say so.
+  confirm(cx, slot, what) {
+    this.confirming = { slot, ...what };
+    this.adding = false;
+    cx.notify();
+  }
+
+  confirmation(t, slot) {
+    const c = this.confirming;
+    if (!c || c.slot !== slot) return [];
+    const cancel = (cx) => {
+      this.confirming = null;
+      cx.notify();
+    };
+    return [decision(t, "slot-runbook-confirm", {
+      title: c.title,
+      lines: c.lines ?? [],
+      about: c.about,
+      buttons: [
+        button(t, "slot-runbook-confirm-yes", c.label, (cx) => {
+          this.confirming = null;
+          this.ask(cx, slot, c.change);
+          cx.notify();
+        }, { kind: c.danger ? "secondary" : "primary" }),
+        button(t, "slot-runbook-confirm-no", "Cancel", cancel, { kind: "quiet" }),
+      ],
+    })];
   }
 
   ask(cx, slot, change) {
@@ -120,7 +152,15 @@ class RunbookSection {
   // Add's menu: a task, or any Runbook, after the rest.
   addMenu(t, slot, after) {
     const state = hubState();
-    const names = [...new Set(libraryOf(state, slot).scopes.flatMap((scope) => Object.keys(scope ?? {})))].sort();
+    const lib = libraryOf(state, slot);
+    const names = [...new Set(lib.scopes.flatMap((scope) => Object.keys(scope ?? {})))].sort();
+    const tasks = (name) => {
+      try {
+        return stepsOf(resolve({ sections: { "": [{ add: { id: name, include: [name] } }] } }, lib).items).length;
+      } catch {
+        return 0;
+      }
+    };
     if (this.writing) return [stepRow(t, "slot-runbook-new", { glyph: icon(t, KIND_ICON.work), text: "", editor: this.editor(t, "slot-runbook-new", (cx) => {
       const text = this.newTask.value().trim();
       this.writing = false;
@@ -142,7 +182,8 @@ class RunbookSection {
         this.writing = true;
         this.newTask.focus();
       }) }))
-      .children(names.map((name) => panelRow(t, `slot-runbook-add-${name}`, { glyph: icon(t, KIND_ICON.section), name, detail: "a Runbook, after the rest", onClick: pick((cx) => this.ask(cx, slot, { use: name })) })))];
+      .children(names.map((name) => panelRow(t, `slot-runbook-add-${name}`, { glyph: icon(t, KIND_ICON.section), name, detail: `a Runbook of ${tasks(name)} tasks, after the rest`, onClick: (cx) => this.confirm(cx, slot, { title: `Add ${name} to this slot?`, about: `Its ${tasks(name)} tasks go after the rest, handed to the agent in turn. Its × removes it again.`, label: "Add", change: { use: name } }) })))
+      .child(panelRow(t, "slot-runbook-add-cancel", { glyph: icon(t, "mods/workspace-chrome/close.svg"), name: "Cancel", onClick: pick(() => {}) }))];
   }
 
   // A Runbook in the tree: its row, then what it holds unless folded.
@@ -165,8 +206,8 @@ class RunbookSection {
         },
         right: [
           button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself; no slot changes until you Re-apply it there` }),
-          button(t, `${id}-reapply`, "Re-apply", (cx) => this.ask(cx, slot, { reapply: x.address }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
-          ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.ask(cx, slot, { remove: x.address }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
+          button(t, `${id}-reapply`, "Re-apply", (cx) => this.confirm(cx, slot, { title: `Re-apply ${x.template}?`, about: `Its tasks not started go back to ${x.template} as it is now, and this slot's changes to them are dropped. Finished tasks stay.`, label: "Re-apply", danger: true, change: { reapply: x.address } }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
+          ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.confirm(cx, slot, { title: `Remove ${x.goal ?? x.template}?`, about: `All ${steps.length} of its tasks go from this slot, ${done} finished among them, with their progress. Its Runbook itself stays.`, label: "Remove", danger: true, change: { remove: x.address } }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
         ],
       }),
       ...(folded ? [] : this.rows(t, slot, x.items, depth + 1)),
@@ -193,7 +234,7 @@ class RunbookSection {
       onPress: unstarted ? (cx) => this.press(cx, x.address) : null,
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.address, e) : null,
       onClick: open ? (cx) => this.edit(cx, slot, x) : null,
-      onRemove: unstarted ? (cx) => this.ask(cx, slot, { remove: x.address }) : null,
+      onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
         open ? button(t, `${id}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
@@ -222,7 +263,7 @@ class RunbookSection {
       cx.notify();
     }, { kind: "quiet", icon: "mods/workspace-chrome/plus.svg", tooltip: "Add a Runbook or a task after the rest" });
     const library = button(t, "slot-runbook-library", "", () => openRunbook(), { size: "icon", kind: "quiet", icon: KIND_ICON.section, tooltip: "Runbooks" });
-    if (!onRunbook(data)) return [panelSection(t, "Runbooks", h_flex().gap(2).child(library).child(add)), note(t, "No tasks yet: add a Runbook or a task."), ...this.addMenu(t, name, null)];
+    if (!onRunbook(data)) return [panelSection(t, "Runbooks", h_flex().gap(2).child(library).child(add)), note(t, "No tasks yet: add a Runbook or a task."), ...this.confirmation(t, name), ...this.addMenu(t, name, null)];
     let tree;
     try {
       tree = treeOf(data, hubState(), name);
@@ -241,6 +282,7 @@ class RunbookSection {
     }, { size: "icon", kind: "quiet", icon: showDone ? "mods/coordinator/eye-off.svg" : "mods/coordinator/eye.svg", tooltip: showDone ? "Hide done tasks" : "Show done tasks" }) : null;
     return [
       panelSection(t, `Runbooks · ${data.held ? "waiting for your approval" : done ? "done" : count}`, h_flex().gap(2).children([hold, eye, library, add].filter(Boolean))),
+      ...this.confirmation(t, name),
       ...this.addMenu(t, name, tree.items.at(-1)?.address ?? null),
       v_flex().id("slot-runbook-tree").w_full()
         .when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, name, tree)))

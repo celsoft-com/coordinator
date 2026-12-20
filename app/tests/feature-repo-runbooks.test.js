@@ -56,6 +56,7 @@ test("the Runbooks popup lists a repo's kept Runbooks under it, edited there lik
   assert.ok(text.includes("In demo") && text.includes("Ship it.") && text.includes("demo's own, kept by the hub"), text);
   find(p.render(v.cx), "tpl-on-agent").handlers.on_click(null, v.cx);
   find(p.render(v.cx), "tpl-step-go-remove").handlers.on_click(null, v.cx);
+  find(p.render(v.cx), "tpl-confirm-yes").handlers.on_click(null, v.cx);
   await v.cx.settle();
   const q = v.popup({ dialog: "runbooks", template: "change" });
   find(q.render(v.cx), "tpl-for-repo").handlers.on_click(null, v.cx);
