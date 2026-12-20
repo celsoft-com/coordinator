@@ -2,7 +2,8 @@
 // from them with its Overrides and progress, what runs next, and who may change what.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { library, bound, resolve, next, due, make, change, itemAt, adding } from "../mods/coordinator/shared/runbook.js";
+import { library, bound, resolve, next, due, make, change, itemAt, adding, checkTemplate, STEP_FORM } from "../mods/coordinator/shared/runbook.js";
+import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const AT = "2026-12-19T00:00:00.000Z";
 const AGENT = "demo@t1";
@@ -318,4 +319,40 @@ test("an item's if decides whether it runs: {name}=value or {name}!=value, fille
   const waiting = asFree(r, { begin: "go/ask" }, { close: "go/ask" }, { begin: "go/free" }, { close: "go/free" });
   assert.deepEqual(ids(next(resolve(waiting, l, { facts: { leash: "free" } })).ready), [], "{ask.result} not known: it waits");
   assert.deepEqual(ids(due(resolve(run(r, l, { begin: "go/ask" }, { close: "go/ask", result: "yes" }), l, { facts: { leash: "free" } }))), ["go/free"]);
+});
+
+test("a Step's with is checked against its kind's form as it's saved, the refusal naming the right form; references pass, and nothing is checked unless strict", () => {
+  const one = (x) => ({ items: [{ id: "s", text: "Do it.", ...x }] });
+  const refused = (x, form) => assert.throws(() => checkTemplate("r", one(x), { strict: true }), (e) => e.refused && form.test(e.message), JSON.stringify(x));
+  refused({ kind: "script", with: { name: "publish" } }, /Script Step's with is \{ script: "repo\/name"/);
+  refused({ kind: "script", with: { script: "publish", args: "x y" } }, /args\?: \[/);
+  refused({ kind: "action", with: { summary: "x" } }, /Action Step's with is \{ action: a bus type/);
+  refused({ kind: "wait", with: { for: "document" } }, /\{ for: "document", document/);
+  refused({ kind: "wait", with: { for: "step", slot: "a@b" } }, /\{ for: "step", slot, step \}/);
+  refused({ kind: "wait", with: { for: "nobody" } }, /Wait Step's with is/);
+  for (const x of [
+    { kind: "script", with: { script: "demo/publish", args: ["a", 1] } },
+    { kind: "script", with: { script: "{which}" } },
+    { kind: "action", with: { action: "land", summary: "{summary.result}" } },
+    { kind: "wait" },
+    { kind: "wait", with: { for: "user" } },
+    { kind: "wait", with: { for: "plan" } },
+    { kind: "wait", with: { for: "document", document: "{write.result}", title: "Plan" } },
+    { kind: "wait", with: { for: "step", slot: "demo@t2", step: "build" } },
+    { kind: "work" },
+  ]) checkTemplate("r", one(x), { strict: true });
+  checkTemplate("r", one({ kind: "script", with: { name: "publish" } }));
+  assert.throws(() => checkTemplate("r", { from: "change", overrides: [{ add: { id: "p", kind: "script", text: "Publish.", with: { name: "publish" } }, after: "go" }] }, { strict: true }), /Script Step's with is/);
+  for (const [name, t] of Object.entries(SHIPPED)) checkTemplate(name, t, { strict: true });
+});
+
+test("a slot's added or edited Step is checked as strictly as a Runbook's", () => {
+  const lib = library({});
+  const add = (strict) => change({ template: null, held: false, sections: {}, states: {}, next: 1 }, { add: { kind: "script", text: "Publish.", with: { name: "publish" } } }, { at: 1, lib, strict });
+  assert.throws(() => add(true), /Script Step's with is/);
+  assert.doesNotThrow(() => add(false));
+});
+
+test("STEP_FORM says each kind's with and the facts a Step names", () => {
+  for (const s of ['{ script: "repo/name"', "{ action: a bus type", '{ for: "step", slot, step }', "{issue_title}", "{id.result}", "replace"]) assert.ok(STEP_FORM.includes(s), s);
 });

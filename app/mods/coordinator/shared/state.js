@@ -55,7 +55,7 @@ function withFeature(s, f, e, strict, data, run, put) {
   let next;
   try {
     if (!R.there(s, key)) throw refusal(`There's no ${KEY[records]} ${key}.`);
-    next = run(data, { at: e.at, [KEY[records]]: key, by: e.by ?? null, record: R.of(s, key), state: s, refuse: (why) => { throw refusal(why); } });
+    next = run(data, { at: e.at, [KEY[records]]: key, by: e.by ?? null, record: R.of(s, key), state: s, strict, refuse: (why) => { throw refusal(why); } });
   } catch (e) {
     if (!e.refused || strict) throw e;
     return s;

@@ -46,9 +46,9 @@ export const libraryOf = (state, slot = null) => libraryFor(state, slot ? slot.s
 // `on`. Applying or binding one the map hasn't makes its own copy of the one below of that name first (`below`:
 // whether there is one), inheriting it, so the rest still follows it. Each is checked. The new map, or null when the
 // change is none of these.
-export function changeRunbooks(map = {}, { save, template, remove, apply, op, bind, on }, { at, by, refuse, below }) {
+export function changeRunbooks(map = {}, { save, template, remove, apply, op, bind, on }, { at, by, refuse, below, strict = false }) {
   const keep = (name, t) => {
-    checkTemplate(name, t);
+    checkTemplate(name, t, { strict });
     return { ...map, [name]: t };
   };
   const own = (name) => map[name] ?? (below(name) ? { from: name } : refuse(`There's no Runbook ${name}.`));
@@ -72,12 +72,12 @@ export default {
   // `ship` replaces Coordinator's own. The user's own: `save` (a name, its `template`) and `remove` one; `apply` an
   // Override (`op`, shared/runbook.js's form) to one, and `bind` one to the events in `on`, both making the user's own
   // copy of Coordinator's first (inheriting it, so the rest still follows Coordinator's). Each is checked.
-  change: (data, { ship, save, template, remove, apply, op, bind, on }, { at, by, refuse }) => {
+  change: (data, { ship, save, template, remove, apply, op, bind, on }, { at, by, refuse, strict }) => {
     if (ship) {
-      for (const [name, t] of Object.entries(ship)) checkTemplate(name, t);
+      for (const [name, t] of Object.entries(ship)) checkTemplate(name, t, { strict });
       return { ...data, shipped: ship };
     }
-    const yours = changeRunbooks(data.yours, { save, template, remove, apply, op, bind, on }, { at, by, refuse, below: (name) => Boolean(data.shipped?.[name]) });
+    const yours = changeRunbooks(data.yours, { save, template, remove, apply, op, bind, on }, { at, by, refuse, strict, below: (name) => Boolean(data.shipped?.[name]) });
     if (!yours) return data;
     // Every slot's work comes from a Runbook: what runs as an issue or an agent starts is replaced, never turned off.
     for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${ev === "start" ? "an issue starts" : "an agent starts"}: bind another to it first.`);

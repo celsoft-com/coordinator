@@ -5,6 +5,7 @@
 // its slots (shared/feature-templates.js libraryFor). Pure: loaded by Node and by the mod.
 
 import { changeRunbooks, libraryFor, SCOPES } from "./feature-templates.js";
+import { STEP_FORM } from "./runbook.js";
 
 const SCOPE_NAME = Object.fromEntries(Object.entries(SCOPES).map(([k, v]) => [v, k]));
 
@@ -13,9 +14,9 @@ export default {
   on: "repos",
   fields: ["runbooks.**"],
   empty: () => ({ runbooks: {} }),
-  change: (data, change, { at, by, repo, state, refuse }) => {
+  change: (data, change, { at, by, repo, state, refuse, strict }) => {
     const lib = libraryFor(state, repo);
-    const runbooks = changeRunbooks(data.runbooks, change, { at, by, refuse, below: (name) => Boolean(lib.find(name, SCOPES.kept)) });
+    const runbooks = changeRunbooks(data.runbooks, change, { at, by, refuse, strict, below: (name) => Boolean(lib.find(name, SCOPES.kept)) });
     return runbooks ? { ...data, runbooks } : data;
   },
   writers: "own",
@@ -29,7 +30,7 @@ export default {
   bus: {
     type: "runbooks",
     short: "your repo's Runbooks: read, save, change, bind to events",
-    about: "Your repo's own Runbooks, kept by the hub (no landing): its slots use them over the user's and Coordinator's, and one bound to an event replaces the default for that event in its slots. No fields: them, and every Runbook your slots can use with its scope. save (a name) with template (a Runbook: { items: [...], on?: [events], from?: a Runbook it inherits, overrides?: [...] }); remove (a name); apply (a name) with op (an Override: { add, after } | { remove } | { edit, step } | { move, after }), making your repo's own copy of one from below first; bind (a name) with on (events: start, handed, taken, agent, replaced). A change reaches a slot only once it's added there, or re-applied by the user.",
+    about: `Your repo's own Runbooks, kept by the hub (no landing): its slots use them over the user's and Coordinator's, and one bound to an event replaces the default for that event in its slots. No fields: them, and every Runbook your slots can use with its scope. save (a name) with template (a Runbook: { items: [...], on?: [events], from?: a Runbook it inherits, overrides?: [...] }); remove (a name); apply (a name) with op (an Override: { add, after } | { remove } | { edit, step } | { move, after }), making your repo's own copy of one from below first; bind (a name) with on (events: start, handed, taken, agent, replaced). A change reaches a slot only once it's added there, or re-applied by the user. ${STEP_FORM}`,
     body: { save: { type: "string", description: "a Runbook's name to save (optional)" }, template: { type: "object", description: "with save, the Runbook (optional)" }, remove: { type: "string", description: "a Runbook of your repo's to remove (optional)" }, apply: { type: "string", description: "a Runbook's name to change with op (optional)" }, op: { type: "object", description: "with apply, the Override (optional)" }, bind: { type: "string", description: "a Runbook's name to bind to events (optional)" }, on: { type: "array", description: "with bind, its events (optional)" } },
   },
 };

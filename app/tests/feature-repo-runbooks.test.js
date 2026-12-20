@@ -8,6 +8,7 @@ import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 import { libraryOf } from "../mods/coordinator/shared/feature-templates.js";
 import { bound, templateOf } from "../mods/coordinator/shared/runbook.js";
+import { apply } from "../mods/coordinator/shared/state.js";
 
 const work = (text, on) => ({ ...(on ? { on } : {}), items: [{ id: "go", kind: "work", text }] });
 const stateWith = ({ kept = {}, files = {}, yours = {} } = {}) => ({
@@ -65,4 +66,27 @@ test("the Runbooks popup lists a repo's kept Runbooks under it, edited there lik
   const sent = v.calls.map((c) => c.join(" "));
   for (const c of [{ bind: "deploy", on: ["start", "agent"] }, { apply: "deploy", op: { remove: "go" } }]) assert.ok(sent.some((x) => x.includes(`feature repo-runbooks demo --change ${JSON.stringify(c)}`)), `${JSON.stringify(c)} in ${sent.join("\n")}`);
   assert.ok(sent.some((x) => x.includes(`feature repo-runbooks other --change ${JSON.stringify({ save: "change", template: { from: "change" } })}`)), sent.join("\n"));
+});
+
+test("an agent saving a Step with the wrong with is refused with the right form, on runbooks and on step; catalog says each kind's with; a save from before replays as it was", (t) => {
+  const script = (w) => ({ items: [{ id: "publish", kind: "script", text: "Publish.", with: w }] });
+  const r = hubCalls(t, [
+    ["bus", "runbooks", { save: "model-change", template: script({ name: "publish" }) }],
+    ["bus", "runbooks", { save: "model-change", template: script({ script: "publish", args: [] }) }],
+    ["bus", "step", { change: { add: { kind: "script", text: "Publish.", with: { name: "publish" } } } }],
+    ["bus", "catalog", { type: "runbooks" }],
+    ["bus", "catalog", { type: "step" }],
+  ]);
+  const said = (x) => `${x.stdout ?? ""}${x.stderr ?? ""}${x.error ?? ""}`;
+  assert.notEqual(r.results[0].code ?? 0, 0, JSON.stringify(r.results[0]));
+  assert.match(said(r.results[0]), /Script Step's with is \{ script: "repo\/name"/);
+  assert.equal(r.results[1].code ?? 0, 0, JSON.stringify(r.results[1]));
+  assert.notEqual(r.results[2].code ?? 0, 0, JSON.stringify(r.results[2]));
+  assert.match(said(r.results[2]), /Script Step's with is/);
+  for (const i of [3, 4]) assert.match(said(r.results[i]), /script: "repo\/name".*args\?/, `catalog ${i}`);
+
+  const event = { seq: 1, type: "plugin.changed", feature: "repo-runbooks", repo: "demo", change: { save: "old", template: script({ name: "publish" }) }, at: "2026-12-01T00:00:00.000Z", by: SLOT };
+  const s = { seq: 0, repos: ["org/demo"], repoPlugins: {} };
+  assert.deepEqual(apply(s, event).repoPlugins.demo.plugins["repo-runbooks"].runbooks.old.items[0].with, { name: "publish" }, "replayed as it was");
+  assert.throws(() => apply(s, event, { strict: true }), /Script Step's with is/);
 });

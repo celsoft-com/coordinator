@@ -8,7 +8,8 @@
 // Pure: loaded by Node on the hub and machines, and by the mod.
 //
 // A Template: { from?, hold?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
-// - a Step: { id, kind, text, options?, skills?, with? }, `kind` one of KINDS (a Replace Step's text says what's
+// - a Step: { id, kind, text, options?, skills?, with? }, `kind` one of KINDS, its `with` the form WITH gives (STEP_FORM
+//   tells agents; checked only as the hub appends a change) (a Replace Step's text says what's
 //   wanted, its agent putting something fitting in its place, there and in the Runbook it came from); `options` by name, each
 //   { choices, default?, owner? ("user" or "agent") }; `{name}` in its text or `with` is that Option's value.
 // - an Include: { id, include: [template names], owner? }, a Section made from the first, or the one its `template`
@@ -23,6 +24,14 @@ export const KINDS = ["work", "wait", "script", "action", "replace"];
 // The kinds an agent does, one at a time: Work, and Replace (instructions to put something fitting in its place).
 export const AGENT_KINDS = ["work", "replace"];
 export const agentsStep = (x) => AGENT_KINDS.includes(x.kind);
+// Each kind's `with`, as a refusal names it, and the whole Step form as agents are told it (the runbooks and step
+// catalog entries).
+const WITH = {
+  script: 'A Script Step\'s with is { script: "repo/name" (a bare name is your repo\'s), args?: [its arguments] }.',
+  action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
+  wait: 'A Wait Step\'s with is { for: "user" } (the default), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
+};
+export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), "plan" on the issue's plan approved, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash}, an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
 const VERBS = ["add", "remove", "move", "edit", "choose"];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FINISHED = new Set(["done", "skipped"]);
@@ -317,11 +326,34 @@ export function make(template, lib) {
   return copied({ ...runbook, held: resolve(runbook, lib).hold }, lib);
 }
 
-// Refuses an item that isn't a well-formed Step, Include or Lanes.
-function checkItem(x) {
+// A value that is one reference alone, only known as its Step is handed out.
+const reference = (v) => typeof v === "string" && /^\{[^{}]+\}$/.test(v);
+const named = (v) => typeof v === "string" && v.trim() !== "";
+const only = (w, keys) => Object.keys(w).every((k) => keys.includes(k));
+
+// Refuses a Script, Action or Wait Step whose with isn't its kind's form (WITH), naming that form.
+function checkWith(x) {
+  const w = x.with ?? {};
+  const ok = (() => {
+    if (typeof w !== "object" || Array.isArray(w)) return false;
+    if (x.kind === "script") return named(w.script) && (w.args === undefined || Array.isArray(w.args) || reference(w.args)) && only(w, ["script", "args"]);
+    if (x.kind === "action") return named(w.action);
+    if (x.kind !== "wait" || reference(w.for)) return true;
+    const f = w.for ?? "user";
+    if (f === "user" || f === "plan") return only(w, ["for"]);
+    if (f === "document") return named(w.document) && only(w, ["for", "document", "title"]);
+    if (f === "step") return named(w.slot) && named(w.step) && only(w, ["for", "slot", "step"]);
+    return false;
+  })();
+  if (!ok) refuse(`Step ${x.id}: ${WITH[x.kind]}`);
+}
+
+// Refuses an item that isn't a well-formed Step, Include or Lanes; `strict` (a change the hub appends now): its with
+// too, which a change from before replays without.
+function checkItem(x, strict = false) {
   if (!x || typeof x !== "object") refuse("An item must be a Step, an Include or Lanes.");
   if (!ID.test(x.id ?? "")) refuse(`An item's id is lowercase words joined by dashes, not ${JSON.stringify(x.id)}.`);
-  if (x.lanes) return x.lanes.forEach((l) => (l.include ? checkItem(l) : refuse(`Lanes ${x.id} holds only Includes.`)));
+  if (x.lanes) return x.lanes.forEach((l) => (l.include ? checkItem(l, strict) : refuse(`Lanes ${x.id} holds only Includes.`)));
   if (x.include) {
     if (!Array.isArray(x.include) || !x.include.length) refuse(`Include ${x.id} names at least one Runbook.`);
     if (x.to !== undefined && x.to !== "slot") refuse(`Include ${x.id}'s to is slot, handing it to a slot of its own.`);
@@ -330,6 +362,7 @@ function checkItem(x) {
   if (!KINDS.includes(x.kind)) refuse(`Step ${x.id}'s kind is one of ${KINDS.join(", ")}.`);
   if (typeof x.text !== "string" || !x.text.trim()) refuse(`Step ${x.id} needs its text.`);
   for (const [name, o] of Object.entries(x.options ?? {})) if (!Array.isArray(o.choices) || !o.choices.length) refuse(`Option ${name} of ${x.id} needs its choices.`);
+  if (strict && WITH[x.kind]) checkWith(x);
 }
 
 
@@ -343,17 +376,22 @@ export function withOverride(t, op) {
 }
 
 // Refuses a Template that isn't well formed: a base's items each well formed, their ids unique; an inheriting one's
-// Overrides each of a known kind.
-export function checkTemplate(name, t) {
+// Overrides each of a known kind, a Step one adds (or an edit's, when it gives its kind) well formed. `strict`: a change
+// the hub appends now, its Steps' with checked too.
+export function checkTemplate(name, t, { strict = false } = {}) {
   if (!ID.test(name ?? "")) refuse(`A Runbook's name is lowercase words joined by dashes, not ${JSON.stringify(name)}.`);
   if (t.from) {
     if (t.items) refuse(`Runbook ${name} inherits from ${t.from}, so it changes it by Overrides, not items.`);
-    for (const op of t.overrides ?? []) if (!verbOf(op)) refuse(`Runbook ${name} has an Override that's none of ${VERBS.join(", ")}.`);
+    for (const op of t.overrides ?? []) {
+      if (!verbOf(op)) refuse(`Runbook ${name} has an Override that's none of ${VERBS.join(", ")}.`);
+      if (strict && op.add?.kind && WITH[op.add.kind]) checkWith(op.add);
+      if (strict && op.step?.kind && WITH[op.step.kind]) checkWith({ id: op.edit, ...op.step });
+    }
     return;
   }
   const ids = new Set();
   for (const x of [...(t.items ?? []), ...(t.items ?? []).flatMap((x) => x.lanes ?? [])]) {
-    checkItem(x);
+    checkItem(x, strict);
     if (ids.has(x.id)) refuse(`Runbook ${name} has two items ${x.id}.`);
     ids.add(x.id);
   }
@@ -364,7 +402,7 @@ export function checkTemplate(name, t) {
 // and moves any Step that hasn't started, removes or re-applies a whole Runbook, holds and releases, and chooses any
 // Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
-export function change(runbook, c, { at, by = null, lib, facts = {} }) {
+export function change(runbook, c, { at, by = null, lib, facts = {}, strict = false }) {
   const tree = resolve(runbook, lib, { facts });
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
   const user = (what) => by && refuse(`Only the user can ${what}.`);
@@ -440,7 +478,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     }
   } else if (c.add) {
     const item = { ...c.add, id: c.add.id ?? `s${out.next}`, ...(by ? { by } : {}) };
-    checkItem(item);
+    checkItem(item, strict);
     out.next += 1;
     const anchor = c.after ? find(c.after) : null;
     const lanes = c.into ? find(c.into) : null;
@@ -466,7 +504,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     if (x.kind === "section" || x.kind === "lanes") refuse(`${c.edit} isn't a Step.`);
     if (FINISHED.has(x.state)) refuse(`${x.address} is finished, so it can't be edited.`);
     const step = { ...x.item, ...c.step, id: x.id };
-    checkItem(step);
+    checkItem(step, strict);
     override(x.section, { edit: x.id, step });
   } else if (c.choose) {
     const x = find(c.choose);

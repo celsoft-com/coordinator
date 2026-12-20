@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, STEP_FORM } from "./runbook.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
@@ -118,7 +118,7 @@ export default {
   // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for). `close` true closes the agent's current Step.
   // Any other change is the model's (shared/runbook.js `change`), given whole or, as the bus sends it, in `change`; a
   // slot with none takes only a task added.
-  change: (runbook, asked, { at, by, state, slot, refuse }) => {
+  change: (runbook, asked, { at, by, state, slot, refuse, strict }) => {
     const { change: shaped, ...rest } = asked;
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state, slot);
@@ -128,13 +128,13 @@ export default {
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
     }
     const close = c.close === true ? (currentOf(runbook, state, slot)?.address ?? refuse("You have no Step running to close.")) : c.close;
-    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot) });
+    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot), strict });
   },
   writers: "own",
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
-    about: "Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one; remove, skip, move or edit any that hasn't started; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why.",
+    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one; remove, skip, move or edit any that hasn't started; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },

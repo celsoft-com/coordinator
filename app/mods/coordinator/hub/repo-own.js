@@ -21,7 +21,7 @@ function runbooksTheirs(checkout, base) {
     const name = f.slice(0, -5);
     try {
       const t = JSON.parse(execFileSync("git", ["show", `origin/${base}:.coordinator/runbooks/${f}`], { cwd: checkout, encoding: "utf8" }));
-      checkTemplate(name, t);
+      checkTemplate(name, t, { strict: true });
       runbooks[name] = t;
     } catch (e) {
       runbookErrors.push(`.coordinator/runbooks/${f}: ${e instanceof SyntaxError ? "isn't valid JSON." : e.message}`);
