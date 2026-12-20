@@ -31,7 +31,7 @@ export const SHIPPED = {
   land: {
     items: [
       { id: "summary", kind: "work", text: "Say what this landing changes, for the user and the repo's history: commit everything first, then close this Step with that summary as its result (`step` with close true and result). When your issue has more to do after this landing, first choose go's Option more true (`step` with change { choose: go's address, option: \"more\", value: \"true\", why }), so landing leaves it open. Coordinator lands your branch next; don't land it yourself." },
-      { id: "approve", kind: "wait", text: "Approve landing {branch}: {summary.result}", with: { for: "user" }, if: "{leash}=gated" },
+      { id: "approve", kind: "wait", text: "Land {branch}: {summary.result}", with: { for: "user", label: "Land" }, if: "{leash}=gated" },
       { id: "go", kind: "action", text: "Land {branch}.", options: { more: { choices: [false, true], default: false } }, with: { action: "land", summary: "{summary.result}", more: "{more}" } },
     ],
   },

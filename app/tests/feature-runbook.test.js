@@ -566,3 +566,14 @@ test("a Wait on a document shows Open in the Slot view, which opens the document
   fake.exec = answer;
   assert.match(opened[0] ?? "", /\/docs\/demo%23x\/store-design\/$/, "the document's own page, where it's approved");
 });
+
+test("a Runbook sets the word on the user's button for a Wait for them: its label (Land on Coordinator's land Runbook), Approve when none; a label that isn't words is refused", async () => {
+  const labelled = { ...WAITS, gate: { items: [{ id: "you", kind: "wait", text: "Land t1: Adds it.", with: { for: "user", label: "Land" } }] } };
+  const { view, theme } = await slotView({ runbook: waiting("you") }, { state: templatesIn(labelled) });
+  assert.equal(textOf(find(view.render(theme), "slot-step-you-done")).trim(), "Land");
+  const [notice] = runbookUi.notices({ ...templatesIn(labelled), slots: { "demo@t1": { plugins: { runbook: waiting("you") } } } });
+  assert.match(notice.body, /Land it in its Slot view's Runbooks\./);
+  assert.deepEqual(SHIPPED.land.items.find((x) => x.id === "approve").with, { for: "user", label: "Land" }, "Coordinator's land Runbook asks to Land");
+  const { checkTemplate } = await import("../mods/coordinator/shared/runbook.js");
+  assert.throws(() => checkTemplate("gate", { items: [{ id: "you", kind: "wait", text: "t", with: { for: "user", label: 3 } }] }, { strict: true }), /label is the word on the user's button/);
+});

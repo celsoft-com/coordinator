@@ -29,7 +29,7 @@ export const agentsStep = (x) => AGENT_KINDS.includes(x.kind);
 const WITH = {
   script: 'A Script Step\'s with is { script: "repo/name" (a bare name is your repo\'s), args?: [its arguments] }.',
   action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
-  wait: 'A Wait Step\'s with is { for: "user" } (the default), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
+  wait: 'A Wait Step\'s with is { for: "user", label? } (the default; label is the word on the user\'s button, Approve when none, such as Land), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
 };
 export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), "plan" on the issue's plan approved, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash}, an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
 const VERBS = ["add", "remove", "move", "edit", "choose"];
@@ -340,7 +340,8 @@ function checkWith(x) {
     if (x.kind === "action") return named(w.action);
     if (x.kind !== "wait" || reference(w.for)) return true;
     const f = w.for ?? "user";
-    if (f === "user" || f === "plan") return only(w, ["for"]);
+    if (f === "user") return (w.label === undefined || named(w.label)) && only(w, ["for", "label"]);
+    if (f === "plan") return only(w, ["for"]);
     if (f === "document") return named(w.document) && only(w, ["for", "document", "title"]);
     if (f === "step") return named(w.slot) && named(w.step) && only(w, ["for", "slot", "step"]);
     return false;

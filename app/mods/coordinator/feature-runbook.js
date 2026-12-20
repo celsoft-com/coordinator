@@ -27,6 +27,8 @@ const line = (text) => {
   const first = String(text ?? "").trim().split("\n")[0];
   return first ? (first.length > 100 ? `${first.slice(0, 99)}…` : first) : null;
 };
+// The word on the user's button for a Wait for them: its Runbook's label, else Approve.
+const approval = (x) => (typeof x.with?.label === "string" && x.with.label.trim()) || "Approve";
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
 const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
 
@@ -241,7 +243,7 @@ class RunbookSection {
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
         review && issue ? button(t, `${id}-open`, "Open", (cx) => openDoc(issue, x.with.document).catch((e) => this.host.fail(e)), { kind: "primary", tooltip: `Read ${x.with.document}, and approve it there`, stop: true }) : null,
-        open && !review ? button(t, `${id}-done`, yours ? "Approve" : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? "Approve, so the Runbook goes on" : "Mark this task done", stop: true }) : null,
+        open && !review ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
       ],
     });
@@ -306,7 +308,7 @@ function notices(state) {
     try {
       return next(treeOf(runbook, state, slot)).running
         .filter((x) => x.kind === "wait" && x.with?.for === "user")
-        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} Approve it in its Slot view's Runbooks.` }));
+        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} ${approval(x)} it in its Slot view's Runbooks.` }));
     } catch {
       return [];
     }
