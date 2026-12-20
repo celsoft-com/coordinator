@@ -54,17 +54,17 @@ test("catalog on the bus, as a slot and as the user: the version running now, th
     const run = (args) => runHere(args, { methods: {} });
     console.log(JSON.stringify({
       agent: await bus.handle("demo@t1", "catalog", {}, (args) => run(args)),
-      one: await bus.handle("demo@t1", "catalog", { type: "land" }, (args) => run(args)),
+      one: await bus.handle("demo@t1", "catalog", { type: "push" }, (args) => run(args)),
       none: await bus.handle("demo@t1", "catalog", { type: "nope" }, (args) => run(args)),
       user: await bus.handleUser("catalog", { type: "start" }, (args) => run(args)),
       tool: bus.USER_TOOL().description,
     }));`);
   const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
   for (const x of [r.agent, r.one, r.user]) assert.equal(x.stdout.split("\n")[0], `Coordinator version ${version}`, "led by the version running now");
-  assert.match(r.agent.stdout, /^- land: Lands your committed work/m);
+  assert.doesNotMatch(r.agent.stdout, /^- land: /m, "no agent lands by itself");
   assert.match(r.agent.stdout, /^- catalog: The Coordinator version running now, then every bus type as it is now/m);
   assert.equal(r.one.stdout.trim().split("\n").length, 2);
-  assert.match(r.one.stdout.split("\n")[1], /^- land: /);
+  assert.match(r.one.stdout.split("\n")[1], /^- push: /);
   assert.equal(r.none.code, 2);
   assert.match(r.none.stderr, /There's no type nope; there are message, /);
   assert.match(r.user.stdout, /^- start: Starts an issue \(yours by its name, or repo#name\) in a slot of its repo/m);

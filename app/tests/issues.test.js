@@ -265,8 +265,8 @@ test("an open landing PR's reviews, comments, failed checks and conflicts are ea
   assert.deepEqual(first.said, [
     "Review on https://github.com/o/r/pull/3 from ana, changes requested: rename it",
     "Comment on https://github.com/o/r/pull/3 from cy: nice",
-    "Checks failed on https://github.com/o/r/pull/3: test. Read why with gh run view, fix it, commit, and land again.",
-    "https://github.com/o/r/pull/3 has conflicts with main: rebase onto origin/main, check your work again, then land again to update the PR.",
+    "Checks failed on https://github.com/o/r/pull/3: test. Read why with gh run view, fix it, commit, and add the land Runbook again (`step` with change { use: \"land\" }) to update the PR.",
+    "https://github.com/o/r/pull/3 has conflicts with main: rebase onto origin/main, check your work again, then add the land Runbook again (`step` with change { use: \"land\" }) to update the PR.",
   ]);
   assert.deepEqual(feedback({ ...l, told: first.told }, pr).said, [], "nothing twice");
   const fixed = feedback({ ...l, told: first.told }, { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" });
