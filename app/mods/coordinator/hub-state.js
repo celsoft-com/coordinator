@@ -7,7 +7,7 @@
 import { shared, setShared } from "herdr";
 import { apply } from "./shared/state.js";
 import { hub } from "./store.js";
-import { hubGet } from "./install.js";
+import { hubGet, checkAgain } from "./install.js";
 import { machineKey } from "./machine.js";
 import { timed } from "./timing.js";
 import { reportError } from "./errors.js";
@@ -46,7 +46,7 @@ export const hubReturned = () => returned;
 // whose timer stopped is dropped. A request out across AWAY_MS with no tick (the computer asleep, or the app
 // suspended) went on a connection that may have died meanwhile, and one waiting to receive never fails on its own, so
 // it's asked again at once. A request out STUCK_MS while its view still ticks marks the copy behind, so the panel says
-// so, and is asked again; it's never logged: every host call Herdr makes is bounded (its fetch times out at 30 seconds,
+// so, and is asked again (the hub's coord checked afresh, install.js checkAgain); it's never logged: every host call Herdr makes is bounded (its fetch times out at 30 seconds,
 // an exec at its timeout), and hubGet retries a hub out of reach (another address, its server started) for longer than
 // that, so a request that slow is the hub out of reach, which the hub's error log never holds.
 const STUCK_MS = 60_000;
@@ -85,6 +85,9 @@ const ask = (me, told) => {
       redrawAll();
     }
   }
+  // The view asking is gone, or its request is stuck while no copy of coord is on its way: what it waited on may be
+  // the check of the hub's coord another view started and closed under, which never settles, so it's made again.
+  if (asking && (clock - asking.by.at > GONE_MS || !updating)) checkAgain();
   const mine = (asking = { by: me, at: clock });
   me.cx.spawn(async () => {
     await followHub(redrawAll).catch(() => null);

@@ -161,7 +161,7 @@ export class PanelView {
   }
 
   // The hub's notes for the panel's header: out of reach, its setup notes, a GitHub account lacking a scope
-  // Coordinator needs (opening Settings, GitHub), the worst memory level on the machines agents run on (which
+  // Coordinator needs (opening Settings, GitHub), whether what's drawn is behind the hub's State, the worst memory level on the machines agents run on (which
   // machine in its tooltip).
   hubNotes(t, h) {
     if (!h) return [];
@@ -174,6 +174,8 @@ export class PanelView {
     return [
       memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
+      // What's drawn isn't the hub's State now: kept from before the mod reloaded, or not followed for a minute.
+      h.online && hubState() && (hubStatus().behind || hubStatus().kept) && badge(t, "Catching up", "warning", { id: "hub-behind", tooltip: "What you see is as last heard from the hub; it updates by itself once the hub answers." }),
       setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
       lacking.length > 0 && link(t, "hub-github", "GitHub access", () => openSettings("github")),
     ];

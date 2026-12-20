@@ -133,6 +133,16 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "working" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {});
+  assert.ok(!find(view.render(cx), "hub-behind"), "nothing said while it follows the hub");
+  const { hubStatus } = await import(join(MOD, "hub-state.js"));
+  // The hub answers where it is (its API online), but its State isn't followed: kept, marked behind.
+  const seen = fake.shared["coordinator.settings"].seen;
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen: { ...seen, online: true } };
+  await followHub(() => {}, { get: async () => { throw Object.assign(new Error("connection refused"), { unreachable: true }); } });
+  assert.ok(hubStatus().behind && find(view.render(cx), "hub-behind"), "Catching up while what it draws is behind the hub");
+  await followHub(() => {});
+  assert.ok(!hubStatus().behind && !find(view.render(cx), "hub-behind"), "and nothing once caught up");
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], seen };
   const tree = view.render(cx);
   for (const want of ["The rebuild", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
   assert.ok(!find(tree, "start-ns-herdr-mod-api"), "no Start on its row");

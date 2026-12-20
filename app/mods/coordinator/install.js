@@ -54,13 +54,25 @@ function hubMachine() {
 }
 
 // The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so
-// the hub never serves the mod from older code.
+// the hub never serves the mod from older code. Its host calls belong to the view that made that call, and Herdr
+// never settles them once that view closes, so every call after would wait for ever: `checkAgain` drops a check not
+// settled yet, for the next call to make afresh (a check finding coord there current is quick and changes nothing).
 const current = new Map();
 const currentOn = (machine, copying) => {
   const key = machineKey(machine);
-  if (!current.has(key)) current.set(key, bringCode(machine, copying).catch((e) => { current.delete(key); throw e; }));
-  return current.get(key);
+  if (!current.has(key)) {
+    const check = { settled: false };
+    check.promise = bringCode(machine, copying).then(
+      () => { check.settled = true; },
+      (e) => { if (current.get(key) === check) current.delete(key); throw e; },
+    );
+    current.set(key, check);
+  }
+  return current.get(key).promise;
 };
+export function checkAgain() {
+  for (const [key, check] of current) if (!check.settled) current.delete(key);
+}
 
 // How often State's reads, finding the hub's API not answering where it is, start its server (coord's status there):
 // the hub rebooted or its server's terminal ended while this app stayed open.
