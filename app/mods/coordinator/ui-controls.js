@@ -117,8 +117,8 @@ export const inputField = (t, id, state, { size = "panel", focused = false } = {
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
 
 // A multi-line text field, as Herdr's feedback form draws its message.
-export const textArea = (t, state, focused = false) =>
-  div().w_full().h(AREA.h).flex_none().p(AREA.p).rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_color(t.foreground).text_size(TYPE[FIELD.dialog.type])
+export const textArea = (t, state, focused = false, id = null) =>
+  div().when(Boolean(id), (el) => el.id(id)).w_full().h(AREA.h).flex_none().p(AREA.p).rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_color(t.foreground).text_size(TYPE[FIELD.dialog.type])
     .child(Textarea.new(state).size_full());
 
 // A screenshot in a form, with × taking it out, as Herdr's feedback form shows one.

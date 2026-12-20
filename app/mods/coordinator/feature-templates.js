@@ -7,20 +7,21 @@
 // goes through the Templates Feature; a slot keeps its own copy, so a change reaches one only as the user re-applies it
 // there.
 
-import { h_flex, v_flex, InputState } from "gpui-base";
+import { h_flex, v_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { fieldState } from "./drafts.js";
 import { hubState, follow } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
-import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
+import { button, inputField, textArea, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
+import { skillsOf } from "./hub-skills.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", replace: "mods/coordinator/replace.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"], ["replace", "Replace"]];
@@ -72,6 +73,13 @@ function standing(tree) {
   return `${tree.held ? "held, " : ""}on ${now?.text ?? "nothing"}, ${done} of ${steps.length}`;
 }
 
+// What each of the slot's facts (shared/feature-runbook.js factsOf) a task names in braces is.
+const FACTS = {
+  repo: "The slot's repo", slot: "The slot's address (repo@group)", branch: "Its branch", worktree: "Its worktree's folder",
+  machine: "The machine its agent runs on", group: "The group it works in", lead: "Its group's lead", issue: "The issue it works on (repo#name)",
+  issue_title: "That issue's title", leash: "That issue's leash: gated or free",
+};
+
 class RunbooksDialog {
   constructor(_view, cx) {
     follow(cx);
@@ -84,7 +92,9 @@ class RunbooksDialog {
     this.made = 0;
     this.dragging = null;
     this.overId = null;
-    this.stepText = fieldState("runbooks.step", InputState);
+    this.stepText = fieldState("runbooks.step", TextareaState);
+    // The skill groups on the hub, read as a task is first edited, for the editor's Insert.
+    this.skills = null;
     this.stepWith = fieldState("runbooks.with", InputState);
     this.stepArgs = fieldState("runbooks.args", InputState, { placeholder: "its arguments, separated by spaces: words, {facts} or {id.result}" });
     this.stepRest = fieldState("runbooks.rest", InputState, { placeholder: "anything else it's given, as JSON: {\"slot\": \"repo@group\", \"step\": \"read\"}" });
@@ -246,14 +256,44 @@ class RunbooksDialog {
     this.stepArgs.set_value(item?.kind === "script" ? args.join(" ") : "");
     this.stepRest.set_value(Object.keys(rest).length ? JSON.stringify(rest) : "");
     this.stepText.focus();
+    if (!this.skills) {
+      this.skills = [];
+      cx.spawn(async (cx) => {
+        this.skills = (await skillsOf().catch(() => null))?.groups ?? [];
+        cx.notify();
+      });
+    }
     cx.notify();
+  }
+
+  // Puts text where the cursor is in the task's text, as typing it would.
+  insert(cx, text) {
+    this.stepText.replace(text);
+    this.stepText.focus();
+    cx.notify();
+  }
+
+  // What the editor offers to insert, each a click: the slot's facts, earlier tasks' results and notes, skills.
+  helpers(t, items) {
+    const e = this.editing;
+    const before = e.item ? items.slice(0, items.findIndex((x) => x.id === e.item.id)) : items;
+    const earlier = before.filter((x) => x.kind && x.kind !== "section" && !x.include && !x.lanes);
+    const chip = (id, text, tooltip) => button(t, `tpl-insert-${id}`, text, (cx) => this.insert(cx, text), { kind: "quiet", tooltip });
+    const group = (title, chips) => (chips.length ? [words(t, title, { size: "meta", tone: "dim" }), h_flex().gap(4).flex_wrap().children(chips)] : []);
+    const skills = (this.skills ?? []).flatMap((g) => g.skills.map((s) => `${g.name}:${s}`));
+    return surface(v_flex().id("tpl-insert").w_full().min_w(0).p(8).gap(4), t, "inset").children([
+      ...group("The slot, filled as the task is handed out", Object.keys(factsOf({}, "repo@group")).map((k) => chip(k, `{${k}}`, FACTS[k] ?? k))),
+      ...group("An earlier task, once it's finished", earlier.flatMap((x) => [chip(`${x.id}-result`, `{${x.id}.result}`, `What ${x.id} produced: ${x.text}`), chip(`${x.id}-note`, `{${x.id}.note}`, `What ${x.id} said as it closed`)])),
+      ...(e.item ? group("This task replaces", [chip("original", "{original}", "The text of the task this one replaces, in a copy or a slot")]) : []),
+      ...group("A skill", skills.map((s) => chip(`skill-${s.replace(/[^a-z0-9]+/gi, "-")}`, `the ${s} skill`, `Has the agent invoke ${s}`))),
+    ]);
   }
 
   editor(t, items) {
     const e = this.editing;
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
-      .child(inputField(t, "tpl-step-text", this.stepText))
-      .child(words(t, `Name what the slot knows in braces, filled as the task is handed out: ${Object.keys(factsOf({}, "repo@group")).map((k) => `{${k}}`).join(", ")}; {original} is the text of the task it replaces; an earlier task's {id.result}, {id.note} or {id.option} (its address from here, such as {build/test.result}) once it's finished.`, { size: "meta", tone: "dim" }))
+      .child(textArea(t, this.stepText, false, "tpl-step-text"))
+      .child(this.helpers(t, items))
       .child(segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();
@@ -419,8 +459,8 @@ class RunbooksDialog {
         }, { kind: "quiet" })))]
         : []),
       note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
-      h_flex().gap(6).pt(4).items_center()
-        .child(words(t, "Runs when", { size: "small", tone: "muted" }))
+      label(t, "Runs when"),
+      h_flex().gap(6).flex_wrap()
         .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),
       label(t, "Tasks"),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),

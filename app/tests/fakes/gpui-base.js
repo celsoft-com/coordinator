@@ -18,6 +18,8 @@ export class InputState {
   set_value(v) { this._value = v; }
   on(ev, fn) { this._on[ev] = fn; }
   focus() {}
+  // Typed where the cursor is: here, after what's there.
+  replace(text) { this._value += text; }
 }
 // A textarea's state is an input's, with rows.
 export class TextareaState extends InputState {

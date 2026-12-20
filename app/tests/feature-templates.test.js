@@ -21,7 +21,7 @@ const holding = (names, states = {}) => ({ runbook: { template: null, held: fals
 
 // The Runbooks popup as Herdr draws it from its props, and the changes it sent.
 async function popup(state = templates(MINE), record = {}, props = {}) {
-  const v = await slotView(record.plugins ?? {}, { state });
+  const v = await slotView(record.plugins ?? {}, { state, answer: (args) => (args[0] === "skills" ? { groups: [{ name: "default", skills: ["plan", "secrets"] }] } : {}) });
   const p = v.popup({ dialog: "runbooks", ...props });
   const tree = () => p.render(v.cx);
   const click = async (id) => {
@@ -62,6 +62,12 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
   assert.ok(find(v.tree(), "tpl-step-text"), "edited in place");
   const s = v.shown();
   assert.equal(s.stepText.value(), "Read your issue.");
+  s.stepText.set_value("Read your issue twice.");
+  // Insert offers the slot's facts, earlier tasks' results and the hub's skills, each put where the cursor is.
+  for (const id of ["tpl-insert-repo", "tpl-insert-leash", "tpl-insert-original", "tpl-insert-skill-default-plan"]) assert.ok(find(v.tree(), id), id);
+  assert.ok(!find(v.tree(), "tpl-insert-read-result"), "only tasks before it");
+  await v.click("tpl-insert-skill-default-plan");
+  assert.equal(s.stepText.value(), "Read your issue twice.the default:plan skill");
   s.stepText.set_value("Read your issue twice.");
   await v.click("tpl-kind-work");
   await v.click("tpl-step-save");
