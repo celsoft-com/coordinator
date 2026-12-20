@@ -15,6 +15,26 @@ const ISSUES = {
 // The element drawing exactly this text, or null.
 const drawing = (node, text) => (node.texts.includes(text) ? node : node.kids.map((k) => drawing(k, text)).find(Boolean) ?? null);
 
+test("New issue from the Slot view's Issues fires created for that slot, from New issue, for its issue in the slot's repo alone; New issue elsewhere fires nothing", async () => {
+  const made = (args) => (args.join(" ").includes("issue new") ? { id: "demo#fix-login", repo: "demo", slug: "fix-login", title: "Fix login", state: "open", repos: ["demo"], leash: "gated", slots: [] } : {});
+  const { cx, calls, popup, fake } = await slotView({}, { state: { issues: ISSUES }, answer: made });
+  const save = async (props) => {
+    const dialog = popup(props);
+    dialog.shown.slugInput.set_value("fix-login");
+    dialog.shown.title.set_value("Fix login");
+    const overlay = fake.props.overlay;
+    find(dialog.render(cx), "is-save").handlers.on_click(null, cx);
+    await cx.settle();
+    assert.deepEqual(fake.closed, [overlay], "saved and closed");
+  };
+  await save({ dialog: "issue", repos: ["demo"], slot: SLOT });
+  const created = (c) => c.join(" ").includes(`feature runbook ${SLOT} --change`);
+  assert.deepEqual(calls.filter(created).map((c) => JSON.parse(c[c.indexOf("--change") + 1])), [{ event: "created", for: "demo#fix-login", source: "new" }]);
+  calls.length = 0;
+  await save({ dialog: "issue", repos: ["demo"] });
+  assert.ok(calls.some((c) => c.join(" ").includes("issue new")) && !calls.some(created), "made from no slot: nothing fired");
+});
+
 test("the Slot view's Issues opens its repo's open issues by priority; + adds the default Runbook for issues to the slot for it; a row opens the issue's popup; New issue presets the repo", async () => {
   const { view, cx, calls, popup, fake, theme } = await slotView({}, { state: { issues: ISSUES } });
   const button = find(view.render(theme), "slot-repo-issues");
@@ -32,7 +52,7 @@ test("the Slot view's Issues opens its repo's open issues by priority; + adds th
   const overlay = fake.props.overlay;
   find(issues.render(cx), "ri-new").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, [overlay]);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue", repos: ["demo"] }, "the issue dialog, its repo preset");
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue", repos: ["demo"], slot: SLOT }, "the issue dialog, its repo preset, made from the slot");
   fake.closed = [];
   find(issues.render(cx), "ri-the-work").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, [overlay]);

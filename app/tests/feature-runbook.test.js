@@ -389,10 +389,10 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
   assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Runbook nope."]);
 });
 
-test("an event for an issue adds every Runbook bound to it to the slot, for that issue, never one it holds unfinished for it; nothing bound, nothing", async () => {
+test("an event for an issue adds every Runbook bound to it to the slot, for that issue, never one it holds unfinished for it; created's say where it came from, {source}; nothing bound, nothing", async () => {
   const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
   const work = (id) => ({ items: [{ id, kind: "work", text: "Do {issue}, {issue_title}, leash {leash}." }] });
-  const state = { ...templatesIn({ ...UNBOUND, b: { on: ["start"], ...work("b") }, a: { on: ["start"], ...work("a") }, c: { on: ["created"], ...work("c") } }), issues: { demo: { x: { title: "The x", leash: "free" }, y: { title: "The y" } } }, slots: { [SLOT]: { issue: "demo#y" } } };
+  const state = { ...templatesIn({ ...UNBOUND, b: { on: ["start"], ...work("b") }, a: { on: ["start"], ...work("a") }, c: { on: ["created"], items: [{ id: "c", kind: "work", text: "Do {issue}, from {source}." }, { id: "fb", kind: "work", text: "Thank them.", if: "{source}=feedback" }] } }), issues: { demo: { x: { title: "The x", leash: "free" }, y: { title: "The y" } } }, slots: { [SLOT]: { issue: "demo#y" } } };
   const refuse = (why) => { throw new Error(why); };
   const ctx = { at: "t", by: null, state, slot: SLOT, refuse };
   let runbook = feature.change(feature.empty(), { event: "start", for: "demo#x" }, ctx);
@@ -400,12 +400,13 @@ test("an event for an issue adds every Runbook bound to it to the slot, for that
   assert.deepEqual(goals(), [["a", "a", "x"], ["b", "b", "x"]], "every Runbook bound to start, by name, for x");
   runbook = feature.change(runbook, { event: "start", for: "demo#x" }, ctx);
   assert.equal(goals().length, 2, "never one it holds unfinished for that issue");
-  runbook = feature.change(runbook, { event: "created", for: "demo#y" }, ctx);
+  assert.throws(() => feature.change(runbook, { event: "created", for: "demo#y" }, ctx), /Say where the issue was created: source feedback or new/);
+  runbook = feature.change(runbook, { event: "created", for: "demo#y", source: "new" }, ctx);
   assert.deepEqual(goals().at(-1), ["c", "c", "y"]);
   // A Goal's tasks are filled with its own issue's facts, never the slot's issue now.
   const tree = treeOf(runbook, { ...state, slots: { [SLOT]: { issue: "demo#y", plugins: { runbook } } } }, SLOT);
   assert.equal(tree.items[0].items[0].text, "Do demo#x, The x, leash free.");
-  assert.equal(tree.items[2].items[0].text, "Do demo#y, The y, leash gated.");
+  assert.deepEqual(tree.items[2].items.map((x) => [x.text, x.state ?? null]), [["Do demo#y, from new.", null], ["Thank them.", "skipped"]], "{source} fills its tasks and its if");
   assert.throws(() => feature.change(runbook, { event: "agent", for: "demo#x" }, ctx), /An event for an issue is start or created/);
   assert.equal(feature.change(feature.empty(), { event: "start", for: "demo#x" }, { ...ctx, state: { ...templatesIn(UNBOUND), issues: state.issues, slots: {} } }).template, null, "nothing bound: nothing added");
 });

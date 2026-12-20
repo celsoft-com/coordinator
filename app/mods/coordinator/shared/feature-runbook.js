@@ -183,6 +183,9 @@ function replacing(tree, x) {
   ].filter(Boolean).join("\n");
 }
 
+// Where an issue created from a slot came from: its Feedback, or New issue in its Slot view.
+export const SOURCES = ["feedback", "new"];
+
 // The Goal a Runbook added for an issue works toward: the issue's title and name; nothing for none.
 function goalOf(state, ref, slot) {
   if (!ref) return {};
@@ -226,12 +229,14 @@ export default {
     const lib = libraryOf(state, slot);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
     // An event for an issue: every Runbook bound to it added for that issue, after the rest, but one the slot holds
-    // unfinished for it already.
+    // unfinished for it already; created's give their tasks {source}, where it was created (SOURCES).
     if (c.event) {
       if (!["start", "created"].includes(c.event)) refuse("An event for an issue is start or created.");
       if (!c.for) refuse(`Name the issue the ${c.event} Runbooks are for.`);
+      if (c.event === "created" && !SOURCES.includes(c.source)) refuse(`Say where the issue was created: source ${SOURCES.join(" or ")}.`);
       const goal = goalOf(state, c.for, slot);
-      return bound(lib, c.event).reduce((r, name) => (holds(r, state, slot, name, goal.issue) ? r : adding(r, name, { at, by, lib, ...goal })), runbook);
+      const facts = c.event === "created" ? { source: c.source } : null;
+      return bound(lib, c.event).reduce((r, name) => (holds(r, state, slot, name, goal.issue) ? r : adding(r, name, { at, by, lib, facts, ...goal })), runbook);
     }
     // A document published: noted on the agent's current Step, by the hub alone; nothing with none running.
     if (c.published) {

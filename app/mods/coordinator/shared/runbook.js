@@ -31,7 +31,7 @@ const WITH = {
   action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
   wait: 'A Wait Step\'s with is { for: "user", label?, document? } (the default; label is the word on the user\'s button, Approve when none, such as Land; document a document of the issue they read before deciding, opened beside the button; its text, or that document, says everything they decide, never what\'s only in chat), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
 };
-export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), "plan" on the issue's plan approved, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash}, an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
+export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), "plan" on the issue's plan approved, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash} (and {source}, feedback or new, in a Runbook an issue's created event added), an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
 const VERBS = ["add", "remove", "move", "edit", "choose"];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FINISHED = new Set(["done", "skipped"]);
@@ -202,8 +202,9 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
       if (!at) return undefined;
     }
   };
-  // `known`: the facts its items are filled with; a Goal added for an issue fills its own with that issue's
-  // (`issueFacts(slug)`: {issue}, {issue_title}, {leash}).
+  // `known`: the facts its items are filled with; a Goal added with facts of its own (an event's, such as {source})
+  // fills its own with them, and one added for an issue with that issue's (`issueFacts(slug)`: {issue},
+  // {issue_title}, {leash}), which win.
   const section = (path, name, stack, known = slotKnown) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
     const kept = runbook.copies?.[path];
@@ -234,7 +235,7 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
       optionsAt[at] = options;
       const filled = { ...known, ...options };
       const ref = refFrom(base);
-      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, ...section(at, options.template.value, [...stack, name], x.issue && issueFacts ? { ...known, ...knownOf(issueFacts(x.issue)) } : known) };
+      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, ...section(at, options.template.value, [...stack, name], { ...known, ...knownOf(x.facts ?? {}), ...(x.issue && issueFacts ? knownOf(issueFacts(x.issue)) : {}) }) };
       const { chosen: _c, ...item } = x;
       return { ...item, ...own, item, options, text: render(x.text, filled, ref), with: renderAll(x.with, filled, ref) };
     };
@@ -322,7 +323,7 @@ export function copied(runbook, lib) {
 // Goal (a Section named for it, numbered when the slot has one of that name already, called by `goal` when given, and
 // `issue` the name of the issue it's for). One
 // with none, or a done one from before, starts afresh, held when that Runbook says so.
-export function adding(runbook, name, { at, by = null, lib, next: soon = false, goal = null, issue = null }) {
+export function adding(runbook, name, { at, by = null, lib, next: soon = false, goal = null, issue = null, facts = null }) {
   const t = templateOf(lib, name);
   const fresh = !onRunbook(runbook) || (runbook.template && next(resolve(runbook, lib)).done);
   const base = fresh ? { template: null, held: t.hold, sections: {}, states: {}, next: 1, ...(runbook?.for ? { for: runbook.for } : {}) } : runbook;
@@ -332,7 +333,7 @@ export function adding(runbook, name, { at, by = null, lib, next: soon = false, 
   for (let n = 2; items.some((x) => x.id === id); n++) id = `${name}-${n}`;
   const open = soon ? items.findIndex((x) => !finished(x)) : -1;
   const after = open < 0 ? items.at(-1) : items[open - 1];
-  const op = { add: { id, include: [name], ...(goal ? { goal } : {}), ...(issue ? { issue } : {}) }, after: after?.id ?? null, by, at };
+  const op = { add: { id, include: [name], ...(goal ? { goal } : {}), ...(issue ? { issue } : {}), ...(facts ? { facts } : {}) }, after: after?.id ?? null, by, at };
   return copied({ ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } }, lib);
 }
 

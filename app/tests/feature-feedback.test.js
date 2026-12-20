@@ -58,8 +58,8 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   const plain = send({ text: "the header is cramped", images: [] });
   assert.equal(plain.out?.id, "demo#tidy-header", plain.err);
   assert.equal(json(home, ["doc", "ls", "--issue", "demo#tidy-header"]).length, 0);
-  const goals = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.runbook.sections[""].map((o) => [o.add.include, o.add.issue, o.add.goal])));`);
-  assert.deepEqual(goals, [[["created"], "save-button-dead", "Save button does nothing"], [["created"], "tidy-header", "Tidy the header"]], "Coordinator's created Runbook, a Goal for each issue");
+  const goals = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.runbook.sections[""].map((o) => [o.add.include, o.add.issue, o.add.goal, o.add.facts])));`);
+  assert.deepEqual(goals, [[["created"], "save-button-dead", "Save button does nothing", { source: "feedback" }], [["created"], "tidy-header", "Tidy the header", { source: "feedback" }]], "Coordinator's created Runbook, a Goal for each issue, from feedback");
   // Several: each kept in the document under its own name, in order, all named in the issue's body and shown on its page.
   const jpg = Buffer.from("ffd8ffe000104a464946", "hex");
   const png3 = Buffer.from("89504e470d0a1a0a0003", "hex");

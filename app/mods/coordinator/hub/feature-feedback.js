@@ -46,7 +46,7 @@ async function send(slot, { text, images = [] }, { change }) {
     }
   }
   // What's done with it is the Runbooks bound to created, added to the slot for it.
-  await change("runbook", { event: "created", for: issue.id });
+  await change("runbook", { event: "created", for: issue.id, source: "feedback" });
   return issue;
 }
 

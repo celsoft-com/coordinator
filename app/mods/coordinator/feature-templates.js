@@ -17,7 +17,7 @@ import { showSlot } from "./layout.js";
 import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface, info } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
-import { factsOf, treeOf } from "./shared/feature-runbook.js";
+import { treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
@@ -87,12 +87,13 @@ function standing(tree) {
   return `${tree.held ? "held, " : ""}on ${now?.text ?? "nothing"}, ${done} of ${steps.length}`;
 }
 
-// Each of the slot's facts (shared/feature-runbook.js factsOf) a task names in braces: its label and what it is.
+// Each fact a task names in braces (shared/feature-runbook.js factsOf, and {source} from a created event): its label and what it is.
 const FACTS = {
   repo: ["Repo", "the slot's repo"], slot: ["Slot", "its address, repo@group"], branch: ["Branch", "its branch"],
   worktree: ["Worktree", "its worktree's folder"], machine: ["Machine", "where its agent runs"], group: ["Group", "the group it works in"],
   lead: ["Lead", "its group's lead"], issue: ["Issue", "the issue it works on, repo#name"], issue_title: ["Issue title", "that issue's title"],
   leash: ["Leash", "that issue's leash: gated or free"],
+  source: ["Source", "created issue's source: feedback (its Feedback) or new (New issue in its Slot view), in a Runbook the created event added"],
 };
 
 // A skill named in a task, as words the agent reads, drawn as one pill.
@@ -492,7 +493,7 @@ class RunbooksDialog {
         this.fields.if.focus();
       };
       return [
-        { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(factsOf({}, "repo@group")).map((k) => ({ id: k, name: FACTS[k]?.[0] ?? k, detail: FACTS[k]?.[1], onPick: choose(k) })) },
+        { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(FACTS).map((k) => ({ id: k, name: FACTS[k]?.[0] ?? k, detail: FACTS[k]?.[1], onPick: choose(k) })) },
         ...this.earlier(items).filter((x) => x.options).map((x) => ({ icon: KIND_ICON[x.kind], title: short(x.text), options: Object.keys(x.options).map((o) => ({ id: `${x.id}-${o}`.replace(/[^a-z0-9]+/gi, "-"), name: `${x.id} ${o}`, detail: x.options[o].choices.join(" or "), onPick: choose(`${x.id}.${o}`) })) })),
       ];
     }
@@ -500,7 +501,7 @@ class RunbooksDialog {
     const ref = (r, detail) => option(r, { id: r, text: `{${r}}`, label: this.labelOf(r) }, detail);
     const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
     return [
-      { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(factsOf({}, "repo@group")).map((k) => ref(k, FACTS[k]?.[1])) },
+      { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(FACTS).map((k) => ref(k, FACTS[k]?.[1])) },
       ...this.earlier(items).map((x) => ({
         icon: KIND_ICON[x.kind],
         title: short(x.text),

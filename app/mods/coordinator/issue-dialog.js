@@ -11,7 +11,7 @@ import { fieldState, restored } from "./drafts.js";
 import { openOverlay, closeOverlay, props, theme, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
-import { slugError, groupNameError, titleError, PRIORITIES, PRIORITY, DEFAULT_GROUP } from "./shared/shared.js";
+import { slugError, groupNameError, titleError, parseSlot, PRIORITIES, PRIORITY, DEFAULT_GROUP } from "./shared/shared.js";
 import { draftIssue, createIssue, editIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine, offSync } from "./slots.js";
 import { repoName } from "./repos.js";
@@ -20,8 +20,9 @@ import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 import { reportError } from "./errors.js";
+import { changeFeature } from "./hub-features.js";
 
-// Opens it: { slug } an open issue, else a new one ({ repos } preset).
+// Opens it: { slug } an open issue, else a new one ({ repos } preset; { slot } the slot whose Slot view made it).
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
 const short = (repo) => repo.split("/").pop();
@@ -37,6 +38,7 @@ export class IssueDialog {
     // Where its slots start, once picked; until then the preset for its repos (on()).
     this.on = null;
     this.slug = p.slug ?? null;
+    this.from = p.slot ?? null;
     this.issue = null;
     this.chosen = new Set(p.repos ?? []);
     this.error = null;
@@ -155,9 +157,13 @@ export class IssueDialog {
     return this.on ?? presetMachine(this.hub, [...this.chosen]);
   }
 
-  // Saved, then closed: it shows in its repo's issues.
+  // Saved, then closed: it shows in its repo's issues. A new one made from a slot's Slot view fires created for that
+  // slot (its issue in the slot's repo), adding the Runbooks bound to it there.
   async save() {
+    const fresh = !this.slug;
     await this.write();
+    const mine = this.from && fresh ? this.made.find((id) => id.startsWith(`${parseSlot(this.from)?.repo}#`)) : null;
+    if (mine) await changeFeature("runbook", this.from, { event: "created", for: mine, source: "new" });
     closeOverlay(this.overlay);
   }
 

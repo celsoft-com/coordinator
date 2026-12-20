@@ -1,6 +1,7 @@
 // Repo issues: a button in the Slot view opening a popup of every open issue of the slot's repo, the same for every
 // slot of that repo; a click on one opens its details (feature-issue.js), its + adds it as a task to the slot's Runbooks (a
-// hint of up to three words from its title, then its name), and New issue in its header makes one for the repo.
+// hint of up to three words from its title, then its name), and New issue in its header makes one for the repo, created
+// from the slot (its Save fires created for it).
 
 import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
@@ -37,7 +38,7 @@ class RepoIssuesDialog {
     return dialogFrame(v_flex().id("ri").w_full(), t)
       .child(sidebarHeader(t, `Issues for ${repo}`, [iconButton(t, "ri-new", "mods/workspace-chrome/plus.svg", `New issue for ${repo}`, () => {
         closeOverlay(overlay);
-        openIssueDialog({ repos: [repo] });
+        openIssueDialog({ repos: [repo], slot });
       })]))
       .child(v_flex().max_h(MOST - HEADER).child(v_flex().id("ri-list").min_h(0).overflow_y_scrollbar().px(6).pb(6)
         .children(rows.length ? rows : [note(t, `No open issues for ${repo}.`)])));
