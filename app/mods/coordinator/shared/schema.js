@@ -165,6 +165,9 @@ export const DATA = [
   "hub.url",
   // The Error Watcher switched off (false); on otherwise.
   "hub.error_watch",
+  // How long an agent rests, and how many Wake-ups in a row with nothing new it gets, before it's asked for its
+  // handoff and shut down (hub/feature-rest.js); 0 turns either off.
+  "hub.rest_after", "hub.wake_limit",
   // When a hub page last asked for a pairing code: every Coordinator shows a notification offering one.
   "pairingAsked",
   "repos.[]", "repoSettings.*.**", "repoOwn.*.**", "profiles.*.**", "skills.**", "skillsStatus.*.*.**",

@@ -2011,6 +2011,38 @@ test("Mod sync tells the hub where it syncs from: as the machine or folder is sa
   assert.deepEqual(sets.at(-1), { mod_sync: null });
 });
 
+test("Settings, Hub: Rest after and Wake-up limit show the hub's, its defaults when unset, and save a whole number as typed, leaving the rest to the hub", async (t) => {
+  const kept = { props: fake.props };
+  t.after(() => Object.assign(fake, { props: kept.props, exec: null }));
+  const sets = [];
+  fake.exec = async (_cmd, args) => {
+    if (args.join(" ").includes("hub settings --set")) sets.push(JSON.parse(args[args.indexOf("--set") + 1]));
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  await hubWith({ hub: { machines: ["mini"], wake_limit: 5 } });
+  fake.props = { dialog: "settings" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  const text = textOf(dialog.render(theme));
+  for (const want of ["Rest after", "Wake-up limit"]) assert.ok(text.includes(want), want);
+  const { hub: chosen } = await import(join(MOD, "store.js"));
+  const field = (name) => dialog.limits[`${name}-${chosen().machine ?? ""}`];
+  assert.deepEqual([field("rest_after").value(), field("wake_limit").value()], ["55", "5"], "the default, and the hub's own");
+  field("rest_after").set_value("30");
+  field("rest_after")._on.blur(null, cx);
+  await cx.settle();
+  assert.deepEqual(sets.at(-1), { rest_after: 30 });
+  field("wake_limit").set_value("lots");
+  field("wake_limit")._on.submit(null, cx);
+  await cx.settle();
+  assert.deepEqual(sets.at(-1), { wake_limit: "lots" }, "for the hub to refuse, saying why");
+  const n = sets.length;
+  field("wake_limit").set_value("5");
+  field("wake_limit")._on.blur(null, cx);
+  await cx.settle();
+  assert.equal(sets.length, n, "unchanged: nothing sent");
+});
+
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {
   await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }], orgs: {} } });
   fake.props = { dialog: "settings" };

@@ -17,6 +17,7 @@ import { machinesStatus, upkeep, tellModSync, selfOf } from "./upkeep.js";
 import { whatsTied, hasWork, removeMachine, worktreeLines } from "./removal.js";
 import { setGithubOrg } from "./hub-repos.js";
 import { githubOf, codeLine } from "./shared/derive.js";
+import { REST_AFTER, WAKE_LIMIT } from "./shared/feature-rest.js";
 import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { hubState, follow } from "./hub-state.js";
 import { pairBrowser } from "./hub-issues.js";
@@ -45,10 +46,12 @@ export class SettingsDialog {
     this.busy = {}; // by row id: what it's doing
     this.notes = {}; // by row id: { ok, message }
     this.devs = {}; // by hub: its development folder input
+    this.limits = {}; // by setting and hub: its input (rest_after, wake_limit)
     this.focused = null;
     this.folder = this.input(settings().sync.folder, "~/path/to/app/mods", "sync", (cx) => this.saveSync(cx));
     // Inputs can't be made while drawing: one per machine now, and for a machine added later, when it's switched on.
     for (const m of machines()) this.dev(m.name ?? null);
+    for (const m of machines()) this.restLimits(m.name ?? null);
     this.skillsView = new SkillsSettings(cx);
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
     if (this.section === "hub") this.probe(cx);
@@ -110,6 +113,26 @@ export class SettingsDialog {
     return this.devs[k];
   }
 
+  // The hub's rest_after and wake_limit as its State has them, each a whole number (0 turns it off), saved as it loses
+  // focus or on Enter.
+  restLimits(machine) {
+    for (const [name, dflt] of [["rest_after", REST_AFTER], ["wake_limit", WAKE_LIMIT]]) {
+      const k = `${name}-${machine ?? ""}`;
+      this.limits[k] ??= this.input(String(hubState()?.hub?.[name] ?? dflt), String(dflt), k, (cx) => this.saveLimit(machine, name, dflt, cx));
+    }
+  }
+
+  saveLimit(machine, name, dflt, cx) {
+    const raw = this.limits[`${name}-${machine ?? ""}`]?.value().trim() ?? "";
+    // What isn't a whole number is sent as typed, for the hub to refuse saying why.
+    const value = raw === "" ? dflt : /^\d+$/.test(raw) ? Number(raw) : raw;
+    if (!hubOf(machine) || value === (hubState()?.hub?.[name] ?? dflt)) return;
+    this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
+      await writeHubSettings({ [name]: value });
+      await load();
+    }, "Saved.");
+  }
+
   // Runs one change, showing it as busy on its row and any refusal under it.
   act(cx, id, label, work, done) {
     if (this.busy[id]) return;
@@ -141,6 +164,7 @@ export class SettingsDialog {
     const hub = chosenHub();
     this.pending = hub && sameMachine(hub.machine, machine) ? null : { machine };
     if (this.pending) this.dev(machine);
+    if (this.pending) this.restLimits(machine);
     cx.notify();
   }
 
@@ -270,11 +294,20 @@ export class SettingsDialog {
             await writeHubSettings({ throttle: hub.throttle === false });
             await load();
           }))))
+        .child(settingRow(t, "Rest after", "Minutes an agent may rest before it's asked for its handoff and shut down, while its prompt cache is still warm; its next start is fresh, from that handoff. 0 never rests one.",
+          this.limit(t, machine, "rest_after")))
+        .child(settingRow(t, "Wake-up limit", "Wake-ups in a row with nothing new between them before the next one rests the agent instead. 0 sets no limit.",
+          this.limit(t, machine, "wake_limit")))
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
           link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); })))
         // Plans and documents are pages on the hub, read in a browser paired once with a code typed there.
         .child(settingRow(t, "Browser", "Pair your browser once to read plans and documents on the hub: its page asks, and a notification offers a code.",
           button(t, `st-pair-${id}`, "Pair a browser", (cx) => this.act(cx, "pair", "Opening…", () => pairBrowser())))));
+  }
+
+  limit(t, machine, name) {
+    const k = `${name}-${machine ?? ""}`;
+    return this.limits[k] ? field(t, Input.new(this.limits[k]), this.focused === k).w(80) : null;
   }
 
   // The machines agents run on: every machine in the user's Herdr, the hub's own computer among them like any

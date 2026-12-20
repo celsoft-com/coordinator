@@ -23,6 +23,8 @@ import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
 import { followGoal, handOver } from "./feature-runbook.js";
+import { stepText } from "../shared/feature-runbook.js";
+import { handoffText } from "../shared/feature-rest.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -134,10 +136,10 @@ function offSync(slot, repo, on) {
 }
 
 // What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, taken once its
-// agent is up, by settle). Says whether any were waiting.
-async function prepare(slot, full, on, task, kept) {
+// agent is up, by settle), after `handoff`, what a rested slot's fresh agent opens with. Says whether any were waiting.
+async function prepare(slot, full, on, task, kept, handoff = "") {
   const waiting = (await kept.peek(slot)) ?? "";
-  const first = [task && `Your first task, from the user:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
+  const first = [handoff, task && `Your first task, from the user:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
   return { ...start.prepare({ slot, full, on, first, task, hub: kept.hub }), waiting: Boolean(waiting) };
 }
 
@@ -197,8 +199,9 @@ async function settle(slot, on, address, kept, waiting) {
 
 // An agent in the slot of `repo` in `group`, on machine `on`: its space opened, or a tab added to it when it has
 // no agent; nothing when it already has one. A slot started before carries its last conversation on, unless `anew`
-// (the Error Watcher's agent, given each error with nothing before it). Says which. `replaces`: a terminal there (its
-// own address) the new agent's start ends once it can run. A start clears the slot's `lost` badge.
+// (the Error Watcher's agent, given each error with nothing before it) or the slot rested (hub/feature-rest.js): its
+// agent then opens with its handoff and its current Step, which are cleared once it's up. Says which. `replaces`: a
+// terminal there (its own address) the new agent's start ends once it can run. A start clears the slot's `lost` badge.
 export async function startSlot(repo, group, on, { task = "", kept, anew = false, replaces = null }) {
   const slot = slotName(repo, group);
   const full = fullOf(repo);
@@ -209,11 +212,15 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   const all = listing();
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
-  const { waiting } = await prepare(slot, full, on, task, kept);
-  const address = openAgent(slot, on, folder, agentArgv(!anew && (before || Boolean(space)), null, replaces), space);
+  const state = hubLog().state();
+  const rested = state.slots?.[slot]?.plugins?.rest?.rested ? state.slots[slot].plugins.rest : null;
+  const handoff = rested ? handoffText(rested.handoff, stepText(state.slots[slot].plugins?.runbook, state, slot)) : "";
+  const { waiting } = await prepare(slot, full, on, task, kept, handoff);
+  const address = openAgent(slot, on, folder, agentArgv(!anew && !rested && (before || Boolean(space)), null, replaces), space);
   if ((readSlot(slot)?.badges ?? []).some((b) => b.name === LOST)) setBadge(slot, { name: LOST, label: "" });
   readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
+  if (rested) changeFeature(slot, "rest", { given: true });
   if (space) return "resumed";
   return before ? `resumed on ${on}` : `started on ${on}`;
 }

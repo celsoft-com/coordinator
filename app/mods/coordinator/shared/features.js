@@ -47,8 +47,9 @@ import tenets from "./feature-tenets.js";
 import templates from "./feature-templates.js";
 import runbook from "./feature-runbook.js";
 import repoRunbooks from "./feature-repo-runbooks.js";
+import rest from "./feature-rest.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook, repoRunbooks];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook, repoRunbooks, rest];
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;
 

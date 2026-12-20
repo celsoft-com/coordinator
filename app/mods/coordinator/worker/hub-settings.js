@@ -16,6 +16,8 @@ export const hubSettings = () => (isHub() ? hubLog().state().hub ?? {} : {});
 // The hub's own computer given a new name (`self`) is the same computer, so it's renamed everywhere State names it.
 export function setHubSettings(change) {
   if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
+  for (const [name, what] of [["rest_after", "whole minutes"], ["wake_limit", "a whole number"]])
+    if (change[name] != null && !(Number.isInteger(change[name]) && change[name] >= 0)) throw new Refusal(`${name} is ${what}, 0 or more (0 turns it off).`, 2);
   return hubLog().locked(() => {
     const now = hubSettings();
     const { self, ...rest } = change;

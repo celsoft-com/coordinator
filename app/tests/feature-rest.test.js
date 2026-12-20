@@ -73,7 +73,7 @@ const run = (home, steps) => node(home, `
     for (let i = 0; i < 20 && term() && typed().length === before.length; i++) await new Promise((d) => setTimeout(d, 50));
     out.push([term() ? typed().slice(before.length) : "ended"]);
     if (then === "handoff") as(["feature", "rest", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ handoff: "Done: the tests. Next: the build." })], ${JSON.stringify(SLOT)});
-    if (then === "news") as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ add: { kind: "work", text: "More." } })]);
+    if (then === "news") as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ hold: true })]);
   }
   console.log(JSON.stringify(out));`);
 
@@ -102,6 +102,8 @@ test("Wake-ups in a row with nothing new: at wake_limit the next one asks for th
   const home = resting(t, { wake_limit: 2 });
   // Its agent turns its Wake-up on.
   execFileSync("node", [join(MOD, "hub/hub-run.js"), "feature", "wake", SLOT, "--change", JSON.stringify({ every: 10 })], { cwd: home, env: { ...env(home), COORD_AS_SLOT: SLOT } });
+  // On a Runbook, so holding it is news that hands nothing out.
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "feature", "runbook", SLOT, "--change", JSON.stringify({ add: { kind: "work", text: "Work." } })], { cwd: home, env: env(home) });
   const out = run(home, [[0, "idle"], [10, "idle"], [20, "idle", "news"], [30, "idle"], [40, "idle"], [50, "idle"]]);
   const kinds = out.map(([x]) => x.map((m) => (m.includes("Wake-up") ? "wake" : m.includes("handoff") ? "ask" : m)).join());
   assert.deepEqual(kinds, ["", "wake", "wake", "wake", "wake", "ask"], "two in a row, news, two more, then the handoff");
@@ -118,7 +120,7 @@ test("a rested slot starts fresh, opening with its handoff and its current Step,
   const k = JSON.parse(readFileSync(file, "utf8"));
   k.terminals = [];
   writeFileSync(file, JSON.stringify(k));
-  assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: resumed");
+  assert.match(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), /^demo@t1: resumed/);
   const fresh = fakeTerminals(home).at(-1);
   assert.ok(!fresh.argv.includes("--resume"), "fresh: its old conversation isn't sent again");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
