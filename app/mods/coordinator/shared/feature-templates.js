@@ -4,7 +4,7 @@
 // slot's tasks are copied from (shared/runbook.js); kept in State so a copy is the same on the hub, in replay and in
 // every mod. Pure: loaded by Node and by the mod.
 
-import { library, checkTemplate, withOverride } from "./runbook.js";
+import { library, bound, checkTemplate, withOverride } from "./runbook.js";
 import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
@@ -12,6 +12,8 @@ const EMPTY = { shipped: {}, yours: {} };
 // The moments a Runbook can be bound to, each adding it to a slot (hub/feature-runbook.js `watcher`): an issue started in
 // it, an issue handed to it as a follower, an issue another slot worked on, any new agent, an agent in another's place.
 export const EVENTS = ["start", "handed", "taken", "agent", "replaced"];
+// The events some Runbook always runs on, in every slot.
+export const ALWAYS = ["start", "agent"];
 
 // A repo's own Runbooks read from its default branch into State (.coordinator/runbooks), by its org/repo or short name.
 export const repoRunbooks = (state, repo) => {
@@ -76,7 +78,10 @@ export default {
       return { ...data, shipped: ship };
     }
     const yours = changeRunbooks(data.yours, { save, template, remove, apply, op, bind, on }, { at, by, refuse, below: (name) => Boolean(data.shipped?.[name]) });
-    return yours ? { ...data, yours } : data;
+    if (!yours) return data;
+    // Every slot's work comes from a Runbook: what runs as an issue or an agent starts is replaced, never turned off.
+    for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${ev === "start" ? "an issue starts" : "an agent starts"}: bind another to it first.`);
+    return { ...data, yours };
   },
   writers: "user",
   shipped: (data) => (JSON.stringify(data.shipped) === JSON.stringify(SHIPPED) ? null : { ship: SHIPPED }),

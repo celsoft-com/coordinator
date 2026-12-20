@@ -24,6 +24,8 @@ const FLAT = {
     ],
   },
 };
+// Coordinator's Runbooks bound to no event, for tests about binding.
+const UNBOUND = Object.fromEntries(Object.entries(SHIPPED).map(([k, { on: _on, ...t }]) => [k, t]));
 const SHIP = `{ (await import(mod + "/worker/records.js")).changeFeature("hub", "templates", { ship: ${JSON.stringify(FLAT)} }, null); }`;
 const SHIP_COORDINATORS = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
 const user = (change) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify(change), "--json"]];
@@ -301,7 +303,7 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
 test("the watcher gives a slot whose issue started while watching a Runbook from the Template bound to start, never one already at work, nor twice", () => {
   const asked = [];
   const watch = watcher((slot, change) => asked.push([slot, change]));
-  const bound = { ...templatesIn({ ...SHIPPED }), };
+  const bound = { ...templatesIn({ ...UNBOUND }), };
   bound.hubPlugins.hub.plugins.templates.yours = { change: { from: "change", on: ["start"] } };
   const at = (slots) => ({ ...bound, slots });
   watch({ state: at({ "demo@a": { issue: "demo#old" } }), now: 0 });
@@ -312,8 +314,8 @@ test("the watcher gives a slot whose issue started while watching a Runbook from
   watch({ state: at({ "demo@a": { issue: "demo#new", plugins: { runbook: { template: "change", for: "demo#new" } } } }), now: 3 });
   assert.equal(asked.length, 3);
   const unbound = watcher((slot, change) => asked.push([slot, change]));
-  unbound({ state: { ...templatesIn(SHIPPED), slots: {} }, now: 0 });
-  unbound({ state: { ...templatesIn(SHIPPED), slots: { "demo@d": { issue: "demo#d" } } }, now: 1 });
+  unbound({ state: { ...templatesIn(UNBOUND), slots: {} }, now: 0 });
+  unbound({ state: { ...templatesIn(UNBOUND), slots: { "demo@d": { issue: "demo#d" } } }, now: 1 });
   assert.equal(asked.length, 3, "nothing bound to start: nothing started");
 });
 
@@ -345,7 +347,7 @@ test("a Runbook added for an issue is a Goal named for the issue's title; the Sl
 });
 
 test("the watcher puts the Runbook run when an agent starts next in a slot whose agent starts while it watches; never one running as it began, one with that Runbook unfinished, or with nothing bound", () => {
-  const bound = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] } });
+  const bound = templatesIn({ ...UNBOUND, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] } });
   const asks = (passes) => {
     const asked = [];
     const watch = watcher((slot, change) => asked.push([slot, change]));
@@ -358,12 +360,12 @@ test("the watcher puts the Runbook run when an agent starts next in a slot whose
   assert.deepEqual(asks([{ agents: running }, { agents: { "demo@a": { ...running["demo@a"], address: "t9" } } }]), [["demo@a", { use: "orient", next: true }]], "a new agent in its place");
   const holding = { "demo@a": { plugins: { runbook: { template: null, sections: { "": [{ add: { id: "orient", include: ["orient"] } }] }, states: {} } } } };
   assert.deepEqual(asks([{ agents: {}, slots: holding }, { agents: running, slots: holding }]), [], "orient not finished yet");
-  assert.deepEqual(asks([{ agents: {}, templates: templatesIn(SHIPPED) }, { agents: running, templates: templatesIn(SHIPPED) }]), [], "nothing bound");
+  assert.deepEqual(asks([{ agents: {}, templates: templatesIn(UNBOUND) }, { agents: running, templates: templatesIn(UNBOUND) }]), [], "nothing bound");
 });
 
 test("each event runs every Runbook bound to it, by name: an issue starting, work handed to a follower, an issue another slot worked on, an agent starting and an agent replaced", () => {
   const work = (id) => ({ items: [{ id, kind: "work", text: "Do it." }] });
-  const templates = templatesIn({ ...SHIPPED, b: { on: ["start"], ...work("b") }, a: { on: ["start"], ...work("a") }, h: { on: ["handed"], ...work("h") }, k: { on: ["taken"], ...work("k") }, o: { on: ["agent"], ...work("o") }, r: { on: ["replaced"], ...work("r") } });
+  const templates = templatesIn({ ...UNBOUND, b: { on: ["start"], ...work("b") }, a: { on: ["start"], ...work("a") }, h: { on: ["handed"], ...work("h") }, k: { on: ["taken"], ...work("k") }, o: { on: ["agent"], ...work("o") }, r: { on: ["replaced"], ...work("r") } });
   const groups = { team: { name: "team", lead: "demo@lead" } };
   const slots = (issue) => ({ "demo@f": { group: "team", issue }, "demo@old": { issue: "demo#x" } });
   const agents = (address) => ({ "demo@f": { machine: "mini", address, status: "idle" } });
@@ -387,7 +389,7 @@ test("each event runs every Runbook bound to it, by name: an issue starting, wor
 });
 
 test("the Runbooks popup offers every event; binding one to an event leaves the others bound to it", async () => {
-  const state = templatesIn({ ...SHIPPED, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] }, other: { on: ["start"], items: [{ id: "x", kind: "work", text: "X." }] } });
+  const state = templatesIn({ ...UNBOUND, orient: { on: ["agent"], items: [{ id: "look", kind: "work", text: "Look around." }] }, other: { on: ["start"], items: [{ id: "x", kind: "work", text: "X." }] } });
   const v = await slotView({}, { state });
   const p = v.popup({ dialog: "runbooks" });
   const text = textOf(p.render(v.cx));
@@ -513,4 +515,18 @@ test("the Runbooks popup's editor names a Script Step's script from the approved
   find(p.render(v.cx), "tpl-step-save").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(JSON.parse(v.calls.at(-1)[4]).op.step.with, { for: "step", slot: "demo@b", step: "read" }, "kept whole");
+});
+
+test("Runbooks always drive a slot's work: Coordinator's change runs as an issue starts and orient as an agent starts, in every repo, unless the repo binds its own", async () => {
+  const { libraryOf } = await import("../mods/coordinator/shared/feature-templates.js");
+  const { bound } = await import("../mods/coordinator/shared/runbook.js");
+  const state = { ...templatesIn(SHIPPED), repos: ["org/demo", "org/other"], repoPlugins: { demo: { plugins: { "repo-runbooks": { runbooks: { mine: { on: ["start"], items: [{ id: "go", kind: "work", text: "Go." }] } } } } } } };
+  assert.deepEqual(bound(libraryOf(state, "other@t1"), "start"), ["change"]);
+  assert.deepEqual(bound(libraryOf(state, "other@t1"), "agent"), ["orient"]);
+  assert.deepEqual(bound(libraryOf(state, "demo@t1"), "start"), ["mine"], "a repo's own replaces it");  const { default: templates } = await import("../mods/coordinator/shared/feature-templates.js");
+  const data = state.hubPlugins.hub.plugins.templates;
+  const refuse = (why) => { throw new Error(why); };
+  assert.throws(() => templates.change(data, { bind: "change", on: [] }, { at: "t", by: null, refuse }), /A Runbook always runs when an issue starts: bind another to it first/, "never turned off");
+  const other = templates.change(data, { save: "mine", template: { on: ["start"], items: [{ id: "go", kind: "work", text: "Go." }] } }, { at: "t", by: null, refuse });
+  assert.deepEqual(templates.change(other, { bind: "change", on: [] }, { at: "t", by: null, refuse }).yours.change.on, [], "replaced by another, it can be unbound");
 });

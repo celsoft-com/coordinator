@@ -1,8 +1,17 @@
 // Coordinator's own Templates (shared/runbook.js has their form), kept in State by the Templates Feature as the hub
 // starts, so every Runbook resolves from State alone. The user's own inherit from these, never edit them.
 
+// Runbooks always drive a slot's work: change runs as an issue starts and orient as an agent starts, in every repo,
+// unless a repo or the user binds another Runbook to the event in its place.
 export const SHIPPED = {
+  orient: {
+    on: ["agent"],
+    items: [
+      { id: "look", kind: "work", text: "You're this slot's agent now: see where its work stands before going on. Read your issue (`issue`), your slot's latest messages (`read`) and your branch (`git status`, `git log` against origin's default branch), then close this Step with a note of where things stand. Your next Step carries the work on." },
+    ],
+  },
   change: {
+    on: ["start"],
     items: [
       { id: "read", kind: "work", text: "Read your issue (`issue`) and the code it names, and check it still holds against the code as it is now and what landed since (`changes`). If it no longer holds, message the user why, then close this Step with a note saying so." },
       { id: "plan", include: ["plan"] },
