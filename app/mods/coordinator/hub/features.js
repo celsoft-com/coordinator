@@ -37,5 +37,5 @@ export const slowOf = (name) => Boolean(hubFeatureOf(name)?.slow);
 
 export const actionOf = (name, action) => hubFeatureOf(name)?.actions?.[action] ?? null;
 
-// The records a hub side's actions run for.
-export const recordsOfHub = (name) => hubFeatureOf(name)?.on ?? "slots";
+// The records a hub side's actions run for, or one action's when it names its own (`on`).
+export const recordsOfHub = (name, action = null) => actionOf(name, action)?.on ?? hubFeatureOf(name)?.on ?? "slots";

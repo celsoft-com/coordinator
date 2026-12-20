@@ -20,6 +20,7 @@ import { resolve, next, bound, templateOf, onRunbook, library } from "./shared/r
 import { factsOf } from "./shared/feature-runbook.js";
 import { libraryOf, repoRunbooks, EVENTS } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
+import { poolOf } from "./feature-scripts.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"]];
@@ -84,6 +85,8 @@ class RunbooksDialog {
     this.overId = null;
     this.stepText = fieldState("runbooks.step", InputState);
     this.stepWith = fieldState("runbooks.with", InputState);
+    this.stepArgs = fieldState("runbooks.args", InputState, { placeholder: "its arguments, separated by spaces: words, {facts} or {id.result}" });
+    this.stepRest = fieldState("runbooks.rest", InputState, { placeholder: "anything else it's given, as JSON: {\"slot\": \"repo@group\", \"step\": \"read\"}" });
     this.newName = fieldState("runbooks.new", InputState);
   }
 
@@ -181,10 +184,21 @@ class RunbooksDialog {
     const text = this.stepText.value().trim();
     const kind = e.kind;
     const extra = this.stepWith.value().trim();
+    let rest = {};
+    try {
+      rest = this.stepRest.value().trim() ? JSON.parse(this.stepRest.value()) : {};
+      if (!rest || typeof rest !== "object" || Array.isArray(rest)) throw new Error();
+    } catch {
+      this.error = "What else it's given is JSON: an object of its fields.";
+      return cx.notify();
+    }
+    const args = kind === "script" ? this.stepArgs.value().trim().split(/\s+/).filter(Boolean) : [];
     this.editing = null;
+    this.error = null;
     if (!text) return cx.notify();
     const { with: _w, ...base } = e.item ?? {};
-    const step = { ...base, id: e.item?.id ?? this.freshId(items), kind, text, ...(WITH[kind] && extra ? { with: { [WITH[kind][0]]: extra } } : {}) };
+    const given = WITH[kind] ? { ...rest, ...(extra ? { [WITH[kind][0]]: extra } : {}), ...(args.length ? { args } : {}) } : {};
+    const step = { ...base, id: e.item?.id ?? this.freshId(items), kind, text, ...(Object.keys(given).length ? { with: given } : {}) };
     if (e.item) this.ask(cx, { apply: this.template, op: { edit: e.item.id, step } });
     else this.ask(cx, { apply: this.template, op: { add: step, after: items.at(-1)?.id ?? null } });
   }
@@ -192,7 +206,11 @@ class RunbooksDialog {
   edit(cx, item) {
     this.editing = { item, kind: item?.kind ?? "work" };
     this.stepText.set_value(item?.text ?? "");
-    this.stepWith.set_value(item && WITH[item.kind] ? String(item.with?.[WITH[item.kind][0]] ?? "") : "");
+    const main = item && WITH[item.kind] ? WITH[item.kind][0] : null;
+    this.stepWith.set_value(main ? String(item.with?.[main] ?? "") : "");
+    const { [main]: _m, args = [], ...rest } = item?.with ?? {};
+    this.stepArgs.set_value(item?.kind === "script" ? args.join(" ") : "");
+    this.stepRest.set_value(Object.keys(rest).length ? JSON.stringify(rest) : "");
     this.stepText.focus();
     cx.notify();
   }
@@ -207,12 +225,29 @@ class RunbooksDialog {
         cx.notify();
       }))
       .when(Boolean(WITH[e.kind]), (el) => el.child(words(t, WITH[e.kind]?.[1] ?? "", { size: "meta", tone: "dim" })).child(inputField(t, "tpl-step-with", this.stepWith)))
+      .when(e.kind === "script", (el) => el.children(this.scriptPicker(t)))
+      .when(Boolean(WITH[e.kind]), (el) => el.child(words(t, "Anything else it's given (JSON, optional)", { size: "meta", tone: "dim" })).child(inputField(t, "tpl-step-rest", this.stepRest)))
       .child(h_flex().gap(6)
         .child(button(t, "tpl-step-save", `Save to ${this.template}`, (cx) => this.saveStep(cx, items), { kind: "primary" }))
         .child(button(t, "tpl-step-cancel", "Cancel", (cx) => {
           this.editing = null;
           cx.notify();
         }, { kind: "quiet" })));
+  }
+
+  // A Script Step's script picked from the approved ones (a click names it), and its arguments, with what the one named
+  // takes.
+  scriptPicker(t) {
+    const approved = poolOf(hubState()).filter((s) => s.approved);
+    const named = approved.find((s) => s.id === this.stepWith.value().trim());
+    return [
+      h_flex().gap(6).flex_wrap().children(approved.map((s) => button(t, `tpl-script-${s.id.replace("/", "-")}`, s.id, (cx) => {
+        this.stepWith.set_value(s.id);
+        cx.notify();
+      }, { kind: "quiet", selected: named?.id === s.id, tooltip: s.approved.description ?? s.id }))),
+      words(t, `Arguments${named ? `: ${named.id} takes ${named.approved.args ?? "none"}` : ""}. Left empty for one that takes some, the agent runs it, giving them.`, { size: "meta", tone: "dim" }),
+      inputField(t, "tpl-step-args", this.stepArgs),
+    ];
   }
 
   // A task dragged by its grip onto another takes its place: after it when it was above, before it when below.

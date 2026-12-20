@@ -89,7 +89,7 @@ export default {
       const rest = shown.filter((x) => x.repo !== ref.repo || x.name !== ref.name);
       return { ...data, shown: change.show ? [...rest, { repo: ref.repo, name: ref.name }] : rest };
     }
-    const name = change.propose?.name ?? change.ask?.name ?? change.approve?.name ?? change.decline ?? change.remove;
+    const name = change.propose?.name ?? change.write?.name ?? change.ask?.name ?? change.approve?.name ?? change.decline ?? change.remove;
     if (typeof name !== "string" || !NAME.test(name)) refuse("A managed script's name is letters, digits, - and _.");
     const runs = data.runs ?? [];
     // Its Run Request kept beside a proposal that waits; the user's decision takes every one of the script out.
@@ -113,6 +113,16 @@ export default {
       const said = { description: text(change.propose.description), args: text(change.propose.args) };
       return asked(keep({ name, ...(was?.approved ? { approved: was.approved } : {}), proposed: { path, hash, content, ...said, by: by ?? null, at } }));
     }
+    // The user's own script, written in the Scripts popup (hub/feature-scripts.js `write` hashes it): approved for use as
+    // it's saved, over any proposal waiting, whose Run Requests it answers as an approval would.
+    if (change.write) {
+      const { path, hash, content, description = null, args = null } = change.write;
+      if (typeof path !== "string" || !path || path.startsWith("/") || path.split("/").includes("..")) refuse("A managed script's path is a file's in the repo.");
+      if (!HASH.test(hash ?? "") || typeof content !== "string" || !content.trim()) refuse("A script written carries its content and its hash.");
+      const how = kindOf(path, content);
+      if (how.why) refuse(how.why);
+      return decided(keep({ name, approved: { path, hash, content, description: text(description), args: text(args), at } }));
+    }
     if (!was) refuse(`There's no managed script ${name}.`);
     if (change.approve) {
       if (!was.proposed) refuse(`${name} has nothing waiting for review.`);
@@ -122,7 +132,7 @@ export default {
     }
     if (change.decline !== undefined) return decided(was.approved ? keep({ name, approved: was.approved }) : { ...data, items: without(items, name) });
     if (change.remove !== undefined) return decided({ ...data, items: without(items, name) });
-    return refuse("A change proposes, asks to run, approves, declines or removes a managed script, or shows or hides one on the visible list.");
+    return refuse("A change proposes, writes, asks to run, approves, declines or removes a managed script, or shows or hides one on the visible list.");
   },
   writers: "user",
 };

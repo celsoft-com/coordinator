@@ -7,19 +7,20 @@
 // the slot has a Run Request for, or proposed, waiting for the user, with that same content or diff, Approve and Decline.
 
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Editor, EditorState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState, follow } from "./hub-state.js";
-import { changeFeature } from "./hub-features.js";
+import { changeFeature, featureAction } from "./hub-features.js";
+import { fieldState } from "./drafts.js";
 import { usesOf } from "./shared/feature-scripts.js";
-import { words, button, link, badge } from "./ui-controls.js";
+import { words, button, link, badge, inputField, box, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
 import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
 export const openScripts = (script = null) => openOverlay(scriptsOverlay(script));
 
-const STATES = { waiting: ["Waits for you", "warning"], changed: ["Changed since approval", "warning"], approved: ["Approved", "success"] };
+const STATES = { waiting: ["Needs review", "warning"], changed: ["Changed since approval", "warning"], approved: ["Approved", "success"] };
 
 // Every script of the pool: { id (repo/name), repo, name, approved, proposed, runs (its Run Requests), state }, those
 // waiting for the user first, then by repo and name.
@@ -56,6 +57,14 @@ function contentOf(t, memo, s, ids) {
   const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
   return v_flex().min_w(0).child(label(t, `Changes from approved: ${path}`)).child(diffView(t, ids.diff, memo.diffed.lines));
 }
+
+// A script's kind by its file name, and what a new one of each kind starts as.
+const KIND_OF = (path) => (/\.(mjs|js|cjs)$/.test(path ?? "") ? "node" : /\.py$/.test(path ?? "") ? "python" : "shell");
+const STARTER = {
+  shell: "#!/bin/sh\nset -eu\n\n",
+  node: "// Node's own modules only (node:...).\n\n",
+  python: "# /// script\n# dependencies = []\n# ///\n\n",
+};
 
 // The user's decision on a script waiting for review, as the user: exactly the content shown approved, or declined.
 const approval = (s) => ({ approve: { name: s.name, hash: s.proposed.hash } });
@@ -105,7 +114,7 @@ export class ScriptsDialog {
     const approved = pool.filter((s) => !s.proposed);
     const repos = [...new Set(approved.map((s) => s.repo))];
     return [
-      ...(waiting.length ? [sectionHeading(t, "Waiting for you"), ...waiting.map((s) => row(s, s.id))] : []),
+      ...(waiting.length ? [sectionHeading(t, "Needs review"), ...waiting.map((s) => row(s, s.id))] : []),
       ...repos.flatMap((repo, i) => [label(t, repo, { first: i === 0 && !waiting.length }), ...approved.filter((s) => s.repo === repo).map((s) => row(s, s.name))]),
     ];
   }
@@ -131,7 +140,82 @@ export class ScriptsDialog {
         .when(Boolean(p), (el) => el
           .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, approval(s)), { kind: "primary" }))
           .child(button(t, "scripts-decline", "Decline", (cx) => this.decide(cx, s, `Declining ${s.id}`, declining(s)))))
+        .child(button(t, "scripts-edit", "Edit", (cx) => this.startWriting(cx, s), { kind: "quiet", tooltip: "Change it yourself: saving approves your version for use" }))
         .when(Boolean(a), (el) => el.child(button(t, "scripts-remove", "Remove", (cx) => this.decide(cx, s, `Removing ${s.id}`, { remove: s.name })))),
+    ];
+  }
+
+  // The form writing a script: a new one (its repo picked), or an edit of `s` (its repo and name kept), from what it
+  // would run now.
+  startWriting(cx, s = null) {
+    const v = s ? s.proposed ?? s.approved : null;
+    const kind = v ? KIND_OF(v.path) : "shell";
+    this.write = {
+      repo: s?.repo ?? null,
+      fixed: Boolean(s),
+      path: v?.path ?? null,
+      kind,
+      name: fieldState("script-name", InputState, { placeholder: "deploy", value: s?.name ?? "" }),
+      description: fieldState("script-description", InputState, { placeholder: "What it does, one line: how agents find it", value: v?.description ?? "" }),
+      args: fieldState("script-args", InputState, { placeholder: "Its usage, such as <env> [files] (none when it takes none)", value: v?.args ?? "" }),
+      content: fieldState("script-content", EditorState, { value: v?.content ?? STARTER[kind], font_size: 12.5 }),
+    };
+    this.done = null;
+    cx.notify();
+  }
+
+  // Saves the form through the hub, which hashes it and keeps it approved for use.
+  save(cx) {
+    const w = this.write;
+    const name = w.name.value().trim();
+    if (!w.repo || !name) {
+      this.done = { ok: false, message: w.repo ? "Name it first." : "Pick its repo first." };
+      return cx.notify();
+    }
+    const text = (f) => f.value().trim() || null;
+    const input = { name, kind: w.kind, content: w.content.value(), description: text(w.description), args: text(w.args), ...(w.fixed && w.path && KIND_OF(w.path) === w.kind ? { path: w.path } : {}) };
+    this.busy = `Saving ${w.repo.split("/").pop()}/${name}…`;
+    this.done = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await featureAction("scripts", w.repo.split("/").pop(), "write", input);
+        this.write = null;
+        this.picked = `${w.repo.split("/").pop()}/${name}`;
+        this.done = { ok: true, message: "Saved and approved for use." };
+      } catch (e) {
+        this.done = { ok: false, message: String(e?.message ?? e) };
+      }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  writer(t, state) {
+    const w = this.write;
+    const row = (title, el) => v_flex().gap(4).pt(6).child(label(t, title)).child(el);
+    return [
+      h_flex().pt(4).gap(10).items_center().child(link(t, "scripts-write-cancel", "Cancel", (_e, cx) => {
+        this.write = null;
+        cx.notify();
+      })),
+      words(t, w.fixed ? `Edit ${w.repo.split("/").pop()}/${w.name.value()}` : "New script", { size: "title", weight: "bold" }),
+      words(t, "Saving approves it for use: any repo's slot runs it, exactly as saved, with that repo's own secrets, and a Runbook's Script Step names it.", { size: "small", tone: "dim" }),
+      ...(w.fixed ? [] : [row("Repo", h_flex().gap(6).flex_wrap().children((state?.repos ?? []).map((full) => button(t, `scripts-write-repo-${full.replace("/", "-")}`, full, (cx) => {
+        w.repo = full;
+        cx.notify();
+      }, { kind: w.repo === full ? "secondary" : "quiet", selected: w.repo === full }))))]),
+      ...(w.fixed ? [] : [row("Name", inputField(t, "scripts-write-name", w.name))]),
+      row("Kind", segmented(t, "scripts-write-kind", [["shell", "Shell"], ["node", "Node"], ["python", "Python"]], w.kind, (kind, cx) => {
+        if (w.content.value() === STARTER[w.kind]) w.content.set_value(STARTER[kind]);
+        w.kind = kind;
+        cx.notify();
+      })),
+      row("What it does", inputField(t, "scripts-write-description", w.description)),
+      row("Arguments", inputField(t, "scripts-write-args", w.args)),
+      row("Content", box(t, Editor.new(w.content).size_full()).h(320).flex_none()),
+      words(t, "Shell, or Node importing only node: modules, or Python with uv's inline header (added when it has none). Read a secret from its environment by name ($API_KEY, process.env.API_KEY).", { size: "meta", tone: "dim" }),
+      h_flex().pt(10).gap(8).child(button(t, "scripts-write-save", "Save and approve", (cx) => this.save(cx), { kind: "primary" })),
     ];
   }
 
@@ -139,11 +223,13 @@ export class ScriptsDialog {
     const pool = poolOf(hubState());
     const s = this.picked ? pool.find((x) => x.id === this.picked) : null;
     const said = progress(t, this.busy, this.done);
-    const body = s
+    const body = this.write
+      ? this.writer(t, hubState())
+      : s
       ? this.review(t, s)
       : [
           ...(this.picked ? [note(t, `${this.picked} isn't a managed script now.`)] : []),
-          intro(t, "Every repo's managed scripts, the only ones that run with secrets: any repo's slot runs an approved one, exactly as you approved it, with its own repo's secrets. One waiting for you runs for the slots that asked once you approve it."),
+          intro(t, "Every repo's managed scripts, the only ones that run with secrets. You review each and approve it for use: any repo's slot then runs it, exactly as approved, with its own repo's secrets. A slot that asks to run one still needing review gets its result once you approve it."),
           ...this.list(t, pool),
         ];
     return dialogFrame(v_flex().id("scripts").size_full().min_h(0).p(18), t)
@@ -152,7 +238,7 @@ export class ScriptsDialog {
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, s ? s.id : "Scripts", () => this.close()))
+      .child(dialogHeader(t, s && !this.write ? s.id : "Scripts", () => this.close(), this.write ? null : button(t, "scripts-new", "New script", (cx) => this.startWriting(cx), { kind: "quiet", icon: "mods/workspace-chrome/plus.svg" })))
       .child(v_flex().id("scripts-body").flex_1().min_h(0).overflow_y_scrollbar().pt(6).gap(4).children(body).when(Boolean(said), (el) => el.child(div().pt(6).child(said))));
   }
 }

@@ -475,3 +475,25 @@ test("a finished task in the Slot view shows what it closed with and its result,
   assert.ok(row.includes("It succeeded: clean.") && row.includes("result: 0 problems") && !row.includes("more"), row);
   find(view.render(theme), "slot-runbook-show-done").handlers.on_click(null, cx);
 });
+
+test("the Runbooks popup's editor names a Script Step's script from the approved ones and its arguments, and keeps the rest of what a task is given, so an edit never loses it", async () => {
+  const state = { ...templatesIn({ ...SHIPPED, ops: { items: [{ id: "go", kind: "script", text: "Deploy.", with: { script: "demo/deploy", args: ["prod", "{ask.result}"] } }, { id: "w", kind: "wait", text: "Wait on b.", with: { for: "step", slot: "demo@b", step: "read" } }] } }),
+    repoPlugins: { demo: { plugins: { scripts: { items: [{ name: "deploy", approved: { path: "d.sh", hash: "d".repeat(64), content: "#!/bin/sh\n", description: "Deploys", args: "<env> <tag>", at: "t" } }, { name: "lint", approved: { path: "l.sh", hash: "e".repeat(64), content: "#!/bin/sh\n", description: null, args: null, at: "t" } }] } } } } };
+  const v = await slotView({}, { state });
+  const p = v.popup({ dialog: "runbooks", template: "ops" });
+  find(p.render(v.cx), "tpl-step-go").handlers.on_click(null, v.cx);
+  const text = textOf(p.render(v.cx));
+  assert.ok(text.includes("Arguments") && text.includes("takes <env> <tag>"), text);
+  assert.equal(p.shown.stepArgs.value(), "prod {ask.result}");
+  find(p.render(v.cx), "tpl-script-demo-lint").handlers.on_click(null, v.cx);
+  assert.equal(p.shown.stepWith.value(), "demo/lint");
+  p.shown.stepArgs.set_value("a  b");
+  find(p.render(v.cx), "tpl-step-save").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(JSON.parse(v.calls.at(-1)[4]).op.step.with, { script: "demo/lint", args: ["a", "b"] });
+  find(p.render(v.cx), "tpl-step-w").handlers.on_click(null, v.cx);
+  assert.deepEqual(JSON.parse(p.shown.stepRest.value()), { slot: "demo@b", step: "read" });
+  find(p.render(v.cx), "tpl-step-save").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(JSON.parse(v.calls.at(-1)[4]).op.step.with, { for: "step", slot: "demo@b", step: "read" }, "kept whole");
+});

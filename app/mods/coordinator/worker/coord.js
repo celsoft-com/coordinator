@@ -1313,7 +1313,7 @@ else if (command === "send") {
       const action = actionOf(name, f.action);
       if (!action) fail(`There's no action ${f.action} of the Feature ${name}.`, 2);
       const { refusedFor } = await import("../shared/features.js");
-      const { key, owner, records } = (await import("./records.js")).recordOf(recordsOfHub(name), ref);
+      const { key, owner, records } = (await import("./records.js")).recordOf(recordsOfHub(name, f.action), ref);
       const no = refusedFor(action.writers, io().as(), owner, `run ${name}'s ${f.action}`, records);
       if (no) fail(no, 2);
       // What it changes of Features' data (its record's, or another's `at` names) goes the way --change does, as

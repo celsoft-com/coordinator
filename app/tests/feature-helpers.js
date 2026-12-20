@@ -72,8 +72,10 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
   Object.assign(fake, {
     appHome: app,
     coordCurrent: ["mini"],
-    exec: exec ?? (async (_sh, argv) => {
+    exec: exec ?? (async (_sh, argv, options) => {
       const args = argv.slice(3);
+      // What it was given on stdin, kept beside its args (an action's input).
+      Object.defineProperty(args, "input", { value: options?.input ?? null });
       calls.push(args);
       return { code: 0, stdout: JSON.stringify(answer(args)), stderr: "" };
     }),

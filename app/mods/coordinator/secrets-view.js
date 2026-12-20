@@ -92,7 +92,7 @@ export class SecretsEditor {
   scripts(t) {
     const items = hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? [];
     const waiting = items.filter((s) => s.proposed).length;
-    const said = items.length ? `${items.length} managed script${items.length === 1 ? "" : "s"}${waiting ? `, ${waiting} waiting for your review` : ""}.` : "No managed scripts yet.";
+    const said = items.length ? `${items.length} managed script${items.length === 1 ? "" : "s"}${waiting ? `, ${waiting} needing review` : ""}.` : "No managed scripts yet.";
     return v_flex().w_full().pt(16).child(sectionHeading(t, "Managed scripts"))
       .child(note(t, `The only scripts that run with secrets: any repo's slot runs an approved one with its own repo's secrets. ${said}`))
       .child(h_flex().px(8).child(link(t, `${this.id}-scripts`, "Review in Scripts", () => openScripts())));

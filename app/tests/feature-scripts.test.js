@@ -152,7 +152,7 @@ test("the Scripts icon shows how many wait and lists the pool by repo with state
   assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "scripts" });
   const list = v.popup({ dialog: "scripts" });
   let text = textOf(list.render(v.cx));
-  for (const want of ["WAITING FOR YOU", "demo/deploy", "Waits for you", "Uses API_KEY · takes <env>", "other/lint", "Changed since approval", "Uses TOKEN_X · takes [files]", "check", "Approved", "Uses no secrets · names no arguments"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  for (const want of ["NEEDS REVIEW", "demo/deploy", "Needs review", "Uses API_KEY · takes <env>", "other/lint", "Changed since approval", "Uses TOKEN_X · takes [files]", "check", "Approved", "Uses no secrets · names no arguments"]) assert.ok(text.includes(want), `${want} in ${text}`);
   assert.ok(text.indexOf("other/lint") < text.indexOf("check"), "those waiting first, then each repo's approved");
 
   find(list.render(v.cx), "scripts-row-other/lint").handlers.on_click(null, v.cx);
@@ -234,4 +234,49 @@ test("a script a slot proposed with script_propose is its ask too, with no Run R
   const text = textOf(v.view.render(v.theme));
   assert.ok(text.includes("It proposed demo/deploy. A new script: Deploys the site."), text);
   assert.ok(find(v.view.render(v.theme), "slot-script-demo/deploy-approve"));
+});
+
+test("the user writes a script in the Scripts popup, approved for use as it's saved: the hub hashes it, a kind's file name given, and a proposal waiting on it answered as an approval would", (t) => {
+  const NEW = "#!/bin/sh\necho hi $API_KEY \"$1\"\n";
+  const action = (input) => ["user", ["feature", "scripts", "demo", "--action", "write"], JSON.stringify(input)];
+  const r = run(t, [
+    action({ name: "hello", kind: "shell", content: NEW, description: "Says hi", args: "<who>" }),
+    ["bus", "script", { name: "hello", args: ["you"] }],
+    ["bus", "script", { name: "show", path: "tools/show.mjs", args: ["x"], description: "Shows it" }],
+    action({ name: "show", path: "tools/show.mjs", kind: "node", content: "console.log('mine');\n", description: "Mine" }),
+    action({ name: "bad", kind: "node", content: "import x from 'left-pad';\n" }),
+  ]);
+  const hello = answer(r, 0).items.find((x) => x.name === "hello");
+  assert.deepEqual([hello.approved.path, hello.approved.hash, hello.approved.description, hello.approved.args, hello.proposed], ["hello.sh", hash(NEW), "Says hi", "<who>", undefined]);
+  assert.match(answer(r, 1).output, /^hi \[API_KEY\] you/, "any slot runs it at once");
+  const show = answer(r, 3).items.find((x) => x.name === "show");
+  assert.deepEqual([show.approved.content, show.proposed], ["console.log('mine');\n", undefined], "the user's version over the proposal");
+  assert.deepEqual(r.repos.demo.scripts.runs, [], "the run waiting on it answered");
+  assert.ok(to(r, SLOT).some((m) => m.startsWith("The user approved the managed script demo/show, and your run of it with x ran now. It succeeded. Its output:\nmine")), JSON.stringify(r.sent));
+  assert.match(r.results[4].stderr, /It imports left-pad/);
+});
+
+test("New script and Edit in the Scripts popup: the repo, name, kind, what it does, its arguments and its content, saved through the hub's write", async () => {
+  const v = await slotView({}, { state: POOL() });
+  const list = v.popup({ dialog: "scripts" });
+  find(list.render(v.cx), "scripts-new").handlers.on_click(null, v.cx);
+  let text = textOf(list.render(v.cx));
+  for (const want of ["New script", "Repo", "Name", "Kind", "Shell", "Node", "Python", "What it does", "Arguments", "Saving approves it for use"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  find(list.render(v.cx), "scripts-write-repo-org-other").handlers.on_click(null, v.cx);
+  find(list.render(v.cx), "scripts-write-kind-node").handlers.on_click(null, v.cx);
+  list.shown.write.name.set_value("tidy");
+  list.shown.write.description.set_value("Tidies up");
+  list.shown.write.content.set_value("console.log(1);\n");
+  find(list.render(v.cx), "scripts-write-save").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v).slice(0, 5), ["feature", "scripts", "other", "--action", "write"]);
+  assert.deepEqual(JSON.parse(v.calls.at(-1).input), { name: "tidy", kind: "node", content: "console.log(1);\n", description: "Tidies up", args: null });
+
+  const review = v.popup({ dialog: "scripts", script: "demo/check" });
+  find(review.render(v.cx), "scripts-edit").handlers.on_click(null, v.cx);
+  assert.equal(review.shown.write.name.value(), "check");
+  assert.ok(!find(review.render(v.cx), "scripts-write-repo-org-other"), "an edit keeps its repo and name");
+  find(review.render(v.cx), "scripts-write-save").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(asked(v).slice(0, 5), ["feature", "scripts", "demo", "--action", "write"]);
 });

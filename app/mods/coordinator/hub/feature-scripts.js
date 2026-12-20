@@ -19,6 +19,7 @@ import { Refusal } from "../worker/refusal.js";
 import { hubState } from "../worker/hub-log.js";
 import { changeFeature, readSlot } from "../worker/records.js";
 import { stepsOn } from "../worker/steps.js";
+import { hashOf } from "../worker/scripts.js";
 import { values, view } from "../worker/secrets-store.js";
 import * as repoList from "../worker/repo-list.js";
 import { handlersFor } from "../worker/profiles.js";
@@ -146,6 +147,19 @@ async function run(slot, { name, args = [], path = null, description = null }) {
   return asked(s);
 }
 
+// A file name for each kind of script the user writes, when they give none.
+const EXT = { shell: "sh", node: "mjs", python: "py" };
+
+// The user's own script for `repo`, written in the Scripts popup: { name, kind, content, path?, description?, args? },
+// hashed here and kept approved for use (the Feature's `write`), what it answers then told as an approval is.
+async function write(repo, { name, kind, content, path = null, description = null, args = null }, { change }) {
+  if (typeof content !== "string" || !content.trim()) throw new Refusal("A script needs its content.", 2);
+  const file = text(path) ?? (EXT[kind] ? `${name}.${EXT[kind]}` : null);
+  if (!file) throw new Refusal("A script is shell, node or python.", 2);
+  const body = kind === "python" && !/^# \/\/\/ script\s*$/m.test(content) ? `# /// script\n# dependencies = []\n# ///\n${content}` : content;
+  return change("scripts", { write: { name, path: file, content: body, hash: hashOf(body), description, args } }, repo);
+}
+
 // Who's told of a change to the managed script `name` of `repo`: the slot that proposed it (`by`), and every slot of
 // its repo and of each repo whose visible list holds it, running or not (a message waits for a slot's next agent).
 function concerned(state, repo, name, by) {
@@ -166,7 +180,7 @@ function result(r) {
 // names of the secrets it uses. Its Run Requests (taken out by the same change) are answered: on an approval each is
 // run now, exactly as \`script\` runs it, and its slot messaged the masked result; else its slot is told it didn't run.
 async function changed(repo, change, before, after, { state, send }) {
-  const name = change.approve?.name ?? change.decline ?? change.remove;
+  const name = change.approve?.name ?? change.write?.name ?? change.decline ?? change.remove;
   if (typeof name !== "string") return;
   const id = `${repo}/${name}`;
   const was = scriptOf(before, name);
@@ -175,7 +189,7 @@ async function changed(repo, change, before, after, { state, send }) {
   const waiting = (before?.runs ?? []).filter((r) => r.name === name && state.slots?.[r.slot]);
   const tell = (slots, event, say) => Promise.all(slots.map((slot) => send(slot, `${say(slot)}${handlersFor(slot, event)}`)));
   const words = (r) => (r.args.length ? ` with ${r.args.join(" ")}` : "");
-  if (change.approve && now?.approved) {
+  if ((change.approve || change.write) && now?.approved) {
     const { content, path, args } = now.approved;
     const uses = usesOf(content, allNames(), path);
     const lacks = (slot) => {
@@ -212,7 +226,7 @@ export default {
   changed,
   // Its \`changed\` runs waiting requests on machines, so its data's changes run in a process of their own.
   slow: true,
-  actions: { propose: { writers: "own", run: propose }, run: { writers: "own", run }, list: { writers: "own", run: list }, visible: { writers: "own", run: visible } },
+  actions: { write: { writers: "user", on: "repos", run: write }, propose: { writers: "own", run: propose }, run: { writers: "own", run }, list: { writers: "own", run: list }, visible: { writers: "own", run: visible } },
   bus: [
     {
       type: "script",
