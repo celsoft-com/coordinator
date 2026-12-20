@@ -20,8 +20,14 @@ const MINE = { change: { from: "change", on: ["start"], overrides: [{ edit: "bui
 const holding = (names, states = {}) => ({ runbook: { template: null, held: false, next: 1, sections: { "": names.map((name, i) => ({ add: { id: name, include: [name] }, after: names[i - 1] ?? null })) }, states } });
 
 // The Runbooks popup as Herdr draws it from its props, and the changes it sent.
+// The hub's catalog for an Action Step, as `coord catalog --runbook --json` answers it.
+const TYPES = [
+  { type: "push", about: "Pushes your branch. More.", body: { properties: {} } },
+  { type: "pr", about: "Opens a work PR.", body: { properties: { title: { type: "string", description: "its title" }, draft: { type: "boolean" } }, required: ["title"] } },
+];
+
 async function popup(state = templates(MINE), record = {}, props = {}) {
-  const v = await slotView(record.plugins ?? {}, { state, answer: (args) => (args[0] === "skills" ? { groups: [{ name: "default", title: "Default", skills: ["plan", "secrets"], about: { plan: "Every change starts with a plan." } }] } : {}) });
+  const v = await slotView(record.plugins ?? {}, { state, answer: (args) => (args[0] === "skills" ? { groups: [{ name: "default", title: "Default", skills: ["plan", "secrets"], about: { plan: "Every change starts with a plan." } }] } : args[0] === "catalog" ? TYPES : {}) });
   const p = v.popup({ dialog: "runbooks", ...props });
   const tree = () => p.render(v.cx);
   const click = async (id) => {
@@ -98,7 +104,10 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
   await v.click("tpl-add-step");
   s.stepText.set_value("Push it.");
   await v.click("tpl-kind-action");
-  s.stepWith.set_value("push");
+  await v.click("tpl-step-save");
+  assert.ok(textOf(v.tree()).includes("Choose what it runs."), "an Action names what it runs");
+  await v.click("tpl-action");
+  await v.click("tpl-pick-action-push");
   await v.click("tpl-step-save");
   await v.click("tpl-include");
   await v.click("tpl-include-quick");
@@ -183,4 +192,53 @@ test("a task's references show as pills as it's edited, and a later task can ins
   for (const k of ["n", "o", "t", "e", "enter"]) find(v.tree(), "tpl-insert-frame").handlers.on_key_down(k.length === 1 ? { key: k, key_char: k, modifiers: {} } : { key: k, modifiers: {} }, v.cx);
   await v.cx.settle();
   assert.match(s.stepText.value(), /\{write\.note\}$/, "Enter picks the highlighted match");
+});
+
+test("a task's settings are a form, never JSON: a Wait for whom or what and its button's word, an Action's bus type and a field per body field, and Only when as a value, is or is not, and what it's compared to", async () => {
+  const v = await popup();
+  const s = v.shown();
+  await v.click("tpl-step-approve");
+  assert.ok(find(v.tree(), "tpl-wait-for-user"), "Waits for: you, a document, another slot's task");
+  assert.ok(find(v.tree(), "tpl-wait-for-plan"), "one from before on its issue's plan keeps it");
+  await v.click("tpl-wait-for-user");
+  s.fields.label.set_value("Ship");
+  await v.click("tpl-step-save");
+  assert.deepEqual(v.sent().at(-1)[1].op.step.with, { for: "user", label: "Ship" }, "its button's word");
+
+  await v.click("tpl-step-approve");
+  await v.click("tpl-wait-for-document");
+  await v.click("tpl-step-save");
+  assert.ok(textOf(v.tree()).includes("Name the document it waits on."), "what's missing said, nothing sent");
+  s.fields.document.replace("{");
+  s.fields.document._on.change(null, v.cx);
+  await v.cx.settle();
+  assert.ok(find(v.tree(), "tpl-insert-document-frame"), "a { in a field opens the picker on it");
+  assert.ok(!find(v.tree(), "tpl-insert-document-skill-default-plan"), "skills only in the task's text");
+  await v.click("tpl-insert-document-read-result");
+  assert.deepEqual(s.fields.document.tokens().map((x) => x.token.label), ["read result"], "one pill");
+  await v.click("tpl-if-add");
+  assert.ok(find(v.tree(), "tpl-pick-if-frame"), "Only when asks what it tests");
+  await v.click("tpl-pick-if-leash");
+  await v.click("tpl-if-op-!=");
+  s.fields.if.set_value("free");
+  await v.click("tpl-step-save");
+  const step = v.sent().at(-1)[1].op.step;
+  assert.deepEqual([step.with, step.if], [{ for: "document", document: "{read.result}" }, "{leash}!=free"]);
+
+  await v.click("tpl-add-step");
+  s.stepText.set_value("Open a PR.");
+  await v.click("tpl-kind-action");
+  await v.click("tpl-action");
+  for (const k of ["w", "o", "r", "k", "enter"]) find(v.tree(), "tpl-pick-action-frame").handlers.on_key_down(k.length === 1 ? { key: k, key_char: k, modifiers: {} } : { key: k, modifiers: {} }, v.cx);
+  await v.cx.settle();
+  const text = textOf(v.tree());
+  assert.ok(text.includes("title") && text.includes("draft (optional)"), "a field per body field");
+  s.fields["body.title"].set_value("Preview {branch}");
+  s.fields["body.draft"].set_value("true");
+  await v.click("tpl-step-save");
+  assert.deepEqual(v.sent().at(-1)[1].op.add.with, { action: "pr", title: "Preview {branch}", draft: true }, "a true is a true");
+
+  await v.click("tpl-step-approve");
+  assert.equal(s.fields.if.value(), "", "a task with no condition shows none");
+  assert.ok(find(v.tree(), "tpl-if-add"));
 });

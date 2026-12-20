@@ -378,3 +378,10 @@ export function picker(t, id, trigger, { open, handle, query, groups, highlight 
     : [div().px(10).py(8).child(words(t, "Nothing matches.", { size: "small", tone: "dim" }))];
   return anchored(id, trigger, open ? pickerFrame(t, `${id}-frame`, handle, query, list, { onKey, onDismiss }) : null);
 }
+
+// One line of a form: what it asks, the control, and a dim hint under it.
+export const formRow = (t, title, control, hint = null) =>
+  v_flex().w_full().min_w(0).gap(4)
+    .child(words(t, title, { size: "meta", tone: "dim", weight: "medium" }))
+    .child(control)
+    .when(Boolean(hint), (el) => el.child(words(t, hint, { size: "meta", tone: "dim" })));

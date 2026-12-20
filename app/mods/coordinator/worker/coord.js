@@ -245,7 +245,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "queued", "once", "follower"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "runbook", "queued", "once", "follower"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -1186,7 +1186,8 @@ else if (command === "send") {
   const bus = await import("../hub/bus.js");
   const { typeLine } = await import("./port.js");
   const f = flags(args);
-  const all = bus.catalog(f.user ? bus.USER_TYPES : bus.TYPES);
+  // --runbook: an Action Step's, the agent's types and those only a Runbook runs (land).
+  const all = bus.catalog(f.user ? bus.USER_TYPES : f.runbook ? { ...bus.TYPES, ...bus.RUNBOOK_TYPES } : bus.TYPES);
   const chosen = f.rest[0] ? all.filter((t) => t.type === f.rest[0]) : all;
   if (!chosen.length) fail(`There's no type ${f.rest[0]}; there are ${all.map((t) => t.type).join(", ")}.`, 2);
   // Led by the version running now, so an agent can tell whether what it was given at its start is older.

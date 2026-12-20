@@ -57,6 +57,7 @@ test("catalog on the bus, as a slot and as the user: the version running now, th
       one: await bus.handle("demo@t1", "catalog", { type: "push" }, (args) => run(args)),
       none: await bus.handle("demo@t1", "catalog", { type: "nope" }, (args) => run(args)),
       user: await bus.handleUser("catalog", { type: "start" }, (args) => run(args)),
+      runbook: await run(["catalog", "--runbook", "--json"]),
       tool: bus.USER_TOOL().description,
     }));`);
   const { version } = JSON.parse(readFileSync(join(MOD, "shared", "version.json"), "utf8"));
@@ -68,6 +69,8 @@ test("catalog on the bus, as a slot and as the user: the version running now, th
   assert.equal(r.none.code, 2);
   assert.match(r.none.stderr, /There's no type nope; there are message, /);
   assert.match(r.user.stdout, /^- start: Starts an issue \(yours by its name, or repo#name\) in a slot of its repo/m);
+  const forSteps = JSON.parse(r.runbook.stdout);
+  assert.ok(forSteps.some((x) => x.type === "land" && x.body.properties.summary) && forSteps.some((x) => x.type === "push"), "an Action Step's types, land included, each with its body");
   assert.match(r.tool, /- catalog\(type\?\): every type in full/);
   assert.ok(r.tool.length < 4096);
 });

@@ -106,12 +106,20 @@ export const field = (t, input, focused, { size = "dialog" } = {}) => {
 };
 
 // A field from an input state, drawn here (the filter above a list, a form's line).
-export const inputField = (t, id, state, { size = "panel", focused = false } = {}) => {
+export const inputField = (t, id, state, { size = "panel", focused = false, pills = false } = {}) => {
   const m = FIELD[size];
   return div().id(id).flex_1().min_w(0).h(m.h).px(m.px).flex().items_center().rounded(m.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_size(TYPE[m.type]).text_color(t.foreground)
     .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .child(Input.new(state).h_full());
+    .child(Input.new(state).h_full().when(pills, (el) => el.token((tok) => pill(t, tok.token.label ?? tok.token.text, tok.selected))));
 };
+
+// What's chosen, in a box a click opens a picker from (Herdr's font button): its name, or dim words saying what to
+// choose.
+export const chooser = (t, id, text, placeholder, open, onClick) =>
+  div().id(id).min_w(200).max_w_full().px(12).h(FIELD.panel.h).flex().items_center().rounded(FIELD.panel.radius).border_1().border_color(open ? t.accent : t.border)
+    .bg(t.background).text_size(TYPE[FIELD.panel.type]).text_color(text ? t.foreground : t.dim).cursor_pointer().hover((s) => s.border_color(t.accent))
+    .on_click(guarded(`click ${id}`, (_e, cx) => onClick(cx)))
+    .child(div().truncate().child(text || placeholder));
 
 // A box around an editor (a description), as a field.
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);

@@ -11,11 +11,11 @@ import { h_flex, v_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { fieldState } from "./drafts.js";
 import { hubState, follow } from "./hub-state.js";
-import { changeFeature } from "./hub-features.js";
+import { changeFeature, busTypes } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
-import { button, inputField, textArea, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker } from "./ui.js";
+import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
@@ -24,9 +24,19 @@ import { poolOf } from "./feature-scripts.js";
 import { skillsOf } from "./hub-skills.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", replace: "mods/coordinator/replace.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
+// What each kind does, under the kind picked.
+const KIND_ABOUT = {
+  work: "The agent does what it says, and closes it.",
+  wait: "Coordinator waits, then goes on by itself.",
+  script: "Coordinator runs an approved managed script for the slot.",
+  action: "Coordinator runs one of the slot's bus types, as the slot.",
+  replace: "The agent replaces it with what fits: tasks, an Include, or a script and a Script task.",
+};
+// Kinds whose task has nothing beside its text.
+const AGENT_ONLY = new Set(["work", "replace"]);
+// The form's fields made with it, and what each says while empty.
+const FORM_FIELDS = { label: "Approve", document: "its name, such as an earlier task's result", title: "how you're shown it (optional)", slot: "repo@group", step: "plan/approve", args: "words and references, separated by spaces", if: "a value" };
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"], ["replace", "Replace"]];
-// What a task of each kind needs beside its text, as its `with` holds it, and what the field asks.
-const WITH = { wait: ["for", "waits on: user, document (its name in what else it's given: {\"document\": \"{write.result}\"}), or step"], script: ["script", "the managed script: repo/name"], action: ["action", "the bus type, such as push"] };
 export const WAITS_ON = { user: "you", document: "a document's approval", plan: "the plan's approval", step: "another slot's task" };
 // Each event a Runbook runs on, in words.
 const WHEN = { start: "an issue starts", handed: "work is handed to a follower", taken: "an issue changes hands", agent: "an agent starts", replaced: "an agent is replaced" };
@@ -106,16 +116,18 @@ class RunbooksDialog {
     this.dragging = null;
     this.overId = null;
     this.stepText = fieldState("runbooks.step", TextareaState);
-    this.stepText.on("change", (_e, cx) => this.typed(cx));
+    this.stepText.on("change", (_e, cx) => this.typed(cx, "text"));
     // The reference picker while open: { brace (where the { typed to open it is, or null), query, at (the option
     // highlighted) }; it holds the keyboard itself.
     this.picking = null;
     this.pickHandle = cx.focus_handle();
     // The skill groups on the hub, read as a task is first edited, for the editor's Insert.
     this.skills = null;
-    this.stepWith = fieldState("runbooks.with", InputState);
-    this.stepArgs = fieldState("runbooks.args", InputState, { placeholder: "its arguments, separated by spaces: words, {facts} or {id.result}" });
-    this.stepRest = fieldState("runbooks.rest", InputState, { placeholder: "anything else it's given, as JSON: {\"slot\": \"repo@group\", \"step\": \"read\"}" });
+    // The bus types an Action Step can run, read as a task is first edited.
+    this.types = null;
+    // The fields of a task's form, by what they set: each takes references as pills, a { opening the picker on it.
+    this.fields = {};
+    for (const [name, placeholder] of Object.entries(FORM_FIELDS)) this.withField(name, placeholder);
     this.newName = fieldState("runbooks.new", InputState);
   }
 
@@ -241,80 +253,150 @@ class RunbooksDialog {
   }
 
   // The task edited (or added, `id` null) saved: its text, kind, and what its kind needs.
+  // A form field: made once (in the constructor, or as an Action's bus type is picked), a { typed in it opening the
+  // picker on it.
+  withField(name, placeholder = "") {
+    if (!this.fields[name]) {
+      this.fields[name] = fieldState(`runbooks.with.${name}`, InputState, { placeholder });
+      this.fields[name].on("change", (_e, cx) => this.typed(cx, `with:${name}`));
+    }
+    return this.fields[name];
+  }
+
+  // The task's settings from its form: its kind's `with`, and `if` from Only when; what the form doesn't show is kept.
   saveStep(cx, items) {
     const e = this.editing;
     const text = this.stepText.value().trim();
-    const kind = e.kind;
-    const extra = this.stepWith.value().trim();
-    let rest = {};
-    try {
-      rest = this.stepRest.value().trim() ? JSON.parse(this.stepRest.value()) : {};
-      if (!rest || typeof rest !== "object" || Array.isArray(rest)) throw new Error();
-    } catch {
-      this.error = "What else it's given is JSON: an object of its fields.";
-      return cx.notify();
+    const val = (name) => this.fields[name]?.value().trim() ?? "";
+    if (!text) return this.fail(cx, "Say what the task is.");
+    const w = e.kind === e.item?.kind ? { ...e.rest } : {};
+    if (e.kind === "wait") {
+      w.for = e.for;
+      if (e.for === "user" && val("label")) w.label = val("label");
+      if (e.for === "document") {
+        if (!val("document")) return this.fail(cx, "Name the document it waits on.");
+        Object.assign(w, { document: val("document") }, val("title") ? { title: val("title") } : {});
+      }
+      if (e.for === "step") {
+        if (!val("slot") || !val("step")) return this.fail(cx, "Name the slot and its task it waits on.");
+        Object.assign(w, { slot: val("slot"), step: val("step") });
+      }
     }
-    const args = kind === "script" ? this.stepArgs.value().trim().split(/\s+/).filter(Boolean) : [];
+    if (e.kind === "script") {
+      if (!e.script) return this.fail(cx, "Choose the script it runs.");
+      Object.assign(w, { script: e.script }, val("args") ? { args: val("args").split(/\s+/) } : {});
+    }
+    if (e.kind === "action") {
+      if (!e.action) return this.fail(cx, "Choose what it runs.");
+      w.action = e.action;
+      for (const [name, schema] of Object.entries(this.bodyOf(e.action))) {
+        const v = val(`body.${name}`);
+        if (v) w[name] = schema.type === "boolean" && /^(true|false)$/.test(v) ? v === "true" : (schema.type === "integer" || schema.type === "number") && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+      }
+    }
+    const condition = e.if?.subject && val("if") !== "" ? `{${e.if.subject}}${e.if.op}${val("if")}` : null;
     this.editing = null;
     this.error = null;
-    if (!text) return cx.notify();
-    const { with: _w, ...base } = e.item ?? {};
-    const given = WITH[kind] ? { ...rest, ...(extra ? { [WITH[kind][0]]: extra } : {}), ...(args.length ? { args } : {}) } : {};
-    const step = { ...base, id: e.item?.id ?? this.freshId(items), kind, text, ...(Object.keys(given).length ? { with: given } : {}) };
+    const { with: _w, if: _if, ...base } = e.item ?? {};
+    const step = { ...base, id: e.item?.id ?? this.freshId(items), kind: e.kind, text, ...(AGENT_ONLY.has(e.kind) || !Object.keys(w).length ? {} : { with: w }), ...(condition ? { if: condition } : {}) };
     if (e.item) this.ask(cx, { apply: this.name, op: { edit: e.item.id, step } });
     else this.ask(cx, { apply: this.name, op: { add: step, after: items.at(-1)?.id ?? null } });
   }
 
-  edit(cx, item) {
-    this.editing = { item, kind: item?.kind ?? "work" };
-    this.stepText.set_value(tokenized(item?.text ?? "", (ref) => this.labelOf(ref)));
-    this.picking = null;
-    const main = item && WITH[item.kind] ? WITH[item.kind][0] : null;
-    this.stepWith.set_value(main ? String(item.with?.[main] ?? "") : "");
-    const { [main]: _m, args = [], ...rest } = item?.with ?? {};
-    this.stepArgs.set_value(item?.kind === "script" ? args.join(" ") : "");
-    this.stepRest.set_value(Object.keys(rest).length ? JSON.stringify(rest) : "");
-    this.stepText.focus();
-    if (!this.skills) {
-      this.skills = [];
-      cx.spawn(async (cx) => {
-        this.skills = (await skillsOf().catch(() => null))?.groups ?? [];
-        cx.notify();
-      });
-    }
+  fail(cx, why) {
+    this.error = why;
     cx.notify();
   }
 
-  // A { typed in the task's text opens the picker, its choice taking the {'s place.
-  typed(cx) {
-    const { start, end } = this.stepText.selected_range();
-    const inToken = this.stepText.tokens().some((x) => x.range.start < start && start <= x.range.end);
-    if (this.picking || start !== end || this.stepText.value()[start - 1] !== "{" || inToken) return;
-    this.open(cx, start - 1);
+  // An Action's bus type's body fields, as the hub's catalog gives them.
+  bodyOf(type) {
+    return (this.types ?? []).find((x) => x.type === type)?.body?.properties ?? {};
   }
 
-  open(cx, brace = null) {
-    this.picking = { brace, query: "", at: 0 };
+  // Each body field of an Action's bus type, as a form field, filled from `given`.
+  actionFields(type, given = {}) {
+    for (const [name, schema] of Object.entries(this.bodyOf(type))) {
+      const f = this.withField(`body.${name}`, schema.description ?? "");
+      f.set_value(tokenized(given[name] === undefined ? "" : String(given[name]), (ref) => this.labelOf(ref)));
+    }
+  }
+
+  edit(cx, item) {
+    const w = item?.with ?? {};
+    const managed = { wait: ["for", "label", "document", "title", "slot", "step"], script: ["script", "args"], action: null }[item?.kind] ?? [];
+    const m = /^\{([^{}]+)\}(!=|=)(.*)$/s.exec(item?.if ?? "");
+    this.editing = {
+      item,
+      kind: item?.kind ?? "work",
+      for: w.for ?? "user",
+      script: item?.kind === "script" ? w.script ?? null : null,
+      action: item?.kind === "action" ? w.action ?? null : null,
+      if: m ? { subject: m[1], op: m[2] } : null,
+      // What the form doesn't show, kept as it was (an Action's body fields are all shown once its type is known).
+      rest: managed ? Object.fromEntries(Object.entries(w).filter(([k]) => !managed.includes(k))) : {},
+    };
+    const fill = (name, v) => this.fields[name].set_value(tokenized(v == null ? "" : String(v), (ref) => this.labelOf(ref)));
+    this.stepText.set_value(tokenized(item?.text ?? "", (ref) => this.labelOf(ref)));
+    for (const name of ["label", "document", "title", "slot", "step"]) fill(name, w[name]);
+    fill("args", Array.isArray(w.args) ? w.args.join(" ") : w.args);
+    fill("if", m?.[3] ?? "");
+    this.picking = null;
+    this.error = null;
+    this.stepText.focus();
+    cx.spawn(async (cx) => {
+      if (!this.skills) this.skills = (await skillsOf().catch(() => null))?.groups ?? [];
+      if (!this.types) this.types = [await busTypes().catch(() => [])].flat().filter((x) => x?.type);
+      const e = this.editing;
+      if (e?.item === item && e.action) {
+        e.rest = Object.fromEntries(Object.entries(item.with ?? {}).filter(([k]) => k !== "action" && !(k in this.bodyOf(e.action))));
+        this.actionFields(e.action, item.with);
+      }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+
+  // The field a picker on `target` inserts into: the task's text ("text") or a form field ("with:<name>").
+  fieldOf(target) {
+    return target === "text" ? this.stepText : target?.startsWith("with:") ? this.fields[target.slice(5)] : null;
+  }
+
+  // A { typed in a field opens the picker on it, its choice taking the {'s place.
+  typed(cx, target) {
+    const f = this.fieldOf(target);
+    const { start, end } = f.selected_range();
+    const inToken = f.tokens().some((x) => x.range.start < start && start <= x.range.end);
+    if (this.picking || start !== end || f.value()[start - 1] !== "{" || inToken) return;
+    this.open(cx, target, start - 1);
+  }
+
+  // The picker, on a field (what it picks is inserted there) or on a choice (script, action or if: what it picks is
+  // chosen).
+  open(cx, target = "text", brace = null) {
+    this.picking = { target, brace, query: "", at: 0 };
     this.pickHandle.focus();
     cx.notify();
   }
 
   dismiss(cx) {
+    const f = this.fieldOf(this.picking?.target);
     this.picking = null;
-    this.stepText.focus();
+    (f ?? this.stepText).focus();
     cx.notify();
   }
 
-  // Puts the option picked where the cursor is, over the { that opened the picker: one pill.
+  // Puts the option picked where the cursor is in the picker's field, over the { that opened it: one pill.
   pick(cx, token) {
+    const f = this.fieldOf(this.picking?.target);
     const brace = this.picking?.brace;
-    if (brace != null && this.stepText.value()[brace] === "{") this.stepText.set_selected_range({ start: brace, end: brace + 1 });
-    this.stepText.replace_with_token(token);
+    if (brace != null && f.value()[brace] === "{") f.set_selected_range({ start: brace, end: brace + 1 });
+    f.replace_with_token(token);
     this.dismiss(cx);
   }
 
-  // The picker's keys: typing searches, ↑ ↓ move, Enter or Tab picks, Esc closes, Backspace past the start takes the {
-  // that opened it too.
+  // The picker's keys: typing searches, ↑ ↓ move, Enter or Tab picks, Esc closes, Backspace with nothing typed takes
+  // the { that opened it back.
   key(cx, e, items) {
     const p = this.picking;
     if (!p) return;
@@ -328,9 +410,10 @@ class RunbooksDialog {
     } else if (k === "backspace") {
       if (p.query) p.query = p.query.slice(0, -1);
       else {
-        if (p.brace != null && this.stepText.value()[p.brace] === "{") {
-          this.stepText.set_selected_range({ start: p.brace, end: p.brace + 1 });
-          this.stepText.replace("");
+        const f = this.fieldOf(p.target);
+        if (f && p.brace != null && f.value()[p.brace] === "{") {
+          f.set_selected_range({ start: p.brace, end: p.brace + 1 });
+          f.replace("");
         }
         this.dismiss(cx);
       }
@@ -342,7 +425,7 @@ class RunbooksDialog {
     cx.notify();
   }
 
-  // The options matching what's typed, in their groups: every word typed in the name or what it is.
+  // The options matching what's typed, in their groups: every word typed in its name, what it is or its group's title.
   matching(items) {
     const words = (this.picking?.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     return this.options(items)
@@ -350,7 +433,7 @@ class RunbooksDialog {
       .filter((g) => g.options.length);
   }
 
-  // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's.
+  // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's id.
   labelOf(ref) {
     if (FACTS[ref]) return FACTS[ref][0];
     if (ref === "original") return "Original text";
@@ -358,20 +441,54 @@ class RunbooksDialog {
     return address ? `${address.split("/").pop()} ${field}` : ref;
   }
 
-  // What can be inserted into the task being edited, each one pill, by where it comes from in the order the Runbook
-  // runs: the slot's facts, each task before this one (its result, its note, its Options), the text it replaces, and
-  // the hub's skills.
-  options(items) {
+  // The tasks before the one edited, in its Runbook.
+  earlier(items) {
     const e = this.editing;
     const at = e?.item ? items.findIndex((x) => x.id === e.item.id) : items.length;
-    const earlier = items.slice(0, at < 0 ? items.length : at).filter((x) => KINDS.some(([k]) => k === x.kind));
+    return items.slice(0, at < 0 ? items.length : at).filter((x) => KINDS.some(([k]) => k === x.kind));
+  }
+
+  // What the picker offers, by what it's open on: for a field, what can be inserted (each one pill), by where it comes
+  // from in the order the Runbook runs: the slot's facts, each earlier task (its result, note, Options), the text it
+  // replaces, the hub's skills; for a choice, the approved scripts, the bus types, or what Only when can test.
+  options(items) {
+    const e = this.editing;
+    const target = this.picking?.target ?? "text";
+    const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
+    const first = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
+    if (target === "script") {
+      const pool = poolOf(hubState()).filter((x) => x.approved);
+      const repos = [...new Set(pool.map((x) => x.repo))];
+      return repos.map((repo) => ({ icon: KIND_ICON.script, title: repo, options: pool.filter((x) => x.repo === repo).map((x) => ({ id: x.id.replace(/[^a-z0-9]+/gi, "-"), name: x.id, detail: x.approved.description ?? "", onPick: (cx) => {
+        e.script = x.id;
+        this.dismiss(cx);
+      } })) }));
+    }
+    if (target === "action") {
+      return [{ icon: KIND_ICON.action, title: "Bus types, run as the slot", options: (this.types ?? []).map((x) => ({ id: x.type, name: x.type, detail: first(x.about), onPick: (cx) => {
+        e.action = x.type;
+        e.rest = {};
+        this.actionFields(x.type);
+        this.dismiss(cx);
+      } })) }];
+    }
+    if (target === "if") {
+      const choose = (subject) => (cx) => {
+        e.if = { subject, op: e.if?.op ?? "=" };
+        this.dismiss(cx);
+        this.fields.if.focus();
+      };
+      return [
+        { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(factsOf({}, "repo@group")).map((k) => ({ id: k, name: FACTS[k]?.[0] ?? k, detail: FACTS[k]?.[1], onPick: choose(k) })) },
+        ...this.earlier(items).filter((x) => x.options).map((x) => ({ icon: KIND_ICON[x.kind], title: short(x.text), options: Object.keys(x.options).map((o) => ({ id: `${x.id}-${o}`.replace(/[^a-z0-9]+/gi, "-"), name: `${x.id} ${o}`, detail: x.options[o].choices.join(" or "), onPick: choose(`${x.id}.${o}`) })) })),
+      ];
+    }
     const option = (id, token, detail) => ({ id: id.replace(/[^a-z0-9]+/gi, "-"), name: token.label, detail, onPick: (cx) => this.pick(cx, token) });
     const ref = (r, detail) => option(r, { id: r, text: `{${r}}`, label: this.labelOf(r) }, detail);
     const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
-    const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
     return [
       { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(factsOf({}, "repo@group")).map((k) => ref(k, FACTS[k]?.[1])) },
-      ...earlier.map((x) => ({
+      ...this.earlier(items).map((x) => ({
         icon: KIND_ICON[x.kind],
         title: short(x.text),
         options: [
@@ -381,49 +498,86 @@ class RunbooksDialog {
         ],
       })),
       ...(e?.item ? [{ icon: "mods/coordinator/replace.svg", title: "This task", options: [ref("original", "the text of the task this one replaces")] }] : []),
-      { icon: "mods/coordinator/skills.svg", title: "Skills", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => option(`skill-${g.name}-${name}`, skillToken(`${g.name}:${name}`), g.about?.[name] || g.title || g.name))) },
+      ...(target === "text" ? [{ icon: "mods/coordinator/skills.svg", title: "Skills", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => option(`skill-${g.name}-${name}`, skillToken(`${g.name}:${name}`), g.about?.[name] || g.title || g.name))) }] : []),
     ];
   }
 
+  // The picker on `target`, anchored below `trigger`: one is open at a time.
+  pickerOn(t, id, target, trigger, items) {
+    const open = this.picking?.target === target;
+    return picker(t, id, trigger, {
+      open, handle: this.pickHandle, query: open ? this.picking.query : "", groups: open ? this.matching(items) : [], highlight: open ? this.picking.at : 0,
+      onKey: (e, cx) => this.key(cx, e, items), onDismiss: (cx) => this.dismiss(cx),
+    });
+  }
+
+  // A form field taking references as pills, a { in it (or its picker) inserting one.
+  refField(t, name, items) {
+    return this.pickerOn(t, `tpl-insert-${name.replace(/\./g, "-")}`, `with:${name}`, inputField(t, `tpl-with-${name.replace(/\./g, "-")}`, this.fields[name], { pills: true }), items);
+  }
+
+  // The task's form: what it is (its text, references as pills), its kind, what its kind needs, and Only when.
   editor(t, items) {
     const e = this.editing;
     e.items = items;
-    return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
-      .child(picker(t, "tpl-insert", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), {
-        open: Boolean(this.picking), handle: this.pickHandle, query: this.picking?.query ?? "", groups: this.picking ? this.matching(items) : [], highlight: this.picking?.at ?? 0,
-        onKey: (e, cx) => this.key(cx, e, items), onDismiss: (cx) => this.dismiss(cx),
-      }))
+    const choice = (target, id, text, placeholder) => this.pickerOn(t, `tpl-pick-${target}`, target, chooser(t, id, text, placeholder, this.picking?.target === target, (cx) => this.open(cx, target)), items);
+    const named = e.kind === "script" ? poolOf(hubState()).find((x) => x.id === e.script) : null;
+    const body = e.kind === "action" ? this.bodyOf(e.action) : {};
+    const required = (this.types ?? []).find((x) => x.type === e.action)?.body?.required ?? [];
+    const form = {
+      wait: () => [
+        formRow(t, "Waits for", segmented(t, "tpl-wait-for", [["user", "You"], ["document", "A document"], ["step", "Another slot's task"], ...(e.for === "plan" ? [["plan", "The plan"]] : [])], e.for, (v, cx) => {
+          e.for = v;
+          cx.notify();
+        })),
+        ...(e.for === "user" ? [formRow(t, "Its button says", this.refField(t, "label", items), "Approve when left empty; Land for a landing.")] : []),
+        ...(e.for === "document" ? [formRow(t, "Document", this.refField(t, "document", items), "Its name on the issue, usually an earlier task's result: you're shown it, and approve it on its page."), formRow(t, "Shown as", this.refField(t, "title", items))] : []),
+        ...(e.for === "step" ? [formRow(t, "Slot", this.refField(t, "slot", items)), formRow(t, "Its task", this.refField(t, "step", items), "The task's address in that slot's Runbooks, such as plan/approve.")] : []),
+      ],
+      script: () => [
+        formRow(t, "Runs", choice("script", "tpl-script", e.script, "Choose an approved script")),
+        formRow(t, "Arguments", this.refField(t, "args", items), named ? `${named.id} takes ${named.approved.args || "none"}. Left empty for one that takes some, the agent runs it, giving them.` : null),
+      ],
+      action: () => [
+        formRow(t, "Runs", choice("action", "tpl-action", e.action, "Choose a bus type, run as the slot")),
+        ...Object.entries(body).map(([name, schema]) => (this.fields[`body.${name}`] ? formRow(t, required.includes(name) ? name : `${name} (optional)`, this.refField(t, `body.${name}`, items)) : null)).filter(Boolean),
+      ],
+    }[e.kind];
+    const when = e.if
+      ? h_flex().gap(6).items_center().flex_wrap()
+        .child(choice("if", "tpl-if-subject", e.if.subject ? this.labelOf(e.if.subject) : null, "Choose what it tests"))
+        .child(segmented(t, "tpl-if-op", [["=", "is"], ["!=", "is not"]], e.if.op, (v, cx) => {
+          e.if.op = v;
+          cx.notify();
+        }))
+        .child(h_flex().flex_1().min_w(120).child(this.refField(t, "if", items)))
+        .child(button(t, "tpl-if-remove", "Always", (cx) => {
+          e.if = null;
+          cx.notify();
+        }, { kind: "quiet", tooltip: "Run it whatever the slot's values" }))
+      : button(t, "tpl-if-add", "Only when…", (cx) => {
+        e.if = { subject: null, op: "=" };
+        this.open(cx, "if");
+      }, { kind: "quiet", tooltip: "Run it only when one of the slot's values, or an Option chosen earlier, is what you say" });
+    return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(10)
+      .child(this.pickerOn(t, "tpl-insert", "text", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), items))
       .child(h_flex().gap(6).items_center()
         .child(words(t, "Type { to insert what the slot knows, an earlier task's result, or a skill.", { size: "meta", tone: "dim", grow: true }))
-        .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))
-      .child(segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
+        .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx, "text"), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))
+      .child(formRow(t, "Kind", segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();
-      }))
-      .when(Boolean(WITH[e.kind]), (el) => el.child(words(t, WITH[e.kind]?.[1] ?? "", { size: "meta", tone: "dim" })).child(inputField(t, "tpl-step-with", this.stepWith)))
-      .when(e.kind === "script", (el) => el.children(this.scriptPicker(t)))
-      .when(Boolean(WITH[e.kind]), (el) => el.child(words(t, "Anything else it's given (JSON, optional)", { size: "meta", tone: "dim" })).child(inputField(t, "tpl-step-rest", this.stepRest)))
+      }), KIND_ABOUT[e.kind]))
+      .children(form ? form() : [])
+      .child(formRow(t, "Only when", when))
+      .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
       .child(h_flex().gap(6)
         .child(button(t, "tpl-step-save", `Save to ${this.name}`, (cx) => this.saveStep(cx, items), { kind: "primary" }))
         .child(button(t, "tpl-step-cancel", "Cancel", (cx) => {
           this.editing = null;
+          this.picking = null;
           cx.notify();
         }, { kind: "quiet" })));
-  }
-
-  // A Script Step's script picked from the approved ones (a click names it), and its arguments, with what the one named
-  // takes.
-  scriptPicker(t) {
-    const approved = poolOf(hubState()).filter((s) => s.approved);
-    const named = approved.find((s) => s.id === this.stepWith.value().trim());
-    return [
-      h_flex().gap(6).flex_wrap().children(approved.map((s) => button(t, `tpl-script-${s.id.replace("/", "-")}`, s.id, (cx) => {
-        this.stepWith.set_value(s.id);
-        cx.notify();
-      }, { kind: "quiet", selected: named?.id === s.id, tooltip: s.approved.description ?? s.id }))),
-      words(t, `Arguments${named ? `: ${named.id} takes ${named.approved.args ?? "none"}` : ""}. Left empty for one that takes some, the agent runs it, giving them.`, { size: "meta", tone: "dim" }),
-      inputField(t, "tpl-step-args", this.stepArgs),
-    ];
   }
 
   // A task dragged by its grip onto another takes its place: after it when it was above, before it when below.
