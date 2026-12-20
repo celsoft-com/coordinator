@@ -38,7 +38,8 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
     garbage collection included; an event handler or task gets 500ms), with an error nothing catches (`errors.js`
     reports it as `interrupted`). QuickJS runs far slower than Node, so a draw that takes a millisecond under test is
     near the limit there. A draw works out only what it shows (an issue by `issueOf`, never every issue), and what it
-    counts once per State (a `WeakMap` on State), never on every draw.
+    counts once per State (a `WeakMap` on State), never on every draw. What costs most (a slot's resolved Runbook,
+    `treeOf`) is kept until what it's made from changes, since State keeps what an Event doesn't touch.
 11. **No field state is made while drawing.** Herdr refuses `EditorState.new` inside `render`: make it in the view's
     constructor, a click, or `follow`'s `changed`, keep it on the view, and release it when it's done. The tests' fake
     refuses it the same way while a view draws (`feature-helpers.js` `whileDrawing`).

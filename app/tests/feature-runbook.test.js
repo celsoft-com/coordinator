@@ -129,6 +129,32 @@ test("the Slot view's Runbooks show the slot's Runbooks and its own tasks as one
   find(tree(), "slot-runbook-show-done").handlers.on_click(null, cx);
 });
 
+// Herdr interrupts a draw past 50ms, and resolving a slot's Runbook is the Slot view's dearest work, so it's resolved
+// again only when what it's made from changed: an Event touching neither the slot's Runbook, the Runbooks it can use
+// nor its facts leaves it as it was, and one changing any of them is drawn at once.
+test("the Slot view resolves its slot's Runbook again only when the Runbook, its library or its facts changed", async () => {
+  const runbook = holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Work on {issue_title}." }]);
+  const issue = { title: "First title", repos: ["demo"], body: "" };
+  const { view, theme, event } = await slotView({ runbook }, { state: { ...templatesIn(LANES), issues: { demo: { work: issue } } }, record: { issue: "demo#work" } });
+  const { hubState } = await import("../mods/coordinator/hub-state.js");
+  // Reads of the Runbook's states, which resolving it makes and drawing a resolved one doesn't.
+  let reads = 0;
+  const kept = hubState().slots[SLOT].plugins.runbook;
+  const states = kept.states;
+  Object.defineProperty(kept, "states", { enumerable: true, get: () => (reads++, states) });
+  assert.ok(textOf(view.render(theme)).includes("Work on First title."));
+  const first = reads;
+  assert.ok(first > 0, "resolved for its first draw");
+  await event({ type: "stats.read", machine: "mini", stats: { reading: { memory: { total: 8, available: 4 } } } });
+  view.render(theme);
+  view.render(theme);
+  assert.equal(reads, first, "an Event touching none of it, and drawing again, resolve nothing");
+  await event({ type: "issue.saved", repo: "demo", slug: "work", issue: { ...issue, title: "Second title" } });
+  assert.ok(textOf(view.render(theme)).includes("Work on Second title."), "a fact changed is drawn at once");
+  await event({ type: "plugin.changed", feature: "templates", hub: "hub", change: { save: "one", template: { items: [{ id: "run", kind: "script", text: "Run it now.", with: { script: "x" } }] } } });
+  assert.ok(textOf(view.render(theme)).includes("Run it now."), "a Runbook it can use changed is drawn at once");
+});
+
 test("done and skipped tasks, and a Runbook whose tasks are all finished, are hidden until the header's eye shows them; the eye hides them again, and is there only while something is finished", async () => {
   const runbook = holding(["checks"], {
     "checks/both/lint/run": { state: "done", at: "t", by: null },

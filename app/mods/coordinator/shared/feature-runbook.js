@@ -59,8 +59,20 @@ export function issueFor(state, slot, tree, x) {
   return parseIssue(at) ? at : `${parseSlot(slot)?.repo}#${at}`;
 }
 
-// A slot's Runbook as it stands, its tasks filled with its facts.
-export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state, slot), { facts: factsOf(state, slot) });
+// A slot's Runbook as it stands, its tasks filled with its facts. Resolved again only when what it's made from changed
+// (the Runbook, the Runbooks its library holds, its facts' values): State is never changed in place and keeps what an
+// Event doesn't touch, while every view draws a slot's Runbook, and Herdr interrupts a draw past 50ms.
+const trees = new WeakMap();
+export function treeOf(runbook, state, slot) {
+  const lib = libraryOf(state, slot);
+  const facts = factsOf(state, slot);
+  const key = JSON.stringify(facts);
+  const kept = trees.get(runbook);
+  if (kept?.key === key && kept.own === lib.own && kept.scopes.length === lib.scopes.length && kept.scopes.every((x, i) => x === lib.scopes[i])) return kept.tree;
+  const tree = resolve(runbook, lib, { facts });
+  trees.set(runbook, { key, own: lib.own, scopes: lib.scopes, tree });
+  return tree;
+}
 
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);

@@ -254,8 +254,14 @@ export function itemAt(tree, address) {
 }
 
 // Where a resolved Runbook stands: every Step running, every Step ready (the first unfinished one of each path, none
-// while the Runbook is held), and whether all is done.
+// while the Runbook is held), and whether all is done. Worked out once per tree, which is never changed in place.
+const nexts = new WeakMap();
 export function next(tree) {
+  if (!nexts.has(tree)) nexts.set(tree, nextOf(tree));
+  return nexts.get(tree);
+}
+
+function nextOf(tree) {
   const ready = [];
   const running = [];
   const walk = (items) => {

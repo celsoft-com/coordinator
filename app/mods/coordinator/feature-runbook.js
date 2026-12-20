@@ -128,6 +128,7 @@ class RunbookSection {
 
   // Add's menu: a task, or any Runbook, after the rest.
   addMenu(t, slot, after) {
+    if (!this.adding) return [];
     const state = hubState();
     const lib = libraryOf(state, slot);
     const names = [...new Set(lib.scopes.flatMap((scope) => Object.keys(scope ?? {})))].sort();
@@ -138,7 +139,6 @@ class RunbookSection {
         return 0;
       }
     };
-    if (!this.adding) return [];
     const pick = (fn) => (cx) => {
       this.adding = false;
       fn(cx);
