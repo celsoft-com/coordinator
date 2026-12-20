@@ -243,43 +243,78 @@ export class ScriptsDialog {
   }
 }
 
-// The Slot view's ask for each script waiting for the user that its slot asked for (askedBy): what it asks, what the
+// A slot's own popup reviewing each script waiting for the user that it asked for (askedBy): what it asks, what the
 // script does, the secret names it uses and its arguments, its content or diff, and Approve and Decline, which answer
-// its Run Requests as the Scripts review's do. Gone once the user decides, since it draws from State.
-class ScriptsSection {
-  constructor(host) {
-    this.host = host;
+// its Run Requests as the Scripts review's do. Drawn from State, so a script decided leaves it; with none left it says
+// so.
+export const slotScriptsOverlay = (slot) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "slot-scripts", slot } });
+export const openSlotScripts = (slot) => openOverlay(slotScriptsOverlay(slot));
+
+export class SlotScriptsDialog {
+  constructor(_view, cx) {
+    this.slot = props().slot;
     this.busy = null;
+    this.error = null;
     this.memos = {};
+    follow(cx);
+  }
+
+  close() {
+    closeOverlay(props().overlay);
   }
 
   decide(cx, s, change) {
     if (this.busy) return;
     this.busy = s.id;
+    this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      await changeFeature("scripts", s.repo, change).catch((e) => this.host.fail(e));
+      await changeFeature("scripts", s.repo, change).catch((e) => {
+        this.error = e.message;
+      });
       this.busy = null;
       cx.notify();
     });
   }
 
+  render(t) {
+    const asked = askedBy(hubState(), this.slot);
+    const body = asked.length
+      ? asked.flatMap((s) => {
+        const p = s.proposed;
+        const runs = s.runs.filter((r) => r.slot === this.slot);
+        const asks = runs.length ? runs.map((r) => `It asks to run ${s.id}${withArgs(r.args)}.`).join(" ") : `It proposed ${s.id}.`;
+        const what = `${asks} ${s.approved ? "A change to the script you approved" : "A new script"}${p.description ? `: ${p.description.replace(/\.$/, "")}` : ""}. ${detailOf(p)}.`;
+        const id = `slot-script-${s.id}`;
+        const busy = this.busy === s.id;
+        return [
+          sectionHeading(t, s.id),
+          callout(t, id, what),
+          contentOf(t, (this.memos[s.id] ??= {}), s, { content: `${id}-content`, diff: `${id}-diff` }),
+          actionRow().pt(8).pb(12)
+            .child(button(t, `${id}-approve`, busy ? "Deciding…" : "Approve", (cx) => this.decide(cx, s, approval(s)), { kind: "primary", tooltip: "Lets any repo's slot run exactly this content with that repo's own secrets, and runs it now for each slot that asked" }))
+            .child(button(t, `${id}-decline`, "Decline", (cx) => this.decide(cx, s, declining(s)))),
+        ];
+      })
+      : [note(t, `Nothing of ${this.slot} waits for your review now.`)];
+    return dialogFrame(v_flex().id("slot-scripts").size_full().min_h(0).p(18), t)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, `${this.slot} asks you`, () => this.close()))
+      .child(v_flex().id("slot-scripts-body").flex_1().min_h(0).overflow_y_scrollbar().pt(6).gap(4).children(body).when(Boolean(this.error), (el) => el.child(note(t, this.error, "blocked"))));
+  }
+}
+
+// The Slot view's line for the scripts its slot asked for that wait for the user, opening its popup to review them.
+class ScriptsSection {
   render(t, { name }) {
-    return askedBy(hubState(), name).flatMap((s) => {
-      const p = s.proposed;
-      const runs = s.runs.filter((r) => r.slot === name);
-      const asks = runs.length ? runs.map((r) => `It asks to run ${s.id}${withArgs(r.args)}.`).join(" ") : `It proposed ${s.id}.`;
-      const what = `${asks} ${s.approved ? "A change to the script you approved" : "A new script"}${p.description ? `: ${p.description.replace(/\.$/, "")}` : ""}. ${detailOf(p)}.`;
-      const id = `slot-script-${s.id}`;
-      const busy = this.busy === s.id;
-      return [
-        callout(t, id, what),
-        contentOf(t, (this.memos[s.id] ??= {}), s, { content: `${id}-content`, diff: `${id}-diff` }),
-        actionRow().pt(8)
-          .child(button(t, `${id}-approve`, busy ? "Deciding…" : "Approve", (cx) => this.decide(cx, s, approval(s)), { kind: "primary", tooltip: "Lets any repo's slot run exactly this content with that repo's own secrets, and runs it now for each slot that asked" }))
-          .child(button(t, `${id}-decline`, "Decline", (cx) => this.decide(cx, s, declining(s)))),
-      ];
-    });
+    const asked = askedBy(hubState(), name);
+    if (!asked.length) return [];
+    const what = asked.length === 1 ? `${asked[0].id} waits for your review.` : `${asked.length} scripts wait for your review: ${asked.map((s) => s.id).join(", ")}.`;
+    return [callout(t, "slot-scripts-ask", what, [button(t, "slot-scripts-open", "Review", () => openSlotScripts(name), { kind: "primary" })])];
   }
 }
 
@@ -288,22 +323,22 @@ function notices(state) {
   return poolOf(state).filter((s) => s.proposed).flatMap((s) => {
     const action = { overlay: scriptsOverlay(s.id) };
     if (s.runs.length)
-      return s.runs.map((r) => ({ key: `script-run:${s.repo}:${r.id}`, title: `${r.slot} asks to run ${s.id}`, body: `It waits for your review${s.approved ? " of a change" : ""}: open it to approve or decline, and it runs${r.args.length ? ` with ${r.args.join(" ")}` : ""}.`, action }));
-    return [{ key: `script:${s.id}:${s.proposed.hash}`, title: `${s.id} waits for your review`, body: `Proposed by ${s.proposed.by ?? "the user"}: open it to approve or decline.`, action }];
+      return s.runs.map((r) => ({ action: { overlay: slotScriptsOverlay(r.slot) }, key: `script-run:${s.repo}:${r.id}`, title: `${r.slot} asks to run ${s.id}`, body: `It waits for your review${s.approved ? " of a change" : ""}: open it to approve or decline, and it runs${r.args.length ? ` with ${r.args.join(" ")}` : ""}.` }));
+    return [{ key: `script:${s.id}:${s.proposed.hash}`, title: `${s.id} waits for your review`, body: `Proposed by ${s.proposed.by ?? "the user"}: open it to approve or decline.`, action: state.slots?.[s.proposed.by] ? { overlay: slotScriptsOverlay(s.proposed.by) } : action }];
   });
 }
 
 export default {
   name: "scripts",
   headerButtons: (t) => [countButton(t, "co-scripts", "mods/coordinator/scripts.svg", "Scripts", poolOf(hubState()).filter((s) => s.proposed).length, () => openScripts())],
-  dialogs: { scripts: ScriptsDialog },
+  dialogs: { scripts: ScriptsDialog, "slot-scripts": SlotScriptsDialog },
   slotSection: ScriptsSection,
   notices,
   // Each slot with a script it asked to run, or proposed, waiting for the user's review.
   waiting: (state) => {
     const out = {};
     for (const s of poolOf(state).filter((x) => x.proposed)) {
-      for (const slot of new Set([s.proposed.by, ...s.runs.map((r) => r.slot)].filter((x) => state.slots?.[x]))) out[slot] = [...(out[slot] ?? []), `review the script ${s.id}`];
+      for (const slot of new Set([s.proposed.by, ...s.runs.map((r) => r.slot)].filter((x) => state.slots?.[x]))) out[slot] = [...(out[slot] ?? []), { what: `review the script ${s.id}`, overlay: slotScriptsOverlay(slot) }];
     }
     return out;
   },

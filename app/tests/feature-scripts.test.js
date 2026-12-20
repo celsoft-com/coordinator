@@ -197,32 +197,39 @@ test("a Run Request or a proposal newly waiting is told once in the bell, its cl
   panel.shown.onState(v.cx);
   assert.deepEqual(notes().map((n) => n.title), ["other/fmt waits for your review", "demo@t2 asks to run demo/deploy"]);
   follow(notes()[1]);
-  assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "scripts", script: "demo/deploy" });
+  assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "slot-scripts", slot: "demo@t2" }, "a slot's Run Request opens that slot's own review");
 });
 
-test("a script its slot asked to run, or proposed, is that slot's ask in its Slot view: its content or diff, Approve exactly what it shows and Decline; gone once the user decides", async () => {
+test("a script its slot asked to run, or proposed, is reviewed in that slot's own popup, opened from a line in its Slot view: its content or diff, Approve exactly what it shows and Decline; gone once the user decides", async () => {
   const state = POOL();
   state.repoPlugins.other.plugins.scripts.runs = [{ id: 1, name: "lint", slot: SLOT, args: ["a.js"], at: "t" }];
   state.repoPlugins.other.plugins.scripts.next = 2;
   state.repoPlugins.demo.plugins.scripts.items.push({ name: "fmt", proposed: { path: "fmt.sh", hash: "e".repeat(64), content: "#!/bin/sh\necho fmt\n", description: "Formats", args: null, by: "demo@t2", at: "t" } });
   const v = await slotView({}, { state });
-  let text = textOf(v.view.render(v.theme));
+  const line = textOf(find(v.view.render(v.theme), "slot-scripts-ask"));
+  assert.ok(line.includes("2 scripts wait for your review: demo/deploy, other/lint") && !textOf(v.view.render(v.theme)).includes("console.log"), `only a line in the Slot view: ${line}`);
+  find(v.view.render(v.theme), "slot-scripts-open").handlers.on_click(null, v.cx);
+  assert.deepEqual(v.fake.overlays.at(-1).props, { dialog: "slot-scripts", slot: SLOT });
+  const p = v.popup({ dialog: "slot-scripts", slot: SLOT });
+  const draw = () => p.render(v.cx);
+  let text = textOf(draw());
+  assert.ok(text.includes(`${SLOT} asks you`), text);
   for (const want of [
     "It asks to run demo/deploy with prod. A new script: Deploys the site. Uses API_KEY · takes <env>.", "Proposed: tools/deploy.mjs", "console.log(process.env.API_KEY);",
     "It asks to run other/lint with a.js. A change to the script you approved: Lints. Uses TOKEN_X · takes [files].", "Changes from approved: lint.sh", "echo new $TOKEN_X",
   ]) assert.ok(text.includes(want), `${want} in ${text}`);
   assert.ok(!text.includes("fmt"), "another slot's proposal isn't this slot's ask");
-  assert.ok(find(v.view.render(v.theme), "slot-script-other/lint-diff"), "a change shows as its diff");
+  assert.ok(find(draw(), "slot-script-other/lint-diff"), "a change shows as its diff");
 
-  find(v.view.render(v.theme), "slot-script-demo/deploy-approve").handlers.on_click(null, v.cx);
+  find(draw(), "slot-script-demo/deploy-approve").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "c".repeat(64) } })]);
-  find(v.view.render(v.theme), "slot-script-other/lint-decline").handlers.on_click(null, v.cx);
+  find(draw(), "slot-script-other/lint-decline").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(asked(v), ["feature", "scripts", "other", "--change", JSON.stringify({ decline: "lint" })]);
 
   await v.event({ type: "plugin.changed", feature: "scripts", repo: "demo", change: { approve: { name: "deploy", hash: "c".repeat(64) } } });
-  text = textOf(v.view.render(v.theme));
+  text = textOf(draw());
   assert.ok(!text.includes("demo/deploy"), `decided, its ask is gone: ${text}`);
   assert.ok(text.includes("other/lint"), "the other still waits");
 });
@@ -231,9 +238,11 @@ test("a script a slot proposed with script_propose is its ask too, with no Run R
   const state = POOL();
   state.repoPlugins.demo.plugins.scripts.runs = [];
   const v = await slotView({}, { state });
-  const text = textOf(v.view.render(v.theme));
+  assert.ok(textOf(find(v.view.render(v.theme), "slot-scripts-ask")).includes("demo/deploy waits for your review."));
+  const p = v.popup({ dialog: "slot-scripts", slot: SLOT });
+  const text = textOf(p.render(v.cx));
   assert.ok(text.includes("It proposed demo/deploy. A new script: Deploys the site."), text);
-  assert.ok(find(v.view.render(v.theme), "slot-script-demo/deploy-approve"));
+  assert.ok(find(p.render(v.cx), "slot-script-demo/deploy-approve"));
 });
 
 test("the user writes a script in the Scripts popup, approved for use as it's saved: the hub hashes it, a kind's file name given, and a proposal waiting on it answered as an approval would", (t) => {

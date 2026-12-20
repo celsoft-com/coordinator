@@ -17,8 +17,9 @@
 // - `headerButtons(t)`: icon buttons in the panel's header, after Repos.
 // - `notices(state)`: what to tell the user of the hub's State, [{ key, title, body?, level?, action? }]: the panel
 //   posts each (notices.js) once its key is new, never for what was there when State first came.
-// - `waiting(state)`: the slots with something of this Feature waiting for the user, { [slot]: [what, in words] }: the
-//   panel draws each such slot's row as waiting on the user (Herdr's blocked dot), whatever its agent is doing.
+// - `waiting(state)`: the slots with something of this Feature waiting for the user, { [slot]: [what] }, each what in
+//   words or { what, overlay }: the panel draws each such slot's row as waiting on the user (Herdr's blocked dot),
+//   whatever its agent is doing, a click on the dot opening the first one's overlay.
 
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
@@ -50,7 +51,7 @@ export function slotsWaiting(state) {
   if (!state) return {};
   if (!waitingKept.has(state)) {
     const out = {};
-    for (const f of features()) for (const [slot, what] of Object.entries(f.waiting?.(state) ?? {})) out[slot] = [...(out[slot] ?? []), ...what];
+    for (const f of features()) for (const [slot, what] of Object.entries(f.waiting?.(state) ?? {})) out[slot] = [...(out[slot] ?? []), ...what.map((w) => (typeof w === "string" ? { what: w, overlay: null } : w))];
     waitingKept.set(state, out);
   }
   return waitingKept.get(state);

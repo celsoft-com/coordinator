@@ -3184,5 +3184,7 @@ test("a slot with something waiting for the user shows the blocked dot on its ro
   assert.match(String(find(tree, "waits-hs-coordinator@herdr-mod")?.tooltip), /^Waiting for you: review the script coordinator\/deploy/, "a script it proposed, though its agent is idle");
   assert.match(String(find(tree, "waits-hs-api@herdr-mod")?.tooltip), /its Runbooks wait for your approval/, "a Runbook held, though its agent works");
   assert.ok(!find(tree, "waits-hs-web@herdr-mod"), "nothing waiting: its agent's own glyph");
+  find(tree, "waits-hs-coordinator@herdr-mod").handlers.on_click(null, { stop_propagation() {} });
+  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "slot-scripts", slot: "coordinator@herdr-mod" }, "its dot opens that slot's script review");
   await cx.settle();
 });

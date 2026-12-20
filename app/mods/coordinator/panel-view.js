@@ -11,7 +11,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { terminals, run } from "herdr";
+import { terminals, run, openOverlay } from "herdr";
 import { LABEL, parseSlot } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
@@ -38,7 +38,7 @@ import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface, icon } from "./ui-controls.js";
-import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName, slotWhere } from "./ui.js";
+import { note, agentStatus, agentGlyph, programIcon, crowned, groupHeader, groupLabel, tabBarIcon, sidebarHeader, slotGlyph, slotName, slotWhere, waitingGlyph } from "./ui.js";
 import { guarded, reportError } from "./errors.js";
 import { ensureIcons, iconsWanted } from "./icons.js";
 
@@ -250,7 +250,7 @@ export class PanelView {
         .child(words(t, worktree, { size: "body", tone: "accent", truncate: true }))
         .child(slotWhere(t, x.repo, x.machine ? machineLabel(x.machine, h) : null)))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you, in the bell; cleared as its Slot view opens" })))
-      .when(Boolean(waits), (el) => el.child(div().id(`waits-${id}`).tooltip(`Waiting for you: ${waits?.join("; ")}`).child(agentGlyph(t, "blocked"))))
+      .when(Boolean(waits), (el) => el.child(waitingGlyph(t, `waits-${id}`, `Waiting for you: ${waits?.map((w) => w.what).join("; ")}${waits?.some((w) => w.overlay) ? ". Click to review." : ""}`, waits?.find((w) => w.overlay) ? () => openOverlay(waits.find((w) => w.overlay).overlay) : null)))
       .when(Boolean(agent) && !waits, (el) => el.child(agentGlyph(t, agent.status)));
   }
 

@@ -5,6 +5,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
+import { guarded } from "./errors.js";
 import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -128,6 +129,14 @@ export function agentGlyph(t, status) {
   if (status === "idle") return div().mx(3).child(dot(t, t.idle ? "idle" : "dim", { ring: true }));
   return div().mx(3).child(dot(t, "done"));
 }
+
+// A slot waiting for the user: Herdr's blocked dot, saying what in its tooltip; a click runs `onClick`, when given,
+// and goes no further than the dot.
+export const waitingGlyph = (t, id, tip, onClick = null) =>
+  div().id(id).tooltip(tip).when(Boolean(onClick), (el) => el.on_click(guarded(`click ${id}`, (_e, cx) => {
+    cx.stop_propagation();
+    onClick(cx);
+  }))).child(agentGlyph(t, "blocked"));
 
 // A slot's icon, given `crown` (its tooltip), with a small gold crown at its top right corner: the lead of its group.
 export const crowned = (t, id, el, crown = null) =>
