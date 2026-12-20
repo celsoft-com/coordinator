@@ -96,10 +96,18 @@ const FACTS = {
 };
 
 // A skill named in a task, as words the agent reads, drawn as one pill.
-const skillToken = (full) => ({ id: `skill:${full}`, text: `the \`${full}\` skill`, label: `${full.split(":").pop()} skill` });
+export const skillToken = (full) => ({ id: `skill:${full}`, text: `the \`${full}\` skill`, label: `${full.split(":").pop()} skill` });
 
 // A task's text with each {reference} and each skill named in it made one pill (an inline token), labelled by `label`.
-const tokenized = (text, label) => ({
+// A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's id.
+export function refLabel(ref) {
+  if (FACTS[ref]) return FACTS[ref][0];
+  if (ref === "original") return "Original text";
+  const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
+  return address ? `${address.split("/").pop()} ${field}` : ref;
+}
+
+export const tokenized = (text, label) => ({
   text,
   tokens: [...text.matchAll(/\{([^{}\s]+)\}|the `([^`\s]+:[^`\s]+)` skill/g)].map((m) => ({
     range: { start: m.index, end: m.index + m[0].length },
@@ -439,10 +447,7 @@ class RunbooksDialog {
 
   // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's id.
   labelOf(ref) {
-    if (FACTS[ref]) return FACTS[ref][0];
-    if (ref === "original") return "Original text";
-    const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
-    return address ? `${address.split("/").pop()} ${field}` : ref;
+    return refLabel(ref);
   }
 
   // The tasks before the one edited, in its Runbook.

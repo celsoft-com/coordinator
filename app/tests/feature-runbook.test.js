@@ -162,7 +162,7 @@ test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or A
 });
 
 test("Add puts a Runbook (once the user says so) or a task after the rest, and its menu is dismissed by Cancel; a Runbook's Edit opens it in the Runbooks popup and its Re-apply, once confirmed, puts it back as it is now", async () => {
-  const { view, cx, calls, section, fake, theme } = await slotView({ runbook: holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]) }, { state: templatesIn(LANES) });
+  const { view, cx, calls, fake, theme, popup } = await slotView({ runbook: holding(["checks"], {}, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]) }, { state: templatesIn(LANES) });
   const click = (id) => find(view.render(theme), id).handlers.on_click(null, cx);
   click("slot-runbook-add");
   assert.ok(find(view.render(theme), "slot-runbook-add-one") && find(view.render(theme), "slot-runbook-add-change"), "every Runbook offered");
@@ -178,8 +178,12 @@ test("Add puts a Runbook (once the user says so) or a task after the rest, and i
   click("slot-runbook-confirm-yes");
   click("slot-runbook-add");
   click("slot-runbook-add-task");
-  section("runbook").newTask.set_value("Check the mockup.");
-  click("slot-runbook-new-save");
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "slot-task", slot: SLOT, address: null, after: "s1" }, "a task is written in a popup");
+  const writing = popup(fake.overlays.at(-1).props);
+  assert.ok(textOf(writing.render(cx)).includes(`New task for ${SLOT}`));
+  writing.shown.text.set_value("Check the mockup.");
+  find(writing.render(cx), "slot-task-save").handlers.on_click(null, cx);
+  await settle();
   click("slot-rb-checks-reapply");
   click("slot-runbook-confirm-yes");
   click("slot-rb-checks-edit");
@@ -200,17 +204,23 @@ test("a slot with no Runbook says so and offers Add, which adds the first", asyn
   assert.deepEqual(sentBy(calls), [["runbook", { use: "change" }]]);
 });
 
-test("a task clicked is edited in place for this slot alone; one dragged by its grip moves within its Runbook", async () => {
+test("a task clicked opens in a popup of its own, read whole and edited there for this slot alone, Esc closing only the popup; one dragged by its grip moves within its Runbook", async () => {
   const runbook = holding(["change"], { "change/read": { state: "running", at: "t", by: null } });
-  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn({ ...SHIPPED, ...FLAT }) });
+  const { view, cx, calls, theme, fake, popup } = await slotView({ runbook }, { state: templatesIn({ ...SHIPPED, ...FLAT }) });
   const tree = () => view.render(theme);
   find(tree(), "slot-step-change-test").handlers.on_click(null, cx);
-  assert.ok(find(tree(), "slot-step-change-test-edit"), "a box in its row's place");
-  assert.ok(!find(tree(), "slot-step-change-test-to-template"), "never the Runbook itself from here");
-  const s = section("runbook");
-  assert.equal(s.editStep.value(), "Write the test your issue's Tests line names. Run only that test, and see it fail without your change.");
-  s.editStep.set_value("Write two tests.");
-  find(tree(), "slot-step-change-test-save").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "slot-task", slot: SLOT, address: "change/test", after: null }, "never edited inline");
+  assert.ok(!find(tree(), "slot-step-change-test-edit"), "nothing edited in the row");
+  const task = popup(fake.overlays.at(-1).props);
+  const text = textOf(task.render(cx));
+  for (const want of [`${SLOT}: change/test`, "What it says", "Type { for a reference"]) assert.ok(text.includes(want), `${want} in ${text}`);
+  assert.equal(task.shown.text.value(), "Write the test your issue's Tests line names. Run only that test, and see it fail without your change.", "its whole text, to edit");
+  task.shown.text.set_value("Write two tests.");
+  find(task.render(cx), "slot-task-save").handlers.on_click(null, cx);
+  await settle();
+  assert.equal(fake.closed.length, 1, "saved, it closes");
+
+
   const ROW_H = 28;
   const ids = ["read", "plan", "approve", "test", "build", "check", "errors", "land"];
   const pointer = (y) => {
@@ -226,6 +236,15 @@ test("a task clicked is edited in place for this slot alone; one dragged by its 
   find(tree(), "slot-runbook-tree").handlers.on_window_mouse_up_left({}, cx);
   await settle();
   assert.deepEqual(sentBy(calls).map((c) => c[1]), [{ edit: "change/test", step: { text: "Write two tests." } }, { move: "change/land", after: "change/approve" }], "dragged up onto test: where test was");
+
+  const finished = await slotView({ runbook: holding(["change"], { "change/read": { state: "done", at: "t", by: null, note: "It still holds: the code is as the issue says.", result: "holds" } }) }, { state: templatesIn({ ...SHIPPED, ...FLAT }) });
+  const done = finished.popup({ dialog: "slot-task", slot: SLOT, address: "change/read", after: null });
+  const read = textOf(done.render(cx));
+  for (const want of ["What it said", "It still holds: the code is as the issue says.", "Result", "holds"]) assert.ok(read.includes(want), `${want} in ${read}`);
+  assert.ok(!find(done.render(cx), "slot-task-save"), "a finished task is only read");
+  let stopped = false;
+  done.render(cx).handlers.on_key_down({ key: "escape" }, { ...cx, stop_propagation: () => { stopped = true; } });
+  assert.deepEqual([finished.fake.closed.length, stopped], [1, true], "Esc closes the popup and goes no further, never to the agent");
 });
 
 test("a Lane handed to a slot of its own shows in the Slot view as where it went, never its tasks, which are that slot's", async () => {

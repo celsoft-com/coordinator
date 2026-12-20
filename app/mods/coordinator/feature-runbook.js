@@ -8,13 +8,14 @@
 // Hold otherwise, and what a Runbook's edits set aside. Finished tasks, and Runbooks whose tasks are all finished, are
 // hidden until the header's eye shows them.
 
-import { h_flex, v_flex, InputState } from "gpui-base";
+import { h_flex, v_flex, TextareaState } from "gpui-base";
+import { openOverlay, closeOverlay, props } from "herdr";
 import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
-import { button, inputField, icon, dropLine } from "./ui-controls.js";
-import { panelSection, panelRow, label, stepRow, runbookRow, note, decision } from "./ui.js";
-import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf } from "./feature-templates.js";
+import { button, icon, dropLine, textArea, words } from "./ui-controls.js";
+import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow } from "./ui.js";
+import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
@@ -42,20 +43,15 @@ let showDone = false;
 class RunbookSection {
   constructor(host) {
     this.host = host;
-    // The one task being edited in place: its slot and address and its text as it was.
-    this.editing = null;
     // The Runbooks folded, by address; Add's menu open; a task being written.
     this.folded = new Set();
     this.adding = false;
-    this.writing = false;
     // A task dragged by its grip: its address, and the one it's over.
     this.dragging = null;
     this.overAt = null;
     // What waits for the user's word before it's done (adding a Runbook, removing or re-applying): { slot, title,
     // lines, about, label, change }.
     this.confirming = null;
-    this.editStep = fieldState("runbook.edit", InputState);
-    this.newTask = fieldState("runbook.new", InputState);
   }
 
   // Asks the user first: `change` is made only once they say so.
@@ -92,28 +88,6 @@ class RunbookSection {
       await changeFeature("runbook", slot, change).catch((e) => this.host.fail(e));
       cx.notify();
     });
-  }
-
-  edit(cx, slot, x) {
-    this.editing = { slot, address: x.address, text: x.text };
-    this.editStep.set_value(x.item.text);
-    this.editStep.focus();
-    cx.notify();
-  }
-
-  save(cx) {
-    const e = this.editing;
-    this.editing = null;
-    const text = this.editStep.value().trim();
-    cx.notify();
-    if (e && text && text !== e.text) this.ask(cx, e.slot, { edit: e.address, step: { text } });
-  }
-
-  editor(t, id, onSave, onCancel, field) {
-    return h_flex().id(`${id}-editor`).flex_1().min_w(0).gap(6).items_center()
-      .child(inputField(t, `${id}-edit`, field))
-      .child(button(t, `${id}-save`, "Save", onSave, { kind: "primary" }))
-      .child(button(t, `${id}-cancel`, "Cancel", onCancel, { kind: "quiet" }));
   }
 
   // A task dragged onto another of the same Runbook takes its place: after it when it was above, before it when below.
@@ -164,16 +138,6 @@ class RunbookSection {
         return 0;
       }
     };
-    if (this.writing) return [stepRow(t, "slot-runbook-new", { glyph: icon(t, KIND_ICON.work), text: "", editor: this.editor(t, "slot-runbook-new", (cx) => {
-      const text = this.newTask.value().trim();
-      this.writing = false;
-      this.newTask.set_value("");
-      cx.notify();
-      if (text) this.ask(cx, slot, { add: { kind: "work", text }, ...(after ? { after } : {}) });
-    }, (cx) => {
-      this.writing = false;
-      cx.notify();
-    }, this.newTask) })];
     if (!this.adding) return [];
     const pick = (fn) => (cx) => {
       this.adding = false;
@@ -181,10 +145,7 @@ class RunbookSection {
       cx.notify();
     };
     return [v_flex().id("slot-runbook-menu").w_full().gap(2).py(4)
-      .child(panelRow(t, "slot-runbook-add-task", { glyph: icon(t, KIND_ICON.work), name: "A task", detail: "one of this slot's own", onClick: pick(() => {
-        this.writing = true;
-        this.newTask.focus();
-      }) }))
+      .child(panelRow(t, "slot-runbook-add-task", { glyph: icon(t, KIND_ICON.work), name: "A task", detail: "one of this slot's own", onClick: pick(() => openTask(slot, null, after)) }))
       .children(names.map((name) => panelRow(t, `slot-runbook-add-${name}`, { glyph: icon(t, KIND_ICON.section), name, detail: `a Runbook of ${tasks(name)} tasks, after the rest`, onClick: (cx) => this.confirm(cx, slot, { title: `Add ${name} to this slot?`, about: `Its ${tasks(name)} tasks go after the rest, handed to the agent in turn. Its × removes it again.`, label: "Add", change: { use: name } }) })))
       .child(panelRow(t, "slot-runbook-add-cancel", { glyph: icon(t, "mods/workspace-chrome/close.svg"), name: "Cancel", onClick: pick(() => {}) }))];
   }
@@ -225,7 +186,6 @@ class RunbookSection {
     // A Wait on a document is approved on the document's own page, opened from here.
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     const issue = hubState()?.slots?.[slot]?.issue;
-    const editing = this.editing?.slot === slot && this.editing.address === x.address;
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
       tip: kindTip(x.kind),
@@ -234,13 +194,9 @@ class RunbookSection {
       done: !open,
       depth,
       dragged: this.dragging === x.address,
-      editor: editing ? this.editor(t, id, (cx) => this.save(cx), (cx) => {
-        this.editing = null;
-        cx.notify();
-      }, this.editStep) : null,
       onPress: unstarted ? (cx) => this.press(cx, x.address) : null,
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.address, e) : null,
-      onClick: open ? (cx) => this.edit(cx, slot, x) : null,
+      onClick: () => openTask(slot, x.address),
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
         review && issue ? button(t, `${id}-open`, "Open", (cx) => openDoc(issue, x.with.document).catch((e) => this.host.fail(e)), { kind: "primary", tooltip: `Read ${x.with.document}, and approve it there`, stop: true }) : null,
@@ -269,7 +225,6 @@ class RunbookSection {
   render(t, { name, data }) {
     const add = button(t, "slot-runbook-add", "Add", (cx) => {
       this.adding = !this.adding;
-      this.writing = false;
       cx.notify();
     }, { kind: "quiet", icon: "mods/workspace-chrome/plus.svg", tooltip: "Add a Runbook or a task after the rest" });
     const library = button(t, "slot-runbook-library", "", () => openRunbook(), { size: "icon", kind: "quiet", icon: KIND_ICON.section, tooltip: "Runbooks" });
@@ -300,6 +255,91 @@ class RunbookSection {
       done && !showDone ? note(t, "All done.") : null,
       ...(tree.orphans.length ? [label(t, "Set aside: their task or place is gone"), ...tree.orphans.map((o, i) => panelRow(t, `slot-runbook-orphan-${i}`, { name: o.section || o.template || "top", detail: JSON.stringify(o.op) }))] : []),
     ].filter(Boolean);
+  }
+}
+
+// A task of a slot's Runbooks in a popup of its own (`slot-task`): all of it to read (what it is, its state, its note
+// and result whole) and, while it isn't finished, its text to edit, each {reference} and skill a pill as the Runbooks
+// popup draws them. With no address it writes a new task, after `after` when given. Esc closes it.
+const taskOverlay = (slot, address, after) => ({ mod: "coordinator", kind: "dialog", width: 720, height: 0.7, props: { dialog: "slot-task", slot, address, after } });
+export const openTask = (slot, address, after = null) => openOverlay(taskOverlay(slot, address, after));
+
+// An item of a resolved tree by its address.
+const itemAt = (items, address) => {
+  for (const x of items ?? []) {
+    if (x.address === address) return x;
+    const inner = itemAt(x.items, address);
+    if (inner) return inner;
+  }
+  return null;
+};
+
+class TaskDialog {
+  constructor(_view, cx) {
+    const p = props();
+    this.slot = p.slot;
+    this.address = p.address ?? null;
+    this.after = p.after ?? null;
+    this.error = null;
+    const x = this.item();
+    this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
+    this.text.set_value(tokenized(x?.item?.text ?? "", refLabel));
+    this.text.focus();
+    cx.notify();
+  }
+
+  item() {
+    if (!this.address) return null;
+    const state = hubState();
+    const runbook = state?.slots?.[this.slot]?.plugins?.runbook;
+    try {
+      return onRunbook(runbook) ? itemAt(treeOf(runbook, state, this.slot).items, this.address) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  close() {
+    closeOverlay(props().overlay);
+  }
+
+  save(cx, x) {
+    const text = this.text.value().trim();
+    if (!text) return this.close();
+    const change = x ? (text === x.item.text ? null : { edit: x.address, step: { text } }) : { add: { kind: "work", text }, ...(this.after ? { after: this.after } : {}) };
+    if (!change) return this.close();
+    cx.spawn(async (cx) => {
+      try {
+        await changeFeature("runbook", this.slot, change);
+        this.close();
+      } catch (e) {
+        this.error = e.message;
+        cx.notify();
+      }
+    });
+  }
+
+  render(t) {
+    const x = this.item();
+    const open = !x || !FINISHED.includes(x.state);
+    const facts = x ? [kindTip(x.kind), [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ")].filter(Boolean) : ["A task of this slot's own, handed to its agent in turn."];
+    return dialogFrame(v_flex().id("slot-task").size_full().min_h(0).p(18).gap(12), t)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, x ? `${this.slot}: ${x.address}` : `New task for ${this.slot}`, () => this.close()))
+      .children(facts.map((f) => words(t, f, { size: "small", tone: "dim" })))
+      .child(open
+        ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: true }), "Type { for a reference; it's filled in as the task is handed to the agent.")
+        : formRow(t, "What it said", words(t, x.text)))
+      .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))
+      .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
+      .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
+      .child(actionRow().pt(4)
+        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: "primary" })))
+        .child(button(t, "slot-task-cancel", open ? "Cancel" : "Close", () => this.close(), { kind: "quiet" })));
   }
 }
 
@@ -339,4 +379,4 @@ function waiting(state) {
   return out;
 }
 
-export default { name: "runbook", slotSection: RunbookSection, notices, waiting };
+export default { name: "runbook", slotSection: RunbookSection, dialogs: { "slot-task": TaskDialog }, notices, waiting };
