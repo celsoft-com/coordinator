@@ -496,7 +496,11 @@ test("the Runbooks popup lists each repo's own Runbooks under it, read-only but 
   assert.ok(!find(p.render(v.cx), "tpl-add-step") && !find(p.render(v.cx), "tpl-step-ship-remove") && !find(p.render(v.cx), "tpl-on-start"), "read-only");
   find(p.render(v.cx), "tpl-duplicate").handlers.on_click(null, v.cx);
   find(p.render(v.cx), "runbooks-repo").handlers.on_click(null, v.cx);
-  find(p.render(v.cx), "runbooks-repo-org-team").handlers.on_click(null, v.cx);
+  const listed = textOf(find(p.render(v.cx), "runbooks-repo-pick-frame"));
+  assert.ok(listed.includes("org") && listed.indexOf("demo") < listed.indexOf("team") && listed.includes("1 Runbook") && listed.includes("no Runbooks"), `by org, those with Runbooks first, each counted: ${listed}`);
+  for (const k of ["t", "e", "a"]) find(p.render(v.cx), "runbooks-repo-pick-frame").handlers.on_key_down({ key: k, key_char: k, modifiers: {} }, v.cx);
+  assert.ok(!find(p.render(v.cx), "runbooks-repo-pick-org-demo") && find(p.render(v.cx), "runbooks-repo-pick-org-team"), "searched as typed");
+  find(p.render(v.cx), "runbooks-repo-pick-frame").handlers.on_key_down({ key: "enter", modifiers: {} }, v.cx);
   await v.cx.settle();
   const sent = v.calls.map((c) => c.join(" "));
   assert.ok(sent.some((c) => c.includes(`feature templates hub --change ${JSON.stringify({ save: "deploy-copy", template: { items: [{ id: "ship", kind: "work", text: "Ship it." }] } })}`)), JSON.stringify(sent));

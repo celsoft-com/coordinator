@@ -458,6 +458,7 @@ class RunbooksDialog {
   options(items) {
     const e = this.editing;
     const target = this.picking?.target ?? "text";
+    if (target === "repo") return this.repoOptions(hubState() ?? {});
     const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
     const first = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
     if (target === "script") {
@@ -757,29 +758,40 @@ class RunbooksDialog {
 
   // The repo whose Runbooks every slot uses over the user's and Coordinator's (the hub's `runbooks_repo`), picked
   // from the hub's repos.
+  // The Runbooks repo: what's chosen, in a box opening a picker of the hub's repos by org, each with how many
+  // Runbooks it holds, searched as typed.
   sharedRepo(t, state) {
     const now = state.hub?.runbooks_repo ?? null;
     const errors = (state.repos ?? []).flatMap((full) => state.repoOwn?.[full]?.runbookErrors ?? []);
     return [
-      h_flex().gap(6).items_center().pt(8)
+      h_flex().gap(8).items_center().pt(8)
         .child(words(t, "Runbooks repo", { size: "small", tone: "muted" }))
-        .child(button(t, "runbooks-repo", now ?? "None", (cx) => {
-          this.pickingRepo = !this.pickingRepo;
-          cx.notify();
-        }, { kind: "quiet", selected: this.pickingRepo, tooltip: "A repo whose .coordinator/runbooks every slot uses, over yours and Coordinator's" })),
-      ...(this.pickingRepo
-        ? [h_flex().gap(6).flex_wrap().children([null, ...(state.repos ?? [])].map((full) => button(t, full ? `runbooks-repo-${full.replace("/", "-")}` : "runbooks-repo-none", full ?? "None", (cx) => {
-          this.pickingRepo = false;
-          cx.spawn(async (cx) => {
-            await writeHubSettings({ runbooks_repo: full }).catch((err) => {
-              this.error = err.message;
-            });
-            cx.notify();
-          });
-          cx.notify();
-        }, { kind: full === now ? "secondary" : "quiet" })))]
-        : []),
+        .child(this.pickerOn(t, "runbooks-repo-pick", "repo", chooser(t, "runbooks-repo", now, "None: yours and Coordinator's only", this.picking?.target === "repo", (cx) => this.open(cx, "repo")), [])),
+      words(t, "Every slot uses its .coordinator/runbooks over yours and Coordinator's.", { size: "meta", tone: "dim" }),
       ...errors.map((x) => failure(t, x)),
+    ];
+  }
+
+  // The picker's options for the Runbooks repo: None, then the hub's repos by org, those holding Runbooks first.
+  repoOptions(state) {
+    const now = state.hub?.runbooks_repo ?? null;
+    const choose = (full) => (cx) => {
+      this.picking = null;
+      cx.spawn(async (cx) => {
+        await writeHubSettings({ runbooks_repo: full }).catch((err) => {
+          this.error = err.message;
+        });
+        cx.notify();
+      });
+      cx.notify();
+    };
+    const count = (full) => Object.keys(state.repoOwn?.[full]?.runbooks ?? {}).length;
+    const option = (full) => ({ id: full.replace(/[^a-z0-9]+/gi, "-"), name: full.slice(full.indexOf("/") + 1), detail: `${count(full) ? `${count(full)} Runbook${count(full) === 1 ? "" : "s"}` : "no Runbooks"}${full === now ? " · chosen" : ""}`, onPick: choose(full) });
+    const repos = [...(state.repos ?? [])].sort((a, b) => count(b) - count(a) || a.localeCompare(b));
+    const orgs = [...new Set(repos.map((full) => full.split("/")[0]))];
+    return [
+      { icon: "mods/coordinator/book-open-check.svg", title: "No Runbooks repo", options: [{ id: "none", name: "None", detail: `yours and Coordinator's only${now ? "" : " · chosen"}`, onPick: choose(null) }] },
+      ...orgs.map((org) => ({ icon: "mods/coordinator/github.svg", title: org, options: repos.filter((full) => full.startsWith(`${org}/`)).map(option) })),
     ];
   }
 
