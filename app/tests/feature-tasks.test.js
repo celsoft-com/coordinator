@@ -11,7 +11,7 @@ import tasksFeature from "../mods/coordinator/shared/feature-tasks.js";
 
 test("a hub whose log kept task lists has each slot's open tasks moved once into its Runbooks, in order, after what it holds, and the task list taken out; a task ticked done before was never moved; opened again, nothing moves twice", (t) => {
   const home = scratch(t);
-  makeHub(home);
+  makeHub(home, { ship: false });
   const dir = join(home, ".local/state/coordinator/log");
   // A log as the hub wrote it before Tasks was a Feature: its slot.task Events, then State saved over them, then one more.
   node(home, `const log = (await import(mod + "/worker/log.js")).openLog(${JSON.stringify(dir)});

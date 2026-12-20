@@ -18,10 +18,10 @@ import { changeFeature } from "../worker/records.js";
 import { workOn } from "../worker/issues.js";
 import { recordPlan } from "./docs.js";
 import { Refusal } from "../worker/refusal.js";
-import { parseSlot, slotGroupOf } from "../shared/shared.js";
+import { parseIssue, parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
-import { currentOf, stepText, treeOf, finishedText, issueFor } from "../shared/feature-runbook.js";
+import { currentOf, stepText, treeOf, finishedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 
@@ -41,6 +41,24 @@ let launch = (slot, address) => {
 export const setLaunch = (f) => (launch = f);
 
 // Begins each Step due on the slot's Runbook, launching each Coordinator runs; whether a Work Step was begun.
+// The slot's issue (`slots.<slot>.issue`) kept as the Goal it's on says (goalIssueOf), written only here as its
+// Runbook changes; left as it is while it's on nothing, or on what no issue was added for.
+export function followGoal(slot) {
+  const state = hubLog().state();
+  const id = goalIssueOf(state, slot);
+  if (!id || state.slots?.[slot]?.issue === id) return;
+  const { repo, slug } = parseIssue(id);
+  if (state.issues?.[repo]?.[slug]) workOn(slot, id);
+}
+
+// The slot's due Steps begun, and its agent handed the Work Step it's on now, if that's new.
+export async function handOver(slot, { send }) {
+  if (!begin(slot)) return { handed: false };
+  const now = hubLog().state();
+  await send(slot, stepText(runbookOf(now, slot), now, slot, { last: true }));
+  return { handed: true };
+}
+
 function begin(slot) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
@@ -240,11 +258,10 @@ async function run(slot, { address }, { change, bus }) {
     return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`, r.stdout ?? "");
   }
   if (x.kind === "section" && x.to === "slot") {
-    const issue = state.slots[slot].issue;
+    const issue = issueFor(state, slot, treeOf(runbook, state, slot), x);
     if (!issue) return failed(`${slot} works on no issue, so its Lane can't be handed to a slot on it`);
     const { repo } = parseSlot(slot);
     const other = placeSlot(repo, slotGroupOf(state, slot), freeBranch(state, repo, `${issue.split("#")[1]}-${x.id}`));
-    workOn(other, issue);
     await change("runbook", { use: x.template, for: issue }, other);
     return waiting({ slot: other });
   }
@@ -256,6 +273,7 @@ export default {
   actions: { run: { writers: "user", run } },
   watchAgents: () => watcher(),
   changed: async (slot, _change, before, _after, { state, by, send }) => {
+    followGoal(slot);
     const handed = begin(slot);
     if (by === slot) return;
     const now = hubLog().state();

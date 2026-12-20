@@ -32,7 +32,7 @@ test("a slot's properties: set by name, replaced in place, cleared with no value
 
 test("a hub whose log kept properties where the core kept them before has them moved under plugins once as it opens; opened again, nothing moves twice", (t) => {
   const home = scratch(t);
-  makeHub(home);
+  makeHub(home, { ship: false });
   const dir = join(home, ".local/state/coordinator/log");
   // A log as the hub wrote it before Properties was a Feature: its slot.property Events, State saved, then one more.
   node(home, `const log = (await import(mod + "/worker/log.js")).openLog(${JSON.stringify(dir)});

@@ -30,7 +30,8 @@ test("a message to a stopped slot brings its agent up in herdr-core's terminal, 
   assert.match(r.stdout, /started on m/);
   assert.equal(r.tab.code, 0, r.tab.out);
   assert.match(r.tab.args, /Please look at the login page/, "the message is its first task");
-  assert.deepEqual(r.calls.map(([k]) => k), ["admit", "peek", "take"], "the message taken only once its agent is up");
+  // Its Step from the default Runbook for issues, added as it takes the issue on, kept for it first.
+  assert.deepEqual(r.calls.map(([k]) => k), ["send", "admit", "peek", "take"], "the message taken only once its agent is up");
   assert.equal(slotRecord(home, "demo@t1").failed ?? null, null);
 });
 
@@ -55,9 +56,10 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
   assert.match(slot.failed.why, /isn't on PATH/);
   assert.ok(!r.calls.some(([k]) => k === "take"), "the message stays kept");
   const told = r.calls.filter(([k]) => k === "send").map(([, p]) => [p.to, p.message]);
-  assert.deepEqual(told.map(([to]) => to), ["user", "web@t1"], "the user and the sender, each once");
-  assert.match(told[0][1], /^Couldn't start demo@t1 for the message kept for it: demo@t1 didn't start on m: Couldn't run claude/);
-  assert.match(told[1][1], /Your message stays kept for its next start\.$/);
+  assert.deepEqual(told.map(([to]) => to), ["demo@t1", "user", "web@t1"], "its Step kept for it as it took the issue on; then the user and the sender, each once");
+  assert.match(told[0][1], /^Your current Step, change\/read:/);
+  assert.match(told[1][1], /^Couldn't start demo@t1 for the message kept for it: demo@t1 didn't start on m: Couldn't run claude/);
+  assert.match(told[2][1], /Your message stays kept for its next start\.$/);
   // The next start clears it.
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const { prepare } = await import(mod + "/worker/start.js");
     prepare({ slot: "demo@t1", full: "org/demo", on: "m" }); console.log(JSON.stringify(hubLog().state().slots["demo@t1"].failed));`);
@@ -251,25 +253,26 @@ test("an issue names no group: two slots in two groups start it and both run, ea
   assert.deepEqual([i.state, i.closed.how, i.slots.map((x) => x.status)], ["closed", "landed", ["landed", "landed"]]);
 });
 
-test("a slot taking on an issue gets the default Runbook for issues (those bound to start) for it, once; a start on the same issue adds nothing", (t) => {
+test("a slot's issue is the one of the Runbook Goal it's on: taking on an issue adds the default Runbook for issues for it, once; another issue queued behind unfinished work waits; once that work is done, the slot is on the next", (t) => {
   const home = workHub(t);
-  node(home, `const { SHIPPED } = await import(mod + "/shared/runbook-templates.js"); (await import(mod + "/worker/records.js")).changeFeature("hub", "templates", { ship: SHIPPED }, null); console.log("{}");`);
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  hubRun(home, "issue", "new", "t3", "Slow down", "--repos", "demo");
   const run = (args) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
-    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {}, send: () => {} } });
     console.log(JSON.stringify(out));`);
-  // Its Goals once the Runbook's change, made in a process of its own, is in State.
-  const goals = (count) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
-    for (let i = 0; i < 100; i++) {
-      const ops = hubLog().state().slots["demo@t2"]?.plugins?.runbook?.sections?.[""] ?? [];
-      if (ops.length >= ${count} || i === 99) { console.log(JSON.stringify(ops.map((o) => [o.add.include[0], o.add.issue]))); break; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    }`);
+  const goals = () => (slotRecord(home, "demo@t2").plugins?.runbook?.sections?.[""] ?? []).map((o) => [o.add.id, o.add.issue]);
   let r = run(["issue", "start", "t2", "--on", "m"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual(goals(1), [["change", "t2"]]);
+  assert.deepEqual(goals(), [["change", "t2"]]);
+  assert.equal(slotRecord(home, "demo@t2").issue, "demo#t2");
   r = run(["issue", "start", "t2", "--on", "m"]);
+  assert.deepEqual(goals(), [["change", "t2"]], "the same issue again adds nothing");
+  // Another issue on the same slot: its Goal queued after the unfinished one, which the slot stays on.
+  r = run(["issue", "start", "t3", "--slot", "demo@t2", "--on", "m"]);
   assert.equal(r.code, 0, r.stderr);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  assert.deepEqual(goals(2), [["change", "t2"]], "the same issue again adds nothing");
+  assert.deepEqual(goals(), [["change", "t2"], ["change-2", "t3"]]);
+  assert.equal(slotRecord(home, "demo@t2").issue, "demo#t2");
+  // t2's Goal gone (as its landing finishes it): the slot is on t3's, set by the Runbook's change alone.
+  hubRun(home, "feature", "runbook", "demo@t2", "--change", JSON.stringify({ remove: "change" }));
+  assert.equal(slotRecord(home, "demo@t2").issue, "demo#t3");
 });

@@ -11,13 +11,14 @@ import { liveVersion, versionOf } from "../worker/install-code.js";
 import { readErrors } from "../worker/errors.js";
 import { errorsChanged } from "../worker/throttle.js";
 import { agentMachines, isSelf } from "../worker/machines.js";
-import { readSlot } from "../worker/records.js";
+import { readSlot, changeFeature } from "../worker/records.js";
 import { HC } from "../worker/hc.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import { workOnIssue } from "./work.js";
 import { modSyncOf, issueOf, repoIssuesOf } from "../shared/derive.js";
-import { slotName } from "../shared/shared.js";
+import { parseIssue, slotName } from "../shared/shared.js";
+import { openGoals } from "../shared/feature-runbook.js";
 
 export const GROUP = "error-watch";
 // The stage the agent names once it's done with an error (fixed and landed, or handed on).
@@ -160,6 +161,8 @@ export async function handOff({ slot }, { send, start, clear: clearIt = clear })
     const gone = !issueOf(s, w.current);
     if (!gone && !(stage?.name === DONE && stage.at > (w.handed ?? ""))) return [`${slot} works on ${w.current}`];
     if (agent && !clearIt(agent.address)) return [`${slot} is done with ${w.current}; clearing it once its turn ends`];
+    // Its agent is done with it: what's left of its Goals goes, so its Runbook hands it the next one's.
+    for (const g of openGoals(s.slots?.[slot]?.plugins?.runbook, s, slot, parseIssue(w.current)?.slug)) changeFeature(slot, "runbook", { remove: g.address }, null);
     set({ current: null, handed: null });
     const said = [`${slot} is done with ${w.current}${agent ? ", its conversation cleared" : ""}`];
     return [...said, ...(await handOff({ slot }, { send, start, clear: clearIt }))];
@@ -173,7 +176,7 @@ export async function handOff({ slot }, { send, start, clear: clearIt = clear })
   const [next, ...rest] = queue;
   if (agent && !resting(agent.status)) return [`${next} waits for ${slot} to finish its turn`];
   const task = taskFor(next, issueOf(s, next).title);
-  workOnIssue(slot, next);
+  await workOnIssue(slot, next);
   if (agent) await send({ from: { name: "coordinator" }, to: slot, about: next, message: task });
   else await start(next, task, slot);
   set({ current: next, handed: new Date().toISOString(), queue: rest });

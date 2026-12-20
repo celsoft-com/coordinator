@@ -170,11 +170,17 @@ export function sh(home, script, cwd) {
 }
 
 // A hub, its list holding the repos already made here (State names only repos on it).
-export function makeHub(home) {
+// `ship`: false for a test making a log as an older hub wrote it, before Coordinator's Runbooks were shipped.
+export function makeHub(home, { ship = true } = {}) {
   mkdirSync(join(home, ".local/state/coordinator/hub"), { recursive: true });
   const org = join(home, "Development/repos/org");
   for (const name of existsSync(org) ? readdirSync(org) : []) listRepo(home, name);
+  if (ship) shipFeatures(home);
 }
+
+// What the hub's server brings in line with Coordinator's code as it starts (server.js shipFeatures), Coordinator's
+// Runbooks among them.
+export const shipFeatures = (home) => node(home, `const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); console.log("{}");`);
 
 // A repo put on the hub's list, as the user adds it in Repos.
 export const listRepo = (home, name) => node(home, `const { add } = await import(mod + "/worker/repo-list.js"); add("org/${name}"); console.log("{}");`);

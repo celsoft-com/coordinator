@@ -85,7 +85,9 @@ test("a lead starts a follower kept or one-off: a Kept Follower stays as it land
   assert.equal(landed.method, "push");
   assert.ok(!landed.told.some((x) => x.includes("is closed")), landed.told.join("\n"));
   assert.ok(existsSync(join(home, ".herdr/worktrees/demo/k1")), "a Kept Follower keeps its worktree as it lands");
-  // The repo's next issue, no slot named: the free Kept Follower takes it.
+  // Its Goal for k1 finished, as the land Runbook's landing finishes it (landed here outside it).
+  hubRun(home, "feature", "runbook", "demo@k1", "--change", JSON.stringify({ remove: "change" }));
+  // The repo's next issue, no slot named: the free Kept Follower takes it, the Goal it's on now k2's.
   const next = asAgent(home, "api@lead", "start", { slug: "k2", machine: "m" });
   assert.equal(next.code, 0, next.stderr);
   assert.match(next.stdout, /^demo@k1:/);

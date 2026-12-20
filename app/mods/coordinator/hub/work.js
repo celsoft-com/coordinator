@@ -10,19 +10,19 @@ import { homedir } from "node:os";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
-import { parseSlot, slotOfTerminal, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
+import { parseIssue, parseSlot, slotOfTerminal, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
-import { readSlot, writeSlot, setBadge } from "../worker/records.js";
+import { readSlot, writeSlot, setBadge, changeFeature } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
-import { ask as askRunbook } from "./feature-runbook.js";
+import { followGoal, handOver } from "./feature-runbook.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -294,7 +294,7 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
-  workOnIssue(slot, issue.id);
+  await workOnIssue(slot, issue.id, kept?.send);
   setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
@@ -305,12 +305,15 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
 }
 
-// The slot set to work on an issue; when that's another than it had, the Runbooks bound to start (the default for
-// issues) added to it for that issue, as the user, in a process of its own. Its id.
-export function workOnIssue(slot, ref) {
-  const before = readSlot(slot)?.issue ?? null;
-  const id = issues.workOn(slot, ref);
-  if (before !== id) askRunbook(slot, { event: "start", for: id });
+// A slot taking on an issue: the Runbooks bound to start (the default for issues) added to it for that issue, unless
+// it holds them unfinished for it, its issue then the one of the Goal it's on (followGoal), and its due Steps begun,
+// the Work Step it's on now handed over with `send(to, message)` (kept for its agent when none runs). The issue's id.
+export async function workOnIssue(slot, ref, send = null) {
+  const id = issues.idOf(ref, parseSlot(slot)?.repo);
+  if (parseIssue(id)?.repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id)?.repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
+  changeFeature(slot, "runbook", { event: "start", for: id }, null);
+  followGoal(slot);
+  if (send) await handOver(slot, { send });
   return id;
 }
 
@@ -382,10 +385,7 @@ export function wakeFor(slot, state = hubLog().state()) {
 export async function wake(slot, { kept, admit }) {
   const w = wakeFor(slot);
   if (!w?.how) return null;
-  if (w.how === "resume") {
-    workOnIssue(slot, w.issue);
-    return resume(slot, { kept });
-  }
+  if (w.how === "resume") return resume(slot, { kept });
   return startIssue(w.issue, { slot, on: w.on, kept, admit });
 }
 

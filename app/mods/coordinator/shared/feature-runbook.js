@@ -81,6 +81,19 @@ export function treeOf(runbook, state, slot) {
   return tree;
 }
 
+// The issue a slot works on, as its Runbook says: that of the Goal holding what it's on (its running Step, else the
+// next one ready), as repo#slug; null when it's on nothing, or on what no issue was added for.
+export function goalIssueOf(state, slot) {
+  const runbook = state.slots?.[slot]?.plugins?.runbook;
+  if (!onRunbook(runbook)) return null;
+  const tree = treeOf(runbook, state, slot);
+  const { running, ready } = next(tree);
+  const x = running[0] ?? ready[0];
+  const at = x ? (issueOf(tree, x) ?? (runbook.template ? runbook.for ?? null : null)) : null;
+  if (!at) return null;
+  return parseIssue(at) ? at : `${parseSlot(slot)?.repo}#${at}`;
+}
+
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
@@ -179,8 +192,13 @@ function goalOf(state, ref, slot) {
 
 // Whether the slot's Runbook holds the Runbook `name` added for the issue `slug`, not finished yet.
 function holds(runbook, state, slot, name, slug) {
-  if (!onRunbook(runbook)) return false;
-  return treeOf(runbook, state, slot).items.some((x) => x.kind === "section" && x.template === name && x.issue === slug && !next({ items: [x] }).done);
+  return openGoals(runbook, state, slot, slug).some((x) => x.template === name);
+}
+
+// The Goals of a slot's Runbook added for the issue `slug` (its name in the slot's repo) and not finished yet.
+export function openGoals(runbook, state, slot, slug) {
+  if (!onRunbook(runbook)) return [];
+  return treeOf(runbook, state, slot).items.filter((x) => x.kind === "section" && x.issue === slug && !next({ items: [x] }).done);
 }
 
 // Every slot's Runbooks copied into it, once (`runbooks.copied`), so no Runbook's edit reaches a slot by itself.

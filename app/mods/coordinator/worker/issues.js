@@ -141,8 +141,8 @@ export const settleLanding = atomic(settleLanding_);
 // Every issue's name on this hub, in any repo.
 export const takenNames = () => new Set(Object.values(hubLog().state().issues ?? {}).flatMap((list) => Object.keys(list ?? {})));
 
-// The slot's issue: the one it works on now (an issue of its repo, by its id or name), set as it starts on one. Any
-// number of slots, in any groups, work on one issue at once.
+// The slot's issue: the one it works on now (an issue of its repo, by its id or name), set only as its Runbook's Goal
+// says (hub/feature-runbook.js followGoal). Any number of slots, in any groups, work on one issue at once.
 export function workOn(slot, ref) {
   const id = idOf(ref, parseSlot(slot)?.repo);
   if (parseIssue(id).repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id).repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
