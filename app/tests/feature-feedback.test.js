@@ -131,6 +131,9 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   const tree = dialog.render(theme);
   assert.ok(textOf(tree).includes("Feedback for demo@t1") && textOf(tree).includes("Filed as an issue of demo"));
   assert.match(find(tree, "fb-shot-1").kids[0].path, /^coordinator\/feedback\/clip-.*\.png$/, "drawn from the app's folder");
+  // Whole inside the dialog's width, however wide: the shot and its image are held to it, the × inside the shot.
+  for (const x of [find(tree, "fb-shot-1"), find(tree, "fb-shot-1").kids[0]]) assert.equal(x.styles.max_w, "100%");
+  assert.ok(find(find(tree, "fb-shot-1"), "fb-shot-1-remove"), "its × is inside the shot, at its top right");
   assert.deepEqual(shown(), ["shot-1"], "the clipboard's image as it opened");
   assert.ok(textOf(tree).includes("Add from clipboard"));
   // Added from the clipboard: another, after the one there, each in a file of its own.

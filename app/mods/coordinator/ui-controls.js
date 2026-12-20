@@ -122,9 +122,11 @@ export const textArea = (t, state, focused = false) =>
     .child(Textarea.new(state).size_full());
 
 // A screenshot in a form, with × taking it out, as Herdr's feedback form shows one.
+// A screenshot, whole inside the width it's given: a wide one is scaled down to fit (an image is drawn contained in
+// its box), so its × at its top right always shows.
 export const screenshot = (t, id, path, onRemove) =>
-  div().id(id).relative().flex_none().h(SHOT.h).rounded(SHOT.radius).overflow_hidden().border_1().border_color(t.border)
-    .child(image(path).h(SHOT.h))
+  div().id(id).relative().flex_none().h(SHOT.h).max_w("100%").rounded(SHOT.radius).overflow_hidden().border_1().border_color(t.border)
+    .child(image(path).h(SHOT.h).max_w("100%"))
     .child(div().id(`${id}-remove`).absolute().top(SHOT.closeAt).right(SHOT.closeAt).size(SHOT.close).rounded(SHOT.closeRadius).bg(t.raised).text_color(t.foreground)
       .flex().items_center().justify_center().cursor_pointer().tooltip("Remove")
       .on_click(guarded(`click ${id}-remove`, (_e, cx) => {
