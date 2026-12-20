@@ -7,12 +7,12 @@ import { hubCalls, SLOT } from "./feature-helpers.js";
 
 const HANDLERS = { script_approved: ["H-approved."], script_declined: ["H-declined."], script_removed: ["H-removed."], secret_given: ["H-given."], secret_removed: ["H-gone."] };
 
-// demo@t1 and demo@t2, other@b1 and third@c1, none with an agent running; every repo's agents given HANDLERS.
+// demo@t1, demo@t2 and demo@t3, other@b1 and third@c1, none with an agent running; every repo's agents given HANDLERS.
 const SETUP = `
   const { mkdirSync } = await import("node:fs"); const { homedir } = await import("node:os");
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   hubLog().append({ type: "repos.set", repos: ["org/demo", "org/other", "org/third"] });
-  for (const [r, b] of [["demo", "t2"], ["other", "b1"], ["third", "c1"]]) placeSlot(r, "default", b);
+  for (const [r, b] of [["demo", "t2"], ["demo", "t3"], ["other", "b1"], ["third", "c1"]]) placeSlot(r, "default", b);
   for (const r of ["demo", "other", "third"]) mkdirSync(homedir() + "/Development/repos/org/" + r + "/.git", { recursive: true });
   hubLog().append({ type: "profile.saved", name: "team", profile: { on_for: ["*"], handlers: ${JSON.stringify(HANDLERS)} } });`;
 const run = (t, calls) => hubCalls(t, calls, { setup: SETUP, mail: true });
@@ -26,20 +26,32 @@ const secrets = (values) => ["user", ["secrets", "set", "demo"], JSON.stringify(
 const to = (r, slot) => r.sent.filter((m) => m.to === slot).map((m) => m.message);
 const ok = (r) => r.results.forEach((x, i) => assert.equal(x.code ?? 0, 0, `call ${i}: ${x.stderr ?? JSON.stringify(x)}`));
 
-test("approving a proposed script tells its proposer and every slot of the repos that see it, with its arguments and secrets; others hear nothing", (t) => {
-  const r = run(t, [change("demo", proposal()), change("other", { show: { repo: "demo", name: "show" } }), change("demo", { approve: { name: "show", hash: hash() } })]);
+const ask = (slot, args = []) => change("demo", { ask: { name: "show", slot, args } });
+
+test("approving a script tells only its proposer and the slots that asked to run it; other slots of its repo, and of repos that list it, hear nothing", (t) => {
+  const r = run(t, [change("demo", proposal()), change("other", { show: { repo: "demo", name: "show" } }), ask("demo@t2"), change("demo", { approve: { name: "show", hash: hash() } })]);
   ok(r);
-  assert.deepEqual([...new Set(r.sent.map((m) => m.to))].sort(), ["demo@t1", "demo@t2", "other@b1"], "third sees it nowhere");
+  assert.deepEqual([...new Set(r.sent.map((m) => m.to))].sort(), ["demo@t1", "demo@t2"], JSON.stringify(r.sent.map((m) => [m.to, m.message])));
   assert.ok(r.sent.every((m) => m.from.name === "the user"));
   const [mine] = to(r, SLOT);
   assert.match(mine, /^The user approved the managed script you proposed, demo\/show: run it with `script` \(name demo\/show\)\. Its arguments: \[words\.\.\.\]\. The secrets it uses: API_KEY, DB_URL\./);
   assert.match(mine, /demo has no value for API_KEY, DB_URL: add each with `secret`/);
   assert.match(mine, /H-approved\.$/, "its profiles' handlers follow");
-  assert.match(to(r, "other@b1")[0], /^The user approved the managed script demo\/show:.*other has no value for API_KEY, DB_URL/);
+  assert.deepEqual(to(r, "demo@t2").length, 1, "its run's result alone");
+  assert.match(to(r, "demo@t2")[0], /^The user approved the managed script demo\/show, and your run of it /);
   assert.match(r.kept["demo@t2"], /From the user: The user approved the managed script demo\/show/, "kept for the next agent of a slot with none running");
+  for (const slot of ["demo@t3", "other@b1", "third@c1"]) assert.ok(!r.kept[slot], `nothing kept for ${slot}`);
 });
 
-test("declining tells only the proposer; removing an approved script tells the slots that saw it", (t) => {
+test("approving a new version tells only the slot that proposed it, never one that ran the earlier version", (t) => {
+  const r = run(t, [change("demo", proposal()), ask("demo@t2"), change("demo", { approve: { name: "show", hash: hash() } }), change("demo", proposal("console.log(2);\n")), change("demo", { approve: { name: "show", hash: hash("console.log(2);\n") } })]);
+  ok(r);
+  assert.equal(to(r, "demo@t2").length, 1, "only its earlier run's result");
+  assert.match(to(r, SLOT).at(-1), /^The user approved the managed script you proposed, demo\/show \(a new version\)/);
+  assert.deepEqual([...new Set(r.sent.map((m) => m.to))].sort(), ["demo@t1", "demo@t2"]);
+});
+
+test("declining or removing tells only the slot whose proposal waits; removing an approved script with nothing waiting tells no one", (t) => {
   const r = run(t, [
     change("demo", proposal()),
     change("demo", { decline: "show" }),
@@ -49,6 +61,8 @@ test("declining tells only the proposer; removing an approved script tells the s
     change("demo", proposal("console.log(2);\n")),
     change("demo", { decline: "show" }),
     change("demo", { remove: "show" }),
+    change("demo", proposal()),
+    change("demo", { remove: "show" }),
   ]);
   ok(r);
   const said = (slot) => to(r, slot).map((m) => m.replace(/\n[\s\S]*/, ""));
@@ -57,8 +71,10 @@ test("declining tells only the proposer; removing an approved script tells the s
     "The user declined what you proposed for the managed script demo/show: what they approved before still runs, unchanged.",
   ]);
   assert.ok(!r.sent.some((m) => m.to !== SLOT && /declined/.test(m.message)), "a decline changes nothing for anyone else");
-  for (const slot of [SLOT, "demo@t2", "other@b1"]) assert.match(to(r, slot).at(-1), /^The user removed the managed script demo\/show: it can't run now[\s\S]*H-removed\.$/, slot);
-  assert.ok(!r.sent.some((m) => m.to === "third@c1"));
+  const removed = r.sent.filter((m) => /removed/.test(m.message));
+  assert.deepEqual(removed.map((m) => m.to), [SLOT], "only the second removal, of a proposal waiting, tells anyone");
+  assert.match(removed[0].message, /^The user removed the managed script demo\/show: it can't run now[\s\S]*H-removed\.$/);
+  assert.ok(!r.sent.some((m) => m.to !== SLOT), JSON.stringify(r.sent.map((m) => [m.to, m.message])));
 });
 
 test("a secret given a value it lacked, or losing it, tells every slot of its repo by name alone; changing a filled value tells no one", (t) => {

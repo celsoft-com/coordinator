@@ -14,7 +14,7 @@
 
 import { parseSlot } from "../shared/shared.js";
 import { scriptOf, usesOf, kindOf } from "../shared/feature-scripts.js";
-import { repoSettingsOf, slotsOfRepo } from "../shared/derive.js";
+import { repoSettingsOf } from "../shared/derive.js";
 import { Refusal } from "../worker/refusal.js";
 import { hubState } from "../worker/hub-log.js";
 import { changeFeature, readSlot } from "../worker/records.js";
@@ -160,13 +160,6 @@ async function write(repo, { name, kind, content, path = null, description = nul
   return change("scripts", { write: { name, path: file, content: body, hash: hashOf(body), description, args } }, repo);
 }
 
-// Who's told of a change to the managed script `name` of `repo`: the slot that proposed it (`by`), and every slot of
-// its repo and of each repo whose visible list holds it, running or not (a message waits for a slot's next agent).
-function concerned(state, repo, name, by) {
-  const repos = [repo, ...Object.entries(state.repoPlugins ?? {}).filter(([r, x]) => r !== repo && (x.plugins?.scripts?.shown ?? []).some((v) => v.repo === repo && v.name === name)).map(([r]) => r)];
-  return [...new Set([...(by ? [by] : []), ...repos.flatMap((r) => slotsOfRepo(state, r))])].filter((s) => state.slots?.[s]);
-}
-
 // What a Run Request's slot is told of its run, its output masked: whole when it's at most MAX characters, else kept
 // whole in a file on the slot's machine (worker/scripts.js `kept`) that the message names, never cut.
 export const MAX = 6000;
@@ -175,10 +168,11 @@ function result(r) {
   return `${r.ok ? "It succeeded" : `It failed (exit status ${r.status ?? "none"})`}${r.said ? `. ${r.said}` : ""}. Its output:${r.file ? " " : ""}${out}`;
 }
 
-// The user approved, declined or removed a managed script: the slots it concerns are told, each with its profiles'
-// handlers of the event; a decline only its proposer, since nothing changed for anyone else. Never a value: only the
-// names of the secrets it uses. Its Run Requests (taken out by the same change) are answered: on an approval each is
-// run now, exactly as \`script\` runs it, and its slot messaged the masked result; else its slot is told it didn't run.
+// The user approved, declined or removed a managed script: only the slots that asked for it are told, each with its
+// profiles' handlers of the event: its proposer, and each slot whose Run Request it answers; any other slot learns of it
+// only when it runs the script. Never a value: only the names of the secrets it uses. Its Run Requests (taken out by
+// the same change) are answered: on an approval each is run now, exactly as \`script\` runs it, and its slot messaged
+// the masked result; else its slot is told it didn't run.
 async function changed(repo, change, before, after, { state, send }) {
   const name = change.approve?.name ?? change.write?.name ?? change.decline ?? change.remove;
   if (typeof name !== "string") return;
@@ -198,8 +192,8 @@ async function changed(repo, change, before, after, { state, send }) {
       const missing = uses.filter((n) => !(n in have));
       return missing.length ? ` ${of} has no value for ${missing.join(", ")}: add each with \`secret\`, and the user gives its value.` : "";
     };
-    await tell(concerned(state, repo, name, by).filter((slot) => !waiting.some((r) => r.slot === slot)), "script_approved", (slot) =>
-      `The user approved ${slot === by ? "the managed script you proposed, " : "the managed script "}${id}${was?.approved ? " (a new version)" : ""}: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${lacks(slot)}`);
+    await tell([by].filter((slot) => slot && state.slots?.[slot] && !waiting.some((r) => r.slot === slot)), "script_approved", (slot) =>
+      `The user approved the managed script you proposed, ${id}${was?.approved ? " (a new version)" : ""}: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${lacks(slot)}`);
     for (const r of waiting) {
       let said;
       try {
@@ -213,9 +207,8 @@ async function changed(repo, change, before, after, { state, send }) {
   }
   if (change.decline !== undefined && was?.proposed && by) {
     await tell([by], "script_declined", () => `The user declined what you proposed for the managed script ${id}: ${now?.approved ? "what they approved before still runs, unchanged" : "it can't run, since none of it is approved"}.`);
-  } else if (change.remove !== undefined && was) {
-    const slots = was.approved ? concerned(state, repo, name, by) : by ? [by] : [];
-    await tell(slots, "script_removed", () => `The user removed the managed script ${id}: it can't run now (\`script\` refuses it). If your work needs it, propose it again with \`script_propose\`.`);
+  } else if (change.remove !== undefined && was && by && state.slots?.[by]) {
+    await tell([by], "script_removed", () => `The user removed the managed script ${id}: it can't run now (\`script\` refuses it). If your work needs it, propose it again with \`script_propose\`.`);
   }
   for (const r of waiting)
     await send(r.slot, `Your run of the managed script ${id}${words(r)} didn't run: the user ${change.remove !== undefined ? "removed the script" : "declined it"}.${handlersFor(r.slot, change.remove !== undefined ? "script_removed" : "script_declined")}`);
