@@ -15,8 +15,8 @@ export const SHIPPED = {
   },
   plan: {
     items: [
-      { id: "write", kind: "work", text: "Plan the change as your plan skill says: publish its plan page with `doc` and record it with `plan`. On a free issue, make a page only when it helps the user follow the work. Close this Step with the plan's document name as its result." },
-      { id: "approve", kind: "wait", text: "Waits for the user to approve the plan.", with: { for: "plan" }, if: "{leash}=gated" },
+      { id: "write", kind: "work", text: "Plan the change as your plan skill says, and publish its plan page with `doc`. Close this Step with the document's name as its result." },
+      { id: "approve", kind: "wait", text: "Waits for the user to approve the plan, {write.result}.", with: { for: "document", document: "{write.result}" }, if: "{leash}=gated" },
     ],
   },
   land: {

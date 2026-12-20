@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
 import { workOn } from "../worker/issues.js";
+import { recordPlan } from "./docs.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook } from "../shared/runbook.js";
@@ -53,9 +54,25 @@ function begin(slot) {
       continue;
     }
     if (x.kind === "work") handed = true;
+    else if (x.kind === "wait" && x.with?.for === "document") review(slot, x);
     else if (x.kind !== "wait") launch(slot, x.address);
   }
   return handed;
+}
+
+// A Wait on a document begun: the document its Step names put before the user for review on the slot's issue (a plan
+// recorded by the slot, approved from its page, the popup or the console); one that isn't there fails the Wait.
+function review(slot, x) {
+  const issue = hubLog().state().slots?.[slot]?.issue;
+  const name = String(x.with?.document ?? "").trim();
+  try {
+    if (!issue) throw new Refusal(`${slot} works on no issue, so it has no document to review.`, 3);
+    if (!name || /[{}]/.test(name)) throw new Refusal("The Wait names no document: give its name (with.document), such as an earlier Step's {id.result}.", 2);
+    recordPlan({ slug: issue, target: name, name: x.with?.title ?? name, by: slot, review: true });
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    changeFeature(slot, "runbook", { fail: x.address, why: e.message });
+  }
 }
 
 // The script a Script Step names, as State has it: { repo, name, item } (item null when there's none).
@@ -75,12 +92,28 @@ export function over(state, slot, x) {
     return onRunbook(other) && next(treeOf(other, state, x.waiting.slot)).done;
   }
   const w = x.with ?? {};
+  if (w.for === "document") {
+    const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
+    const p = (state.issues?.[repo]?.[slug]?.plans ?? []).find((q) => q.target === w.document);
+    return Boolean(p?.approved?.at && p.approved.at >= x.at);
+  }
   if (w.for === "plan") {
     const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
     return (state.issues?.[repo]?.[slug]?.plans ?? []).some((p) => p.approved?.at && p.approved.at >= x.at);
   }
   if (w.for === "step") return ["done", "skipped"].includes(runbookOf(state, w.slot)?.states?.[w.step]?.state);
   return false;
+}
+
+// Whether the slot's Runbook has a running Wait on the document `name`.
+export function waitingOn(state, slot, name) {
+  const runbook = runbookOf(state, slot);
+  if (!onRunbook(runbook)) return false;
+  try {
+    return next(treeOf(runbook, state, slot)).running.some((x) => x.kind === "wait" && x.with?.for === "document" && x.with.document === name);
+  } catch {
+    return false;
+  }
 }
 
 // Each slot's running Steps whose wait is over, as [slot, address, how]: "run" again for a script reviewed, else

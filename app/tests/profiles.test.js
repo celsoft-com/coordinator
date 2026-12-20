@@ -88,14 +88,12 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
   assert.ok(existsSync(join(plugins[0], "skills/git-workflow/SKILL.md")), "the shipped Default skills, for every repo");
   const planSkill = readFileSync(join(plugins[0], "skills/plan/SKILL.md"), "utf8");
-  assert.match(planSkill, /then end your turn;[\s\S]*never\s+ask for approval as a prompt\s+\(AskUserQuestion or any other dialog\)/, "the plan skill asks for approval by message, never a prompt");
+  assert.match(planSkill, /Never ask for approval as a prompt \(AskUserQuestion or any other\s+dialog\)/, "never a prompt");
   assert.ok(!planSkill.includes("through AskUserQuestion"));
-  // Approval follows the leash, the skill agreeing with the brief: gated waits, free builds on.
-  assert.match(planSkill, /\*\*Gated, or off the bus[^*]*:\*\* `message` the user that it waits for their\s+approval, then end your turn;/, "gated waits for approval");
-  assert.match(planSkill, /\*\*Free:\*\* never ask for approval and never message that the plan waits[\s\S]*?build on at once/, "free builds on");
-  assert.match(planSkill, /^description: .*gated \(and off the bus\) waits .*; free builds on at once, never waiting\./m, "the description Claude reads first says so");
-  assert.ok(!/every change gets a plan the user approves/.test(planSkill), "no line says every plan waits");
-  assert.match(planSkill, /On a free leash, publish one only when\s+it helps the user follow the work[\s\S]*?A small change whose approach is plain[\s\S]*?needs no page/, "a small free change needs no page");
+  // Approval, and what follows it, is the Runbook's, never the skill's or the leash's.
+  assert.match(planSkill, /\*\*Approval is the Runbook's:\*\* on the bus, a Wait Step on the document's approval holds your\s+Runbook until the user approves it/);
+  assert.match(planSkill, /^description: .*On the bus, whether the user approves it and what comes next is your Runbook's/m, "the description Claude reads first says so");
+  assert.ok(!/leash/.test(planSkill), "no leash rules in the skill");
   assert.ok(!prompt.includes("- Tests: while building"), "how to work is the Runbook's, not the brief's");
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
   assert.ok(!existsSync(join(plugins[1], "skills/plan")), "only what its profiles pick");

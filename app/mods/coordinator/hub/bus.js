@@ -76,7 +76,7 @@ export const TYPES = {
     args: (b, me, issue, file) => ["doc", "publish", file ?? b.path, "--issue", issue, ...(file ? [] : ["--from-slot", me]), ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
   },
   plan: {
-    about: "Records a plan on your issue: a document you published (its name) or a URL. Gated work waits for the user's approval.",
+    about: "Puts a document you published (its name) or a URL before the user for review on your issue, where they approve it. What its approval means, and what comes next, is your Runbook's: a Wait Step on a document's approval does this itself as it begins, so use this only for a review your Runbook doesn't ask for.",
     body: { document: str("the document's name, or a URL"), name: str("the plan's name (optional)") },
     required: ["document"],
     args: (b, _me, issue) => ["plan", b.document, "--issue", issue, ...(b.name ? ["--name", b.name] : [])],
@@ -440,7 +440,7 @@ export const SHORT = {
   start: "start an issue in a slot (a new one joins your group)",
   comment: "comment on an issue, or edit or remove one",
   doc: "publish an HTML page into your issue",
-  plan: "record a plan (a document or URL) on your issue",
+  plan: "put a document (or URL) before the user for review",
   approved: "record the user's approval given in your session",
   badge: "set or clear a label shown on your slot",
   land: "land your committed work",

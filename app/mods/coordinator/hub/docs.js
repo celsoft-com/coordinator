@@ -105,15 +105,17 @@ export function filesOn(got, steps) {
   return { ...got, folder: steps.writeTree({ rel: `${repo}/${slug}/${got.name}/${got.version}`, files }).folder };
 }
 
-// Records a plan on the issue: a document of it (by name) or a link; a known one renamed when named.
-export function recordPlan({ slug: ref, target, name = "Plan", by }) {
+// Records a plan on the issue: a document of it (by name) or a link; a known one renamed when named. `review`: put before
+// the user again (a Runbook's Wait on it began), its approval cleared when it's of an older version than the newest.
+export function recordPlan({ slug: ref, target, name = "Plan", by, review = false }) {
   const issue = show(ref);
   const slug = issue.id;
   const isDoc = !/^https?:\/\//.test(target);
   if (isDoc && !readDoc(slug, target)) throw new Refusal(`No document ${target} on ${slug}: publish it with coord doc publish first, or give a link.`, 3);
   const plans = [...(issue.plans ?? [])];
   const at = plans.findIndex((p) => p.target === target);
-  if (at >= 0) plans[at] = { ...plans[at], name };
+  const newest = isDoc ? readDoc(slug, target)?.versions.at(-1)?.n ?? null : null;
+  if (at >= 0) plans[at] = { ...plans[at], name, ...(review && plans[at].approved && plans[at].approved.version !== newest ? { approved: null } : {}) };
   else plans.push({ name, target, doc: isDoc, by, at: now(), approved: null });
   return setPlans(slug, plans);
 }

@@ -702,7 +702,10 @@ else if (command === "send") {
       if (session && !session.words.trim()) fail("Give the user's words: what they said, or the answer they chose.", 2);
       const seen = f.version !== undefined ? { n: Number(f.version), at: f.at } : undefined;
       const { plan, tell } = docs.approvePlan({ slug, plan: f.rest[0], seen, session });
-      if (tell) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(tell, "plan_approved")}` });
+      // What comes next is the slot's Runbook's: one waiting on this document is handed its next Step by its Wait
+      // closing, so it isn't told again.
+      const { waitingOn } = await import("../hub/feature-runbook.js");
+      if (tell && !waitingOn(hubLog().state(), tell, plan.target)) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}.${handlersFor(tell, "plan_approved")}` });
       print(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
       const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });

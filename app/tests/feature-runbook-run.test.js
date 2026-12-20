@@ -61,7 +61,8 @@ function drive(t, templates, calls, { work = null, leash = null } = {}) {
         const these = asked.splice(0);
         for (const [slot, change] of these) await go(["feature", "runbook", slot, "--change", JSON.stringify(change)], null);
         results.push(these);
-      } else if (kind === "agent") results.push(await go(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c[0])], ${JSON.stringify(SLOT)}));
+      } else if (kind === "bus") results.push(await handle(${JSON.stringify(SLOT)}, c[0], c[1], (args, env, input) => go(args, env.COORD_AS_SLOT, input)));
+      else if (kind === "agent") results.push(await go(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c[0])], ${JSON.stringify(SLOT)}));
       else results.push(kind === "run" ? await go(["feature", "runbook", c[0], "--action", "run"], null, JSON.stringify({ address: c[1] })) : await go(c[0], null));
     }
     const s = hubLog().state();
@@ -187,4 +188,21 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   ran(free, 2);
   assert.equal(stateOf(free, "land/approve").state, undefined, "a free issue lands without asking: its if skips the approval, never begun");
   assert.match(stateOf(free, "land/go").note, /^Landed demo@t1 at /);
+});
+
+test("a Wait on a document's approval: the document its Step names (an earlier Step's result) is put before the user for review as the Wait begins, and the Wait closes once they approve it", (t) => {
+  const r = drive(t, SHIPPED, [
+    use("plan"),
+    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["agent", { close: true, result: "store-design" }],
+    ["user", ["plan", "approve", "store-design", "--issue", "demo#t1", "--json"]],
+    ["watch"],
+  ]);
+  for (const i of [1, 2, 3]) assert.equal(r.results[i].code ?? 0, 0, JSON.stringify(r.results[i]));
+  assert.equal(stateOf(r, "plan/approve").state, "done", "closed once approved");
+  const asked = r.results[2].stdout;
+  assert.match(asked, /Nothing in your Runbook is yours to do now/, "the agent waits");
+  assert.ok(!toSlot(r).some((m) => /is approved/.test(m)), "told only its next Step, by the Runbook, never what an approval means");
+  const other = drive(t, SHIPPED, [use("plan"), ["agent", { close: true, result: "nope" }]]);
+  assert.match(stateOf(other, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/, "a document that isn't there fails the Wait, a fix Step for the agent");
 });

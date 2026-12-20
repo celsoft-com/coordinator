@@ -252,7 +252,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
   assert.ok(!r.approved.body.includes('id="approve"'), "an approved plan's page has no Approve button");
   const same = (x) => ({ plan: { ...x.plan, approved: { ...x.plan.approved, at: "-" }, at: "-", by: x.plan.by.replace(/@.*/, "") }, sent: x.sent.map((m) => ({ ...m, to: m.to.replace(/@.*/, ""), about: "-", message: m.message.replace(/fix-\w+/g, "-") })) });
   assert.equal(r.page.sent.length, 1, "the slot is told to build");
-  assert.match(r.page.sent[0].message, /Your plan "Plan" on fix-login is approved \(version 1\): build it\./);
+  assert.match(r.page.sent[0].message, /Your plan "Plan" on fix-login is approved \(version 1\)\./);
   assert.deepEqual(same(r.page), same(r.herdr), "the same record and message as Herdr's Approve");
 });
 

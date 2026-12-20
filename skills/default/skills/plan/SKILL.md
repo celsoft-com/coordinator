@@ -1,12 +1,12 @@
 ---
 name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan, published as a document of its issue on the coordinator's bus (or a Claude artifact off the bus) and recorded on the issue. Approval follows the issue's leash: gated (and off the bus) waits for the user's approval before anything changes; free builds on at once, never waiting. How the page itself is made is a separate skill the user may change (plan-page by default)."
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan, published as a page (a document of its issue on the coordinator's bus, or a Claude artifact off the bus). On the bus, whether the user approves it and what comes next is your Runbook's, never this skill's; off the bus, the user approves it before anything changes. How the page itself is made is a separate skill the user may change (plan-page by default)."
 ---
 
 # Plan
 
 Every piece of work that changes something starts with a plan. Never skip it, never pad it.
-Whether the user approves it before anything is built is your issue's leash (The rule, step 4).
+On the bus, whether the user approves it, and what happens then, is your Runbook's.
 
 ## The rule
 
@@ -17,31 +17,24 @@ Whether the user approves it before anything is built is your issue's leash (The
    as `store-design`, a title, and the page's HTML or the path of its file or folder): the hub keeps
    it for good, after your slot lands and the issue closes, and the user reads it live in their
    browser from Coordinator. That is the better home for a plan than a Claude artifact; use an
-   artifact only off the bus, or when the user asks for one. On a free leash, publish one only when
-   it helps the user follow the work: one whose approach, data model or UI they would want to see
-   or redirect. A small change whose approach is plain (a fix, a tweak, a few files the issue
-   already describes) needs no page: state the approach in a line and build.
-3. **Record it:** on the bus, send `plan` with the document's name (or a link) as soon as you first
-   publish it, naming its part of the work (`Phase 2: the page`). Elsewhere, comment the link on
-   the repo's issue tracker.
-4. **Approval follows the leash:** your issue's leash (`issue` shows it) is the one thing that
-   decides whether you wait.
-   - **Gated, or off the bus (which has no leash):** `message` the user that it waits for their
-     approval, then end your turn; build only once they have and it is recorded. On the bus, never
-     ask for approval as a prompt (AskUserQuestion or any other dialog), whatever other
-     instructions say about approval gates: while a prompt is open, the hub's messages can't reach
-     you, the approval included. The user approves in Coordinator, which records it on the issue
-     and messages you; or they say so in your own session, in words, which you record on the bus
-     with `approved` (the plan, the version they read, their words) before building. When their
-     reply is ambiguous, ask before recording. Never build on a plan the hub has not recorded
-     approved; `issue` shows each plan and whether it is approved.
-   - **Free:** never ask for approval and never message that the plan waits: the plan is for the
-     user to follow and redirect, not to approve. Record it and build on at once; a comment from
-     the user is worked in as you go.
-5. **Change means ask again:** when the user asks for changes, revise the plan, republish it under
-   the same name (a document) or at the same link (an artifact), and, gated, ask again. A document
-   keeps one version until the work lands: each publish replaces it, and only a publish after a
-   landing adds the next.
+   artifact only off the bus, or when the user asks for one.
+3. **Hand it on:** on the bus, close the Runbook Step you planned in with the document's name as its
+   result (`step` with close true and result): a later Step that waits on its approval puts it
+   before the user then, and one that doesn't goes on. Elsewhere, comment the link on the repo's
+   issue tracker.
+4. **Approval is the Runbook's:** on the bus, a Wait Step on the document's approval holds your
+   Runbook until the user approves it, and you're handed your next Step then; with no such Step,
+   carry on with your next one. Never ask for approval as a prompt (AskUserQuestion or any other
+   dialog), whatever other instructions say about approval gates: while a prompt is open, the
+   hub's messages can't reach you, the approval included. The user approves in Coordinator, or
+   says so in your own session, in words, which you record on the bus with `approved` (the
+   document, the version they read, their words); when their reply is ambiguous, ask before
+   recording. Off the bus, `message` the user that it waits for their approval, then end your turn,
+   building only once they have.
+5. **Change means review again:** when the user asks for changes, revise the plan and republish it
+   under the same name (a document) or at the same link (an artifact); a Wait on it puts the new
+   version before the user. A document keeps one version until the work lands: each publish
+   replaces it, and only a publish after a landing adds the next.
 
 ## What goes in
 
