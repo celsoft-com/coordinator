@@ -56,13 +56,13 @@ test("a Runbook started by the user hands its agent the first Step; closing each
   assert.equal(states["change/approve"].state, "running");
 });
 
-test("the agent adds a task of its own where it's allowed, and a Runbook after the rest, and is refused what a Runbook keeps from it", (t) => {
+test("the agent adds a task of its own, removes one of Coordinator's not started, and adds a Runbook after the rest", (t) => {
   const r = hubCalls(t, [
     user({ use: "change" }), step({ change: { add: { kind: "work", text: "Write the migration." }, after: "change/read" } }), step({ change: { remove: "change/land" } }), ["as", SLOT, ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "change" })]], step({ close: true }),
   ], { setup: SHIP });
   const [, added, removed, another, closed] = r.results;
   assert.match(out(added), /^Your current Step, change\/read:/);
-  assert.deepEqual([removed.code, removed.stderr.trim()], [2, "An agent can't remove change/land here."]);
+  assert.equal(removed.code, 0, removed.stderr);
   assert.equal(another.code, 0, another.stderr);
   assert.match(out(closed), /^Your current Step, change\/s1:\nWrite the migration\./, "its own task comes next");
   assert.deepEqual(r.plugins.runbook.sections[""].map((o) => o.add.id), ["change", "change-2"], "the second after the first");

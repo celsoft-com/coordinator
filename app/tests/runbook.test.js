@@ -47,11 +47,11 @@ test("a Template inheriting its own name gets the one below it, its hold and Ove
   refused(() => resolve(make("nope", l), l), "There's no Runbook nope.");
 });
 
-test("a held Runbook runs nothing until the user releases it; then Steps come in order, Sections inside them, an empty Section passed", () => {
+test("a held Runbook runs nothing until it's released (by the user or the slot's agent); then Steps come in order, Sections inside them, an empty Section passed", () => {
   const l = lib({}, yours(), shipped());
   let r = make("fix", l);
   assert.deepEqual(due(resolve(r, l)), [], "held: nothing due");
-  refused(() => run(r, l, [{ release: true }, AGENT]), "Only the user can release");
+  assert.equal(run(r, l, [{ release: true }, AGENT]).held, false, "the slot's agent releases it too");
   r = run(r, l, { release: true });
   assert.deepEqual(ids(due(resolve(r, l))), ["read"]);
   r = run(r, l, { begin: "read" }, [{ close: "read", note: "Holds." }, AGENT]);
@@ -108,12 +108,11 @@ test("Options fill a Step's text and with; the agent picks with a reason, an Opt
   assert.equal(itemAt(resolve(run(r, l, { choose: "build", option: "size", value: "big" }), l), "build").options.size.value, "big");
 });
 
-test("an agent adds Steps where the Template lets it, and changes only those it added; the user changes anything not started", () => {
+test("the slot's agent shapes its Runbooks as the user does: adds Steps, and edits, skips, removes and moves any not started", () => {
   const l = lib(shipped());
   let r = make("fix", l);
-  refused(() => run(r, l, [{ remove: "approve" }, AGENT]), "An agent can't remove approve");
-  refused(() => run(r, l, [{ skip: "approve" }, AGENT]), "An agent can't skip approve");
-  refused(() => run(r, l, [{ edit: "build", step: { text: "x" } }, AGENT]), "An agent can't edit build");
+  assert.equal(run(r, l, [{ skip: "approve" }, AGENT]).states.approve.state, "skipped");
+  assert.equal(itemAt(resolve(run(r, l, [{ edit: "build", step: { text: "x" } }, AGENT]), l), "build").text, "x");
   r = run(r, l, [{ add: { kind: "work", text: "Write the migration." }, after: "build" }, AGENT]);
   const added = itemAt(resolve(r, l), "s1");
   assert.deepEqual([added.text, added.by], ["Write the migration.", AGENT]);
@@ -193,13 +192,13 @@ test("a Runbook added to a slot is copied there: editing or removing the Runbook
   assert.equal(itemAt(tree, "fix/land"), null);
 });
 
-test("a Goal: a Runbook added with a goal is named for it; the user removes a Goal, started or not, its progress going with it, so one added after under its name starts afresh; an agent can't", () => {
+test("a Goal: a Runbook added with a goal is named for it; the user or the slot's agent removes a Goal, started or not, its progress going with it, so one added after under its name starts afresh", () => {
   const l = lib({}, {}, shipped());
   let r = adding(null, "plan-page", { at: AT, lib: l, goal: "Add the login form" });
   r = adding(r, "lint", { at: AT, lib: l });
   assert.deepEqual(resolve(r, l).items.map((x) => [x.address, x.goal ?? null]), [["plan-page", "Add the login form"], ["lint", null]]);
   r = run(r, l, { edit: "plan-page/ok", step: { text: "Wait twice." } }, { begin: "plan-page/write" });
-  refused(() => run(r, l, [{ remove: "plan-page" }, AGENT]), "An agent can't remove plan-page");
+  assert.deepEqual(ids(resolve(run(r, l, [{ remove: "plan-page" }, AGENT]), l).items), ["lint"], "the slot's agent too");
   r = run(r, l, { remove: "plan-page" });
   assert.deepEqual(ids(resolve(r, l).items), ["lint"]);
   assert.ok(!Object.keys(r.states).some((a) => a.startsWith("plan-page")), "its progress gone with it");
@@ -245,7 +244,7 @@ test("a slot's Runbook holds the Runbooks added to it, each a Section named for 
   assert.deepEqual(ids(resolve(add(finished, "lint"), l).items), ["no-plan", "lint"], "one added after the rest are done runs next");
 });
 
-test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes to its unfinished tasks dropped, those to finished ones kept; the user's alone", () => {
+test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes to its unfinished tasks dropped, those to finished ones kept; by the user or the slot's agent", () => {
   const l = lib({}, {}, shipped());
   let r = adding(null, "plan-page", { at: AT, lib: l });
   r = run(r, l,
@@ -254,7 +253,7 @@ test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes 
     { edit: "plan-page/ok", step: { text: "Wait twice." } },
     { add: { kind: "work", text: "Tell the lead." }, after: "plan-page/ok" });
   assert.deepEqual(resolve(r, l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait twice.", "Tell the lead."]);
-  refused(() => run(r, l, [{ reapply: "plan-page" }, AGENT]), "Only the user can re-apply");
+  assert.deepEqual(resolve(run(r, l, [{ reapply: "plan-page" }, AGENT]), l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait for approval."], "the slot's agent too");
   refused(() => run(r, l, { reapply: "plan-page/ok" }), "plan-page/ok isn't a Runbook in this slot.");
   const back = run(r, l, { reapply: "plan-page" });
   assert.deepEqual(resolve(back, l).items[0].items.map((x) => [x.text, x.state ?? null]), [["Write it twice.", "done"], ["Wait for approval.", null]]);

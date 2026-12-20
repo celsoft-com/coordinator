@@ -7,8 +7,8 @@
 // Runbook itself.
 // Pure: loaded by Node on the hub and machines, and by the mod.
 //
-// A Template: { from?, hold?, allow?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
-// - a Step: { id, kind, text, options?, allow?, skills?, with? }, `kind` one of KINDS (a Replace Step's text says what's
+// A Template: { from?, hold?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
+// - a Step: { id, kind, text, options?, skills?, with? }, `kind` one of KINDS (a Replace Step's text says what's
 //   wanted, its agent putting something fitting in its place, there and in the Runbook it came from); `options` by name, each
 //   { choices, default?, owner? ("user" or "agent") }; `{name}` in its text or `with` is that Option's value.
 // - an Include: { id, include: [template names], owner? }, a Section made from the first, or the one its `template`
@@ -23,7 +23,6 @@ export const KINDS = ["work", "wait", "script", "action", "replace"];
 // The kinds an agent does, one at a time: Work, and Replace (instructions to put something fitting in its place).
 export const AGENT_KINDS = ["work", "replace"];
 export const agentsStep = (x) => AGENT_KINDS.includes(x.kind);
-const ALLOW = { options: true, add: true, edit: false, skip: false, remove: false };
 const VERBS = ["add", "remove", "move", "edit", "choose"];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FINISHED = new Set(["done", "skipped"]);
@@ -64,19 +63,18 @@ export function bound(lib, event) {
   return names.filter((name) => onOf(name).includes(event)).sort();
 }
 
-// A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold and allow, its own
+// A Template as it stands: its own items, or its parent's with its Overrides applied, and its hold, its own
 // else its parent's.
 export function templateOf(lib, name, below = -1, seen = []) {
   const found = lib.find(name, below) ?? refuse(`There's no Runbook ${name}.`);
   const key = `${found.scope}:${name}`;
   if (seen.includes(key)) refuse(`Runbook ${name} inherits from itself.`);
   const t = found.template;
-  if (!t.from) return { hold: Boolean(t.hold), allow: { ...ALLOW, ...t.allow }, items: t.items ?? [], orphans: [] };
+  if (!t.from) return { hold: Boolean(t.hold), items: t.items ?? [], orphans: [] };
   const parent = templateOf(lib, t.from, t.from === name ? found.scope : -1, [...seen, key]);
   const { items, orphans } = applied(parent.items, t.overrides ?? []);
   return {
     hold: t.hold ?? parent.hold,
-    allow: { ...parent.allow, ...t.allow },
     items,
     orphans: [...parent.orphans, ...orphans.map((op) => ({ template: name, op }))],
   };
@@ -197,7 +195,7 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
   const section = (path, name, stack) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
     const kept = runbook.copies?.[path];
-    let t = { hold: false, allow: { ...ALLOW }, items: [], orphans: [] };
+    let t = { hold: false, items: [], orphans: [] };
     if (name && kept?.name === name) t = kept;
     else if (name) {
       t = templateOf(lib, name);
@@ -222,11 +220,11 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       optionsAt[at] = options;
       const filled = { ...known, ...options };
       const ref = refFrom(base);
-      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, allow: t.allow, ...section(at, options.template.value, [...stack, name]) };
+      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, ...section(at, options.template.value, [...stack, name]) };
       const { chosen: _c, ...item } = x;
-      return { ...item, ...own, item, options, allow: { ...t.allow, ...x.allow }, text: render(x.text, filled, ref), with: renderAll(x.with, filled, ref) };
+      return { ...item, ...own, item, options, text: render(x.text, filled, ref), with: renderAll(x.with, filled, ref) };
     };
-    return { template: name, hold: t.hold, allow: t.allow, items: items.map((x) => node(x)) };
+    return { template: name, hold: t.hold, items: items.map((x) => node(x)) };
   };
   return { ...section("", runbook.template ?? null, []), held: Boolean(runbook.held), orphans };
 }
@@ -361,14 +359,15 @@ export function checkTemplate(name, t) {
   }
 }
 
-// The Runbook after one change by `by` (an agent's slot, or null for the user and the hub's executor), never touching
-// `runbook`. An agent may change only what each item's allow lets it, and always the items it added itself; only the
-// user begins, fails, marks waiting, holds or releases.
+// The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
+// touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
+// and moves any Step that hasn't started, removes or re-applies a whole Runbook, holds and releases, and chooses any
+// Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
+// waiting or hands a Step over.
 export function change(runbook, c, { at, by = null, lib, facts = {} }) {
   const tree = resolve(runbook, lib, { facts });
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
   const user = (what) => by && refuse(`Only the user can ${what}.`);
-  const may = (x, what, words) => by && x.by !== by && !x.allow?.[what] && refuse(`An agent can't ${words} ${x.address} here.`);
   const unstarted = (x, words) => (x.state === "running" || FINISHED.has(x.state)) && refuse(`${x.address} has started, so it can't be ${words}.`);
   const out = { ...runbook, sections: { ...runbook.sections }, states: { ...runbook.states }, copies: { ...runbook.copies } };
   // What's at an address and under it.
@@ -382,7 +381,6 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
   };
 
   if (c.release || c.hold) {
-    user(c.release ? "release a Runbook" : "hold a Runbook");
     out.held = Boolean(c.hold);
   } else if (c.begin) {
     user("begin a Step");
@@ -397,7 +395,6 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
   } else if (c.skip) {
     const x = find(c.skip);
-    may(x, "skip", "skip");
     unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
   } else if (c.ask) {
@@ -426,7 +423,6 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     const { at: _a, by: _b, state: _s, ...kept } = out.states[x.address] ?? {};
     out.states[x.address] = { ...kept, failed: [...(kept.failed ?? []), { at, why }] };
   } else if (c.reapply) {
-    user("re-apply a Runbook");
     const x = find(c.reapply);
     if (x.kind !== "section" || x.to) refuse(`${c.reapply} isn't a Runbook in this slot.`);
     // Its Runbook and those it includes copied again as they are now, and every Override in its Section and those under
@@ -450,21 +446,17 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     const lanes = c.into ? find(c.into) : null;
     if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
     const path = (anchor ?? lanes)?.section ?? c.section ?? "";
-    if (anchor) may(anchor, "add", "add a Step after");
-    else if (by && !(path ? find(path) : tree).allow.add) refuse(`An agent can't add Steps to ${path || "this Runbook"}.`);
     if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
     override(path, { add: item, after: anchor?.id ?? null, ...(lanes ? { into: lanes.id } : {}) });
   } else if (c.remove) {
     const x = find(c.remove);
-    may(x, "remove", "remove");
-    // A Goal the user removes goes whole, started or not, its progress with it.
-    const goal = !by && x.kind === "section" && x.section === "";
+    // A Goal removed goes whole, started or not, its progress with it.
+    const goal = x.kind === "section" && x.section === "";
     if (!goal) unstarted(x, "removed");
     if (goal) [out.states, out.sections].forEach((map) => forget(map, x.address));
     override(x.section, { remove: x.id });
   } else if (c.move) {
     const x = find(c.move);
-    may(x, "edit", "move");
     unstarted(x, "moved");
     const after = c.after ? find(c.after) : null;
     if (after && after.section !== x.section) refuse("A Step moves only within its Section.");
@@ -472,7 +464,6 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
   } else if (c.edit) {
     const x = find(c.edit);
     if (x.kind === "section" || x.kind === "lanes") refuse(`${c.edit} isn't a Step.`);
-    may(x, "edit", "edit");
     if (FINISHED.has(x.state)) refuse(`${x.address} is finished, so it can't be edited.`);
     const step = { ...x.item, ...c.step, id: x.id };
     checkItem(step);
@@ -484,7 +475,6 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     const value = o.choices.find((x) => x === c.value || String(x) === String(c.value));
     if (value === undefined) refuse(`${c.option} is one of ${o.choices.join(", ")}.`);
     if (by && o.owner === "user") refuse(`Option ${c.option} of ${c.choose} is the user's to choose.`);
-    may(x, "options", "change the Options of");
     unstarted(x, "changed");
     override(x.section, { choose: x.id, option: c.option, value, ...(c.why ? { why: c.why } : {}) });
   } else {
