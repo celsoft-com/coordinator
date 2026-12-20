@@ -68,6 +68,16 @@ test("the agent adds a task of its own, removes one of Coordinator's not started
   assert.deepEqual(r.plugins.runbook.sections[""].map((o) => o.add.id), ["change", "change-2"], "the second after the first");
 });
 
+test("tasks the agent adds at once, with no Work Step running, begin one Work Step: the rest wait after it, in the order added", (t) => {
+  const add = (text) => ["bus", "step", { change: { add: { kind: "work", text } } }];
+  const r = hubCalls(t, [["together", [add("First."), add("Second.")]], add("Third.")]);
+  assert.ok(r.results.flat().every((x) => x.code === 0), JSON.stringify(r.results));
+  const { states, sections } = r.plugins.runbook;
+  const running = Object.entries(states).filter(([, s]) => s.state === "running").map(([k]) => k);
+  assert.deepEqual(running, [sections[""][0].add.id], "only the first added runs");
+  sections[""].slice(1).forEach((op, i) => assert.equal(op.after, sections[""][i].add.id, "each after the one added before it"));
+});
+
 test("the user's edit to the Step its agent is on is told to it; a held Runbook hands nothing until the user releases it", (t) => {
   const r = hubCalls(t, [
     user({ use: "change" }), user({ edit: "change/read", step: { text: "Read the issue and its comments." } }),

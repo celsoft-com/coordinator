@@ -370,3 +370,25 @@ test("a slot's added or edited Step is checked as strictly as a Runbook's", () =
 test("STEP_FORM says each kind's with and the facts a Step names", () => {
   for (const s of ['{ script: "repo/name"', "{ action: a bus type", '{ for: "step", slot, step }', "{issue_title}", "{id.result}", "replace"]) assert.ok(STEP_FORM.includes(s), s);
 });
+
+test("one Work Step runs at a time wherever Steps sit: an add with no after goes after the rest, one put ahead of a running Step waits, and Steps already running are handed out in turn", () => {
+  const l = lib({});
+  const empty = { template: null, held: false, sections: {}, states: {}, next: 1 };
+  const begun = (r) => due(resolve(r, l)).reduce((r, d) => change(r, { begin: d.address }, { at: AT, lib: l }), r);
+  const add = (r, text, extra = {}) => begun(change(r, { add: { kind: "work", text }, ...extra }, { at: AT, by: AGENT, lib: l }));
+  const states = (r) => resolve(r, l).items.map((x) => `${x.address}:${x.state ?? "-"}`);
+
+  const three = ["First.", "Second.", "Third."].reduce((r, text) => add(r, text), empty);
+  assert.deepEqual(states(three), ["s1:running", "s2:-", "s3:-"], "after the rest, and only the first runs");
+  const ahead = add(three, "Ahead.", { after: null });
+  assert.deepEqual(states(ahead).slice(0, 2), ["s4:-", "s1:running"]);
+  assert.deepEqual(ids(due(resolve(ahead, l))), [], "a Step put ahead of the running one isn't due while it runs");
+  const moved = begun(run(three, l, [{ move: "s3", after: null }, AGENT]));
+  assert.deepEqual(ids(due(resolve(moved, l))), [], "nor one moved ahead of it");
+
+  // A Runbook the bug left with several Work Steps running: each is the current one in turn, closed as any other.
+  const stuck = { ...empty, next: 4, sections: { "": [1, 2, 3].map((n) => ({ add: { id: `s${n}`, kind: "work", text: `${n}.` }, after: n > 1 ? `s${n - 1}` : null })) }, states: Object.fromEntries([1, 2, 3].map((n) => [`s${n}`, { state: "running", at: AT }])) };
+  assert.deepEqual(ids(next(resolve(stuck, l)).running), ["s1", "s2", "s3"]);
+  const closed = run(stuck, l, [{ close: "s1" }, AGENT]);
+  assert.deepEqual(ids(next(resolve(closed, l)).running), ["s2", "s3"], "the next running one is the agent's");
+});
