@@ -67,7 +67,7 @@ function drive(t, templates, calls, { work = null, leash = null } = {}) {
     }
     const s = hubLog().state();
     const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => [k, { issue: r.issue ?? null, runbook: r.plugins?.runbook ?? null, properties: r.plugins?.properties ?? null }]));
-    console.log(JSON.stringify({ results, sent, launched, slots, machine: s.slots[${JSON.stringify(SLOT)}].machine ?? null }));`);
+    console.log(JSON.stringify({ results, sent, launched, slots, issue: s.issues?.demo?.t1 ?? null, machine: s.slots[${JSON.stringify(SLOT)}].machine ?? null }));`);
   const pushed = execFileSync("git", ["--git-dir", `${home}/remotes/demo.git`, "branch", "--format=%(refname:short)"], { encoding: "utf8" }).split("\n").filter(Boolean);
   return { ...out, pushed };
 }
@@ -188,6 +188,11 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   ran(free, 2);
   assert.equal(stateOf(free, "land/approve").state, undefined, "a free issue lands without asking: its if skips the approval, never begun");
   assert.match(stateOf(free, "land/go").note, /^Landed demo@t1 at /);
+  assert.equal(free.issue.state, "closed", "landing for good closes its issue");
+  const piece = drive(t, SHIPPED, [use("land"), ["agent", { change: { choose: "land/go", option: "more", value: "true", why: "more to do" } }], ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
+  ran(piece, 3);
+  assert.match(stateOf(piece, "land/go").note, /^Landed demo@t1 at /);
+  assert.notEqual(piece.issue.state, "closed", "a piece of the work, its Option more chosen, leaves its issue open");
 });
 
 test("a Wait on a document's approval: the document its Step names (an earlier Step's result) is put before the user for review as the Wait begins, and the Wait closes once they approve it", (t) => {

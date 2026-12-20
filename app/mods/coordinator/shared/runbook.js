@@ -160,7 +160,14 @@ const decide = (text) => {
   if (/\{[a-z0-9_/.-]+\}/.test(a + b)) return null;
   return (a.trim() === b.trim()) === (op === "=");
 };
-const renderAll = (v, options, ref) => (typeof v === "string" ? render(v, options, ref) : Array.isArray(v) ? v.map((x) => renderAll(x, options, ref)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options, ref)])) : v);
+// A value that is one reference alone keeps its value's own kind (an Option's true, not "true").
+const REF = /^\{([a-z0-9_-]+(?:\/[a-z0-9_-]+)*)(?:\.([a-z0-9_-]+))?\}$/;
+const whole = (v, options, ref) => {
+  const m = REF.exec(v);
+  if (!m) return undefined;
+  return m[2] ? ref(m[1], m[2]) : m[1] in options ? options[m[1]].value : undefined;
+};
+const renderAll = (v, options, ref) => (typeof v === "string" ? whole(v, options, ref) ?? render(v, options, ref) : Array.isArray(v) ? v.map((x) => renderAll(x, options, ref)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options, ref)])) : v);
 
 // A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
 // `with` filled from its Options, then the slot's `facts` (its repo, branch...), and the Overrides set aside. Each
@@ -469,11 +476,13 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
   } else if (c.choose) {
     const x = find(c.choose);
     const o = x.options?.[c.option] ?? refuse(`${c.choose} has no Option ${c.option}.`);
-    if (!o.choices.includes(c.value)) refuse(`${c.option} is one of ${o.choices.join(", ")}.`);
+    // A choice named as text (true for true) is that choice.
+    const value = o.choices.find((x) => x === c.value || String(x) === String(c.value));
+    if (value === undefined) refuse(`${c.option} is one of ${o.choices.join(", ")}.`);
     if (by && o.owner === "user") refuse(`Option ${c.option} of ${c.choose} is the user's to choose.`);
     may(x, "options", "change the Options of");
     unstarted(x, "changed");
-    override(x.section, { choose: x.id, option: c.option, value: c.value, ...(c.why ? { why: c.why } : {}) });
+    override(x.section, { choose: x.id, option: c.option, value, ...(c.why ? { why: c.why } : {}) });
   } else {
     return runbook;
   }
