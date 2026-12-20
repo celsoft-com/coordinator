@@ -39,6 +39,9 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
     reports it as `interrupted`). QuickJS runs far slower than Node, so a draw that takes a millisecond under test is
     near the limit there. A draw works out only what it shows (an issue by `issueOf`, never every issue), and what it
     counts once per State (a `WeakMap` on State), never on every draw.
-11. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
+11. **No field state is made while drawing.** Herdr refuses `EditorState.new` inside `render`: make it in the view's
+    constructor, a click, or `follow`'s `changed`, keep it on the view, and release it when it's done. The tests' fake
+    refuses it the same way while a view draws (`feature-helpers.js` `whileDrawing`).
+12. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
     replaced), Herdr never settles its promise (`fetch`, `cx.spawn`'s work: its task's owner is gone), so nothing waits
     on one for anything another view needs. `hub-state.js` asks again from another view once the asker's timer stops.
