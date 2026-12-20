@@ -49,7 +49,7 @@ test("a Runbook started by the user hands its agent the first Step; closing each
   assert.match(out(current), /^Your current Step, change\/read:/);
   assert.doesNotMatch(out(current), /Write the test/, "only the current Step");
   assert.match(out(second), /^Your current Step, change\/plan:\nPlan the change/);
-  assert.match(out(third), /^Nothing in your Runbook is yours to do now: end your turn/, "the next Step waits for the plan's approval");
+  assert.match(out(third), /^Nothing in your Runbook is yours to do now\. Where it stands:\n- change\/.*approve.* waits for the user/, "the next Step waits for the plan's approval, and says so");
   assert.equal(toAgent(r.sent).length, 1, "its own closes are answered, never messaged");
   const { states } = r.plugins.runbook;
   assert.deepEqual([states["change/read"].state, states["change/read"].note, states["change/read"].by], ["done", "It holds.", SLOT]);

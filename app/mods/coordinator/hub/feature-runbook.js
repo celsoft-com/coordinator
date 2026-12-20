@@ -272,6 +272,9 @@ export default {
     if (by === slot) return;
     const now = hubLog().state();
     if (handed) return send(slot, stepText(runbookOf(now, slot), now, slot));
+    // Finished by what Coordinator ran (a landing) or by the user: its agent is told, so it never waits on nothing.
+    const done = (r, s) => onRunbook(r) && next(treeOf(r, s, slot)).done;
+    if (!done(before, state) && done(runbookOf(now, slot), now)) return send(slot, stepText(runbookOf(now, slot), now, slot));
     const was = currentOf(before, state, slot);
     const is = currentOf(runbookOf(now, slot), now, slot);
     if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);

@@ -73,9 +73,41 @@ export function stepText(runbook, state, slot) {
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
     ].join("\n");
   }
-  if (next(tree).done) return "Your Runbook is done.";
+  if (next(tree).done) return `Your Runbook is done.${lastOf(runbook, tree)}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
-  return "Nothing in your Runbook is yours to do now: end your turn. You'll be sent your next Step.";
+  const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map(standing);
+  const undecided = !now.length && next(tree).ready.length === 0;
+  return [
+    "Nothing in your Runbook is yours to do now. Where it stands:",
+    ...(now.length ? now.map((x) => `- ${x}`) : [undecided ? "- its next task waits on a value not known yet (an Option or an earlier result its `if` names)." : "- Coordinator is about to begin its next task."]),
+    "End your turn: you'll be sent your next Step, or told once your Runbook is done. Tell the user only this, never a guess.",
+  ].join("\n");
+}
+
+// What a task Coordinator runs or waits on is doing now, in words.
+function standing(x) {
+  const w = x.with ?? {};
+  const at = `${x.address} (${x.text})`;
+  if (x.state !== "running") return `${at} starts now.`;
+  if (x.waiting?.review) return `${at} waits for the user to review the script ${w.script}.`;
+  if (x.waiting?.slot) return `${at} was handed to ${x.waiting.slot}; it closes once that slot's Runbook is done.`;
+  if (x.kind === "section") return `${at} runs in a slot of its own.`;
+  if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
+  if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;
+  if (w.for === "user") return `${at} waits for the user to press ${w.label || "Approve"}.`;
+  if (w.for === "document") return `${at} waits for the user to approve the document ${w.document}.`;
+  if (w.for === "plan") return `${at} waits for the user to approve your issue's plan.`;
+  if (w.for === "step") return `${at} waits for ${w.slot} to finish ${w.step}.`;
+  return `${at} is running.`;
+}
+
+// The task that finished last, and how, for a Runbook done.
+function lastOf(runbook, tree) {
+  const [address, s] = Object.entries(runbook.states ?? {}).filter(([, s]) => s.state === "done" || s.state === "skipped").sort((a, b) => String(a[1].at).localeCompare(String(b[1].at))).at(-1) ?? [];
+  if (!address) return "";
+  const x = itemAt(tree, address);
+  const how = s.state === "skipped" ? "was skipped" : `finished${s.note ? `: ${s.note}` : s.result != null ? `: ${String(s.result).split("\n")[0].slice(0, 200)}` : ""}`;
+  return ` Its last task, ${address}${x?.text ? ` (${x.text})` : ""}, ${how}`.replace(/([^.])$/, "$1.");
 }
 
 // A Replace Step as its agent is told it: what's wanted, and how to put it in the Step's place, in this slot and in the

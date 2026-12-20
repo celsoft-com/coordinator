@@ -183,6 +183,8 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   assert.deepEqual(gated.launched, [[SLOT, "land/go"]], "the landing runs once the user approves, not before");
   assert.deepEqual(steps(gated), { "land/summary": "done", "land/approve": "done", "land/go": "done" });
   assert.match(stateOf(gated, "land/go").note, /^Landed demo@t1 at [0-9a-f]+/);
+  assert.match(gated.results[1].stdout, /^Nothing in your Runbook is yours to do now\. Where it stands:\n- land\/approve \(Land .*\) waits for the user to press Land\.\nEnd your turn/m, "says what it waits on and whom, never leaving the agent to guess");
+  assert.match(toSlot(gated).at(-1), /^Your Runbook is done\. Its last task, land\/go \(.*\), finished: Landed demo@t1 at [0-9a-f]+/, "told once a landing finishes it, how it went");
   assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
   const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
   ran(free, 2);
@@ -207,6 +209,7 @@ test("a Wait on a document's approval: the document its Step names (an earlier S
   assert.equal(stateOf(r, "plan/approve").state, "done", "closed once approved");
   const asked = r.results[2].stdout;
   assert.match(asked, /Nothing in your Runbook is yours to do now/, "the agent waits");
+  assert.match(asked, /- plan\/approve \(.*\) waits for the user to approve the document store-design\./, "and what on");
   assert.ok(!toSlot(r).some((m) => /is approved/.test(m)), "told only its next Step, by the Runbook, never what an approval means");
   const other = drive(t, SHIPPED, [use("plan"), ["agent", { close: true, result: "nope" }]]);
   assert.match(stateOf(other, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/, "a document that isn't there fails the Wait, a fix Step for the agent");
