@@ -191,3 +191,28 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(readdirSync(folder).filter((f) => !f.startsWith(".")), [], "nothing left in the app's folder once sent");
 });
+
+test("a Send that settles after Mod sync reloaded the mod still closes the dialog it was sent from, so the user never sends it twice", async () => {
+  let answer;
+  const exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("osascript")) return { code: 0, stdout: "none\n", stderr: "" };
+    if (a.includes("feature feedback")) return new Promise((r) => { answer = () => r({ code: 0, stdout: JSON.stringify({ id: "coordinator#save-dead", task: 1 }), stderr: "" }); });
+    return { code: 1, stdout: "", stderr: "not in this test" };
+  };
+  const { cx, theme } = await slotView({}, { exec });
+  fake.props = { dialog: "feedback", slot: "demo@t1", repo: "demo", overlay: "ov-fb-reload" };
+  const Feedback = (await import(join(MOD, "features.js"))).featureDialogs().feedback;
+  const dialog = new Feedback(null, cx);
+  await cx.settle();
+  dialog.text.set_value("Save does nothing");
+  find(dialog.render(theme), "fb-send").handlers.on_click(null, cx);
+  while (!answer) await new Promise((r) => setTimeout(r, 5));
+  // Herdr made the copy anew meanwhile: the one whose send settles now reads no overlay from props().
+  fake.props = { ...fake.props, overlay: null };
+  answer();
+  await cx.settle();
+  assert.equal(fake.closed.at(-1), "ov-fb-reload", "the dialog it was sent from closed");
+  assert.equal(dialog.error, null, "nothing went wrong");
+});

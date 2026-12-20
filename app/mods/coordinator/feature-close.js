@@ -71,6 +71,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export class CloseDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.handle = cx.focus_handle();
     const p = props() ?? {};
     this.from = p.slug ? { slug: p.slug } : { space: p.space };
@@ -119,7 +120,7 @@ export class CloseDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   run(cx) {

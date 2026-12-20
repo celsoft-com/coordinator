@@ -117,6 +117,7 @@ export const tokenized = (text, label) => ({
 
 class RunbooksDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx);
     // The Runbook shown (null for the first listed).
     this.template = props().template ?? null;
@@ -190,7 +191,7 @@ class RunbooksDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // Every Runbook: { key, name, mine (the user's own or copy), copy (the user's copy of Coordinator's), on (the events

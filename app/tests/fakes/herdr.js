@@ -102,9 +102,10 @@ export const openOverlay = (spec) => {
   fake.overlays.push(spec);
   return "overlay";
 };
-// As Herdr's: the overlay to close is required.
+// As Herdr's: the overlay to close is required, by its id.
 export const closeOverlay = (...args) => {
   if (!args.length) throw new Error("`herdr.closeOverlay`: argument 1 is missing; 0 were passed");
+  if (typeof args[0] !== "string") throw new TypeError(`\`herdr.closeOverlay\`: argument 1 must be a string, got ${args[0] === undefined ? "undefined" : args[0] === null ? "null" : typeof args[0]}`);
   fake.closed = [...(fake.closed ?? []), args[0]];
   return null;
 };

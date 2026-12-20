@@ -27,6 +27,7 @@ export const openGroup = (id = null) => openOverlay({ mod: "coordinator", kind: 
 
 export class GroupDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx);
     const p = props() ?? {};
     this.id = p.id ?? null;
@@ -88,7 +89,7 @@ export class GroupDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // Runs one action, showing what it's doing and any refusal in the dialog.

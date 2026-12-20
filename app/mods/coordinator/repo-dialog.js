@@ -27,6 +27,7 @@ export const openRepoDialog = (repo) => openOverlay({ mod: "coordinator", kind: 
 
 export class RepoDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx, () => this.fill());
     this.repo = props()?.repo ?? "";
     this.name = this.repo.split("/").pop();
@@ -75,7 +76,7 @@ export class RepoDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   act(cx, label, work) {
@@ -202,6 +203,7 @@ export const openAddRepo = () => openOverlay({ mod: "coordinator", kind: "dialog
 // A repo added to the hub's list, from Repos' +: org/repo or its GitHub URL.
 export class AddRepoDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.error = null;
     this.busy = false;
     this.focused = true;
@@ -214,7 +216,7 @@ export class AddRepoDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   add(cx) {

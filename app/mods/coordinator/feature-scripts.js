@@ -118,6 +118,7 @@ const declining = (s) => ({ decline: s.name });
 
 export class ScriptsDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.picked = props().script ?? null;
     this.busy = null;
     this.done = null;
@@ -134,7 +135,7 @@ export class ScriptsDialog {
 
   close() {
     this.codes.forget();
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   pick(cx, id) {
@@ -315,6 +316,7 @@ export const openSlotScripts = (slot) => openOverlay(slotScriptsOverlay(slot));
 
 export class SlotScriptsDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.slot = props().slot;
     this.busy = null;
     this.error = null;
@@ -331,7 +333,7 @@ export class SlotScriptsDialog {
 
   close() {
     this.codes.forget();
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   decide(cx, s, change) {

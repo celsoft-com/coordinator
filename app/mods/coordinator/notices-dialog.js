@@ -18,13 +18,14 @@ export const openNotices = () => openOverlay({ mod: "coordinator", kind: "popup"
 
 export class NoticesDialog {
   constructor() {
+    this.overlay = props()?.overlay;
     this.hovered = null;
   }
 
   render(t) {
     const list = notices();
     const now = Date.now();
-    const close = () => closeOverlay(props().overlay);
+    const close = () => closeOverlay(this.overlay);
     const rows = list.map((n, i) => noticeRow(t, `nt-${n.at}`, {
       ...n,
       age: age(n.at, now),

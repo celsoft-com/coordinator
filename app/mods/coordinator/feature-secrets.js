@@ -11,6 +11,7 @@ const open = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 
 
 export class SecretsDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.secrets = new SecretsEditor("slot-secrets");
     this.secrets.load(cx, props().repo);
     // Its managed scripts are drawn from State as it changes.
@@ -18,7 +19,7 @@ export class SecretsDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   render(t) {

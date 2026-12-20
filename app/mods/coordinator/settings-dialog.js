@@ -37,6 +37,7 @@ const SECTIONS = [
 
 export class SettingsDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.signIn = githubStatus().signIn;
     follow(cx, () => this.onState(cx));
     this.handle = cx.focus_handle();
@@ -91,7 +92,7 @@ export class SettingsDialog {
 
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // A text field that saves when it loses focus or on Enter.

@@ -37,6 +37,7 @@ export const openIssueOf = (i, repo = null) => openIssue({ repo: repo ?? i.repo 
 
 class IssuePopup {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx);
     const p = props() ?? {};
     this.repo = p.repo ?? null;
@@ -74,7 +75,7 @@ class IssuePopup {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   act(cx, label, work) {

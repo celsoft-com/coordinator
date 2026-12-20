@@ -45,3 +45,7 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
 12. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
     replaced), Herdr never settles its promise (`fetch`, `cx.spawn`'s work: its task's owner is gone), so nothing waits
     on one for anything another view needs. `hub-state.js` asks again from another view once the asker's timer stops.
+13. **A copy's props are read as it's made.** A task that settles after Mod sync reloaded the mod reads no overlay from
+    `props()` (Herdr made the copy anew), so `closeOverlay(props().overlay)` then throws and the dialog stays open after
+    its work is done. Each dialog keeps `this.overlay` from its constructor and closes that (`overlay-close.test.js`
+    holds it), and keeps from before an await whatever else of its props it needs after.

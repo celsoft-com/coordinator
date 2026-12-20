@@ -14,6 +14,7 @@ const open = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 
 
 export class TenetsDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.error = null;
     this.newTenet = fieldState("new", InputState, { placeholder: "Add a tenet" });
     this.newTenet.on("submit", (_e, cx) => this.add(cx));
@@ -29,7 +30,7 @@ export class TenetsDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   ask(cx, change) {

@@ -33,6 +33,7 @@ export const openDeleteWorktree = (worktree) => open({ mode: "delete", worktree 
 
 export class StartDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx);
     const p = props() ?? {};
     this.mode = p.mode ?? "start";
@@ -79,7 +80,7 @@ export class StartDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // Runs one of its actions, showing what failed and staying open; closes once done.

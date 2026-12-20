@@ -62,6 +62,7 @@ export function setupGuide(t, machine, { only } = {}) {
 // What a hub lacks and how to fix each, as a dialog.
 export class CheckDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.machine = props()?.hub || null;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -69,7 +70,7 @@ export class CheckDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   render(t) {

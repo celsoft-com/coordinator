@@ -29,6 +29,7 @@ const TYPES = ["bug", "feature", "task", "chore"];
 
 export class IssueDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     follow(cx, () => this.fill?.());
     const p = props() ?? {};
     // The hub keeps it; where its slots run is picked below.
@@ -157,7 +158,7 @@ export class IssueDialog {
   // Saved, then closed: it shows in its repo's issues.
   async save() {
     await this.write();
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // Everything checked first (nothing saved when something's missing), then saved, then each issue made (one per repo
@@ -170,7 +171,7 @@ export class IssueDialog {
     await this.write();
     const named = group ? groupIdOf(hubState() ?? {}, group) ?? group : DEFAULT_GROUP;
     for (const id of this.made) await startIssue(this.hub.development, { id }, { on: this.machineOn(), group: named });
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   // Adds a repo to the hub's list, then checks it for the issue.
@@ -193,7 +194,7 @@ export class IssueDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   repoRows(t) {

@@ -16,6 +16,7 @@ const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "dialog", w
 
 export class FeedbackDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     this.text = fieldState("text", TextareaState, { placeholder: "What's wrong, or wanted?", rows: 5 });
     this.text.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.text.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
@@ -62,7 +63,7 @@ export class FeedbackDialog {
 
   close() {
     this.shots.forEach(forget);
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   send(cx) {
