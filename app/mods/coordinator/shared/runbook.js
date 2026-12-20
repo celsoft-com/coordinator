@@ -253,8 +253,9 @@ export function itemAt(tree, address) {
   return walk(tree.items);
 }
 
-// Where a resolved Runbook stands: every Step running, every Step ready (the first unfinished one of each path, none
-// while the Runbook is held), and whether all is done. Worked out once per tree, which is never changed in place.
+// Where a resolved Runbook stands: every Step running, wherever it sits (one may be added or moved ahead of a running
+// Step), every Step ready (the first unfinished one of each path, none while the Runbook is held), and whether all is
+// done. Worked out once per tree, which is never changed in place.
 const nexts = new WeakMap();
 export function next(tree) {
   if (!nexts.has(tree)) nexts.set(tree, nextOf(tree));
@@ -277,12 +278,19 @@ function nextOf(tree) {
         continue;
       }
       if (x.undecided && x.state !== "running") return false;
-      (x.state === "running" ? running : ready).push(x);
+      if (x.state !== "running") ready.push(x);
       return false;
     }
     return true;
   };
+  const find = (items) => {
+    for (const x of items) {
+      if (x.state === "running" && (x.kind !== "section" || x.to)) running.push(x);
+      else if (!x.to) find(x.kind === "section" ? x.items : (x.lanes ?? []));
+    }
+  };
   const done = walk(tree.items);
+  find(tree.items);
   return { done, running, ready: tree.held ? [] : ready };
 }
 
@@ -512,7 +520,9 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, strict = fa
     if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
     const path = (anchor ?? lanes)?.section ?? c.section ?? "";
     if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
-    override(path, { add: item, after: anchor?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include ? { issue: facts.issue } : {}) });
+    // With no after, after the rest of its Section; after null, first.
+    const last = "after" in c || lanes ? null : (path ? find(path).items : tree.items).at(-1);
+    override(path, { add: item, after: anchor?.id ?? last?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include ? { issue: facts.issue } : {}) });
   } else if (c.remove) {
     const x = find(c.remove);
     // A Goal removed goes whole, started or not, its progress with it.

@@ -211,13 +211,13 @@ export default {
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
-    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one; remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user you added yourself while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
+    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user you added yourself while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },
       note: { type: "string", description: "with close, what to say about it (optional)" },
       result: { type: "string", description: "with close, the value it produced, which a later Step names as {its id.result} (optional)" },
-      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name }, { add: { kind, text }, after }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
+      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name }, { add: { kind, text }, after? }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
     },
   },
 };
