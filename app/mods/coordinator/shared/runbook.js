@@ -448,6 +448,14 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, strict = fa
     const x = find(c.waiting);
     if (x.state !== "running") refuse(`${c.waiting} isn't running.`);
     out.states[x.address] = { ...out.states[x.address], waiting: c.on };
+  } else if (c.published) {
+    // A document of the slot's issue published while the Step `in` ran: noted on it, once.
+    user("note a document on a Step");
+    const x = find(c.in);
+    if (x.state !== "running") refuse(`${c.in} isn't running.`);
+    const docs = out.states[x.address].docs ?? [];
+    if (docs.includes(c.published)) return runbook;
+    out.states[x.address] = { ...out.states[x.address], docs: [...docs, c.published] };
   } else if (c.fail) {
     user("fail a Step");
     const x = find(c.fail);

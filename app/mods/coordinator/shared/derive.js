@@ -243,6 +243,17 @@ export const docsOf = (state, ref) => {
   return p ? Object.entries(state.docs?.[p.repo]?.[p.slug] ?? {}).map(([name, d]) => ({ name, ...d })) : [];
 };
 
+// An issue's documents as the user sees them, one list wherever it's shown: its plans ({ plans }: each with how its
+// approval reads, waiting for the user until it's approved), then every other document ({ docs }: each with its
+// newest version). `doc` names a document of the issue to open, `link` a plan that's a URL.
+export function documentsOf(state, issue) {
+  const plans = (issue?.plans ?? []).map((p) => ({ plan: p, title: p.name, detail: "plan", approval: approvalOf(p) ?? "Waiting for you", doc: p.doc ? p.target : null, link: p.doc ? null : p.target }));
+  const docs = (issue ? docsOf(state, issue.id) : [])
+    .filter((d) => !plans.some((p) => p.doc === d.name))
+    .map((d) => ({ title: d.title, detail: `version ${d.versions.at(-1)?.n ?? 1}`, doc: d.name, link: null }));
+  return { plans, docs };
+}
+
 // Where a slot stands in its repo's Landing Queue: { step } while it holds the Turn, { place, behind } while it
 // waits, else null.
 export function queueOf(state, slot) {

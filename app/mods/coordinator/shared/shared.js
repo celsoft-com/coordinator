@@ -109,6 +109,8 @@ export function parseSlot(text) {
 
 // An issue's id: its repo and its name within that repo's list, repo#slug (a name is unique only in its repo).
 export const issueId = (repo, slug) => `${repo}#${slug}`;
+// A document's page on the hub at base (its newest version, or the one given), as a paired browser opens it.
+export const docUrl = (base, issue, name, version) => `${base}/docs/${encodeURIComponent(issue)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
 // { repo, slug } of an issue's id, or null.
 export function parseIssue(id) {
   const m = (id ?? "").match(/^([^#@\s]+)#([^#@\s]+)$/);

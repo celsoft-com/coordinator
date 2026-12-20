@@ -123,6 +123,12 @@ export default {
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state, slot);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
+    // A document published: noted on the agent's current Step, by the hub alone; nothing with none running.
+    if (c.published) {
+      if (by) refuse("Only the hub notes a document on a Step, as it's published.");
+      const x = onRunbook(runbook) ? currentOf(runbook, state, slot) : null;
+      return x ? change(runbook, { published: c.published, in: x.address }, { at, by, lib, facts: factsOf(state, slot), strict }) : runbook;
+    }
     if (!onRunbook(runbook)) {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };

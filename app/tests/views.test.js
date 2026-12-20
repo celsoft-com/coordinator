@@ -1313,6 +1313,33 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
   return calls;
 }
 
+test("the Slot view lists a document of its issue that isn't a plan as soon as it's published, and opens it on the hub", async () => {
+  hubAnswers({
+    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [] },
+    // State from before issues were kept by repo, as these tests write it: the hub's own reducer moves it under coordinator.
+    more: { docs: { "herdr-mod": { "security-audit": { title: "Security audit", publisher: "coordinator@herdr-mod", versions: [{ n: 1, at: "t", by: "coordinator@herdr-mod" }, { n: 2, at: "t2", by: "coordinator@herdr-mod" }] } } } },
+  });
+  const answer = fake.exec;
+  const opened = [];
+  fake.exec = async (cmd, args, opts) => {
+    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
+    return answer(cmd, args, opts);
+  };
+  delete fake.shared[NOTICES];
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  for (const want of ["Documents", "Security audit", "version 2"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("waits for your review"), "a document that isn't a plan asks nothing of the user");
+  find(tree, "slot-doc-0").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  fake.exec = answer;
+  assert.equal(view.error, null);
+  assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/security-audit/"]);
+});
+
 test("the Slot view shows the focused space's slot: its facts, landing and badges, and no messages", async () => {
   const calls = hubAnswers({
     record: { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-12T00:00:00Z" }, badges: [{ label: "Release: Publishing", tone: "info" }] },
@@ -1482,7 +1509,7 @@ test("the Slot view's icon buttons are Herdr's compact ones: frameless squares c
   assert.ok(width(BUTTON.icon.h, row.styles.gap) < 0.8 * before, "the row takes far less room than the outlined buttons did");
 });
 
-test("the Slot view shows the plans its own agent made, waiting ones first with Approve; never another slot's", async () => {
+test("the Slot view shows the plans its own agent made waiting first, then every document of its issue, another slot's plans among them", async () => {
   const calls = hubAnswers({
     issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
       { name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null },
@@ -1496,9 +1523,9 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["Rebuild plan waits for your review. Open it to read it, and approve it there.", "Plans", "Waiting for you", "Approved · v2", "Approved in the session · v1"]) assert.ok(text.includes(want), want);
+  for (const want of ["Rebuild plan waits for your review. Open it to read it, and approve it there.", "Documents", "Waiting for you", "Approved · v2", "Approved in the session · v1", "API plan"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Phase 1 waits for your review"), "a plan approved in the session waits no more");
-  assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
+  assert.ok(!text.includes("API plan waits for your review"), "another slot's plan is listed, never called out here");
   assert.ok(!find(tree, "slot-plan-approve-0"), "approved on its page, never here");
   // A plan that's a document: opened on the hub, asking for no code (the hub's page asks if the browser needs one).
   const docCalls = hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });

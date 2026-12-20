@@ -10,7 +10,7 @@ import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/share
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, issueOf, inboxOf, actionsOf, approvalOf, queueOf } from "./shared/derive.js";
+import { slotRecordOf, issueOf, inboxOf, actionsOf, documentsOf, queueOf } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
 import { slotButtons, slotSections } from "./features.js";
@@ -85,24 +85,29 @@ export class SlotView {
     cx.notify();
   }
 
-  // The documents its agent put before the user on its issue (they're the issue's, made by this slot): Open, where the
-  // user approves one that waits; what an approval means is the slot's Runbook's.
+  // The plans its agent put before the user on its issue that wait, each with Open, where the user approves it (what
+  // an approval means is the slot's Runbook's); then every document of its issue, as soon as it's published, each
+  // opened from its row.
   plans(t, c) {
     const slug = this.issue?.id;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
-    const open = (p) => (p.doc ? () => openDoc(slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
+    const open = (d) => (d.doc ? () => openDoc(slug, d.doc).catch((e) => this.fail(e)) : () => openLink(d.link));
     const live = this.issue?.state !== "closed";
+    const { plans, docs } = documentsOf(hubState(), this.issue);
     return {
       waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your review. Open it to read it, and approve it there.`, [
-        button(t, `slot-plan-open-${n}`, "Open", open(p), { kind: "primary" }),
+        button(t, `slot-plan-open-${n}`, "Open", open({ doc: p.doc ? p.target : null, link: p.target }), { kind: "primary" }),
       ])) : [],
-      rows: mine.map((p, n) => panelRow(t, `slot-plan-${n}`, {
-        glyph: fileGlyph(t),
-        name: p.name,
-        detail: "plan",
-        right: badge(t, approvalOf(p) ?? "Waiting for you", p.approved ? "success" : "warning"),
-        onClick: open(p),
-      })),
+      rows: [
+        ...plans.map((d, n) => panelRow(t, `slot-plan-${n}`, {
+          glyph: fileGlyph(t),
+          name: d.title,
+          detail: d.detail,
+          right: badge(t, d.approval, d.plan.approved ? "success" : "warning"),
+          onClick: open(d),
+        })),
+        ...docs.map((d, n) => panelRow(t, `slot-doc-${n}`, { glyph: fileGlyph(t), name: d.title, detail: d.detail, onClick: open(d) })),
+      ],
     };
   }
 
@@ -312,7 +317,7 @@ export class SlotView {
       .children(plans.waiting)
       // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
       .children(features("start"))
-      .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
+      .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Documents")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(Boolean(behind), (el) => el.child(behind))
       .children(features("end"))

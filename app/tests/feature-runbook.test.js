@@ -577,3 +577,42 @@ test("a Runbook sets the word on the user's button for a Wait for them: its labe
   const { checkTemplate } = await import("../mods/coordinator/shared/runbook.js");
   assert.throws(() => checkTemplate("gate", { items: [{ id: "you", kind: "wait", text: "t", with: { for: "user", label: 3 } }] }, { strict: true }), /label is the word on the user's button/);
 });
+
+test("a document the agent publishes while a Work Step runs is the Step's: noted on it once, by the hub alone, and answered with its link", (t) => {
+  const ISSUE = `${SHIP} { const i = await import(mod + "/worker/issues.js"); i.create({ slug: "t1", title: "Do it", repos: ["demo"] }); i.workOn(${JSON.stringify(SLOT)}, "demo#t1"); }`;
+  const r = hubCalls(t, [
+    user({ use: "change" }),
+    ["bus", "doc", { html: "<p>model</p>", name: "model" }],
+    ["bus", "doc", { html: "<p>model, again</p>", name: "model" }],
+    step({ change: { published: "model" } }),
+    ["bus", "docs", {}],
+    ["bus", "issue", {}],
+  ], { setup: ISSUE });
+  const [, published, again, refused, docs, issue] = r.results;
+  assert.equal(published.code, 0, published.stderr);
+  assert.match(published.stdout, /Published model on demo#t1, version 1: https?:\/\/[^\s]+\/docs\/demo%23t1\/model\/\./);
+  assert.equal(again.code, 0, again.stderr);
+  assert.notEqual(refused.code, 0, "an agent never notes a document on a Step itself");
+  assert.deepEqual(r.plugins.runbook.states["change/read"].docs, ["model"], "noted once, on the Step that ran as it was published");
+  assert.match(JSON.parse(docs.stdout)[0].url, /\/docs\/demo%23t1\/model\/$/);
+  assert.match(JSON.parse(issue.stdout).docs.find((d) => d.name === "model").url, /\/docs\/demo%23t1\/model\/$/);
+});
+
+test("a task with documents shows Open for each in the Slot view, while it runs and after, opening it on the hub", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "The work", state: "held", leash: "gated" } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const made = feature.change(feature.empty(), { use: "plan", for: "demo#x" }, { at: "t", by: null, state: { ...state, slots: { [SLOT]: { issue: "demo#x" } } }, slot: SLOT, refuse });
+  const runbook = { ...made, states: { "plan/write": { state: "running", docs: ["model", "notes"], at: "t", by: null } } };
+  const { view, cx, theme, fake } = await slotView({ runbook }, { state, record: { issue: "demo#x" } });
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  for (const want of ["Open model", "Open notes"]) assert.ok(text.includes(want), want);
+  const opened = [];
+  const answer = fake.exec;
+  fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
+  find(tree, "slot-step-plan-write-doc-0").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  fake.exec = answer;
+  assert.match(opened[0] ?? "", /\/docs\/demo%23x\/model\/$/);
+});

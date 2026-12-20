@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal } from "../shared/shared.js";
+import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal, docUrl } from "../shared/shared.js";
 import { homeOf, live, liveRoot, liveVersion, ROOT, versionFile } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
@@ -257,6 +257,12 @@ const priorityOf = (text) => (text === undefined ? undefined : Number(text));
 
 const split = (text) => (text === undefined ? undefined : text.split(",").map((r) => r.trim()).filter(Boolean));
 
+// A document's page on the hub, the link the user opens it at in a paired browser; null while the hub has no API.
+async function docLink(issue, name) {
+  const r = (await import("../hub/api.js")).reach();
+  return r ? docUrl(r.url, issue, name) : null;
+}
+
 function printIssue(i, json) {
   if (json) return print(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
@@ -264,6 +270,7 @@ function printIssue(i, json) {
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
+  for (const d of i.docs ?? []) print(`  document ${d.name} (version ${d.version}): ${d.url}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.group ? `, in the group ${s.group}` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) print("  no slot has worked on it yet");
@@ -341,7 +348,9 @@ async function issue(args) {
       const g = flags(args);
       const which = issueRef(g.rest[0]) ?? issueOfMe();
       if (!which) fail("Name the issue: this slot works on no issue now.", 2);
-      printIssue(issues.show(which), g.json);
+      const i = issues.show(which);
+      const docs = (await import("../hub/docs.js")).list(i.id);
+      printIssue({ ...i, docs: await Promise.all(docs.map(async (d) => ({ name: d.name, title: d.title, version: d.versions.at(-1)?.n ?? 1, url: await docLink(i.id, d.name) }))) }, g.json);
     }
   } catch (e) {
     if (e instanceof Exit) throw e;
@@ -670,11 +679,14 @@ else if (command === "send") {
       } finally {
         if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
       }
-      print(f.json ? JSON.stringify(r, null, 2) : `Published ${r.name} on ${slug}, version ${r.version}. The user opens it from the issue.`);
+      // Published by a slot: its agent's current Step made it, so that Step opens it.
+      if (me().slot) (await import("./records.js")).changeFeature(me().slot, "runbook", { published: r.name }, null);
+      const url = await docLink(r.slug, r.name);
+      print(f.json ? JSON.stringify({ ...r, url }, null, 2) : `Published ${r.name} on ${r.slug}, version ${r.version}${url ? `: ${url}. Give the user this link, or they open it` : ". The user opens it"} from the slot's Documents.`);
     } else if (sub === "ls") {
-      const all = docs.list(slug);
+      const all = await Promise.all(docs.list(slug).map(async (d) => ({ ...d, url: await docLink(slug, d.name) })));
       if (f.json) print(JSON.stringify(all, null, 2));
-      else for (const d of all) print(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.folder}`);
+      else for (const d of all) print(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.url}`);
     } else if (sub === "files") {
       // Asked by a slot whose agent runs on another machine: kept there too, its folder there given.
       const got = docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined);

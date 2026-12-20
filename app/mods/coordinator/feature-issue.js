@@ -12,7 +12,7 @@ import { hub as chosenHub } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, herdrNow, agentMachines, presetMachine, offSync } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issueOf, docsOf, actionsOf, approvalOf, groupNameOf, shownGroupOf, workingOn } from "./shared/derive.js";
+import { issueOf, documentsOf, actionsOf, groupNameOf, shownGroupOf, workingOn } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
 import { reopenIssue, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
@@ -68,10 +68,9 @@ class IssuePopup {
     return chosenHub() ? shownIssue(hubState(), this.repo, this.slug) : null;
   }
 
-  // The documents of the issue, from State.
+  // The documents of the issue, from State: its plans, then the rest.
   get docs() {
-    const i = this.issue;
-    return i ? docsOf(hubState(), i.id) : [];
+    return documentsOf(hubState(), this.issue);
   }
 
   close() {
@@ -178,7 +177,7 @@ class IssuePopup {
     const on = this.on ?? presetMachine(hub, [i.repo]);
     const offsync = startable && fresh ? offSync([i.repo], on) : null;
     const landed = i.slots.filter((x) => x.status === "landed").length;
-    const docs = this.docs ?? [];
+    const docs = this.docs;
     const waiting = (i.plans ?? []).filter((p) => !p.approved);
     const blocked = i.blocked ?? [];
     const open = (name, version) => (cx) => this.act(cx, "open", () => openDoc(i.id, name, version));
@@ -215,19 +214,19 @@ class IssuePopup {
 
       .when(i.body.trim().length > 0, (el) => el.child(panelSection(t, "Description")).child(div().px(2).child(TextView.markdown(`iv-body-${i.slug}`, i.body))))
 
-      .when((i.plans ?? []).length > 0 || docs.length > 0, (el) => el.child(panelSection(t, "Documents"))
-        .children((i.plans ?? []).map((p, n) => panelRow(t, `iv-plan-${n}`, {
-          glyph: fileGlyph(t),
-          name: p.name,
-          detail: "plan",
-          right: badge(t, approvalOf(p) ?? "Waiting for you", p.approved ? "success" : "warning"),
-          onClick: openPlan(p),
-        })))
-        .children(docs.filter((d) => !(i.plans ?? []).some((p) => p.doc && p.target === d.name)).map((d, n) => panelRow(t, `iv-doc-open-${n}`, {
+      .when(docs.plans.length > 0 || docs.docs.length > 0, (el) => el.child(panelSection(t, "Documents"))
+        .children(docs.plans.map((d, n) => panelRow(t, `iv-plan-${n}`, {
           glyph: fileGlyph(t),
           name: d.title,
-          detail: `version ${d.versions.at(-1)?.n ?? 1}`,
-          onClick: open(d.name),
+          detail: d.detail,
+          right: badge(t, d.approval, d.plan.approved ? "success" : "warning"),
+          onClick: openPlan(d.plan),
+        })))
+        .children(docs.docs.map((d, n) => panelRow(t, `iv-doc-open-${n}`, {
+          glyph: fileGlyph(t),
+          name: d.title,
+          detail: d.detail,
+          onClick: open(d.doc),
         }))))
 
       .child(panelSection(t, "Links", link(t, "iv-link-new", this.adding === "link" ? "Cancel" : "Add link", (_e, cx) => { this.adding = this.adding === "link" ? null : "link"; cx.notify(); })))

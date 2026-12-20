@@ -69,7 +69,7 @@ export const TYPES = {
     args: (b, _me, issue) => ["issue", "comment", b.slug ?? issue, ...(b.at !== undefined ? ["--at", b.at] : []), ...(b.remove ? ["--remove"] : [b.text ?? ""])],
   },
   doc: {
-    about: "An HTML page published into your issue, versioned on the hub; a plan links to one. Give its HTML, or the path of a file or folder (a folder holds index.html and what it loads: plan.json, screens/, mockups/) on your machine, in your worktree or absolute.",
+    about: "An HTML page published into your issue, versioned on the hub; a plan links to one. Give its HTML, or the path of a file or folder (a folder holds index.html and what it loads: plan.json, screens/, mockups/) on your machine, in your worktree or absolute. The user sees it at once in your slot's Documents and on the Step you're on, which opens it; the answer gives its link on the hub, the one to give the user (never make one up). Seeing it asks nothing of them: their review of it is your Runbook's (or plan's).",
     body: { html: str("the page's HTML (or give path)"), path: str("a file or folder on your machine (or give html)"), name: str("its name within the issue (optional)"), title: str("its title (optional)") },
     one: ["html", "path"],
     file: (b) => (b.html !== undefined ? ["page.html", b.html] : null),
@@ -195,7 +195,7 @@ export const TYPES = {
     args: (b) => ["issue", "draft", b.about, "--json"],
   },
   docs: {
-    about: "An issue's documents (default: the one your slot works on), each with its versions; or one document's files (its newest version, or the one given).",
+    about: "An issue's documents (default: the one your slot works on), each with its versions and its link on the hub (url, the one to give the user); or one document's files (its newest version, or the one given).",
     body: { slug: str("the issue (optional)"), name: str("a document, for its files (optional)"), version: int("its version (optional)") },
     args: (b, _me, issue) => (b.name ? ["doc", "files", b.name, "--issue", b.slug ?? issue, ...(b.version ? ["--version", String(b.version)] : [])] : ["doc", "ls", "--issue", b.slug ?? issue, "--json"]),
   },

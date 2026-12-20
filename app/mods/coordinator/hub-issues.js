@@ -3,6 +3,7 @@
 import { checksOf } from "./check.js";
 import { coordJson, hubUrl } from "./install.js";
 import { openLink } from "./machine.js";
+import { docUrl } from "./shared/shared.js";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
@@ -33,7 +34,7 @@ export const setLeash = (slug, leash) => coordJson(["issue", "leash", slug, leas
 // Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url }. A
 // browser not paired yet gets the hub's pairing page, which asks every Coordinator for a code (pairingAsked).
 export async function openDoc(slug, name, version) {
-  const url = `${await hubUrl()}/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
+  const url = docUrl(await hubUrl(), slug, name, version);
   await openLink(url);
   return { url };
 }
