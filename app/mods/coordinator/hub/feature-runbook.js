@@ -274,7 +274,7 @@ export default {
     // Every task finished by what Coordinator ran (a landing) or by the user is told to its agent, with where its
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);
-    if (handed || finished) return send(slot, `${finished}${stepText(runbookOf(now, slot), now, slot)}`);
+    if (handed || finished) return send(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
     const was = currentOf(before, state, slot);
     const is = currentOf(runbookOf(now, slot), now, slot);
     if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);

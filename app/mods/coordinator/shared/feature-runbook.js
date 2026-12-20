@@ -59,7 +59,7 @@ export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
 // What a slot's agent is told of its Runbook: its current Step alone, how to close it, and nothing ahead of it.
-export function stepText(runbook, state, slot) {
+export function stepText(runbook, state, slot, { last = true } = {}) {
   if (!onRunbook(runbook)) return "Your slot isn't on a Runbook.";
   const tree = treeOf(runbook, state, slot);
   const x = next(tree).running.find(agentsStep);
@@ -73,7 +73,7 @@ export function stepText(runbook, state, slot) {
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
     ].join("\n");
   }
-  if (next(tree).done) return `Your Runbook is done.${lastOf(runbook, tree)}`;
+  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
   const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map(standing);
   const undecided = !now.length && next(tree).ready.length === 0;

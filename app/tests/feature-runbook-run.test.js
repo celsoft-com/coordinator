@@ -187,7 +187,7 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   assert.match(gated.results[1].stdout, /^Nothing in your Runbook is yours to do now\. Where it stands:\n- land\/approve \(Land .*\) waits for the user to press Land\.\nEnd your turn/m, "says what it waits on and whom, never leaving the agent to guess");
   const told = toSlot(gated);
   assert.match(told.at(-2), /^Finished since your last Step:\n- land\/approve \(.*\) finished: the user closed it\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/go/, "told as the user closes a task, with what runs now");
-  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\./s, "and as what Coordinator ran finishes, how it went");
+  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\.$/s, "and as what Coordinator ran finishes, how it went, never twice");
   assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
   const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
   ran(free, 2);
