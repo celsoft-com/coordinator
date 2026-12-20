@@ -148,6 +148,14 @@ const render = (text, options, ref = () => undefined) =>
       return v === undefined ? all : String(v);
     })
     : text;
+// An item's `if` once filled: true or false, or null while a value it names isn't known yet.
+const decide = (text) => {
+  const m = /^(.*?)(!=|=)(.*)$/s.exec(text ?? "");
+  if (!m) return null;
+  const [, a, op, b] = m;
+  if (/\{[a-z0-9_/.-]+\}/.test(a + b)) return null;
+  return (a.trim() === b.trim()) === (op === "=");
+};
 const renderAll = (v, options, ref) => (typeof v === "string" ? render(v, options, ref) : Array.isArray(v) ? v.map((x) => renderAll(x, options, ref)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, renderAll(x, options, ref)])) : v);
 
 // A slot's Runbook as it stands: its tree of Sections, each item with its address and state, each Step's text and
@@ -187,7 +195,13 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
     // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
     const node = (x, base = path) => {
       const at = base ? `${base}/${x.id}` : x.id;
-      const own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
+      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
+      // Its `if`, filled as its text is: false skips it by itself, undecided holds its path until it's known.
+      if (x.if && !states[at]) {
+        const yes = decide(render(x.if, { ...known, ...valuesOf(x) }, refFrom(base)));
+        if (yes === false) own = { ...own, state: "skipped", why: `its if, ${x.if}, is false` };
+        if (yes === null) own = { ...own, undecided: true };
+      }
       if (x.lanes) return { ...own, kind: "lanes", lanes: x.lanes.map((l) => node(l, at)) };
       const options = valuesOf(x);
       optionsAt[at] = options;
@@ -232,6 +246,7 @@ export function next(tree) {
         if (!x.lanes.map((l) => walk([l])).every(Boolean)) return false;
         continue;
       }
+      if (x.undecided && x.state !== "running") return false;
       (x.state === "running" ? running : ready).push(x);
       return false;
     }
@@ -334,8 +349,8 @@ export function checkTemplate(name, t) {
 // The Runbook after one change by `by` (an agent's slot, or null for the user and the hub's executor), never touching
 // `runbook`. An agent may change only what each item's allow lets it, and always the items it added itself; only the
 // user begins, fails, marks waiting, holds or releases.
-export function change(runbook, c, { at, by = null, lib }) {
-  const tree = resolve(runbook, lib);
+export function change(runbook, c, { at, by = null, lib, facts = {} }) {
+  const tree = resolve(runbook, lib, { facts });
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
   const user = (what) => by && refuse(`Only the user can ${what}.`);
   const may = (x, what, words) => by && x.by !== by && !x.allow?.[what] && refuse(`An agent can't ${words} ${x.address} here.`);

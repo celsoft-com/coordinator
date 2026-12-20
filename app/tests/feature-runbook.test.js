@@ -9,16 +9,32 @@ import { over, waitsOver, watcher } from "../mods/coordinator/hub/feature-runboo
 import runbookUi from "../mods/coordinator/feature-runbook.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
-const SHIP = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
+// A flat Runbook named change, as Coordinator's was: these tests are about the Feature, not Coordinator's own Runbooks.
+const FLAT = {
+  change: {
+    items: [
+      { id: "read", kind: "work", text: "Read your issue (`issue`) and the code it names, and check it still holds against the code as it is now and what landed since (`changes`). If it no longer holds, message the user why, then close this Step with a note saying so." },
+      { id: "plan", kind: "work", text: "Plan the change: publish its plan page with `doc` and record it with `plan`, as your plan skill says. Then close this Step; the next waits for the user to approve it." },
+      { id: "approve", kind: "wait", text: "Waits for the user to approve your plan.", with: { for: "plan" } },
+      { id: "test", kind: "work", text: "Write the test your issue's Tests line names. Run only that test, and see it fail without your change." },
+      { id: "build", kind: "work", text: "Make the change, running that test until it passes. Commit each finished change as you go, staging only your own files." },
+      { id: "check", kind: "work", text: "Rebase onto origin's default branch, then run the repo's whole test suite once and fix what fails." },
+      { id: "errors", kind: "work", text: "Read `errors` since you started building, and fix each error your change made." },
+      { id: "land", kind: "work", text: "Land your work with a summary of what changed: `ask_land` when your issue is gated, `land` when it's free. Then end your turn." },
+    ],
+  },
+};
+const SHIP = `{ (await import(mod + "/worker/records.js")).changeFeature("hub", "templates", { ship: ${JSON.stringify(FLAT)} }, null); }`;
+const SHIP_COORDINATORS = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
 const user = (change) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify(change), "--json"]];
 const step = (body = {}) => ["bus", "step", body];
 const out = (r) => r.stdout.trim();
 const toAgent = (sent) => sent.filter((m) => m.to === SLOT).map((m) => m.message);
 
 test("Coordinator's Templates are kept in State as the hub starts, once, so a Runbook resolves from State alone", (t) => {
-  const twice = hubCalls(t, [["user", ["feature", "templates", "hub", "--change", "{}", "--json"]]], { setup: `${SHIP} ${SHIP}` });
+  const twice = hubCalls(t, [["user", ["feature", "templates", "hub", "--change", "{}", "--json"]]], { setup: `${SHIP_COORDINATORS} ${SHIP_COORDINATORS}` });
   assert.deepEqual(JSON.parse(twice.results[0].stdout).shipped, SHIPPED);
-  assert.equal(twice.seq, hubCalls(t, [], { setup: SHIP }).seq, "the second start writes nothing");
+  assert.equal(twice.seq, hubCalls(t, [], { setup: SHIP_COORDINATORS }).seq, "the second start writes nothing");
 });
 
 test("a Runbook started by the user hands its agent the first Step; closing each answers with the next, and nothing ahead is shown", (t) => {
@@ -72,6 +88,7 @@ test("a slot with no Runbook says so, and refuses any change but adding a Runboo
 const templatesIn = (shipped) => ({ hubPlugins: { hub: { plugins: { templates: { shipped, yours: {} } } } } });
 const LANES = {
   ...SHIPPED,
+  ...FLAT,
   checks: { items: [{ id: "both", lanes: [{ id: "lint", include: ["one"] }, { id: "types", include: ["one"] }] }, { id: "ship", kind: "work", text: "Ship it." }] },
   one: { items: [{ id: "run", kind: "script", text: "Run it.", with: { script: "x" } }] },
 };
@@ -170,7 +187,7 @@ test("a slot with no Runbook says so and offers Add, which adds the first", asyn
 
 test("a task clicked is edited in place for this slot alone; one dragged by its grip moves within its Runbook", async () => {
   const runbook = holding(["change"], { "change/read": { state: "running", at: "t", by: null } });
-  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn(SHIPPED) });
+  const { view, cx, calls, section, theme } = await slotView({ runbook }, { state: templatesIn({ ...SHIPPED, ...FLAT }) });
   const tree = () => view.render(theme);
   find(tree(), "slot-step-change-test").handlers.on_click(null, cx);
   assert.ok(find(tree(), "slot-step-change-test-edit"), "a box in its row's place");

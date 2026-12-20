@@ -1489,23 +1489,6 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   assert.deepEqual(notes(), []);
 });
 
-test("the Slot view shows its agent's Landing Ask with Land, which asks the hub to land it; none without one", async () => {
-  const calls = hubAnswers({ record: { ask: { summary: "Holds messages for a blocked agent", built: null, challenges: null, title: null, more: false, commit: "0df130b1234567890abcdef1234567890abcdef1", at: "2026-11-16T01:00:00Z" } } });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("Its work waits for your word to land: Holds messages for a blocked agent. Land lands it as its repo's settings say, at 0df130b."));
-  find(tree, "slot-land").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("land approve coordinator@herdr-mod --json")), calls.join("\n"));
-  hubAnswers();
-  const cx2 = fakeCx();
-  const none = new SlotView(null, cx2);
-  await cx2.settle();
-  assert.ok(!textOf(none.render(theme)).includes("waits for your word to land"));
-});
-
 test("the Slot view says where its push landing waits in its repo's Landing Queue, and when it holds the Turn to rebase", async () => {
   const waiting = { landing: { method: "push", state: "waiting", at: "2026-11-16T01:00:00Z" } };
   hubAnswers({ record: waiting, more: { queues: { coordinator: { turn: { slot: "coordinator@other", since: "t", step: "landing", pid: 1, land: {} }, waiting: [{ slot: "coordinator@first", at: "t", land: {} }, { slot: "coordinator@herdr-mod", at: "t", land: {} }] } } } });

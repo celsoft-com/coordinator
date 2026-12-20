@@ -17,7 +17,7 @@ import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { approvePlan, approveLanding, updatePr, openDoc } from "./hub-issues.js";
+import { approvePlan, updatePr, openDoc } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction, actionRow } from "./ui.js";
 import { post } from "./notices.js";
@@ -210,25 +210,6 @@ export class SlotView {
     });
   }
 
-  // Its agent asked to land (its Landing Ask): what it would land, and Land, which has the hub land that commit.
-  landAsk(t, c) {
-    const a = this.record?.ask;
-    if (!a || this.issue?.state === "closed") return null;
-    const land = (cx) => {
-      if (this.landing_) return;
-      this.landing_ = true;
-      cx.notify();
-      cx.spawn(async (cx) => {
-        await approveLanding(c.name).catch((e) => this.fail(e));
-        this.landing_ = false;
-        cx.notify();
-      });
-    };
-    return callout(t, "slot-land-ask", `Its work waits for your word to land${a.more ? " (a piece of the work)" : ""}: ${String(a.summary).replace(/\.?$/, ".")} Land lands it as its repo's settings say, at ${String(a.commit).slice(0, 7)}.`, [
-      button(t, "slot-land", this.landing_ ? "Landing…" : "Land", land, { kind: "primary" }),
-    ]);
-  }
-
   // Its landing: the issue it landed for (its key always), how it went, where it stands in its repo's Landing Queue,
   // or its PR behind its base.
   landing(t, c) {
@@ -291,7 +272,6 @@ export class SlotView {
     const landing = this.landing(t, c);
     const behind = this.prBehind(t, c);
     const plans = this.plans(t, c);
-    const ask = this.landAsk(t, c);
     const issue = this.issue;
     const toIssue = () => openIssue({ repo: c.slot.repo, slug: issue?.slug });
     // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
@@ -340,7 +320,6 @@ export class SlotView {
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
       .children(plans.waiting)
-      .when(Boolean(ask), (el) => el.child(ask))
       // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
       .children(features("start"))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))

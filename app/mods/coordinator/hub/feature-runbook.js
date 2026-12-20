@@ -18,7 +18,7 @@ import { changeFeature } from "../worker/records.js";
 import { workOn } from "../worker/issues.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
-import { due, next, resolve, bound, itemAt, onRunbook } from "../shared/runbook.js";
+import { due, next, bound, itemAt, onRunbook } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
@@ -45,7 +45,7 @@ function begin(slot) {
   const runbook = runbookOf(state, slot);
   if (!onRunbook(runbook)) return false;
   let handed = false;
-  for (const x of due(resolve(runbook, libraryOf(state, slot)))) {
+  for (const x of due(treeOf(runbook, state, slot))) {
     try {
       changeFeature(slot, "runbook", { begin: x.address });
     } catch (e) {
@@ -72,7 +72,7 @@ export function over(state, slot, x) {
   }
   if (x.waiting?.slot) {
     const other = runbookOf(state, x.waiting.slot);
-    return onRunbook(other) && next(resolve(other, libraryOf(state, x.waiting.slot))).done;
+    return onRunbook(other) && next(treeOf(other, state, x.waiting.slot)).done;
   }
   const w = x.with ?? {};
   if (w.for === "plan") {
@@ -90,7 +90,7 @@ export function waitsOver(state) {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return next(resolve(runbook, libraryOf(state, slot))).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
+      return next(treeOf(runbook, state, slot)).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
     } catch {
       return [];
     }
@@ -102,7 +102,7 @@ function unfinished(state, slot, name) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
   if (!onRunbook(runbook)) return false;
   try {
-    return resolve(runbook, libraryOf(state, slot)).items.some((x) => x.kind === "section" && x.template === name && !next({ items: [x] }).done);
+    return treeOf(runbook, state, slot).items.some((x) => x.kind === "section" && x.template === name && !next({ items: [x] }).done);
   } catch {
     return false;
   }

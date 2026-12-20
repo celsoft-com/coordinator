@@ -93,14 +93,8 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "badge", b.name, ...(b.label ? [b.label] : []), "--slot", me, ...(b.tone ? ["--tone", b.tone] : [])],
   },
-  ask_land: {
-    about: "Asks the user to land your committed work (gated): the hub keeps your Landing Ask (these words, and the commit your branch is at) on your slot, where the user lands it from Coordinator with one click; you're told how it went by message. End your turn after asking. A commit after asking needs a new ask, which replaces it; uncommitted changes are refused.",
-    body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
-    required: ["summary"],
-    args: (b) => ["land", "ask", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), "--json"],
-  },
   land: {
-    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean, then pushes it to the default branch or opens its PR and watches it. A push lands one at a time in its repo: while another slot's landing holds the repo's Turn you wait in line (don't rebase), and the hub lands your branch as it stands when your Turn comes and messages you how it went; if the default branch moved on meanwhile you're asked to rebase once, holding the Turn until you land again. It records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. On a gated issue, use it when the user told you to land in your own session, giving their words; otherwise ask_land.",
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean, then pushes it to the default branch or opens its PR and watches it. A push lands one at a time in its repo: while another slot's landing holds the repo's Turn you wait in line (don't rebase), and the hub lands your branch as it stands when your Turn comes and messages you how it went; if the default branch moved on meanwhile you're asked to rebase once, holding the Turn until you land again. It records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. Your Runbook's land Steps land for you (an Action Step running this, after a Wait for the user's approval where your Runbook has one); use it yourself when your Runbook has no such Step, or when the user told you to land in your own session, giving their words.",
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" }, words: str("the user's approval to land, word for word, when they gave it in your session (optional)") },
     required: ["summary"],
     args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : []), ...(b.words ? ["--words", b.words] : [])],
@@ -309,7 +303,7 @@ TYPES.catalog = catalogType(false);
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
   feature: "each Feature's own bus type, made from it (shared/features.js)",
-  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land approve": "the user's approval", "land update": "the user's Update",
+  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land update": "the user's Update",
   "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
   "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
@@ -393,12 +387,6 @@ export const USER_TYPES = {
     required: ["slug", "plan"],
     args: (b) => ["plan", "approve", b.plan, "--issue", b.slug, "--json"],
   },
-  approve_land: {
-    about: "The user's approval of a slot's Landing Ask (slot shows it): the hub lands exactly the commit it asked at, as its repo's settings say, and tells its agent how it went. Refused when it hasn't asked, or its branch moved since.",
-    body: { slot: str("repo@group") },
-    required: ["slot"],
-    args: (b) => ["land", "approve", b.slot, "--json"],
-  },
   update_pr: {
     about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent is asked to rebase, and it will need review again.",
     body: { slot: str("repo@group") },
@@ -455,7 +443,6 @@ export const SHORT = {
   plan: "record a plan (a document or URL) on your issue",
   approved: "record the user's approval given in your session",
   badge: "set or clear a label shown on your slot",
-  ask_land: "ask the user to land your committed work (gated)",
   land: "land your committed work",
   withdraw: "take a landing out of its Landing Queue",
   push: "push your branch, landing nothing",
@@ -526,7 +513,6 @@ export const USER_SHORT = {
   close_slot: "close a slot (agent, space, worktree), only when the user says so",
   move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
-  approve_land: "land a slot's asked work, only when the user says so",
   update_pr: "update a slot's landing PR with its base, only when the user says so",
   withdraw: "take a slot's landing out of its Landing Queue",
   follower: "bring a repo into a group, following its lead",

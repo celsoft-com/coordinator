@@ -175,70 +175,7 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   assert.equal(Object.keys(watched()).length, 50);
 });
 
-test("a gated slot asks to land; the user's Land lands exactly the commit it asked at and tells its agent; a commit after the ask is refused", (t) => {
-  const home = scratch(t);
-  makeHub(home);
-  makeRepo(home, "demo");
-  const demo = startSlot(home, "demo", "t13");
-  sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
-  const head = () => sh(home, "git rev-parse HEAD", demo).trim();
-  const originMain = () => sh(home, `git --git-dir="${home}/remotes/demo.git" rev-parse main`).trim();
-  const before = originMain();
-  const asked = head();
-  sh(home, "echo dirty > dirty.txt", demo);
-  const r = node(home, `
-    const { runHere } = await import(mod + "/worker/coord.js");
-    const { readSlot } = await import(mod + "/worker/records.js");
-    const { execFileSync } = await import("node:child_process");
-    const sent = [];
-    const methods = { send: async (p) => { sent.push(p.to + " from " + p.from.name + ": " + p.message); return {}; } };
-    const run = async (args, as = null) => { const r = await runHere(args, { as, methods }); return { code: r.code, out: r.stdout, err: r.stderr }; };
-    const git = (...a) => execFileSync("git", a, { cwd: ${JSON.stringify(demo)}, encoding: "utf8" }).trim();
-    const out = {};
-    out.dirty = await run(["land", "ask", "--summary", "Does it"], "demo@t13");
-    git("clean", "-fq");
-    out.first = await run(["land", "ask", "--summary", "Does it", "--built", "a thing", "--json"], "demo@t13");
-    out.again = await run(["land", "ask", "--summary", "Does it all", "--json"], "demo@t13");
-    out.ask = readSlot("demo@t13").ask;
-    out.asSlot = await run(["land", "approve", "demo@t13"], "demo@t13");
-    out.none = await run(["land", "approve", "api@t13"]);
-    // A commit after the ask: refused, nothing landed, the ask kept, the agent told.
-    git("commit", "-q", "--allow-empty", "-m", "More");
-    out.moved = await run(["land", "approve", "demo@t13"]);
-    out.movedAsk = readSlot("demo@t13").ask;
-    out.movedSent = sent.splice(0);
-    // Asked again, at what's there now: landed, the ask taken, the agent told.
-    out.reasked = await run(["land", "ask", "--summary", "Does it all", "--json"], "demo@t13");
-    out.landed = await run(["land", "approve", "demo@t13", "--json"]);
-    out.after = readSlot("demo@t13");
-    out.sent = sent.splice(0);
-    const { changes } = await import(mod + "/hub/changes.js");
-    out.history = changes().read("demo");
-    console.log(JSON.stringify(out));`);
-  assert.notEqual(r.dirty.code, 0);
-  assert.match(r.dirty.err, /uncommitted changes: commit or discard them, then ask to land/);
-  assert.equal(r.first.code, 0, r.first.err);
-  assert.equal(JSON.parse(r.first.out).commit, asked);
-  assert.deepEqual([r.ask.summary, r.ask.built, r.ask.commit], ["Does it all", null, asked], "a second ask replaces the first");
-  assert.equal(r.asSlot.code, 2);
-  assert.match(r.asSlot.err, /Only the user approves a landing/);
-  assert.match(r.none.err, /api@t13 hasn't asked to land/);
-  assert.notEqual(r.moved.code, 0);
-  assert.match(r.moved.err, new RegExp(`branch has moved since it asked to land \\(it asked at ${asked.slice(0, 7)}`));
-  assert.equal(r.movedAsk.commit, asked, "the ask stays for the agent to replace");
-  assert.equal(r.movedSent.length, 1);
-  assert.match(r.movedSent[0], /^demo@t13 from the user: I approved your landing, but the hub couldn't land it: demo@t13's branch has moved/);
-  assert.equal(r.landed.code, 0, r.landed.err);
-  assert.equal(originMain(), head(), "exactly the asked commit is on origin's main");
-  assert.notEqual(originMain(), before);
-  assert.equal(r.after.ask, null, "the landing took the ask");
-  assert.equal(r.after.landing.state, "landed");
-  assert.equal(r.sent.length, 1);
-  assert.match(r.sent[0], /^demo@t13 from the user: I approved your landing\. Landed demo@t13 at \w+/);
-  assert.deepEqual([r.history[0].summary, r.history[0].approved], ["Does it all", { from: "coordinator" }]);
-});
-
-test("land with the user's words from the session keeps them on its Change Summary, and takes an ask the slot made", (t) => {
+test("land with the user's words from the session keeps them on its Change Summary, and takes an ask the slot made before asks were retired", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -248,7 +185,7 @@ test("land with the user's words from the session keeps them on its Change Summa
     const { runHere } = await import(mod + "/worker/coord.js");
     const { readSlot } = await import(mod + "/worker/records.js");
     const methods = { send: async () => ({}) };
-    await runHere(["land", "ask", "--summary", "Does it"], { as: "demo@t14", methods });
+    (await import(mod + "/worker/records.js")).writeSlot("demo@t14", { ask: { summary: "Does it", commit: "0".repeat(40), at: "t" } });
     const landed = await runHere(["land", "--summary", "Does it", "--words", "yes, land it"], { as: "demo@t14", methods });
     const { changes } = await import(mod + "/hub/changes.js");
     console.log(JSON.stringify({ landed, ask: readSlot("demo@t14").ask, history: changes().read("demo") }));`);
@@ -257,21 +194,16 @@ test("land with the user's words from the session keeps them on its Change Summa
   assert.deepEqual(r.history[0].approved, { words: "yes, land it" });
 });
 
-test("an agent asks to land on the bus as its slot; only the console's approve_land lands it, never an agent's bus", async (t) => {
+test("landing has no ask of its own: an agent lands with land (its words when the user gave them in its session), and neither bus has ask_land or approve_land", async (t) => {
   const home = scratch(t);
   const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
     const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
     const ran = [];
     const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "{}", stderr: "" }; };
-    await bus.handle("demo@t9", "ask_land", { summary: "Does it", more: true }, run);
+    const ask = await bus.handle("demo@t9", "ask_land", { summary: "Does it", more: true }, run);
     await bus.handle("demo@t9", "land", { summary: "Does it", words: "land it" }, run);
-    const agent = await bus.handle("demo@t9", "approve_land", { slot: "demo@t9" }, run);
-    console.log(JSON.stringify({ ran, agent, user: bus.USER_TYPES.approve_land.args({ slot: "demo@t9" }), offBus: bus.OFF_BUS["land approve"] }));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.deepEqual(r.ran, [
-    { args: ["land", "ask", "--summary", "Does it", "--more", "--json"], env: { COORD_AS_SLOT: "demo@t9" } },
-    { args: ["land", "--summary", "Does it", "--words", "land it"], env: { COORD_AS_SLOT: "demo@t9" } },
-  ]);
-  assert.notEqual(r.agent.code, 0, "an agent's bus has no approve_land");
-  assert.deepEqual(r.user, ["land", "approve", "demo@t9", "--json"]);
-  assert.equal(r.offBus, "the user's approval");
+    console.log(JSON.stringify({ ran, ask, user: Object.keys(bus.USER_TYPES).filter((x) => x.includes("land")) }));`], { env: env(home), encoding: "utf8" }).trim());
+  assert.deepEqual(r.ran, [{ args: ["land", "--summary", "Does it", "--words", "land it"], env: { COORD_AS_SLOT: "demo@t9" } }]);
+  assert.notEqual(r.ask.code, 0, "no ask_land");
+  assert.ok(!r.user.includes("approve_land"), "no approve_land");
 });

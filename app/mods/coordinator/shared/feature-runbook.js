@@ -48,6 +48,7 @@ export function factsOf(state, slot) {
     lead: state.groups?.[group]?.lead ?? null,
     issue,
     issue_title: i ? (state.issues?.[i.repo]?.[i.slug]?.title ?? null) : null,
+    leash: i ? (state.issues?.[i.repo]?.[i.slug]?.leash ?? "gated") : null,
   };
 }
 
@@ -113,7 +114,7 @@ export default {
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
     }
     const close = c.close === true ? (currentOf(runbook, state, slot)?.address ?? refuse("You have no Step running to close.")) : c.close;
-    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib });
+    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot) });
   },
   writers: "own",
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),

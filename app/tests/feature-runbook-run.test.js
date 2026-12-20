@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { scratch, makeHub, makeRepo, startSlot, json, node } from "./helpers.js";
+import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SLOT = "demo@t1";
 const SHOW = 'console.log("key", process.env.API_KEY, "args", process.argv.slice(2).join(","));\n';
@@ -20,11 +21,12 @@ const hash = (c) => createHash("sha256").update(c).digest("hex");
 // the process a Step's launch starts, ["watch"] one look of the hub side's watcher (2 minutes after the last), each
 // change it asks for then made as its process would. Says { results, sent, launched (each [slot, address]), slots
 // (each slot's issue and Runbook), pushed (origin's branches) }.
-function drive(t, templates, calls) {
+function drive(t, templates, calls, { work = null, leash = null } = {}) {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   json(home, ["issue", "new", "t1", "Work", "--repos", "demo"]);
+  if (leash) json(home, ["issue", "leash", "demo#t1", leash]);
   startSlot(home, "demo", "t1");
   const out = node(home, `
     const { mkdirSync, writeFileSync } = await import("node:fs"); const { homedir } = await import("node:os");
@@ -32,6 +34,8 @@ function drive(t, templates, calls) {
     const tree = homedir() + "/.herdr/worktrees/demo/t1/tools"; mkdirSync(tree, { recursive: true });
     const files = { show: ${JSON.stringify(SHOW)}, bad: ${JSON.stringify(BAD)}, later: ${JSON.stringify(LATER)} };
     for (const [name, content] of Object.entries(files)) writeFileSync(tree + "/" + name + ".mjs", content);
+    // A commit of the slot's own on its branch, its tools with it, for a landing.
+    if (${JSON.stringify(work)}) (await import("node:child_process")).execSync("git add -A && git commit -qm work", { cwd: tree + "/.." });
     (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
@@ -169,4 +173,18 @@ test("a Step names an earlier one's result: a script's whole output, an action's
   assert.equal(stateOf(r, "chain/first").result, "key [API_KEY] args a,b");
   assert.equal(stateOf(r, "chain/second").result, "key [API_KEY] args key [API_KEY] args a,b,c");
   assert.match(r.results[3].stdout, /^Your current Step, chain\/tell:\nGot 42 after key \[API_KEY\] args key \[API_KEY\] args a,b,c\./);
+});
+
+test("Coordinator's land Runbook: the agent closes its summary with it as the result, the user approves landing on a gated issue (skipped on a free one), and an Action Step lands the branch with that summary", (t) => {
+  const steps = (r) => Object.fromEntries(Object.entries(r.slots[SLOT].runbook.states).map(([k, v]) => [k, v.state]));
+  const gated = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ close: "land/approve" })]], ["run", SLOT, "land/go"]], { work: "hello" });
+  ran(gated, 3);
+  assert.deepEqual(gated.launched, [[SLOT, "land/go"]], "the landing runs once the user approves, not before");
+  assert.deepEqual(steps(gated), { "land/summary": "done", "land/approve": "done", "land/go": "done" });
+  assert.match(stateOf(gated, "land/go").note, /^Landed demo@t1 at [0-9a-f]+/);
+  assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
+  const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
+  ran(free, 2);
+  assert.equal(stateOf(free, "land/approve").state, undefined, "a free issue lands without asking: its if skips the approval, never begun");
+  assert.match(stateOf(free, "land/go").note, /^Landed demo@t1 at /);
 });

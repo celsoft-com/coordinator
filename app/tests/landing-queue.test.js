@@ -85,23 +85,11 @@ function approvedBehind(t, approve) {
   assert.match(first.out[0].out, /^Landed demo@v-a/);
   const refused = first.out.at(-1);
   assert.notEqual(refused.code, 0);
-  assert.match(refused.err, /origin\/main has moved on: rebase onto it and check your work again\. Your landing is approved and stays approved, so land again with land; ask to land again \(ask_land\) only if/);
+  assert.match(refused.err, /origin\/main has moved on: rebase onto it and check your work again, then land again: your landing is approved and stays approved \(your Runbook's land Step lands again as you close the Step it gives you for this\)\./);
   const q = stateOf(home).queues.demo;
   assert.deepEqual([q.turn.slot, q.turn.step], ["demo@v-b", "rebase"]);
   return { home, b, first };
 }
-
-test("a landing the user approved with Land lands after its rebase without asking again, the approval on its Change Summary", async (t) => {
-  const { home, b, first } = approvedBehind(t, [[["land", "ask", "--summary", "b"], "demo@v-b"], [["land", "approve", "demo@v-b"], null]]);
-  assert.match(first.sent.at(-1), /^demo@v-b from the user: I approved your landing, but it needs a rebase first: origin\/main has moved on/);
-  sh(home, "git fetch -q origin && git rebase -q origin/main", b);
-  const again = await landAs(home, "demo@v-b");
-  assert.equal(again.code, 0, again.err);
-  assert.match(again.out, /^Landed demo@v-b/);
-  assert.ok(onMain(home, "demo").includes("b.txt"));
-  assert.deepEqual(history(home)[0].approved, { from: "coordinator" });
-  assert.equal(slotRecord(home, "demo@v-b").ask, null, "the landing took the ask");
-});
 
 test("a landing approved in the session, with the user's words, lands after its rebase under those words", async (t) => {
   const { home, b } = approvedBehind(t, [[["land", "--summary", "b", "--words", "yes, land it"], "demo@v-b"]]);
@@ -109,20 +97,6 @@ test("a landing approved in the session, with the user's words, lands after its 
   const again = await landAs(home, "demo@v-b");
   assert.equal(again.code, 0, again.err);
   assert.deepEqual(history(home)[0].approved, { words: "yes, land it" });
-});
-
-test("asking to land again while holding a rebase Turn gives the Turn up; the user's Land then lands it", (t) => {
-  const { home, b } = approvedBehind(t, [[["land", "ask", "--summary", "b"], "demo@v-b"], [["land", "approve", "demo@v-b"], null]]);
-  sh(home, "git fetch -q origin && git rebase -q origin/main", b);
-  const r = runAll(home, [[["land", "ask", "--summary", "b, rebased"], "demo@v-b"]]);
-  assert.equal(r.out[0].code, 0, r.out[0].err);
-  assert.match(r.out[0].out, /You gave up demo's Turn, so the next slot lands meanwhile/);
-  assert.equal(stateOf(home).queues?.demo, undefined, "the Turn is free while the user decides");
-  assert.equal(slotRecord(home, "demo@v-b").landing.state, "lost");
-  const landed = runAll(home, [[["land", "approve", "demo@v-b"], null]]);
-  assert.equal(landed.out[0].code, 0, landed.out[0].err);
-  assert.match(landed.out[0].out, /^Landed demo@v-b/);
-  assert.deepEqual([history(home)[0].summary, history(home)[0].approved], ["b, rebased", { from: "coordinator" }]);
 });
 
 test("a slot waiting behind a landing in progress is told its place, and lands by itself when its Turn comes on top", async (t) => {

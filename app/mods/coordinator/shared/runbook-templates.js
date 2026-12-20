@@ -5,13 +5,25 @@ export const SHIPPED = {
   change: {
     items: [
       { id: "read", kind: "work", text: "Read your issue (`issue`) and the code it names, and check it still holds against the code as it is now and what landed since (`changes`). If it no longer holds, message the user why, then close this Step with a note saying so." },
-      { id: "plan", kind: "work", text: "Plan the change: publish its plan page with `doc` and record it with `plan`, as your plan skill says. Then close this Step; the next waits for the user to approve it." },
-      { id: "approve", kind: "wait", text: "Waits for the user to approve your plan.", with: { for: "plan" } },
+      { id: "plan", include: ["plan"] },
       { id: "test", kind: "work", text: "Write the test your issue's Tests line names. Run only that test, and see it fail without your change." },
       { id: "build", kind: "work", text: "Make the change, running that test until it passes. Commit each finished change as you go, staging only your own files." },
-      { id: "check", kind: "work", text: "Rebase onto origin's default branch, then run the repo's whole test suite once and fix what fails." },
-      { id: "errors", kind: "work", text: "Read `errors` since you started building, and fix each error your change made." },
-      { id: "land", kind: "work", text: "Land your work with a summary of what changed: `ask_land` when your issue is gated, `land` when it's free. Then end your turn." },
+      { id: "check", kind: "work", text: "Rebase onto origin's default branch, then run the repo's whole test suite once and fix what fails. While building you ran only the tests for what you changed; a rebase the Landing Queue asks for later reruns only those, unless it had conflicts." },
+      { id: "errors", kind: "work", text: "Read `errors` since you started building (Coordinator's error logs: the user's mod, the hub, coord on each machine), fix each error your change made and read them again; log one that isn't yours as a problem outside your task." },
+      { id: "land", include: ["land"] },
+    ],
+  },
+  plan: {
+    items: [
+      { id: "write", kind: "work", text: "Plan the change as your plan skill says: publish its plan page with `doc` and record it with `plan`. On a free issue, make a page only when it helps the user follow the work. Close this Step with the plan's document name as its result." },
+      { id: "approve", kind: "wait", text: "Waits for the user to approve the plan.", with: { for: "plan" }, if: "{leash}=gated" },
+    ],
+  },
+  land: {
+    items: [
+      { id: "summary", kind: "work", text: "Say what this landing changes, for the user and the repo's history: commit everything first, then close this Step with that summary as its result (`step` with close true and result). Coordinator lands your branch next; don't land it yourself." },
+      { id: "approve", kind: "wait", text: "Approve landing {branch}: {summary.result}", with: { for: "user" }, if: "{leash}=gated" },
+      { id: "go", kind: "action", text: "Land {branch}.", with: { action: "land", summary: "{summary.result}" } },
     ],
   },
 };

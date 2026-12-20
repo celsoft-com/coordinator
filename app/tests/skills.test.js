@@ -39,7 +39,7 @@ test("the shipped github skill tells an agent to read other repos from git and d
   assert.match(ours, /<development>\/repos\/<org>\/<repo>/, "the machine's checkouts");
   assert.match(ours, /git clone -q --depth 1 https:\/\/github\.com\/<org>\/<repo>\.git <scratchpad>/, "a read-only clone of its own");
   assert.match(ours, /commit nothing there/);
-  for (const type of ["push", "land", "ask_land", "pr", "changes", "github", "open", "secret"]) assert.match(ours, new RegExp(`\`${type}\``), type);
+  for (const type of ["push", "land", "pr", "changes", "github", "open", "secret"]) assert.match(ours, new RegExp(`\`${type}\``), type);
   for (const other of ["gh-stack", "setup-matt-pocock-skills", "triage", "to-tickets", "wizard", "seanodell-start-work"]) assert.ok(ours.includes(other), other);
   assert.doesNotMatch(ours, /gh repo clone <|gh api repos/, "never tells it to read through gh");
 });

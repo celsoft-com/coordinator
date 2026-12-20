@@ -94,7 +94,7 @@ test("the hub's API answers an agent only by its own token, as its slot; the use
   const tool = JSON.parse(r.tool.body.stdout);
   assert.equal(tool.name, "send");
   assert.match(tool.description, /- land\(summary, built\?, challenges\?, title\?, more\?, words\?\): land your committed work/);
-  assert.match(tool.description, /- ask_land\(summary, built\?, challenges\?, title\?, more\?\): ask the user to land your committed work \(gated\)/);
+  assert.ok(!tool.description.includes("ask_land"), "landing has no ask of its own: a Runbook's Steps approve and land");
   assert.match(tool.description, /- catalog\(type\?\): /);
   assert.ok(tool.description.length < 4096, `${tool.description.length} characters`);
   // catalog on the bus: every type's full description, or one's.
@@ -368,7 +368,7 @@ test("the console's newer types run through /mcp, and its repos are text or a li
     out.bad = await call("open", { slug: "bad-list", title: "Bad", repos: [1] });
     s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.list.inputSchema.properties.type.enum, undefined);
-  for (const x of ["catalog", "close_slot", "move_slot", "approve_land", "update_pr", "pair"]) assert.match(r.list.description, new RegExp(`^- ${x}\\(`, "m"), x);
+  for (const x of ["catalog", "close_slot", "move_slot", "update_pr", "pair"]) assert.match(r.list.description, new RegExp(`^- ${x}\\(`, "m"), x);
   assert.equal(r.catalog.isError, false, r.catalog.text);
   assert.match(r.catalog.text, /^Coordinator version \d+\n- close_slot: Closes a slot/, "catalog gives the console's own type in full");
   for (const k of ["closeSlot", "moveSlot"]) assert.doesNotMatch(r[k].text, /There's no type|needs |takes /, `${k} reaches its command: ${r[k].text}`);

@@ -17,7 +17,7 @@ import { showSlot } from "./layout.js";
 import { button, inputField, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook, library } from "./shared/runbook.js";
-import { factsOf } from "./shared/feature-runbook.js";
+import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, repoRunbooks, EVENTS } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
@@ -38,12 +38,11 @@ const templatesOf = (state) => state?.hubPlugins?.hub?.plugins?.templates ?? { s
 
 // Each slot's resolved Runbook, [[slot, tree]], those that resolve.
 function runbooks(state) {
-  const lib = libraryOf(state);
   return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return [[slot, resolve(runbook, lib)]];
+      return [[slot, treeOf(runbook, state, slot)]];
     } catch {
       return [];
     }

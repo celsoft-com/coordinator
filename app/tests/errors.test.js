@@ -92,7 +92,7 @@ test("errors on the hub: the mod's reported errors and the hub's own, with each 
   assert.match(text, /Couldn't read far's log/);
 });
 
-test("agents read the error logs on the bus, and their brief has them check before landing; only the mod reports to them", (t) => {
+test("agents read the error logs on the bus, and Coordinator's change Runbook has them check before landing; only the mod reports to them", async (t) => {
   const home = hubHome(t);
   setHub(home, { self: "hub", machines: ["hub"] });
   writeFileSync(join(home, LOG), `${JSON.stringify({ at: "2026-01-01T00:00:01.000Z", place: "hub", machine: null, version: "1-a", source: "agents", message: "hub broke", stack: null, key: "k1" })}\n`);
@@ -111,7 +111,8 @@ test("agents read the error logs on the bus, and their brief has them check befo
   assert.equal(JSON.parse(r.user.stdout).errors[0].message, "hub broke");
   assert.match(r.forged.stderr, /Only the user's mod reports its errors here/);
   assert.match(r.tool, /- errors\(since\?, machine\?, limit\?\): Coordinator's error logs/);
-  assert.match(r.brief, /- Errors: after building and before you land or ask to, read `errors` since you started building/);
+  const { SHIPPED } = await import(join(MOD, "shared/runbook-templates.js"));
+  assert.match(SHIPPED.change.items.find((x) => x.id === "errors").text, /^Read `errors` since you started building/, "Coordinator's change Runbook has it read them before landing");
 });
 
 test("the mod reports what throws in a view's draw or a click, an error a view shows in place, State it can't read, and a notice of an error, to the hub's log, each once while it repeats", async (t) => {
@@ -294,10 +295,10 @@ test("a refusal the hub answers a view's action with is shown there and never re
   fake.coordCurrent = ["m"];
   fake.bin = standIns(home);
   t.after(() => { fake.bin = null; });
-  const { approveLanding } = await import(join(MOD, "hub-issues.js"));
+  const { updatePr } = await import(join(MOD, "hub-issues.js"));
   const { reportError } = await import(join(MOD, "errors.js"));
-  const refused = await approveLanding("coordinator@nowhere").then(() => null, (e) => e);
-  assert.ok(refused?.message, "the hub refused the Land");
+  const refused = await updatePr("coordinator@nowhere").then(() => null, (e) => e);
+  assert.ok(refused?.message, "the hub refused the Update");
   reportError("slot view", refused);
   reportError("slot view", new TypeError("a bug after it"));
   for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));

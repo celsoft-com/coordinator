@@ -34,7 +34,7 @@ To change another repo rather than read it, that's its own slot: as lead, ask wi
 | You want | Through Coordinator |
 |---|---|
 | Push your branch | `push` |
-| Land your work (push or its PR, as the repo says) | `land` (gated: `ask_land`) |
+| Land your work (push or its PR, as the repo says) | `land` (or your Runbook's land Step) |
 | A PR that's a step of the work, such as a preview | `pr` |
 | What landed in a repo before | `changes` |
 | Which account acts for each org | `github` |

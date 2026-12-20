@@ -79,9 +79,9 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"], "and a managed script's output kept for it read");
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
-  for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Before planning, check your issue still holds", "If it no longer holds, say so to the user and ask to close it; if it partly holds, plan only what remains and say what changed.", "by your plan skill", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
+  for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
   // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.
-  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "that it waits for their approval, and end your turn", "To land, once your work is done and committed, ask with `ask_land` and end your turn: the user lands it from Coordinator and you're told how it went; or they tell you to land in your own session, in words, and you `land` with their words."]) assert.ok(prompt.includes(told), told);
+  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "When the user tells you in your own session to land, `land` with their words."]) assert.ok(prompt.includes(told), told);
   assert.ok(!prompt.includes("through AskUserQuestion"), "AskUserQuestion is never offered for approval");
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
@@ -95,9 +95,8 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.match(planSkill, /\*\*Free:\*\* never ask for approval and never message that the plan waits[\s\S]*?build on at once/, "free builds on");
   assert.match(planSkill, /^description: .*gated \(and off the bus\) waits .*; free builds on at once, never waiting\./m, "the description Claude reads first says so");
   assert.ok(!/every change gets a plan the user approves/.test(planSkill), "no line says every plan waits");
-  assert.ok(prompt.includes("Free: plan as you see fit (a small change whose approach is plain needs no plan page; a plan you publish is for the user to follow, not to approve: never message that it waits, build on)"), "the brief's free rule");
   assert.match(planSkill, /On a free leash, publish one only when\s+it helps the user follow the work[\s\S]*?A small change whose approach is plain[\s\S]*?needs no page/, "a small free change needs no page");
-  assert.ok(prompt.includes("- Tests: while building, run only the tests for what you changed. Run the repo's full suite once, just before you land or ask to, after your last rebase onto the default branch;"), "the brief's one full run");
+  assert.ok(!prompt.includes("- Tests: while building"), "how to work is the Runbook's, not the brief's");
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
   assert.ok(!existsSync(join(plugins[1], "skills/plan")), "only what its profiles pick");
   assert.deepEqual(a.slice(-3), ["--name", "demo@t1", "From the user: hi"]);

@@ -219,9 +219,7 @@ export class Landings {
     });
     this.stage(name, "rebase");
     this.record(name, { method: "push", state: "rebase", more });
-    const then = approved
-      ? "rebase onto it and check your work again. Your landing is approved and stays approved, so land again with land; ask to land again (ask_land) only if your rebase changed the work enough that you want the user to see it."
-      : "rebase onto it, check your work again, then land again (or ask to land again, when your issue is gated).";
+    const then = `rebase onto it and check your work again, then land again${approved ? ": your landing is approved and stays approved" : ""} (your Runbook's land Step lands again as you close the Step it gives you for this).`;
     return new Refusal(`origin/${base} has moved on: ${then} You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
   }
 
@@ -336,26 +334,6 @@ export class Landings {
     } catch (e) {
       return `(the issue wasn't updated: ${e.message})`;
     }
-  }
-
-  // A slot's Landing Ask: what it would land with, and the commit its branch is at on its machine, kept on its record
-  // (replacing one before) until a landing takes it. Asked while holding a rebase Turn, the Turn goes to the next
-  // slot, so no one waits on the user.
-  ask({ slot: name, more = false, title = null, summary = null, built = null, challenges = null }) {
-    if (!parseSlot(name)) throw new Refusal(`${name} isn't a slot (repo@group).`, 2);
-    if (!summary?.trim()) throw new Refusal("Say what this landing does (summary).", 2);
-    const { commit } = this.stepsFor(machineOf(name)).head({ name });
-    const ask = { summary, built, challenges, title, more, commit, at: new Date().toISOString() };
-    writeSlot(name, { ask });
-    const { repo } = parseSlot(name);
-    const t = this.queue(repo).turn;
-    const gaveUp = t?.slot === name && t.step === "rebase";
-    if (gaveUp) {
-      this.record(name, { method: "push", state: "lost" });
-      this.release(repo, name);
-    }
-    this.stage(name, "land_review");
-    return { slot: name, ...ask, ...(gaveUp ? { gaveUp: repo } : {}) };
   }
 
   // A slot's work landed, the git work on the slot's machine: `slot` (repo@group), or `cwd` (its worktree, here).

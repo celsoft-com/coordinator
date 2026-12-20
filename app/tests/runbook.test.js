@@ -297,3 +297,26 @@ test("a task names an earlier task's result, note or Option by its address from 
   assert.equal(r.states["go/ask"].result, "42");
   refused(() => run(r, l, { close: "go/use", result: 7 }), "A result is text.");
 });
+
+test("an item's if decides whether it runs: {name}=value or {name}!=value, filled as its text is; false skips it by itself, and one its values don't decide yet waits", () => {
+  const l = lib({ go: { items: [
+    { id: "ask", kind: "work", text: "Ask." },
+    { id: "gate", kind: "wait", text: "Wait for you.", with: { for: "user" }, if: "{leash}=gated" },
+    { id: "free", kind: "work", text: "Free.", if: "{leash}!=gated" },
+    { id: "then", kind: "work", text: "Then.", if: "{ask.result}=yes" },
+    { id: "end", kind: "work", text: "End." },
+  ] } });
+  const r = adding(make(null, l), "go", { at: AT, lib: l });
+  const free = resolve(r, l, { facts: { leash: "free" } });
+  assert.deepEqual(["gate", "free"].map((id) => itemAt(free, `go/${id}`).state ?? null), ["skipped", null]);
+  assert.equal(itemAt(free, "go/gate").why, "its if, {leash}=gated, is false");
+  const gated = resolve(r, l, { facts: { leash: "gated" } });
+  assert.deepEqual(["gate", "free"].map((id) => itemAt(gated, `go/${id}`).state ?? null), [null, "skipped"]);
+  const done = run(r, l, { begin: "go/ask" }, { close: "go/ask", result: "no" });
+  assert.equal(itemAt(resolve(done, l, { facts: { leash: "free" } }), "go/then").state, "skipped", "decided by an earlier result");
+  assert.deepEqual(ids(next(resolve(r, l, { facts: { leash: "free" } })).ready), ["go/ask"]);
+  const asFree = (rb, ...cs) => cs.reduce((x, c) => change(x, c, { at: AT, lib: l, facts: { leash: "free" } }), rb);
+  const waiting = asFree(r, { begin: "go/ask" }, { close: "go/ask" }, { begin: "go/free" }, { close: "go/free" });
+  assert.deepEqual(ids(next(resolve(waiting, l, { facts: { leash: "free" } })).ready), [], "{ask.result} not known: it waits");
+  assert.deepEqual(ids(due(resolve(run(r, l, { begin: "go/ask" }, { close: "go/ask", result: "yes" }), l, { facts: { leash: "free" } }))), ["go/free"]);
+});
