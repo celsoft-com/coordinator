@@ -36,6 +36,8 @@ async function landed(t, { group = null, dirty }) {
     const { hubLog } = await import(mod + "/worker/hub-log.js");
     const rescued = [];
     const landed = new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, rescue: (key) => rescued.push(key) }).land({ slot: "demo@w1" });
+    // A one-off follower closed as its landed Runbook's finish Step closes it.
+    if (${JSON.stringify(Boolean(group))}) (await import(mod + "/hub/work.js")).close("demo@w1", {});
     console.log(JSON.stringify({ landed, rescued, stuck: hubLog().state().stuck }));`);
   assert.equal(r.rescued.length, 1, "handed off as it got stuck");
   return { home, checkout, key: r.rescued[0], landed: r.landed, stuck: r.stuck[r.rescued[0]] };
