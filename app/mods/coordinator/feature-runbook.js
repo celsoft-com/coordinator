@@ -276,6 +276,7 @@ const itemAt = (items, address) => {
 
 class TaskDialog {
   constructor(_view, cx) {
+    this.overlay = props()?.overlay;
     const p = props();
     this.slot = p.slot;
     this.address = p.address ?? null;
@@ -300,7 +301,7 @@ class TaskDialog {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    closeOverlay(this.overlay);
   }
 
   save(cx, x) {
