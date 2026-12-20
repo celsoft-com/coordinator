@@ -304,6 +304,21 @@ class TaskDialog {
     closeOverlay(this.overlay);
   }
 
+  // The documents of the task: the one its Wait waits for the user to approve (on its page), and those its agent
+  // published as it ran, each opened in the browser.
+  documents(t, x) {
+    const issue = hubState()?.slots?.[this.slot]?.issue;
+    if (!x || !issue) return [];
+    const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
+    const fail = (e) => {
+      this.error = e.message;
+    };
+    return [
+      ...(review ? [button(t, "slot-task-open", `Open ${review}`, () => openDoc(issue, review).catch(fail), { kind: "primary", tooltip: `Read ${review}, and approve it on its page` })] : []),
+      ...(x.docs ?? []).map((name, n) => button(t, `slot-task-doc-${n}`, `Open ${name}`, () => openDoc(issue, name).catch(fail), { tooltip: `Read ${name}, published as this task ran` })),
+    ];
+  }
+
   save(cx, x) {
     const text = this.text.value().trim();
     if (!text) return this.close();
@@ -339,7 +354,8 @@ class TaskDialog {
       .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
       .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
       .child(actionRow().pt(4)
-        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: "primary" })))
+        .children(this.documents(t, x))
+        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: this.documents(t, x).length ? "secondary" : "primary" })))
         .child(button(t, "slot-task-cancel", open ? "Cancel" : "Close", () => this.close(), { kind: "quiet" })));
   }
 }
@@ -350,9 +366,14 @@ function notices(state) {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return next(treeOf(runbook, state, slot)).running
-        .filter((x) => x.kind === "wait" && x.with?.for === "user")
-        .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} ${approval(x)} it in its Slot view's Runbooks.` }));
+      const waits = next(treeOf(runbook, state, slot)).running.filter((x) => x.kind === "wait");
+      return [
+        ...waits.filter((x) => x.with?.for === "user" || !x.with?.for)
+          .map((x) => ({ key: `runbook-wait:${slot}:${x.address}:${x.at}`, title: `${slot} waits for you`, body: `${x.text} ${approval(x)} it in its Slot view's Runbooks.` })),
+        // A document to review: its task's popup, which opens it, where the user approves it.
+        ...waits.filter((x) => x.with?.for === "document" && x.with.document)
+          .map((x) => ({ key: `runbook-doc:${slot}:${x.address}:${x.at}`, title: `${slot}: ${x.with.document} waits for your review`, body: `${x.text}. Open it to read it, and approve it on its page.`, action: { overlay: taskOverlay(slot, x.address, null) } })),
+      ];
     } catch {
       return [];
     }

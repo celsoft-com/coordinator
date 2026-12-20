@@ -179,7 +179,6 @@ class IssuePopup {
     const offsync = startable && fresh ? offSync([i.repo], on) : null;
     const landed = i.slots.filter((x) => x.status === "landed").length;
     const docs = this.docs;
-    const waiting = (i.plans ?? []).filter((p) => !p.approved);
     const blocked = i.blocked ?? [];
     const open = (name, version) => (cx) => this.act(cx, "open", () => openDoc(i.id, name, version));
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
@@ -189,10 +188,7 @@ class IssuePopup {
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().pt(6).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
-      // What waits on the user comes first: a plan to approve, then what blocks the issue.
-      .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `${p.name} waits for your review. Open it to read it, and approve it there.`, [
-        button(t, `iv-plan-open-${n}`, "Open", openPlan(p), { kind: "primary" }),
-      ])) : [])
+      // What waits on the user comes first: what blocks the issue.
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(startable, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : resumable ? `Start ${resumable.slot}` : "Start",

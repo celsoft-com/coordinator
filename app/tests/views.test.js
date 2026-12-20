@@ -103,7 +103,7 @@ test("the panel's draw after an Event works out only the issues it shows, and it
   fake.props = {};
   const cx = fakeCx();
   view.init({}, cx);
-  assert.ok(find(view.render(cx), "gr-waits-default"), "its group's heading shows the plan waiting on the issue its slot works on");
+  assert.ok(!find(view.render(cx), "gr-waits-default"), "a plan waiting is its slot's Runbook's to tell (its row's dot), never its group's heading");
   assert.equal(issueReads, 0, "an issue the panel doesn't show isn't worked out in its draw");
   const first = pluginReads;
   view.render(cx);
@@ -134,7 +134,7 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {});
   const tree = view.render(cx);
-  for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
+  for (const want of ["The rebuild", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
   assert.ok(!find(tree, "start-ns-herdr-mod-api"), "no Start on its row");
   find(tree, "ns-herdr-mod-api").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "api", group: "herdr-mod" }, "no issue of api's is worked on in the group: a click opens Start an agent, preset to the group");
@@ -239,7 +239,7 @@ test("the default group heads the list below the console, holding every loose sl
   assert.deepEqual(list.slice(0, 3), ["console", "gr-default", ROW_ID], "the console, then the default group heading its slot");
   assert.ok(!find(tree, "gr-herdr-mod"), "no heading of its own");
   assert.ok(textOf(find(tree, "gr-default")).includes("Default"));
-  assert.ok(find(tree, "gr-waits-default"), "a plan waiting in it shows on its heading");
+  assert.ok(!find(tree, "gr-waits-default"), "no Plan waits badge on its heading");
   assert.equal(find(tree, "gr-default").kids[0].path, "mods/coordinator/group.svg", "a group's icon");
   // A group the user made, recolored, with two slots: after the default group, its own heading, its icon in its color.
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000),
@@ -1523,7 +1523,8 @@ test("the Slot view shows the plans its own agent made waiting first, then every
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["Rebuild plan waits for your review. Open it to read it, and approve it there.", "Documents", "Waiting for you", "Approved · v2", "Approved in the session · v1", "API plan"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("waits for your review"), "no callout: a plan waiting is its Runbook's Wait to show");
+  for (const want of ["Documents", "Waiting for you", "Approved · v2", "Approved in the session · v1", "API plan"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Phase 1 waits for your review"), "a plan approved in the session waits no more");
   assert.ok(!text.includes("API plan waits for your review"), "another slot's plan is listed, never called out here");
   assert.ok(!find(tree, "slot-plan-approve-0"), "approved on its page, never here");
@@ -1538,7 +1539,7 @@ test("the Slot view shows the plans its own agent made waiting first, then every
   delete fake.shared[NOTICES];
   const docs = new SlotView(null, cx);
   await cx.settle();
-  find(docs.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
+  find(docs.render(theme), "slot-plan-0").handlers.on_click(null, cx);
   for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   fake.exec = answer;
   assert.equal(docs.error, null);
@@ -1626,7 +1627,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   const view = new SlotView(null, cx);
   await cx.settle();
   assert.ok(textOf(view.render(theme)).includes("coordinator @ box"));
-  find(view.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
+  find(view.render(theme), "slot-plan-0").handlers.on_click(null, cx);
   for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   await cx.settle();
   assert.equal(view.error, null);
@@ -2706,7 +2707,7 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   assert.ok(calls.some((c) => c.includes("profiles save release") && c.includes("agent_started")));
 });
 
-test("a plan newly waiting for the user is told once, never one waiting when the app started, one named as another included", async () => {
+test("a plan newly waiting for the user posts nothing of the panel's own: its slot's Runbook Wait tells the user", async () => {
   const kept = (plans) => ({ title: "One", repos: ["demo"], plans, body: "" });
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Plan", target: "old-plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
@@ -2724,7 +2725,7 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "issue.saved", repo: "demo", slug: "t1", issue: saved, at: "t" }];
   await step();
   await step();
-  assert.deepEqual(notes().filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Plan waits for you"]);
+  assert.deepEqual(notes().filter((n) => /waits for you/.test(n.title)), [], "the Runbook's document Wait tells, not the panel");
 });
 
 test("a message newly to the user is told once, never one there when the app started", async () => {

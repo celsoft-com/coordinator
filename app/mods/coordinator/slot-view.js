@@ -85,19 +85,13 @@ export class SlotView {
     cx.notify();
   }
 
-  // The plans its agent put before the user on its issue that wait, each with Open, where the user approves it (what
-  // an approval means is the slot's Runbook's); then every document of its issue, as soon as it's published, each
-  // opened from its row.
+  // Every document of its issue, as soon as it's published, each opened from its row. A document waiting for the
+  // user's review is its Runbook's Wait, which shows it (Open) and tells them.
   plans(t, c) {
     const slug = this.issue?.id;
-    const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
     const open = (d) => (d.doc ? () => openDoc(slug, d.doc).catch((e) => this.fail(e)) : () => openLink(d.link));
-    const live = this.issue?.state !== "closed";
     const { plans, docs } = documentsOf(hubState(), this.issue);
     return {
-      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your review. Open it to read it, and approve it there.`, [
-        button(t, `slot-plan-open-${n}`, "Open", open({ doc: p.doc ? p.target : null, link: p.target }), { kind: "primary" }),
-      ])) : [],
       rows: [
         ...plans.map((d, n) => panelRow(t, `slot-plan-${n}`, {
           glyph: fileGlyph(t),
@@ -314,7 +308,6 @@ export class SlotView {
       .when(Boolean(a) && !uncounted && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it has no bus, profiles' skills or setup. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
-      .children(plans.waiting)
       // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
       .children(features("start"))
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Documents")).children(plans.rows))

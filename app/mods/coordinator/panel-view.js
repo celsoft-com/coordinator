@@ -17,7 +17,7 @@ import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, issueOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
+import { issueOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
 import { shownGroups, moveSlotTo, orderGroup } from "./hub-groups.js";
@@ -30,7 +30,7 @@ import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showSlot, followSlot, openSettings, PANELS, panelShown, showPanel } from "./layout.js";
-import { openIssue, issueOverlay } from "./feature-issue.js";
+import { openIssue } from "./feature-issue.js";
 import { stageNotices, post } from "./notices.js";
 import { headerButtons, featureNotices, slotsWaiting } from "./features.js";
 import { openStart, openNewSlot } from "./start-dialog.js";
@@ -104,18 +104,13 @@ export class PanelView {
     return hub() && hubState() ? throttleOf(hubState()) : null;
   }
 
-  // State changed: a plan newly waiting, a Feature's notice newly due (features.js), a message newly to the user and a
+  // State changed: a Feature's notice newly due (features.js), a message newly to the user and a
   // hub page newly asking for a pairing code each told once (none for what was there when State first came); groups' icons unpacked to be drawn.
   onState(cx) {
     if (hub() && hubState()) {
       const asked = hubState().pairingAsked ?? null;
       if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
       this.askedSeen = asked;
-      const waiting = issuesOf(hubState()).flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.target}`, i, p]));
-      if (this.plansSeen)
-        for (const [k, i, p] of waiting)
-          if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repo, slug: i.slug }) } });
-      this.plansSeen = new Set(waiting.map(([k]) => k));
       const told = featureNotices(hubState());
       if (this.featureSeen) for (const { key, ...n } of told) if (!this.featureSeen.has(key)) post({ level: "info", ...n });
       this.featureSeen = new Set(told.map((n) => n.key));
@@ -352,10 +347,8 @@ export class PanelView {
       // Only the issues its slots work on, each worked out on its own: every issue the hub has (hundreds, most closed)
       // worked out afresh in a draw after each Event ran it past Herdr's budget for a draw (50ms), which interrupts it.
       const open = g.issues.filter((i) => i.state !== "closed").map((i) => issueOf(state, i.id)).filter(Boolean);
-      const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       const working = g.id === DEFAULT_GROUP ? [] : open.map((i) => i.title);
       return groupHeader(t, `gr-${g.id}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, (cx) => this.fold(g.id, cx), [
-        waits && badge(t, "Plan waits", "warning", { id: `gr-waits-${g.id}`, tooltip: "A plan waits for your approval: open its issue" }),
         h.online && iconButton(t, `gr-new-${g.id}`, "mods/workspace-chrome/plus.svg", `New slot in ${g.name}`, () => openNewSlot(g.id)),
         iconButton(t, `gr-settings-${g.id}`, "mods/coordinator/gear.svg", `${g.name}'s settings`, () => openGroup(g.id)),
       ], { color: g.color, icon: g.icon, folded: this.folded.has(g.id), dropping: Boolean(this.pressed) && this.over === g.id })

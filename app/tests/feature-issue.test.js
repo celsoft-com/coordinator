@@ -13,10 +13,10 @@ async function issuePopup(slug, issues, { repo = "demo", state = {}, exec = null
   return { ...v, p: shown.shown, draw: () => shown.render(v.cx) };
 }
 
-test("an issue's popup: its waiting plan opened from there to approve on its page (no Approve of its own), a comment added there, Edit opens its dialog", async () => {
+test("an issue's popup: its waiting plan listed in its Documents to open and approve on its page (no Approve of its own, never called out: a Runbook's Wait asks), a comment added there, Edit opens its dialog", async () => {
   const { p, draw, cx, calls, fake } = await issuePopup("the-work", [{ slug: "the-work", title: "The work", repos: ["demo"], plans: [{ name: "Plan", doc: true, target: "plan", approved: null }] }]);
-  assert.ok(textOf(draw()).includes("Plan waits for your review. Open it to read it, and approve it there."));
-  assert.ok(find(draw(), "iv-plan-open-0") && !find(draw(), "iv-plan-approve-0"), "opened, never approved here");
+  assert.ok(!textOf(draw()).includes("waits for your review"), "no callout of its own: the slot's Runbook asks");
+  assert.ok(find(draw(), "iv-plan-0") && textOf(find(draw(), "iv-plan-0")).includes("Waiting for you") && !find(draw(), "iv-plan-approve-0"), "listed, opened from its row, never approved here");
   p.commentInput.set_value("Looks right");
   find(draw(), "iv-comment").handlers.on_click(null, cx);
   await cx.settle();
@@ -39,8 +39,8 @@ test("an issue's popup shows its slots, leash, plans and documents", async () =>
     slots: { "demo@old": { machine: "mini", properties: [], badges: [], issue: "t1", landing: { state: "landed", note: "abc123", at: "t" } } },
   } });
   const detail = textOf(draw());
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "Phase 1 waits for your review. Open it to read it, and approve it there.", "Start demo@t1", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it."]) assert.ok(detail.includes(want), want);
-  for (const gone of ["Lead", "Make lead", "No lead", "works on it, in the group"]) assert.ok(!detail.includes(gone), `no ${gone}: an issue names no group or lead`);
+  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · Medium · 1 of 2 landed", "Start demo@t1", "demo@old", "landed · abc123", "stopped", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it."]) assert.ok(detail.includes(want), want);
+  for (const gone of ["Lead", "Make lead", "No lead", "works on it, in the group", "waits for your review"]) assert.ok(!detail.includes(gone), `no ${gone}: an issue names no group or lead`);
   assert.ok(!detail.includes("other@t1"), "other's t1 is other's own issue");
   assert.ok(!detail.includes("plan · version 2"), "a plan's document is listed once, as the plan");
   const said = () => calls.map((c) => c.join(" "));

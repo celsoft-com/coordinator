@@ -312,6 +312,16 @@ test("a Step waiting for the user shows Approve, and is posted as a notice once 
   assert.deepEqual(runbookUi.notices(stateWith({ "demo@t1": { plugins: { runbook: waiting("plan") } } })), [], "a wait on the plan is the plan's own notice");
 });
 
+test("a Wait on a document posts a notice once per time it began, opening its task's popup, whose Open reads the document on its page", async () => {
+  const docGate = { ...SHIPPED, review: { items: [{ id: "map", kind: "wait", text: "Approve the map", with: { for: "document", document: "runbooks-map" } }] } };
+  const runbook = { template: "review", held: false, next: 1, sections: {}, states: { map: { state: "running", at: "2026-12-19T10:00:00.000Z" } } };
+  const notices = runbookUi.notices({ ...templatesIn(docGate), issues: {}, slots: { [SLOT]: { plugins: { runbook } } } });
+  assert.deepEqual(notices.map((n) => [n.key, n.title, n.action]), [[`runbook-doc:${SLOT}:map:2026-12-19T10:00:00.000Z`, `${SLOT}: runbooks-map waits for your review`, { overlay: { mod: "coordinator", kind: "dialog", width: 720, height: 0.7, props: { dialog: "slot-task", slot: SLOT, address: "map", after: null } } }]]);
+  const v = await slotView({ runbook }, { state: templatesIn(docGate), record: { issue: "demo#work" } });
+  const task = v.popup(notices[0].action.overlay.props);
+  assert.ok(textOf(find(task.render(v.cx), "slot-task-open")).includes("Open runbooks-map"), "opens the document, to approve on its page");
+});
+
 const templates = (change) => ["user", ["feature", "templates", "hub", "--change", JSON.stringify(change), "--json"]];
 
 test("an edit saved to one of Coordinator's Templates makes the user's own copy inheriting it, which a running Runbook reads at the Steps it hasn't reached; the user's alone", (t) => {
