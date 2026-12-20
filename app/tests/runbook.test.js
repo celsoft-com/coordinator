@@ -109,6 +109,20 @@ test("Options fill a Step's text and with; the agent picks with a reason, an Opt
   assert.equal(itemAt(resolve(run(r, l, { choose: "build", option: "size", value: "big" }), l), "build").options.size.value, "big");
 });
 
+test("an agent takes back a Wait for the user it added itself while it waits (skipped, with why), never one it didn't add, one the user added, or one finished", () => {
+  const l = lib(shipped());
+  const ask = { kind: "wait", text: "Confirm the map", with: { for: "user", label: "Confirm", document: "runbooks-map" } };
+  let r = make("fix", l);
+  r = run(r, l, [{ add: { ...ask, id: "mine" }, after: null }, AGENT], { add: { ...ask, id: "theirs" }, after: "mine" }, { begin: "mine" });
+  const back = run(r, l, [{ skip: "mine", why: "badly put" }, AGENT]);
+  assert.deepEqual([back.states.mine.state, back.states.mine.why], ["skipped", "badly put"]);
+  refused(() => run(r, l, [{ skip: "mine" }, "other@t1"]), "mine has started");
+  r = run(r, l, { close: "mine" }, { begin: "theirs" });
+  refused(() => run(r, l, [{ skip: "theirs" }, AGENT]), "theirs has started");
+  refused(() => run(r, l, [{ skip: "mine" }, AGENT]), "mine has started");
+  assert.deepEqual(itemAt(resolve(r, l), "theirs").with, ask.with, "a Wait for the user names the document the user reads");
+});
+
 test("the slot's agent shapes its Runbooks as the user does: adds Steps, and edits, skips, removes and moves any not started", () => {
   const l = lib(shipped());
   let r = make("fix", l);

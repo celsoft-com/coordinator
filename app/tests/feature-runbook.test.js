@@ -322,6 +322,16 @@ test("a Wait on a document posts a notice once per time it began, opening its ta
   assert.ok(textOf(find(task.render(v.cx), "slot-task-open")).includes("Open runbooks-map"), "opens the document, to approve on its page");
 });
 
+test("a Wait for the user naming a document shows Read beside its button, in its row and its popup, so what's decided is readable", async () => {
+  const gate = { ...SHIPPED, ask: { items: [{ id: "ok", kind: "wait", text: "Confirm the map", with: { for: "user", label: "Confirm", document: "runbooks-map" } }] } };
+  const runbook = { template: "ask", held: false, next: 1, sections: {}, states: { ok: { state: "running", at: "2026-12-19T10:00:00.000Z" } } };
+  const v = await slotView({ runbook }, { state: templatesIn(gate), record: { issue: "demo#work" } });
+  assert.ok(textOf(find(v.view.render(v.theme), "slot-step-ok-read")).includes("Read runbooks-map"));
+  assert.ok(textOf(find(v.view.render(v.theme), "slot-step-ok-done")).includes("Confirm"));
+  const task = v.popup({ dialog: "slot-task", slot: SLOT, address: "ok", after: null });
+  assert.ok(textOf(find(task.render(v.cx), "slot-task-read")).includes("Read runbooks-map"));
+});
+
 const templates = (change) => ["user", ["feature", "templates", "hub", "--change", JSON.stringify(change), "--json"]];
 
 test("an edit saved to one of Coordinator's Templates makes the user's own copy inheriting it, which a running Runbook reads at the Steps it hasn't reached; the user's alone", (t) => {

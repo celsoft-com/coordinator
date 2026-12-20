@@ -102,7 +102,7 @@ export function finishedText(before, after, state, slot) {
 }
 
 // What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
-export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; a decision of the user's is a Wait for them (`step` with change { add: { kind: \"wait\", text: what they decide, with: { for: \"user\", label: its button's word } } }). With nothing left, end your turn.";
+export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; a decision of the user's is a Wait for them (`step` with change { add: { kind: \"wait\", text: what they decide, with: { for: \"user\", label: its button's word, document: the document of your issue (`doc`) that says it all } } }), whose text or document says everything they decide, never what's only in chat. With nothing left, end your turn.";
 
 // What a task Coordinator runs or waits on is doing now, in words.
 function standing(x) {
@@ -192,7 +192,7 @@ export default {
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
-    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one; remove, skip, move or edit any that hasn't started; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
+    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after one; remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user you added yourself while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },

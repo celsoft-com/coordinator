@@ -29,7 +29,7 @@ export const agentsStep = (x) => AGENT_KINDS.includes(x.kind);
 const WITH = {
   script: 'A Script Step\'s with is { script: "repo/name" (a bare name is your repo\'s), args?: [its arguments] }.',
   action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
-  wait: 'A Wait Step\'s with is { for: "user", label? } (the default; label is the word on the user\'s button, Approve when none, such as Land), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
+  wait: 'A Wait Step\'s with is { for: "user", label?, document? } (the default; label is the word on the user\'s button, Approve when none, such as Land; document a document of the issue they read before deciding, opened beside the button; its text, or that document, says everything they decide, never what\'s only in chat), { for: "document", document, title? }, { for: "plan" } or { for: "step", slot, step }.',
 };
 export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), "plan" on the issue's plan approved, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash}, an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
 const VERBS = ["add", "remove", "move", "edit", "choose"];
@@ -211,13 +211,14 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       if (copying) copying[path] = { name, ...copy(t) };
     }
     const ops = runbook.sections?.[path] ?? [];
-    const added = new Set(ops.filter((o) => o.add && o.into == null).map((o) => o.add.id));
+    // The tasks added by hand here, each by whoever added it (its slot's agent, or null for the user).
+    const added = new Map(ops.filter((o) => o.add && o.into == null).map((o) => [o.add.id, o.by ?? null]));
     const { items, orphans: lost } = applied(t.items, ops);
     orphans.push(...t.orphans, ...lost.map((op) => ({ section: path, op })));
     // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
     const node = (x, base = path) => {
       const at = base ? `${base}/${x.id}` : x.id;
-      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true } : {}), ...states[at] };
+      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true, addedBy: added.get(x.id) } : {}), ...states[at] };
       // Its `if`, filled as its text is: false skips it by itself, undecided holds its path until it's known.
       if (x.if && !states[at]) {
         const yes = decide(render(x.if, { ...known, ...valuesOf(x) }, refFrom(base)));
@@ -340,7 +341,7 @@ function checkWith(x) {
     if (x.kind === "action") return named(w.action);
     if (x.kind !== "wait" || reference(w.for)) return true;
     const f = w.for ?? "user";
-    if (f === "user") return (w.label === undefined || named(w.label)) && only(w, ["for", "label"]);
+    if (f === "user") return (w.label === undefined || named(w.label)) && (w.document === undefined || named(w.document)) && only(w, ["for", "label", "document"]);
     if (f === "plan") return only(w, ["for"]);
     if (f === "document") return named(w.document) && only(w, ["for", "document", "title"]);
     if (f === "step") return named(w.slot) && named(w.step) && only(w, ["for", "slot", "step"]);
@@ -400,7 +401,8 @@ export function checkTemplate(name, t, { strict = false } = {}) {
 
 // The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
 // touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
-// and moves any Step that hasn't started, removes or re-applies a whole Runbook, holds and releases, and chooses any
+// and moves any Step that hasn't started (and skips a running Wait for the user it added itself), removes or re-applies
+// a whole Runbook, holds and releases, and chooses any
 // Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
 export function change(runbook, c, { at, by = null, lib, facts = {}, strict = false }) {
@@ -434,7 +436,9 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, strict = fa
     state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
   } else if (c.skip) {
     const x = find(c.skip);
-    unstarted(x, "skipped");
+    // An ask of the user's word the agent added itself, not answered yet, it may take back (badly put, say).
+    const takeBack = by && x.state === "running" && x.kind === "wait" && (x.with?.for ?? "user") === "user" && x.added && x.addedBy === by;
+    if (!takeBack) unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
   } else if (c.ask) {
     // A running Script Step handed to the agent as a Work Step with `text`, begun again as one.

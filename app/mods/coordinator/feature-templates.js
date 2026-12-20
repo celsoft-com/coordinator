@@ -286,6 +286,7 @@ class RunbooksDialog {
     if (e.kind === "wait") {
       w.for = e.for;
       if (e.for === "user" && val("label")) w.label = val("label");
+      if (e.for === "user" && val("document")) w.document = val("document");
       if (e.for === "document") {
         if (!val("document")) return this.fail(cx, "Name the document it waits on.");
         Object.assign(w, { document: val("document") }, val("title") ? { title: val("title") } : {});
@@ -573,7 +574,7 @@ class RunbooksDialog {
           e.for = v;
           cx.notify();
         })),
-        ...(e.for === "user" ? [formRow(t, "Its button says", this.refField(t, "label", items), "Approve when left empty; Land for a landing.")] : []),
+        ...(e.for === "user" ? [formRow(t, "Its button says", this.refField(t, "label", items), "Approve when left empty; Land for a landing."), formRow(t, "What they read", this.refField(t, "document", items), "A document of the issue saying what they decide, opened beside the button.")] : []),
         ...(e.for === "document" ? [formRow(t, "Document", this.refField(t, "document", items), "Its name on the issue, usually an earlier task's result: you're shown it, and approve it on its page."), formRow(t, "Shown as", this.refField(t, "title", items))] : []),
         ...(e.for === "step" ? [formRow(t, "Slot", this.refField(t, "slot", items)), formRow(t, "Its task", this.refField(t, "step", items), "The task's address in that slot's Runbooks, such as plan/approve.")] : []),
       ],
