@@ -17,7 +17,7 @@ import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
+import { issuesOf, issueOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
 import { shownGroups, moveSlotTo, orderGroup } from "./hub-groups.js";
@@ -95,11 +95,8 @@ export class PanelView {
     this.reached = now;
   }
 
-  // The hub's State as this copy has it, as the panel draws it: its issues, the user's messages and the slots whose
-  // messages wait, and its throttle.
-  get issues() {
-    return hub() && hubState() ? issuesOf(hubState(), { all: true }) : [];
-  }
+  // The hub's State as this copy has it, as the panel draws it: the user's messages and the slots whose messages wait,
+  // and its throttle.
   get mail() {
     return hub() && hubState() ? { inbox: inboxOf(hubState()), waiting: waitingOf(hubState()) } : { inbox: {}, waiting: {} };
   }
@@ -114,7 +111,7 @@ export class PanelView {
       const asked = hubState().pairingAsked ?? null;
       if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
       this.askedSeen = asked;
-      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.target}`, i, p]));
+      const waiting = issuesOf(hubState()).flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.target}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)
           if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repo, slug: i.slug }) } });
@@ -219,9 +216,9 @@ export class PanelView {
 
   // A repo of a group whose slot isn't started yet: dim, its worktree's name beside it; a click opens where it's
   // started, the open issue of the group it's on, else Start an agent, preset to the group.
-  unstartedRow(t, group, repo, slot, issues) {
+  unstartedRow(t, group, repo, slot) {
     const id = `ns-${group.id}-${repo}`;
-    const issue = group.issues.filter((i) => i.state !== "closed").map((i) => issues.get(i.id)).find((i) => i?.repo === repo) ?? null;
+    const issue = group.issues.filter((i) => i.state !== "closed").map((i) => issueOf(hubState(), i.id)).find((i) => i?.repo === repo) ?? null;
     return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { onClick: () => (issue ? openIssue({ repo, slug: issue.slug }) : openStart(repo, null, group.name)) })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
       .child(div().flex_1().min_w(0).child(slotName(t, repo, parseSlot(slot)?.group, { tone: "dim", worktreeTone: "muted" })))
@@ -330,7 +327,6 @@ export class PanelView {
   // under Other.
   hubRows(t, h, labels, now) {
     const state = hubState() ?? {};
-    const issues = new Map(this.issues.map((i) => [i.id, i]));
     const { inbox } = this.mail;
     const on = new Set(agentMachines(h).map((m) => machineKey(m)));
     const all = groupsOf(state);
@@ -350,7 +346,9 @@ export class PanelView {
     // No State yet: nothing to tell its slots from other spaces by, so neither is listed until it comes.
     if (!hubState() && h.online) return [note(t, hubStatus().updating ? "Updating the hub to this mod's version…" : "Reading the hub…")];
     const header = (g) => {
-      const open = g.issues.filter((i) => i.state !== "closed").map((i) => issues.get(i.id)).filter(Boolean);
+      // Only the issues its slots work on, each worked out on its own: every issue the hub has (hundreds, most closed)
+      // worked out afresh in a draw after each Event ran it past Herdr's budget for a draw (50ms), which interrupts it.
+      const open = g.issues.filter((i) => i.state !== "closed").map((i) => issueOf(state, i.id)).filter(Boolean);
       const waits = open.some((i) => (i.plans ?? []).some((p) => !p.approved));
       const working = g.id === DEFAULT_GROUP ? [] : open.map((i) => i.title);
       return groupHeader(t, `gr-${g.id}`, g.name, working.length ? `${working[0]}${working.length > 1 ? ` +${working.length - 1}` : ""}` : null, (cx) => this.fold(g.id, cx), [
@@ -370,7 +368,7 @@ export class PanelView {
       // A slot with a record (moved in, or started once) is its own row, its worktree's name telling it from others of its repo.
       const listed = [...started(g), ...(g.id === DEFAULT_GROUP ? [] : g.slots.filter((x) => x.status === "not started"))];
       for (const x of [...listed.filter((x) => x.slot === g.lead), ...listed.filter((x) => x.slot !== g.lead)]) {
-        rows.push(x.status !== "not started" || state.slots?.[x.slot] ? this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, x.repo, x.slot, issues));
+        rows.push(x.status !== "not started" || state.slots?.[x.slot] ? this.hubSlotRow(t, { h, x, local: now.slots.get(x.slot) ?? null, inbox, group: g }) : this.unstartedRow(t, g, x.repo, x.slot));
       }
     }
     if (others.length) {

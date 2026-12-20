@@ -80,6 +80,39 @@ const ROW_ID = "hs-coordinator@herdr-mod";
 // A slot row's two lines as read, `repo@machine` closed up as it's drawn.
 const lines = (tree, id) => find(tree, id).kids[1].kids.map((k) => textOf(k).replace(/\s+/g, " ").replace(/ @ /g, "@").trim());
 
+// Herdr gives a draw 50ms (its own clock, host calls included) and interrupts it past that, so the panel's draw works
+// out only what it shows: each issue its groups work on, never every issue the hub has, and what its header counts
+// once per State, however often Herdr draws it.
+test("the panel's draw after an Event works out only the issues it shows, and its header's Runbooks count once per State", async () => {
+  const closed = Object.fromEntries(Array.from({ length: 50 }, (_, n) => [`old-${n}`, { title: `Old ${n}`, repos: ["coordinator"], state: "closed", closed: { how: "landed" }, body: "" }]));
+  await hubSlot({ slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [], issue: "herdr-mod" } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator"], plans: [{ name: "Plan", approved: null }], body: "" }, ...closed } });
+  const { hubState } = await import(join(MOD, "hub-state.js"));
+  // Reads of an issue the panel doesn't show, and of the slot's Features' data (each slot's Runbook is read to count
+  // those waiting for the user), counted; untouched parts of State are kept from one Event to the next.
+  let issueReads = 0;
+  let pluginReads = 0;
+  const old = hubState().issues.coordinator["old-7"];
+  const title = old.title;
+  Object.defineProperty(old, "title", { enumerable: true, get: () => (issueReads++, title) });
+  hubEvent({ type: "stats.read", machine: "mini", stats: { reading: { memory: { total: 8, available: 4 } } } });
+  await stepHub();
+  const record = hubState().slots["coordinator@herdr-mod"];
+  const plugins = record.plugins;
+  Object.defineProperty(record, "plugins", { enumerable: true, get: () => (pluginReads++, plugins) });
+  const view = new Coordinator();
+  fake.props = {};
+  const cx = fakeCx();
+  view.init({}, cx);
+  assert.ok(find(view.render(cx), "gr-waits-default"), "its group's heading shows the plan waiting on the issue its slot works on");
+  assert.equal(issueReads, 0, "an issue the panel doesn't show isn't worked out in its draw");
+  const first = pluginReads;
+  view.render(cx);
+  view.render(cx);
+  assert.equal(pluginReads, first, "drawn again on the same State, nothing is worked out again");
+  // What opening the panel started (probing the hub) done before the next test.
+  await cx.settle();
+});
+
 test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine and its worktree's branch; its header's + makes a group", async () => {
   await hubSlot();
   const view = new Coordinator();

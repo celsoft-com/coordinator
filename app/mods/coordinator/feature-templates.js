@@ -527,8 +527,14 @@ class RunbooksDialog {
   }
 }
 
-// How many of the slots' Runbooks wait for the user now.
-const waitingCount = (state) => runbooks(state).filter(([, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && x.with?.for === "user")).length;
+// How many of the slots' Runbooks wait for the user now, worked out once per State: the panel's header draws it, and
+// resolving every slot's Runbook on each draw ran the draw past Herdr's budget for one.
+const waitingKept = new WeakMap();
+function waitingCount(state) {
+  if (!state) return 0;
+  if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && x.with?.for === "user")).length);
+  return waitingKept.get(state);
+}
 
 export default {
   name: "templates",

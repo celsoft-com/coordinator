@@ -34,6 +34,11 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
    logs it, and the list draws no rows at all. Register `on_item_click` on the list itself, and read the row from its
    key. The tests' fake of gpui-kit refuses them the same way.
 9. **A watched folder reports every change in it,** your own writes included. Act only on the files you mean.
-10. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
+10. **A draw has 50ms.** Herdr's QuickJS interrupts a render or layout past 50ms of wall clock (host calls and
+    garbage collection included; an event handler or task gets 500ms), with an error nothing catches (`errors.js`
+    reports it as `interrupted`). QuickJS runs far slower than Node, so a draw that takes a millisecond under test is
+    near the limit there. A draw works out only what it shows (an issue by `issueOf`, never every issue), and what it
+    counts once per State (a `WeakMap` on State), never on every draw.
+11. **A host call belongs to the view that started it.** When that view closes (a dialog shut, the panel's view
     replaced), Herdr never settles its promise (`fetch`, `cx.spawn`'s work: its task's owner is gone), so nothing waits
     on one for anything another view needs. `hub-state.js` asks again from another view once the asker's timer stops.
