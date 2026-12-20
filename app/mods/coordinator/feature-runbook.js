@@ -14,7 +14,7 @@ import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { button, inputField, icon, dropLine } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note, decision } from "./ui.js";
-import { openRunbook, KIND_ICON, detailOf, stepsOf } from "./feature-templates.js";
+import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
@@ -228,6 +228,7 @@ class RunbookSection {
     const editing = this.editing?.slot === slot && this.editing.address === x.address;
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
+      tip: kindTip(x.kind),
       text: x.text,
       detail: [STATE[x.state], detailOf(x), x.added ? "added here" : null, line(x.note), x.result != null ? `result: ${line(x.result) ?? "nothing"}` : null].filter(Boolean).join(" · ") || null,
       done: !open,

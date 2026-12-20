@@ -24,14 +24,18 @@ import { poolOf } from "./feature-scripts.js";
 import { skillsOf } from "./hub-skills.js";
 
 export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", replace: "mods/coordinator/replace.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
-// What each kind does, under the kind picked.
+// Each kind's name, and what it does: under the kind picked, and as its icon's tooltip.
+const KIND_NAME = { work: "Work", wait: "Wait", script: "Script", action: "Action", replace: "Replace", section: "Runbook", lanes: "Lanes" };
 const KIND_ABOUT = {
   work: "The agent does what it says, and closes it.",
   wait: "Coordinator waits, then goes on by itself.",
   script: "Coordinator runs an approved managed script for the slot.",
   action: "Coordinator runs one of the slot's bus types, as the slot.",
   replace: "The agent replaces it with what fits: tasks, an Include, or a script and a Script task.",
+  section: "Another Runbook, its tasks run here in order.",
+  lanes: "Runbooks run side by side.",
 };
+export const kindTip = (kind) => `${KIND_NAME[kind] ?? KIND_NAME.work}: ${KIND_ABOUT[kind] ?? KIND_ABOUT.work}`;
 // Kinds whose task has nothing beside its text.
 const AGENT_ONLY = new Set(["work", "replace"]);
 // The form's fields made with it, and what each says while empty.
@@ -64,14 +68,14 @@ function runbooks(state) {
 export const stepsOf = (items) => items.flatMap((x) => (x.kind === "section" && !x.to ? stepsOf(x.items) : x.kind === "lanes" ? stepsOf(x.lanes) : [x]));
 // Whether a resolved tree holds a Section made from `name`.
 const uses = (tree, name) => tree.template === name || (tree.items ?? tree.lanes ?? []).some((x) => (x.kind === "section" || x.kind === "lanes") && uses(x, name));
-// What a task's kind waits on, runs or does, in words.
+// A task's kind by name, with what it waits on, runs or does, in words.
 export function detailOf(x) {
-  if (x.kind === "wait" && x.with?.for === "document" && x.with.document) return `waits on your approval of ${x.with.document}`;
-  if (x.kind === "wait") return `waits on ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
-  if (x.kind === "script") return `script: ${x.with?.script ?? "none named"}`;
-  if (x.kind === "action") return `action: ${x.with?.action ?? "none named"}`;
-  if (x.kind === "replace") return "the agent replaces it with what fits";
-  return null;
+  if (x.kind === "wait" && x.with?.for === "document" && x.with.document) return `Wait for your approval of ${x.with.document}`;
+  if (x.kind === "wait") return `Wait for ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
+  if (x.kind === "script") return `Script: ${x.with?.script ?? "none named"}`;
+  if (x.kind === "action") return `Action: ${x.with?.action ?? "none named"}`;
+  if (x.kind === "replace") return "Replace: the agent puts what fits in its place";
+  return "Work for the agent";
 }
 // Where a slot's Runbook stands, in words: the task it's on, with how far it is.
 function standing(tree) {
@@ -622,12 +626,13 @@ class RunbooksDialog {
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
       onRemove: (cx) => this.confirm(cx, { title: `Remove ${x.text ?? x.include?.join(", ") ?? "these Lanes"} from ${this.name}?`, about: "Slots using it keep their own copy until you Re-apply it there.", label: "Remove", change: { apply: this.name, op: { remove: x.id } } }),
     };
-    if (x.include) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.section), text: x.include.join(", "), detail: x.to ? "run by a slot of its own" : "included: click to open it", onClick: (cx) => this.go(cx, { template: x.include[0] }) });
-    if (x.lanes) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.lanes), text: `Side by side: ${x.lanes.map((l) => l.include.join(", ")).join(" · ")}` });
+    if (x.include) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.section), tip: kindTip("section"), text: x.include.join(", "), detail: x.to ? "Runbook, run by a slot of its own" : "Runbook: click to open it", onClick: (cx) => this.go(cx, { template: x.include[0] }) });
+    if (x.lanes) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.lanes), tip: kindTip("lanes"), text: x.lanes.map((l) => l.include.join(", ")).join(" · "), detail: "Lanes: run side by side" });
     const editing = this.editing?.item?.id === x.id;
     return stepRow(t, id, {
       ...common,
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work),
+      tip: kindTip(x.kind),
       text: x.text,
       detail: [detailOf(x), changed.has(x.id) ? "changed from Coordinator's" : null].filter(Boolean).join(" · ") || null,
       editor: editing ? this.editor(t, items) : null,

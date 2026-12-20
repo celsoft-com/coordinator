@@ -243,12 +243,12 @@ export const taskRow = (t, id, { number, text, editing = null, focused = false, 
 // A Step of a Template in a side panel's list: its grip first when its order can change (`onPress`, then `onPointer`
 // while one is dragged, the one dragged faded, as taskRow's), its kind's glyph (in a box `<id>-kind`), its text with a
 // dim detail under it, or `editor` in their place while it's edited, what's on its right, and a trash button removing
-// it (`onRemove`). A click on the row edits it (`onClick`).
-export const stepRow = (t, id, { glyph, text, detail, editor = null, dragged = false, done = false, depth = 0, onPress = null, onPointer = null, onClick = null, onRemove = null, right = [] }) =>
+// it (`onRemove`). A click on the row edits it (`onClick`). `tip` says what the glyph's kind is, on hover.
+export const stepRow = (t, id, { glyph, tip = null, text, detail, editor = null, dragged = false, done = false, depth = 0, onPress = null, onPointer = null, onClick = null, onRemove = null, right = [] }) =>
   surface(h_flex().id(id).w_full().min_w(0).min_h(ROW.panel).py(3).px(8).pl(8 + depth * INDENT).gap(8).items_center(), t, "row", { dragged, onClick: editor ? null : onClick })
     .when(Boolean(onPointer), (el) => el.on_window_mouse_move((e, cx) => onPointer(cx, e)))
     .when(Boolean(onPress), (el) => el.child(grip(t, `${id}-grip`, onPress)))
-    .child(div().id(`${id}-kind`).w(14).flex_none().flex().items_center().justify_center().child(glyph))
+    .child(div().id(`${id}-kind`).w(14).flex_none().flex().items_center().justify_center().when(Boolean(tip), (el) => el.tooltip(tip)).child(glyph))
     .child(editor ?? v_flex().flex_1().min_w(0)
       .child(words(t, text, { size: "body", tone: done ? "muted" : "foreground", truncate: true }))
       .when(Boolean(detail), (el) => el.child(words(t, detail, { size: "meta", tone: "dim", truncate: true }))))

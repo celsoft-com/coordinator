@@ -242,3 +242,21 @@ test("a task's settings are a form, never JSON: a Wait for whom or what and its 
   assert.equal(s.fields.if.value(), "", "a task with no condition shows none");
   assert.ok(find(v.tree(), "tpl-if-add"));
 });
+
+test("every task says what kind it is: its row names its kind with what it waits on or runs, and its icon's tooltip says what that kind does, in the Runbooks popup and the Slot view", async () => {
+  const state = templates({ kinds: { items: [
+    { id: "a", kind: "work", text: "Do it." },
+    { id: "b", kind: "wait", text: "Wait.", with: { for: "user" } },
+    { id: "c", kind: "script", text: "Run.", with: { script: "demo/lint" } },
+    { id: "d", kind: "action", text: "Push.", with: { action: "push" } },
+    { id: "e", kind: "replace", text: "Make the checks." },
+    { id: "f", include: ["quick"] },
+    { id: "g", lanes: [{ include: ["quick"] }] },
+  ] } });
+  const v = await popup(state, {}, { template: "kinds" });
+  const want = { a: ["Work for the agent", "Work: The agent does"], b: ["Wait for you", "Wait: Coordinator waits"], c: ["Script: demo/lint", "Script: Coordinator runs an approved"], d: ["Action: push", "Action: Coordinator runs one of"], e: ["Replace: the agent puts", "Replace: The agent replaces"], f: ["Runbook: click to open it", "Runbook: Another Runbook"], g: ["Lanes: run side by side", "Lanes: Runbooks run side by side"] };
+  for (const [id, [detail, tip]] of Object.entries(want)) {
+    assert.ok(textOf(find(v.tree(), `tpl-step-${id}`)).includes(detail), `${id}: ${textOf(find(v.tree(), `tpl-step-${id}`))}`);
+    assert.ok(String(find(v.tree(), `tpl-step-${id}-kind`).tooltip).startsWith(tip), `${id}'s tooltip: ${find(v.tree(), `tpl-step-${id}-kind`).tooltip}`);
+  }
+});
