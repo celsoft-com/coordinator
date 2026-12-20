@@ -3165,3 +3165,24 @@ test("a group's icon is picked from Lucide's whole library: the picker shows eve
   assert.deepEqual(cells(tree), []);
   assert.ok(textOf(tree).includes("No icon matches zzqqxx."), textOf(tree));
 });
+
+test("a slot with something waiting for the user shows the blocked dot on its row, whatever its agent is doing, saying what: a script to review, a Runbook held or a Wait for the user", async () => {
+  const SLOT = { machine: "mini", properties: [], badges: [] };
+  const held = { template: null, held: true, next: 1, sections: { "": [{ add: { id: "go", kind: "work", text: "Go." }, after: null, by: null, at: "t" }] }, states: {}, copies: {} };
+  await hubSlot({
+    slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": { ...SLOT, plugins: { runbook: held } }, "web@herdr-mod": SLOT },
+    agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "idle" }, "api@herdr-mod": { machine: "mini", address: "mini/t3", status: "working" }, "web@herdr-mod": { machine: "mini", address: "mini/t4", status: "idle" } },
+    repoPlugins: { coordinator: { plugins: { scripts: { items: [{ name: "deploy", proposed: { path: "d.sh", hash: "c".repeat(64), content: "#!/bin/sh\n", description: "Deploys", args: null, by: "coordinator@herdr-mod", at: "t" } }], runs: [] } } } },
+    issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api", "web"], body: "" } },
+  });
+  fake.spaces = [];
+  fake.agents = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const tree = view.render(cx);
+  assert.match(String(find(tree, "waits-hs-coordinator@herdr-mod")?.tooltip), /^Waiting for you: review the script coordinator\/deploy/, "a script it proposed, though its agent is idle");
+  assert.match(String(find(tree, "waits-hs-api@herdr-mod")?.tooltip), /its Runbooks wait for your approval/, "a Runbook held, though its agent works");
+  assert.ok(!find(tree, "waits-hs-web@herdr-mod"), "nothing waiting: its agent's own glyph");
+  await cx.settle();
+});

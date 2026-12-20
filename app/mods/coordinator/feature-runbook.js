@@ -318,4 +318,25 @@ function notices(state) {
   });
 }
 
-export default { name: "runbook", slotSection: RunbookSection, notices };
+// What each slot's Runbooks wait for the user on: held for approval, a Wait for the user, or a document to approve.
+function waiting(state) {
+  const out = {};
+  for (const [slot, r] of Object.entries(state?.slots ?? {})) {
+    const runbook = r.plugins?.runbook;
+    if (!onRunbook(runbook)) continue;
+    let tree;
+    try {
+      tree = treeOf(runbook, state, slot);
+    } catch {
+      continue;
+    }
+    const what = [
+      ...(runbook.held ? ["its Runbooks wait for your approval"] : []),
+      ...next(tree).running.filter((x) => x.kind === "wait").flatMap((x) => x.with?.for === "user" || !x.with?.for ? [`${x.text}: ${approval(x)}`] : x.with.for === "document" ? [`approve the document ${x.with.document}`] : []),
+    ];
+    if (what.length) out[slot] = what;
+  }
+  return out;
+}
+
+export default { name: "runbook", slotSection: RunbookSection, notices, waiting };

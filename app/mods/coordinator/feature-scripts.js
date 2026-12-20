@@ -299,4 +299,12 @@ export default {
   dialogs: { scripts: ScriptsDialog },
   slotSection: ScriptsSection,
   notices,
+  // Each slot with a script it asked to run, or proposed, waiting for the user's review.
+  waiting: (state) => {
+    const out = {};
+    for (const s of poolOf(state).filter((x) => x.proposed)) {
+      for (const slot of new Set([s.proposed.by, ...s.runs.map((r) => r.slot)].filter((x) => state.slots?.[x]))) out[slot] = [...(out[slot] ?? []), `review the script ${s.id}`];
+    }
+    return out;
+  },
 };

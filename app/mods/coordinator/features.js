@@ -17,6 +17,8 @@
 // - `headerButtons(t)`: icon buttons in the panel's header, after Repos.
 // - `notices(state)`: what to tell the user of the hub's State, [{ key, title, body?, level?, action? }]: the panel
 //   posts each (notices.js) once its key is new, never for what was there when State first came.
+// - `waiting(state)`: the slots with something of this Feature waiting for the user, { [slot]: [what, in words] }: the
+//   panel draws each such slot's row as waiting on the user (Herdr's blocked dot), whatever its agent is doing.
 
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
@@ -42,4 +44,15 @@ export const slotSections = (host, cx) => features().filter((f) => f.slotSection
 export const slotMenu = (t, slot) => features().flatMap((f) => f.slotMenu?.(t, slot) ?? []);
 export const headerButtons = (t) => features().flatMap((f) => f.headerButtons?.(t) ?? []);
 export const featureNotices = (state) => features().flatMap((f) => f.notices?.(state) ?? []);
+// What waits for the user, by slot, from every Feature: worked out once per State, since the panel draws it on every row.
+const waitingKept = new WeakMap();
+export function slotsWaiting(state) {
+  if (!state) return {};
+  if (!waitingKept.has(state)) {
+    const out = {};
+    for (const f of features()) for (const [slot, what] of Object.entries(f.waiting?.(state) ?? {})) out[slot] = [...(out[slot] ?? []), ...what];
+    waitingKept.set(state, out);
+  }
+  return waitingKept.get(state);
+}
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);

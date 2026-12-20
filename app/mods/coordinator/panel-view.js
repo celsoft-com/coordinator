@@ -32,7 +32,7 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showSlot, followSlot, openSettings, PANELS, panelShown, showPanel } from "./layout.js";
 import { openIssue, issueOverlay } from "./feature-issue.js";
 import { stageNotices, post } from "./notices.js";
-import { headerButtons, featureNotices } from "./features.js";
+import { headerButtons, featureNotices, slotsWaiting } from "./features.js";
 import { openStart, openNewSlot } from "./start-dialog.js";
 import { openConsole, consoleSpace, keepConsole } from "./console.js";
 import { settings } from "./store.js";
@@ -235,6 +235,8 @@ export class PanelView {
     const id = `hs-${x.slot}`;
     const agent = state.agents?.[x.slot] ?? null;
     const unread = inbox[x.slot]?.unread ?? 0;
+    // Something of it waits for the user (a script to review, a Runbook's Wait): shown as an agent blocked on them.
+    const waits = slotsWaiting(state)[x.slot] ?? null;
     const leads = Boolean(group && group.lead === x.slot);
     const chosen = this.selection?.name === x.slot;
     const worktree = parseSlot(x.slot)?.group ?? null;
@@ -248,7 +250,8 @@ export class PanelView {
         .child(words(t, worktree, { size: "body", tone: "accent", truncate: true }))
         .child(slotWhere(t, x.repo, x.machine ? machineLabel(x.machine, h) : null)))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${id}`, tooltip: "Messages for you, in the bell; cleared as its Slot view opens" })))
-      .when(Boolean(agent), (el) => el.child(agentGlyph(t, agent.status)));
+      .when(Boolean(waits), (el) => el.child(div().id(`waits-${id}`).tooltip(`Waiting for you: ${waits?.join("; ")}`).child(agentGlyph(t, "blocked"))))
+      .when(Boolean(agent) && !waits, (el) => el.child(agentGlyph(t, agent.status)));
   }
 
   // The Error Watcher (hub/watcher.js), directly below the console's row once the hub has started its slot: one line as
