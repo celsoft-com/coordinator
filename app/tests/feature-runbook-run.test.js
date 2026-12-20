@@ -187,7 +187,7 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   assert.match(gated.results[1].stdout, /^Nothing in your Runbook is yours to do now\. Where it stands:\n- land\/approve \(Land .*\) waits for the user to press Land\.\nEnd your turn/m, "says what it waits on and whom, never leaving the agent to guess");
   const told = toSlot(gated);
   assert.match(told.at(-2), /^Finished since your last Step:\n- land\/approve \(.*\) finished: the user closed it\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/go/, "told as the user closes a task, with what runs now");
-  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\.$/s, "and as what Coordinator ran finishes, how it went, never twice");
+  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\.\nAnything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook .*a decision of the user's is a Wait for them/s, "and as what Coordinator ran finishes, how it went, never twice, then what to do with what's left: never ask in chat");
   assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
   const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
   ran(free, 2);
@@ -274,4 +274,14 @@ test("a Wait on a document the user approved before it began closes, when that a
     ["watch"],
   ]);
   assert.equal(stateOf(changed, "plan/approve").state, "running", "republished after the approval: the user hasn't approved what's there now");
+});
+
+test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says it again", async () => {
+  const { brief } = await import("../mods/coordinator/shared/shared.js");
+  const { AFTER_DONE } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const said = brief("demo", "t1");
+  assert.match(said, /Never ask the user in chat whether to do something, or to choose: what you'd ask goes in your Runbook/);
+  assert.match(said, /landing is the land Runbook \(`step` with change \{ use: "land" \}\)/);
+  assert.match(said, /a Wait for the user \(`step` with change \{ add: \{ kind: "wait"/);
+  assert.match(AFTER_DONE, /^Anything left goes in your Runbook, never a question in chat/);
 });

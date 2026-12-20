@@ -73,7 +73,7 @@ export function stepText(runbook, state, slot, { last = true } = {}) {
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
     ].join("\n");
   }
-  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}`;
+  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}\n${AFTER_DONE}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
   const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map(standing);
   const undecided = !now.length && next(tree).ready.length === 0;
@@ -100,6 +100,9 @@ export function finishedText(before, after, state, slot) {
     });
   return lines.length ? `Finished since your last Step:\n${lines.join("\n")}\n` : "";
 }
+
+// What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
+export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; a decision of the user's is a Wait for them (`step` with change { add: { kind: \"wait\", text: what they decide, with: { for: \"user\", label: its button's word } } }). With nothing left, end your turn.";
 
 // What a task Coordinator runs or waits on is doing now, in words.
 function standing(x) {
