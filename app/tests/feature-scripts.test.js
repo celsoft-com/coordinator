@@ -176,6 +176,10 @@ test("the Scripts icon shows how many wait and lists the pool by repo with state
   text = textOf(review.render(v.cx));
   for (const want of ["demo/deploy", "Deploys the site", "Waiting to run it", `${SLOT} with prod`, "console.log(process.env.API_KEY);"]) assert.ok(text.includes(want), `${want} in ${text}`);
   assert.ok(!find(review.render(v.cx), "scripts-remove"), "nothing approved to remove");
+  const shown = find(review.render(v.cx), "scripts-content-demo/deploy").kids[0].state;
+  assert.deepEqual([shown.options.language, shown.options.readonly, shown.value()], ["js", true, "console.log(process.env.API_KEY);\n"], "its content shown read-only, colored as its kind's language");
+  assert.deepEqual(Object.keys(shown.options.syntax), ["keyword", "string", "comment", "function", "type", "number", "constant"], "in the theme's colors");
+  assert.equal(find(review.render(v.cx), "scripts-content-demo/deploy").kids[0].state, shown, "kept while its content is the same");
   find(review.render(v.cx), "scripts-approve").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "c".repeat(64) } })]);
@@ -272,7 +276,10 @@ test("New script and Edit in the Scripts popup: the repo, name, kind, what it do
   let text = textOf(list.render(v.cx));
   for (const want of ["New script", "Repo", "Name", "Kind", "Shell", "Node", "Python", "What it does", "Arguments", "Saving approves it for use"]) assert.ok(text.includes(want), `${want} in ${text}`);
   find(list.render(v.cx), "scripts-write-repo-org-other").handlers.on_click(null, v.cx);
+  assert.equal(list.shown.write.content.options.language, "sh", "a shell script is colored as one");
+  const shell = list.shown.write.content;
   find(list.render(v.cx), "scripts-write-kind-node").handlers.on_click(null, v.cx);
+  assert.deepEqual([shell.released, list.shown.write.content.options.language, list.shown.write.content.value()], [true, "js", "// Node's own modules only (node:...).\n\n"], "another kind colors it as that kind's language");
   list.shown.write.name.set_value("tidy");
   list.shown.write.description.set_value("Tidies up");
   list.shown.write.content.set_value("console.log(1);\n");

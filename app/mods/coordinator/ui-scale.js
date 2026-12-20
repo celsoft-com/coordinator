@@ -78,3 +78,6 @@ export const METER = { h: 4, mark: 3 };
 
 // A diff's line: the width of each of its two line numbers and of its +/- sign, and its padding.
 export const DIFF = { number: 30, sign: 14, px: 8 };
+
+// Code shown read-only (a script's content): its rows' height and the most it grows to before scrolling.
+export const CODE = { font: 12.5, row: 19, pad: 10, max: 420 };

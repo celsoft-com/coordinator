@@ -2,9 +2,9 @@
 // alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
 
 import { div, svg, image, uniform_list } from "gpui-kit";
-import { h_flex, v_flex, Input, Textarea, Popup } from "gpui-base";
+import { h_flex, v_flex, Input, Textarea, Popup, Editor } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF, PICKER, PILL } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF, PICKER, PILL, CODE } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -122,6 +122,20 @@ export const chooser = (t, id, text, placeholder, open, onClick) =>
     .child(div().truncate().child(text || placeholder));
 
 // A box around an editor (a description), as a field.
+// Code's colors by what each token is, from the theme, as Herdr's Files colors a file.
+export const codeColors = (t) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 });
+
+// What an EditorState showing code read-only takes, as Herdr's Files shows a file: colored for its `language` (a name
+// or file extension), with line numbers.
+export const codeOptions = (t, language, value) => ({ language, value, readonly: true, font_size: CODE.font, syntax: codeColors(t) });
+
+// Code shown read-only (an EditorState made with codeOptions) drawn framed, as tall as its lines up to CODE.max,
+// scrolling past that.
+export const code = (t, id, state) => {
+  const rows = state.value().split("\n").length;
+  return box(t, Editor.new(state).size_full()).id(id).h(Math.min(CODE.max, rows * CODE.row + CODE.pad)).flex_none();
+};
+
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
 
 // A multi-line text field, as Herdr's feedback form draws its message.

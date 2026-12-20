@@ -13,8 +13,8 @@ import { hubState, follow } from "./hub-state.js";
 import { changeFeature, featureAction } from "./hub-features.js";
 import { fieldState } from "./drafts.js";
 import { usesOf } from "./shared/feature-scripts.js";
-import { words, button, link, badge, inputField, box, segmented } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
+import { words, button, link, badge, inputField, box, segmented, code, codeOptions, codeColors } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
 import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
@@ -43,15 +43,25 @@ const runWords = (r) => `${r.slot}${withArgs(r.args)}`;
 // The scripts waiting for the user that `slot` asked for: those it has a Run Request for, or proposed.
 export const askedBy = (state, slot) => poolOf(state).filter((s) => s.proposed && (s.proposed.by === slot || s.runs.some((r) => r.slot === slot)));
 
-// One script's content, under a label naming which version and its path.
-const version = (t, id, title, v) => v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(command(t, id, v.content));
+// One script's content, colored for its kind, under a label naming which version and its path; its code state kept in
+// `memo` while it's the same content.
+function version(t, memo, id, title, v) {
+  if (memo.code?.hash !== v.hash) {
+    memo.code?.state.release();
+    memo.code = { hash: v.hash, state: fieldState(`code:${id}`, EditorState, codeOptions(t, LANGUAGE[KIND_OF(v.path)], v.content)) };
+  }
+  return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(code(t, id, memo.code.state));
+}
+
+// What a view kept for showing scripts' content, let go as it closes.
+const forget = (memo) => memo?.code?.state.release();
 
 // What a script waiting for review would run: its whole content, or for a change to an approved one every line as a
 // diff from it, worked out once per pair of versions (kept in `memo`).
 function contentOf(t, memo, s, ids) {
   const p = s.proposed;
   const a = s.approved;
-  if (!p || !a) return version(t, ids.content, p ? "Proposed" : "Approved", p ?? a);
+  if (!p || !a) return version(t, memo, ids.content, p ? "Proposed" : "Approved", p ?? a);
   const key = `${a.hash}:${p.hash}`;
   if (memo.diffed?.key !== key) memo.diffed = { key, lines: lineDiff(a.content, p.content) };
   const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
@@ -59,6 +69,8 @@ function contentOf(t, memo, s, ids) {
 }
 
 // A script's kind by its file name, and what a new one of each kind starts as.
+// The language each kind's code is colored as.
+const LANGUAGE = { shell: "sh", node: "js", python: "py" };
 const KIND_OF = (path) => (/\.(mjs|js|cjs)$/.test(path ?? "") ? "node" : /\.py$/.test(path ?? "") ? "python" : "shell");
 const STARTER = {
   shell: "#!/bin/sh\nset -eu\n\n",
@@ -79,6 +91,7 @@ export class ScriptsDialog {
   }
 
   close() {
+    forget(this);
     closeOverlay(props().overlay);
   }
 
@@ -140,14 +153,14 @@ export class ScriptsDialog {
         .when(Boolean(p), (el) => el
           .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, approval(s)), { kind: "primary" }))
           .child(button(t, "scripts-decline", "Decline", (cx) => this.decide(cx, s, `Declining ${s.id}`, declining(s)))))
-        .child(button(t, "scripts-edit", "Edit", (cx) => this.startWriting(cx, s), { kind: "quiet", tooltip: "Change it yourself: saving approves your version for use" }))
+        .child(button(t, "scripts-edit", "Edit", (cx) => this.startWriting(cx, t, s), { kind: "quiet", tooltip: "Change it yourself: saving approves your version for use" }))
         .when(Boolean(a), (el) => el.child(button(t, "scripts-remove", "Remove", (cx) => this.decide(cx, s, `Removing ${s.id}`, { remove: s.name })))),
     ];
   }
 
   // The form writing a script: a new one (its repo picked), or an edit of `s` (its repo and name kept), from what it
   // would run now.
-  startWriting(cx, s = null) {
+  startWriting(cx, t, s = null) {
     const v = s ? s.proposed ?? s.approved : null;
     const kind = v ? KIND_OF(v.path) : "shell";
     this.write = {
@@ -158,10 +171,15 @@ export class ScriptsDialog {
       name: fieldState("script-name", InputState, { placeholder: "deploy", value: s?.name ?? "" }),
       description: fieldState("script-description", InputState, { placeholder: "What it does, one line: how agents find it", value: v?.description ?? "" }),
       args: fieldState("script-args", InputState, { placeholder: "Its usage, such as <env> [files] (none when it takes none)", value: v?.args ?? "" }),
-      content: fieldState("script-content", EditorState, { value: v?.content ?? STARTER[kind], font_size: 12.5 }),
+      content: this.contentField(t, v?.content ?? STARTER[kind], kind),
     };
     this.done = null;
     cx.notify();
+  }
+
+  // The content's editor, colored for `kind`; made again as the kind changes, since its language is fixed.
+  contentField(t, value, kind) {
+    return fieldState("script-content", EditorState, { value, language: LANGUAGE[kind], font_size: 12.5, syntax: codeColors(t) });
   }
 
   // Saves the form through the hub, which hashes it and keeps it approved for use.
@@ -207,7 +225,9 @@ export class ScriptsDialog {
       }, { kind: w.repo === full ? "secondary" : "quiet", selected: w.repo === full }))))]),
       ...(w.fixed ? [] : [row("Name", inputField(t, "scripts-write-name", w.name))]),
       row("Kind", segmented(t, "scripts-write-kind", [["shell", "Shell"], ["node", "Node"], ["python", "Python"]], w.kind, (kind, cx) => {
-        if (w.content.value() === STARTER[w.kind]) w.content.set_value(STARTER[kind]);
+        const was = w.content.value();
+        w.content.release();
+        w.content = this.contentField(t, was === STARTER[w.kind] ? STARTER[kind] : was, kind);
         w.kind = kind;
         cx.notify();
       })),
@@ -238,7 +258,7 @@ export class ScriptsDialog {
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, s && !this.write ? s.id : "Scripts", () => this.close(), this.write ? null : button(t, "scripts-new", "New script", (cx) => this.startWriting(cx), { kind: "quiet", icon: "mods/workspace-chrome/plus.svg" })))
+      .child(dialogHeader(t, s && !this.write ? s.id : "Scripts", () => this.close(), this.write ? null : button(t, "scripts-new", "New script", (cx) => this.startWriting(cx, t), { kind: "quiet", icon: "mods/workspace-chrome/plus.svg" })))
       .child(v_flex().id("scripts-body").flex_1().min_h(0).overflow_y_scrollbar().pt(6).gap(4).children(body).when(Boolean(said), (el) => el.child(div().pt(6).child(said))));
   }
 }
@@ -260,6 +280,7 @@ export class SlotScriptsDialog {
   }
 
   close() {
+    for (const memo of Object.values(this.memos)) forget(memo);
     closeOverlay(props().overlay);
   }
 

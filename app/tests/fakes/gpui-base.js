@@ -3,7 +3,8 @@ import { el } from "./gpui-kit.js";
 export const v_flex = () => el();
 export const h_flex = () => el();
 export const Input = { new: () => el() };
-export const Editor = { new: () => el() };
+// An editor: its text drawn, its state kept to read (`.state`).
+export const Editor = { new: (state) => Object.assign(el().child(state.value()), { state }) };
 export const TextView = { markdown: (_id, text) => el().child(text) };
 export const Scrollbar = { vertical: () => el() };
 export class InputState {
@@ -51,8 +52,9 @@ export const Textarea = { new: () => el() };
 export const Popup = { new: (id, trigger) => el().id(id).child(trigger) };
 // An editor's state: its text, as Herdr's has it.
 export const EditorState = {
-  new: ({ value = "" } = {}) => {
-    let text = value;
-    return { value: () => text, set_value: (v) => { text = v; } };
+  new: (options = {}) => {
+    let text = options.value ?? "";
+    const s = { options, released: false, value: () => text, set_value: (v) => { text = v; }, release: () => { s.released = true; return true; } };
+    return s;
   },
 };
