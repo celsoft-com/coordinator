@@ -18,7 +18,7 @@ test("an issue's popup: its waiting plan approved there, a comment added there, 
   assert.ok(textOf(draw()).includes("A plan waits for your approval: Plan"));
   find(draw(), "iv-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.join(" ").includes("plan approve Plan --issue demo#the-work")), JSON.stringify(calls));
+  assert.ok(calls.some((c) => c.join(" ").includes("plan approve plan --issue demo#the-work")), JSON.stringify(calls));
   p.commentInput.set_value("Looks right");
   find(draw(), "iv-comment").handlers.on_click(null, cx);
   await cx.settle();
@@ -54,7 +54,7 @@ test("an issue's popup shows its slots, leash, plans and documents", async () =>
   assert.equal(fake.overlays.at(-1).props.dialog, "group");
   find(draw(), "iv-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(said().some((c) => c.includes("plan approve Phase 1 --issue demo#t1")));
+  assert.ok(said().some((c) => c.includes("plan approve plan --issue demo#t1")));
   // Its slot's space, here or on another machine.
   for (const [id, machine] of [["sp9", "mini"], ["sp10", "laptop"]]) {
     fake.spaces = [{ id, machine, folder: "/u/.herdr/worktrees/demo/t1" }];

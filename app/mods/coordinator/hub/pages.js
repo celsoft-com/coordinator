@@ -132,7 +132,7 @@ function reports(slug, name, n) {
   }
 }
 
-// The plan an approve route names (/docs/<slug>/<name>/approve): { slug, name, plan } (its name), or null.
+// The plan an approve route names (/docs/<slug>/<name>/approve): { slug, name, plan } (its document), or null.
 export function planOf(path) {
   let m;
   try {
@@ -144,7 +144,7 @@ export function planOf(path) {
   const [, slug, name] = m;
   try {
     const plan = (show(slug).plans ?? []).find((p) => p.doc && p.target === name);
-    return plan ? { slug, name, plan: plan.name } : null;
+    return plan ? { slug, name, plan: plan.target } : null;
   } catch {
     return null;
   }

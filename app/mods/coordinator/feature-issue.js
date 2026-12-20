@@ -192,7 +192,7 @@ class IssuePopup {
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
       .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
-        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.id, p.name)), { kind: "primary" }),
+        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.id, p.target)), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(startable || (live && this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()

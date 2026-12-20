@@ -206,3 +206,16 @@ test("a Wait on a document's approval: the document its Step names (an earlier S
   const other = drive(t, SHIPPED, [use("plan"), ["agent", { close: true, result: "nope" }]]);
   assert.match(stateOf(other, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/, "a document that isn't there fails the Wait, a fix Step for the agent");
 });
+
+test("a plan the slot's Runbook waits on isn't withdrawn or replaced from under its Wait: it's republished instead", (t) => {
+  const r = drive(t, SHIPPED, [
+    use("plan"),
+    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["bus", "doc", { name: "other-design", title: "Other design", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["agent", { close: true, result: "store-design" }],
+    ["bus", "plan", { document: "store-design", withdraw: true }],
+    ["bus", "plan", { document: "other-design", replaces: "store-design" }],
+  ]);
+  for (const i of [4, 5]) assert.match(r.results[i].stderr, /store-design is what demo@t1's Runbook waits on: republish it under the same name instead/, JSON.stringify(r.results[i]));
+  assert.equal(stateOf(r, "plan/approve").state, "running", "its Wait still waits on it");
+});

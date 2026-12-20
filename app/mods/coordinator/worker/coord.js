@@ -690,7 +690,8 @@ else if (command === "send") {
 } else if (command === "plan") {
   const docs = await import("../hub/docs.js");
   const approving = args[0] === "approve" || args[0] === "approved";
-  const f = flags(approving ? args.slice(1) : args);
+  const withdrawing = args[0] === "withdraw";
+  const f = flags(approving || withdrawing ? args.slice(1) : args);
   const slug = issueRef(f.issue) ?? issueOfMe();
   if (!slug && f.rest[0]) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   if (!slug || !f.rest[0]) fail(USAGE, 2);
@@ -705,11 +706,20 @@ else if (command === "send") {
       // What comes next is the slot's Runbook's: one waiting on this document is handed its next Step by its Wait
       // closing, so it isn't told again.
       const { waitingOn } = await import("../hub/feature-runbook.js");
-      if (tell && !waitingOn(hubLog().state(), tell, plan.target)) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}.${handlersFor(tell, "plan_approved")}` });
+      const what = [plan.doc ? `document ${plan.target}` : plan.target, plan.approved.version ? `version ${plan.approved.version}` : null].filter(Boolean).join(", ");
+      if (tell && !waitingOn(hubLog().state(), tell, plan.target)) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" (${what}) on ${slug} is approved.${handlersFor(tell, "plan_approved")}` });
       print(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
-      const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });
-      print(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}; the user approves it from the issue.`);
+      // A plan its slot's Runbook waits on is revised by republishing it, never withdrawn from under its Wait.
+      const { waitingOn } = await import("../hub/feature-runbook.js");
+      const waiting = (slot, target) => /@/.test(slot ?? "") && waitingOn(hubLog().state(), slot, target);
+      if (withdrawing) {
+        const { plan } = docs.withdrawPlan({ slug, plan: f.rest[0], by: me().slot, waiting });
+        print(f.json ? JSON.stringify(plan, null, 2) : `Withdrew ${plan.name} (${plan.target}) from ${slug}.`);
+      } else {
+        const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name, by: me().slot ?? "the user", replaces: f.replaces, waiting });
+        print(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}${f.replaces ? `, replacing ${f.replaces}` : ""}; the user approves it from the issue.`);
+      }
     }
   } catch (e) {
     if (e instanceof Exit) throw e;

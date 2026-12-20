@@ -76,10 +76,10 @@ export const TYPES = {
     args: (b, me, issue, file) => ["doc", "publish", file ?? b.path, "--issue", issue, ...(file ? [] : ["--from-slot", me]), ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
   },
   plan: {
-    about: "Puts a document you published (its name) or a URL before the user for review on your issue, where they approve it. What its approval means, and what comes next, is your Runbook's: a Wait Step on a document's approval does this itself as it begins, so use this only for a review your Runbook doesn't ask for.",
-    body: { document: str("the document's name, or a URL"), name: str("the plan's name (optional)") },
+    about: "Puts a document you published (its name) or a URL before the user for review on your issue, where they approve it, named for it unless you name it. What its approval means, and what comes next, is your Runbook's: a Wait Step on a document's approval does this itself as it begins, so use this only for a review your Runbook doesn't ask for. A plan you recorded that no longer stands is taken back with withdraw, or by recording its successor with replaces, so the user sees only plans that are live; one your Runbook's Wait waits on is revised by republishing it instead.",
+    body: { document: str("the document's name, or a URL"), name: str("the plan's name (optional; the document's by default)"), replaces: str("a plan of yours (its document, or name) this one replaces, withdrawn as it's recorded"), withdraw: bool("take this plan of yours back, off the issue, instead of recording it") },
     required: ["document"],
-    args: (b, _me, issue) => ["plan", b.document, "--issue", issue, ...(b.name ? ["--name", b.name] : [])],
+    args: (b, _me, issue) => (b.withdraw ? ["plan", "withdraw", b.document, "--issue", issue] : ["plan", b.document, "--issue", issue, ...(b.name ? ["--name", b.name] : []), ...(b.replaces ? ["--replaces", b.replaces] : [])]),
   },
   approved: {
     about: "Records the user's approval of your plan, given in your own session in words (never ask for it as a prompt: the hub's messages can't reach you while one is open), as the hub records one from Coordinator, noting it came from your session and keeping their words. Only for a plan you recorded on your issue, for the version they read, the newest; refused once a later one replaced it or the plan is approved. Ask first when their reply is ambiguous, and build only once this is recorded.",
@@ -440,7 +440,7 @@ export const SHORT = {
   start: "start an issue in a slot (a new one joins your group)",
   comment: "comment on an issue, or edit or remove one",
   doc: "publish an HTML page into your issue",
-  plan: "put a document (or URL) before the user for review",
+  plan: "put a document (or URL) before the user for review, or withdraw one",
   approved: "record the user's approval given in your session",
   badge: "set or clear a label shown on your slot",
   land: "land your committed work",

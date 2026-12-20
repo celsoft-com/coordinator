@@ -1468,7 +1468,7 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
   find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("plan approve Rebuild plan --issue coordinator#herdr-mod")));
+  assert.ok(calls.some((c) => c.includes("plan approve https://example.com/plan --issue coordinator#herdr-mod")));
   // A plan that's a document: opened on the hub, asking for no code (the hub's page asks if the browser needs one).
   const docCalls = hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
   const answer = fake.exec;
@@ -1575,7 +1575,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
   const onHub = (what) => ran.some(([on, a]) => on === "mini" && a.includes("hub-run.js") && a.includes(what));
-  for (const what of ["plan approve Doc plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
+  for (const what of ["plan approve doc-plan --issue coordinator#herdr-mod", "seen coordinator@herdr-mod"]) assert.ok(onHub(what), `${what}, through the hub's API`);
   assert.deepEqual(ran.filter(([on]) => on === "box"), [], "nothing runs coord on the slot's machine");
   fake.exec = answer;
 });
@@ -2649,9 +2649,9 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   assert.ok(calls.some((c) => c.includes("profiles save release") && c.includes("agent_started")));
 });
 
-test("a plan newly waiting for the user is told once, never one waiting when the app started", async () => {
+test("a plan newly waiting for the user is told once, never one waiting when the app started, one named as another included", async () => {
   const kept = (plans) => ({ title: "One", repos: ["demo"], plans, body: "" });
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Old plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Plan", target: "old-plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
   delete fake.shared[NOTICES];
@@ -2663,11 +2663,11 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   const step = () => followHub(() => view.shown.onState());
   await step();
   assert.ok(!notes().some((n) => /waits for you/.test(n.title)), "nothing told for what was there when State came");
-  const { repos: _r, ...saved } = kept([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]);
+  const { repos: _r, ...saved } = kept([{ name: "Plan", target: "old-plan", approved: null }, { name: "Plan", target: "new-plan", approved: null }]);
   fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "issue.saved", repo: "demo", slug: "t1", issue: saved, at: "t" }];
   await step();
   await step();
-  assert.deepEqual(notes().filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
+  assert.deepEqual(notes().filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Plan waits for you"]);
 });
 
 test("a message newly to the user is told once, never one there when the app started", async () => {

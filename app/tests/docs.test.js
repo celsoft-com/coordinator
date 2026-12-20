@@ -57,6 +57,85 @@ test("a plan is recorded from a document or a link, and approved with the versio
   assert.deepEqual(i.plans.map((p) => [p.name, Boolean(p.approved)]), [["Phase 1", true], ["Spec", false]]);
 });
 
+test("a plan is named for its document unless named, and a name two plans share is refused, naming their documents", (t) => {
+  const home = hubWithIssue(t);
+  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  json(home, ["plan", "parametric-variants", "--issue", "fix-login"]);
+  json(home, ["plan", "https://example.com/spec", "--issue", "fix-login"]);
+  json(home, ["plan", "parametric-variants", "--issue", "fix-login"]);
+  assert.deepEqual(json(home, ["issue", "fix-login"]).plans.map((p) => p.name), ["parametric-variants", "https://example.com/spec"], "recorded again with no name, it keeps its own");
+  json(home, ["plan", "parametric-variants", "--issue", "fix-login", "--name", "Plan"]);
+  json(home, ["plan", "openscad-migration", "--issue", "fix-login", "--name", "Plan"]);
+  assert.match(coord(home, ["plan", "approve", "Plan", "--issue", "fix-login"]).err, /2 plans on demo#fix-login are named Plan: name its document instead \(parametric-variants, openscad-migration\)/);
+  json(home, ["plan", "approve", "openscad-migration", "--issue", "fix-login"]);
+  assert.deepEqual(json(home, ["issue", "fix-login"]).plans.map((p) => [p.target, Boolean(p.approved)]), [["parametric-variants", false], ["https://example.com/spec", false], ["openscad-migration", true]]);
+});
+
+test("a slot withdraws a plan it recorded, or replaces it with another; never another slot's, and the user any", async (t) => {
+  const home = hubWithIssue(t);
+  for (const name of ["a", "b", "c", "theirs"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  const r = node(home, `
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const methods = { send: async () => ({}) };
+    const as = (slot, args) => runHere(args, { as: slot, methods });
+    const targets = async () => JSON.parse((await runHere(["issue", "fix-login", "--json"], { methods })).stdout).plans.map((p) => p.target);
+    const out = {};
+    for (const d of ["a", "b"]) await as("demo@fix-login", ["plan", d, "--issue", "fix-login"]);
+    await as("web@fix-login", ["plan", "theirs", "--issue", "fix-login"]);
+    out.withdrawn = await as("demo@fix-login", ["plan", "withdraw", "a", "--issue", "fix-login"]);
+    out.afterWithdraw = await targets();
+    out.replaced = await as("demo@fix-login", ["plan", "c", "--issue", "fix-login", "--replaces", "b"]);
+    out.afterReplace = await targets();
+    out.notMine = await as("demo@fix-login", ["plan", "withdraw", "theirs", "--issue", "fix-login"]);
+    out.notMineReplaced = await as("demo@fix-login", ["plan", "a", "--issue", "fix-login", "--replaces", "theirs"]);
+    out.unchanged = await targets();
+    out.user = await runHere(["plan", "withdraw", "theirs", "--issue", "fix-login"], { methods });
+    out.last = await targets();
+    out.docs = JSON.parse((await runHere(["doc", "ls", "--issue", "fix-login", "--json"], { methods })).stdout).map((d) => d.name);
+    console.log(JSON.stringify(out));`);
+  assert.equal(r.withdrawn.code, 0, r.withdrawn.stderr);
+  assert.match(r.withdrawn.stdout, /Withdrew a \(a\) from demo#fix-login/);
+  assert.deepEqual(r.afterWithdraw, ["b", "theirs"]);
+  assert.equal(r.replaced.code, 0, r.replaced.stderr);
+  assert.deepEqual(r.afterReplace, ["theirs", "c"], "b withdrawn as c is recorded");
+  assert.match(r.notMine.stderr, /theirs on demo#fix-login isn't demo@fix-login's plan/);
+  assert.match(r.notMineReplaced.stderr, /isn't demo@fix-login's plan/);
+  assert.deepEqual(r.unchanged, ["theirs", "c"], "nothing refused changed the plans");
+  assert.equal(r.user.code, 0, r.user.stderr);
+  assert.deepEqual(r.last, ["c"]);
+  assert.deepEqual(r.docs.sort(), ["a", "b", "c", "theirs"], "a withdrawn plan's document stays the issue's");
+});
+
+test("two plans named alike: the page's Approve approves the one on screen", async (t) => {
+  const home = hubWithIssue(t);
+  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = node(home, `
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const methods = { send: async (p) => { sent.push(p); return {}; } };
+    const s = await a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    for (const d of ["parametric-variants", "openscad-migration"]) await runHere(["plan", d, "--issue", "fix-login", "--name", "Plan"], { as: "demo@fix-login", methods });
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const html = await fetch(made.url + "/docs/fix-login/openscad-migration/", { headers: { cookie } }).then((r) => r.text());
+    const seen = { version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] };
+    const ok = await fetch(made.url + "/docs/fix-login/openscad-migration/approve", { method: "POST", headers: { cookie, origin: made.url, "content-type": "application/json" }, body: JSON.stringify(seen) }).then((r) => r.status);
+    const plans = JSON.parse((await runHere(["issue", "fix-login", "--json"], { methods })).stdout).plans.map((p) => [p.target, Boolean(p.approved)]);
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify({ ok, plans, sent: sent.map((m) => m.message) }));`, { COORD_API_PORT: port });
+  assert.equal(r.ok, 200);
+  assert.deepEqual(r.plans, [["parametric-variants", false], ["openscad-migration", true]], "the plan on screen, never the first of its name");
+  assert.match(r.sent[0], /Your plan "Plan" \(document openscad-migration, version 1\) on fix-login is approved\./);
+});
+
 test("refusals: a bad name, nothing there, not HTML, a plan of a document that isn't there", (t) => {
   const home = hubWithIssue(t);
   writeFileSync(join(home, "notes.txt"), "x");
@@ -252,7 +331,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
   assert.ok(!r.approved.body.includes('id="approve"'), "an approved plan's page has no Approve button");
   const same = (x) => ({ plan: { ...x.plan, approved: { ...x.plan.approved, at: "-" }, at: "-", by: x.plan.by.replace(/@.*/, "") }, sent: x.sent.map((m) => ({ ...m, to: m.to.replace(/@.*/, ""), about: "-", message: m.message.replace(/fix-\w+/g, "-") })) });
   assert.equal(r.page.sent.length, 1, "the slot is told to build");
-  assert.match(r.page.sent[0].message, /Your plan "Plan" on fix-login is approved \(version 1\)\./);
+  assert.match(r.page.sent[0].message, /Your plan "Plan" \(document plan, version 1\) on fix-login is approved\./, "naming the document");
   assert.deepEqual(same(r.page), same(r.herdr), "the same record and message as Herdr's Approve");
 });
 

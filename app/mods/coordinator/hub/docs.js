@@ -105,19 +105,57 @@ export function filesOn(got, steps) {
   return { ...got, folder: steps.writeTree({ rel: `${repo}/${slug}/${got.name}/${got.version}`, files }).folder };
 }
 
-// Records a plan on the issue: a document of it (by name) or a link; a known one renamed when named. `review`: put before
-// the user again (a Runbook's Wait on it began), its approval cleared when it's of an older version than the newest.
-export function recordPlan({ slug: ref, target, name = "Plan", by, review = false }) {
+// Records a plan on the issue: a document of it (by name) or a link, named for it unless named; a known one renamed
+// only when named. `review`: put before the user again (a Runbook's Wait on it began), its approval cleared when it's
+// of an older version than the newest. `replaces`: a plan (as withdrawPlan takes it) withdrawn in the same change.
+export const recordPlan = (args) => hubLog().locked(() => recordPlan_(args));
+function recordPlan_({ slug: ref, target, name, by, review = false, replaces, waiting }) {
   const issue = show(ref);
   const slug = issue.id;
   const isDoc = !/^https?:\/\//.test(target);
   if (isDoc && !readDoc(slug, target)) throw new Refusal(`No document ${target} on ${slug}: publish it with coord doc publish first, or give a link.`, 3);
-  const plans = [...(issue.plans ?? [])];
+  let plans = [...(issue.plans ?? [])];
+  if (replaces !== undefined) {
+    const gone = plans[withdrawable(plans, slug, replaces, by, waiting)];
+    if (gone.target === target) throw new Refusal(`${target} can't replace itself: republish it instead.`, 2);
+    plans = plans.filter((p) => p !== gone);
+  }
   const at = plans.findIndex((p) => p.target === target);
   const newest = isDoc ? readDoc(slug, target)?.versions.at(-1)?.n ?? null : null;
-  if (at >= 0) plans[at] = { ...plans[at], name, ...(review && plans[at].approved && plans[at].approved.version !== newest ? { approved: null } : {}) };
-  else plans.push({ name, target, doc: isDoc, by, at: now(), approved: null });
+  if (at >= 0) plans[at] = { ...plans[at], ...(name ? { name } : {}), ...(review && plans[at].approved && plans[at].approved.version !== newest ? { approved: null } : {}) };
+  else plans.push({ name: name || target, target, doc: isDoc, by, at: now(), approved: null });
   return setPlans(slug, plans);
+}
+
+// A plan taken off the issue (by its target, else its name), so it's no longer before the user; its document stays
+// among the issue's. A slot (by, its address) withdraws only a plan it recorded, the user any; one a running Wait of its
+// slot's Runbook waits on (waiting(slot, target)) is revised by republishing it instead.
+export const withdrawPlan = (args) => hubLog().locked(() => withdrawPlan_(args));
+function withdrawPlan_({ slug: ref, plan, by, waiting }) {
+  const issue = show(ref);
+  const plans = [...(issue.plans ?? [])];
+  const at = withdrawable(plans, issue.id, plan, by, waiting);
+  const gone = plans[at];
+  plans.splice(at, 1);
+  return { issue: setPlans(issue.id, plans), plan: gone };
+}
+
+function withdrawable(plans, slug, plan, by, waiting) {
+  const p = plans[planAt(plans, slug, plan)];
+  if (/@/.test(by ?? "") && p.by !== by) throw new Refusal(`${p.name} on ${slug} isn't ${by}'s plan: a slot withdraws only a plan it recorded.`, 4);
+  if (waiting?.(p.by, p.target)) throw new Refusal(`${p.target} is what ${p.by}'s Runbook waits on: republish it under the same name instead, and its Wait puts the new version before the user.`, 4);
+  return plans.indexOf(p);
+}
+
+// Where a plan is among an issue's: by its target (its document or link, unique on the issue), else by its name, which
+// two plans may share, refused then.
+function planAt(plans, slug, plan) {
+  const at = plans.findIndex((p) => p.target === plan);
+  if (at >= 0) return at;
+  const named = plans.filter((p) => p.name === plan);
+  if (named.length > 1) throw new Refusal(`${named.length} plans on ${slug} are named ${plan}: name its document instead (${named.map((p) => p.target).join(", ")}).`, 2);
+  if (!named.length) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);
+  return plans.indexOf(named[0]);
 }
 
 // The user approves a plan (by its target or name): recorded with the version it was given to. Given the version
@@ -130,8 +168,7 @@ function approvePlan_({ slug: ref, plan, seen, session }) {
   const issue = show(ref);
   const slug = issue.id;
   const plans = [...(issue.plans ?? [])];
-  const at = plans.findIndex((p) => p.target === plan || p.name === plan);
-  if (at < 0) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);
+  const at = planAt(plans, slug, plan);
   const p = plans[at];
   if (session && p.by !== session.by) throw new Refusal(`${p.name} on ${slug} isn't ${session.by}'s plan: only the slot that recorded a plan records the user's approval of it from its session.`, 4);
   if (session && p.doc && !seen) throw new Refusal(`Give the version of ${p.name} the user read.`, 2);

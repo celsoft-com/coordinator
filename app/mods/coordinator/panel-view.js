@@ -114,7 +114,7 @@ export class PanelView {
       const asked = hubState().pairingAsked ?? null;
       if (this.askedSeen !== undefined && asked && asked !== this.askedSeen) post(PAIRING_ASKED);
       this.askedSeen = asked;
-      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.name}`, i, p]));
+      const waiting = this.issues.filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.id}|${p.target}`, i, p]));
       if (this.plansSeen)
         for (const [k, i, p] of waiting)
           if (!this.plansSeen.has(k)) post({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it to read and approve it.`, level: "info", action: { overlay: issueOverlay({ repo: i.repo, slug: i.slug }) } });

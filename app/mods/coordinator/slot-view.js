@@ -92,10 +92,10 @@ export class SlotView {
     const open = (p) => (p.doc ? () => openDoc(slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
     const approve = (p) => (cx) => {
       if (this.approving) return;
-      this.approving = p.name;
+      this.approving = p.target;
       cx.notify();
       cx.spawn(async (cx) => {
-        await approvePlan(slug, p.name).catch((e) => this.fail(e));
+        await approvePlan(slug, p.target).catch((e) => this.fail(e));
         this.approving = null;
         cx.notify();
       });
@@ -104,7 +104,7 @@ export class SlotView {
     return {
       waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
         button(t, `slot-plan-open-${n}`, "Open", open(p)),
-        button(t, `slot-plan-approve-${n}`, this.approving === p.name ? "Approving…" : "Approve", approve(p), { kind: "primary" }),
+        button(t, `slot-plan-approve-${n}`, this.approving === p.target ? "Approving…" : "Approve", approve(p), { kind: "primary" }),
       ])) : [],
       rows: mine.map((p, n) => panelRow(t, `slot-plan-${n}`, {
         glyph: fileGlyph(t),
