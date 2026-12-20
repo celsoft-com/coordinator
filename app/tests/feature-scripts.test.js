@@ -180,9 +180,17 @@ test("the Scripts icon shows how many wait and lists the pool by repo with state
   assert.deepEqual([shown.options.language, shown.options.readonly, shown.value()], ["js", true, "console.log(process.env.API_KEY);\n"], "its content shown read-only, colored as its kind's language");
   assert.deepEqual(Object.keys(shown.options.syntax), ["keyword", "string", "comment", "function", "type", "number", "constant"], "in the theme's colors");
   assert.equal(find(review.render(v.cx), "scripts-content-demo/deploy").kids[0].state, shown, "kept while its content is the same");
+  await v.event({ type: "plugin.changed", feature: "scripts", repo: "demo", change: { propose: { name: "deploy", path: "tools/deploy.mjs", hash: "d".repeat(64), content: "console.log('new');\n", by: SLOT } } });
+  // Another view caught State up, and this one draws before its own tick remakes its code: its state still the old.
+  review.shown.codes.keep([{ id: "scripts-content-demo/deploy", v: { path: "tools/deploy.mjs", hash: "c".repeat(64), content: "console.log(process.env.API_KEY);\n" } }]);
+  let drawn = find(review.render(v.cx), "scripts-content-demo/deploy");
+  assert.ok(!drawn.kids[0].state?.options && textOf(drawn).includes("console.log('new');") && !textOf(drawn).includes("API_KEY"), `State moved on before the view remade its code: the new content shown plain, never the old: ${textOf(drawn)}`);
+  review.shown.keepCode();
+  drawn = find(review.render(v.cx), "scripts-content-demo/deploy");
+  assert.equal(drawn.kids[0].state.value(), "console.log('new');\n", "then colored again");
   find(review.render(v.cx), "scripts-approve").handlers.on_click(null, v.cx);
   await v.cx.settle();
-  assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "c".repeat(64) } })]);
+  assert.deepEqual(asked(v), ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "deploy", hash: "d".repeat(64) } })], "exactly what's shown approved");
   find(review.render(v.cx), "scripts-back").handlers.on_click(null, v.cx);
   assert.ok(find(review.render(v.cx), "scripts-row-demo/check"), "back to the list");
 });

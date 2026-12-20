@@ -69,8 +69,10 @@ class CodeStates {
     this.kept.delete(id);
   }
 
-  get(id) {
-    return this.kept.get(id)?.state ?? null;
+  // The state for `id` holding exactly the content of `hash`, or none: what's drawn is always what Approve approves.
+  get(id, hash) {
+    const x = this.kept.get(id);
+    return x?.hash === hash ? x.state : null;
   }
 
   forget() {
@@ -81,9 +83,12 @@ class CodeStates {
 // The version of a script shown whole (none, when it's a change shown as a diff), for CodeStates.
 const shownOf = (s, id) => (s && !(s.proposed && s.approved) ? [{ id, v: s.proposed ?? s.approved }] : []);
 
-// One script's content, colored for its kind once its state is made, under a label naming which version and its path.
-const version = (t, codes, id, title, v) =>
-  v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(codes.get(id) ? code(t, id, codes.get(id)) : command(t, id, v.content));
+// One script's content, under a label naming which version and its path: colored for its kind once a state holding
+// exactly this content is made, else as plain text, so what's shown is always what State holds now.
+function version(t, codes, id, title, v) {
+  const state = codes.get(id, v.hash);
+  return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(state ? code(t, id, state) : v_flex().id(id).child(command(t, `${id}-text`, v.content)));
+}
 
 // What a script waiting for review would run: its whole content, or for a change to an approved one every line as a
 // diff from it, worked out once per pair of versions (kept in `memo`).
