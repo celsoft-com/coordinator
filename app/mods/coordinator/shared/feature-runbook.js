@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep } from "./runbook.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
@@ -56,18 +56,18 @@ export function factsOf(state, slot) {
 export const treeOf = (runbook, state, slot) => resolve(runbook, libraryOf(state, slot), { facts: factsOf(state, slot) });
 
 // The Work Step a slot's agent is on, or null.
-export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find((x) => x.kind === "work") ?? null : null);
+export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
 // What a slot's agent is told of its Runbook: its current Step alone, how to close it, and nothing ahead of it.
 export function stepText(runbook, state, slot) {
   if (!onRunbook(runbook)) return "Your slot isn't on a Runbook.";
   const tree = treeOf(runbook, state, slot);
-  const x = next(tree).running.find((s) => s.kind === "work");
+  const x = next(tree).running.find(agentsStep);
   if (x) {
     const options = Object.entries(x.options).map(([name, o]) => `${name}: ${o.value} (of ${o.choices.join(", ")}${o.owner === "user" ? "; the user's to choose" : ""})`);
     return [
       `Your current Step, ${x.address}:`,
-      x.text,
+      x.kind === "replace" ? replacing(tree, x) : x.text,
       ...(x.skills?.length ? [`Invoke these skills for it first: ${x.skills.join(", ")}.`] : []),
       ...(options.length ? [`Its Options: ${options.join("; ")}.`] : []),
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
@@ -76,6 +76,20 @@ export function stepText(runbook, state, slot) {
   if (next(tree).done) return "Your Runbook is done.";
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
   return "Nothing in your Runbook is yours to do now: end your turn. You'll be sent your next Step.";
+}
+
+// A Replace Step as its agent is told it: what's wanted, and how to put it in the Step's place, in this slot and in the
+// Runbook it came from, so the next slot gets it.
+function replacing(tree, x) {
+  const parent = x.address.includes("/") ? x.address.slice(0, x.address.lastIndexOf("/")) : null;
+  const section = parent ? itemAt(tree, parent) : null;
+  const from = section?.options?.template?.value ?? null;
+  return [
+    `Replace this task with what fits it: ${x.text}`,
+    `Make what it needs (tasks, an Include of a Runbook, or a managed script proposed with \`script_propose\` and a Script Step running it) and add it after this one (\`step\` with change { add, after: "${x.address}" }).`,
+    from ? `Then put the same in place of ${x.id} in ${from}, the Runbook it came from (\`runbooks\` with apply "${from}" and op { add, after: "${x.id}" }, then op { remove: "${x.id}" }), so your repo's next slots get it instead.` : null,
+    "Then close this Step; what you added comes next.",
+  ].filter(Boolean).join("\n");
 }
 
 // The Goal a Runbook added for an issue works toward: the issue's title and name; nothing for none.

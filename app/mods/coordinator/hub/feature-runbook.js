@@ -19,7 +19,7 @@ import { workOn } from "../worker/issues.js";
 import { recordPlan } from "./docs.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
-import { due, next, bound, itemAt, onRunbook } from "../shared/runbook.js";
+import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
@@ -53,7 +53,7 @@ function begin(slot) {
       if (!e.refused) throw e;
       continue;
     }
-    if (x.kind === "work") handed = true;
+    if (agentsStep(x)) handed = true;
     else if (x.kind === "wait" && x.with?.for === "document") review(slot, x);
     else if (x.kind !== "wait") launch(slot, x.address);
   }

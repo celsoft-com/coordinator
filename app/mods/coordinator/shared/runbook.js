@@ -8,7 +8,8 @@
 // Pure: loaded by Node on the hub and machines, and by the mod.
 //
 // A Template: { from?, hold?, allow?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
-// - a Step: { id, kind, text, options?, allow?, skills?, with? }, `kind` one of KINDS; `options` by name, each
+// - a Step: { id, kind, text, options?, allow?, skills?, with? }, `kind` one of KINDS (a Replace Step's text says what's
+//   wanted, its agent putting something fitting in its place, there and in the Runbook it came from); `options` by name, each
 //   { choices, default?, owner? ("user" or "agent") }; `{name}` in its text or `with` is that Option's value.
 // - an Include: { id, include: [template names], owner? }, a Section made from the first, or the one its `template`
 //   Option picks.
@@ -18,7 +19,10 @@
 
 import { refusal } from "./refusal.js";
 
-export const KINDS = ["work", "wait", "script", "action"];
+export const KINDS = ["work", "wait", "script", "action", "replace"];
+// The kinds an agent does, one at a time: Work, and Replace (instructions to put something fitting in its place).
+export const AGENT_KINDS = ["work", "replace"];
+export const agentsStep = (x) => AGENT_KINDS.includes(x.kind);
 const ALLOW = { options: true, add: true, edit: false, skip: false, remove: false };
 const VERBS = ["add", "remove", "move", "edit", "choose"];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -271,8 +275,8 @@ export function next(tree) {
 // since an agent does one at a time.
 export function due(tree) {
   const { ready, running } = next(tree);
-  const working = running.some((x) => x.kind === "work");
-  return [...ready.filter((x) => x.kind !== "work"), ...(working ? [] : ready.filter((x) => x.kind === "work").slice(0, 1))];
+  const working = running.some(agentsStep);
+  return [...ready.filter((x) => !agentsStep(x)), ...(working ? [] : ready.filter(agentsStep).slice(0, 1))];
 }
 
 // A slot's Runbook with its every Section's Runbook copied into it that isn't yet (as first reached, or re-applied),
@@ -387,7 +391,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {} }) {
     state(x.address, { state: "running" });
   } else if (c.close) {
     const x = find(c.close);
-    if (by && (x.kind !== "work" || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
+    if (by && (!agentsStep(x) || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
     if (FINISHED.has(x.state)) refuse(`${c.close} is finished already.`);
     if (c.result != null && typeof c.result !== "string") refuse("A result is text.");
     state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });

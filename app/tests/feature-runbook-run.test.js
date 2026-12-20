@@ -224,3 +224,16 @@ test("a plan the slot's Runbook waits on isn't withdrawn or replaced from under 
   for (const i of [4, 5]) assert.match(r.results[i].stderr, /store-design is what demo@t1's Runbook waits on: republish it under the same name instead/, JSON.stringify(r.results[i]));
   assert.equal(stateOf(r, "plan/approve").state, "running", "its Wait still waits on it");
 });
+
+test("a Replace Step is handed to the agent as what's wanted and how to replace it, here and in the Runbook it came from; what it adds after it comes next", (t) => {
+  const templates = { ...SHIPPED, deploy: { items: [{ id: "ship", kind: "replace", text: "a script that ships {repo}" }, { id: "after", kind: "work", text: "After." }] } };
+  const r = drive(t, templates, [
+    use("deploy"),
+    ["agent", { change: { add: { kind: "work", text: "Run the ship script." }, after: "deploy/ship" } }],
+    ["agent", { close: true }],
+  ]);
+  const handed = toSlot(r).find((m) => m.includes("deploy/ship")) ?? r.results[0].stdout ?? "";
+  assert.match(handed, /Replace this task with what fits it: a script that ships demo/);
+  assert.match(handed, /in deploy, the Runbook it came from \(`runbooks` with apply "deploy"/);
+  assert.match(r.results[2].stdout, /Run the ship script\./, "what it added comes next");
+});

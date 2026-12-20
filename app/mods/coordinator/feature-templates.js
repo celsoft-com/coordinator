@@ -22,8 +22,8 @@ import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } fro
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
 
-export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
-const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"]];
+export const KIND_ICON = { work: "mods/coordinator/hammer.svg", wait: "mods/coordinator/hourglass.svg", script: "mods/coordinator/square-terminal.svg", action: "mods/coordinator/zap.svg", replace: "mods/coordinator/replace.svg", section: "mods/coordinator/book-open-check.svg", lanes: "mods/coordinator/columns-2.svg" };
+const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"], ["replace", "Replace"]];
 // What a task of each kind needs beside its text, as its `with` holds it, and what the field asks.
 const WITH = { wait: ["for", "waits on: user, document (its name in what else it's given: {\"document\": \"{write.result}\"}), or step"], script: ["script", "the managed script: repo/name"], action: ["action", "the bus type, such as push"] };
 export const WAITS_ON = { user: "you", document: "a document's approval", plan: "the plan's approval", step: "another slot's task" };
@@ -59,6 +59,7 @@ export function detailOf(x) {
   if (x.kind === "wait") return `waits on ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
   if (x.kind === "script") return `script: ${x.with?.script ?? "none named"}`;
   if (x.kind === "action") return `action: ${x.with?.action ?? "none named"}`;
+  if (x.kind === "replace") return "the agent replaces it with what fits";
   return null;
 }
 // Where a slot's Runbook stands, in words: the task it's on, with how far it is.
