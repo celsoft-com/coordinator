@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, STEP_FORM } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, STEP_FORM } from "./runbook.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
@@ -50,6 +50,13 @@ export function factsOf(state, slot) {
     issue_title: i ? (state.issues?.[i.repo]?.[i.slug]?.title ?? null) : null,
     leash: i ? (state.issues?.[i.repo]?.[i.slug]?.leash ?? "gated") : null,
   };
+}
+
+// The issue an item of the slot's Runbook is for, as repo#slug (shared/runbook.js issueOf), else the slot's own.
+export function issueFor(state, slot, tree, x) {
+  const at = issueOf(tree, x) ?? state.slots?.[slot]?.issue ?? null;
+  if (!at) return null;
+  return parseIssue(at) ? at : `${parseSlot(slot)?.repo}#${at}`;
 }
 
 // A slot's Runbook as it stands, its tasks filled with its facts.

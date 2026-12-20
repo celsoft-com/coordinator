@@ -211,14 +211,15 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       if (copying) copying[path] = { name, ...copy(t) };
     }
     const ops = runbook.sections?.[path] ?? [];
-    // The tasks added by hand here, each by whoever added it (its slot's agent, or null for the user).
-    const added = new Map(ops.filter((o) => o.add && o.into == null).map((o) => [o.add.id, o.by ?? null]));
+    // The tasks added by hand here, each by whoever added it (its slot's agent, or null for the user), with the issue
+    // its slot worked on then.
+    const added = new Map(ops.filter((o) => o.add && o.into == null).map((o) => [o.add.id, { by: o.by ?? null, issue: o.issue ?? null }]));
     const { items, orphans: lost } = applied(t.items, ops);
     orphans.push(...t.orphans, ...lost.map((op) => ({ section: path, op })));
     // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
     const node = (x, base = path) => {
       const at = base ? `${base}/${x.id}` : x.id;
-      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true, addedBy: added.get(x.id) } : {}), ...states[at] };
+      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true, addedBy: added.get(x.id).by, ...(added.get(x.id).issue && !x.include ? { issue: added.get(x.id).issue } : {}) } : {}), ...states[at] };
       // Its `if`, filled as its text is: false skips it by itself, undecided holds its path until it's known.
       if (x.if && !states[at]) {
         const yes = decide(render(x.if, { ...known, ...valuesOf(x) }, refFrom(base)));
@@ -399,6 +400,13 @@ export function checkTemplate(name, t, { strict = false } = {}) {
   }
 }
 
+// The issue an item is for: a task added by hand, the one its slot worked on as it was added; else its Goal's (the
+// issue a Runbook was added for); null when neither says, for the slot's own issue.
+export function issueOf(tree, x) {
+  for (let at = x; at; at = at.section ? itemAt(tree, at.section) : null) if (at.issue) return at.issue;
+  return null;
+}
+
 // The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
 // touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
 // and moves any Step that hasn't started (and skips a running Wait for the user it added itself), removes or re-applies
@@ -498,7 +506,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, strict = fa
     if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
     const path = (anchor ?? lanes)?.section ?? c.section ?? "";
     if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
-    override(path, { add: item, after: anchor?.id ?? null, ...(lanes ? { into: lanes.id } : {}) });
+    override(path, { add: item, after: anchor?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include ? { issue: facts.issue } : {}) });
   } else if (c.remove) {
     const x = find(c.remove);
     // A Goal removed goes whole, started or not, its progress with it.

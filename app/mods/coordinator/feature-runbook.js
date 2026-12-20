@@ -18,7 +18,7 @@ import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dia
 import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
-import { treeOf } from "./shared/feature-runbook.js";
+import { treeOf, issueFor } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
@@ -187,7 +187,7 @@ class RunbookSection {
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     // A Wait for the user's word names what they read before deciding.
     const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && open && x.with?.document;
-    const issue = hubState()?.slots?.[slot]?.issue;
+    const issue = issueFor(hubState(), slot, this.tree, x);
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
       tip: kindTip(x.kind),
@@ -235,6 +235,7 @@ class RunbookSection {
     let tree;
     try {
       tree = treeOf(data, hubState(), name);
+      this.tree = tree;
     } catch (e) {
       return [panelSection(t, "Runbooks", add), panelRow(t, "slot-runbook-failed", { name: "Can't be read", detail: e.message }), ...this.addMenu(t, name, null)];
     }
@@ -297,7 +298,9 @@ class TaskDialog {
     const state = hubState();
     const runbook = state?.slots?.[this.slot]?.plugins?.runbook;
     try {
-      return onRunbook(runbook) ? itemAt(treeOf(runbook, state, this.slot).items, this.address) : null;
+      if (!onRunbook(runbook)) return null;
+      this.tree = treeOf(runbook, state, this.slot);
+      return itemAt(this.tree.items, this.address);
     } catch {
       return null;
     }
@@ -310,7 +313,7 @@ class TaskDialog {
   // The documents of the task: the one its Wait waits for the user to approve (on its page), and those its agent
   // published as it ran, each opened in the browser.
   documents(t, x) {
-    const issue = hubState()?.slots?.[this.slot]?.issue;
+    const issue = x && this.tree ? issueFor(hubState(), this.slot, this.tree, x) : null;
     if (!x || !issue) return [];
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && x.state === "running" && x.with?.document;

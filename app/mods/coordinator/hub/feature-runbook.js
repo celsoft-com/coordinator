@@ -21,7 +21,7 @@ import { Refusal } from "../worker/refusal.js";
 import { parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
 import { libraryOf } from "../shared/feature-templates.js";
-import { currentOf, stepText, treeOf, finishedText } from "../shared/feature-runbook.js";
+import { currentOf, stepText, treeOf, finishedText, issueFor } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 
@@ -46,7 +46,8 @@ function begin(slot) {
   const runbook = runbookOf(state, slot);
   if (!onRunbook(runbook)) return false;
   let handed = false;
-  for (const x of due(treeOf(runbook, state, slot))) {
+  const tree = treeOf(runbook, state, slot);
+  for (const x of due(tree)) {
     try {
       changeFeature(slot, "runbook", { begin: x.address });
     } catch (e) {
@@ -54,16 +55,17 @@ function begin(slot) {
       continue;
     }
     if (agentsStep(x)) handed = true;
-    else if (x.kind === "wait" && x.with?.for === "document") review(slot, x);
+    else if (x.kind === "wait" && x.with?.for === "document") review(slot, x, tree);
     else if (x.kind !== "wait") launch(slot, x.address);
   }
   return handed;
 }
 
-// A Wait on a document begun: the document its Step names put before the user for review on the slot's issue (a plan
-// recorded by the slot, approved from its page, the popup or the console); one that isn't there fails the Wait.
-function review(slot, x) {
-  const issue = hubLog().state().slots?.[slot]?.issue;
+// A Wait on a document begun: the document its Step names put before the user for review on its issue (the one it was
+// added for, else the slot's: issueFor; a plan recorded by the slot, approved from its page, the popup or the console);
+// one that isn't there fails the Wait.
+function review(slot, x, tree) {
+  const issue = issueFor(hubLog().state(), slot, tree, x);
   const name = String(x.with?.document ?? "").trim();
   try {
     if (!issue) throw new Refusal(`${slot} works on no issue, so it has no document to review.`, 3);
@@ -81,8 +83,8 @@ function scriptIn(state, slot, ref) {
   return { repo, name, item: state.repoPlugins?.[repo]?.plugins?.scripts?.items?.find((s) => s.name === name) ?? null };
 }
 
-// Whether a running Step's wait is over, from State.
-export function over(state, slot, x) {
+// Whether a running Step's wait is over, from State (`tree` the slot's Runbook, for the issue a Wait is for).
+export function over(state, slot, x, tree) {
   if (x.waiting === "review") {
     const { item } = scriptIn(state, slot, x.with?.script);
     return !item?.proposed || Boolean(item.approved);
@@ -93,7 +95,7 @@ export function over(state, slot, x) {
   }
   const w = x.with ?? {};
   if (w.for === "document") {
-    const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
+    const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
     const p = (state.issues?.[repo]?.[slug]?.plans ?? []).find((q) => q.target === w.document);
     // Approved since the Wait began, or before it, of the document as it stands: its newest version, approved after
     // that was published (a republish in place sets its time anew).
@@ -102,7 +104,7 @@ export function over(state, slot, x) {
     return Boolean(a?.at && (a.at >= x.at || (v && a.version === v.n && a.at >= v.at)));
   }
   if (w.for === "plan") {
-    const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
+    const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
     return (state.issues?.[repo]?.[slug]?.plans ?? []).some((p) => p.approved?.at && p.approved.at >= x.at);
   }
   if (w.for === "step") return ["done", "skipped"].includes(runbookOf(state, w.slot)?.states?.[w.step]?.state);
@@ -127,7 +129,8 @@ export function waitsOver(state) {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
-      return next(treeOf(runbook, state, slot)).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
+      const tree = treeOf(runbook, state, slot);
+      return next(tree).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
     } catch {
       return [];
     }
@@ -197,7 +200,7 @@ export function watcher(run = ask) {
 // gated issue only after the user approved it, a Wait for the user before it in its Section that the user closed, so
 // no Runbook an agent shapes or makes lands its work without them.
 function gated(state, slot, tree, x, action) {
-  const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
+  const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
   if ((state.issues?.[repo]?.[slug]?.leash ?? "gated") !== "gated") return null;
   const siblings = x.section ? itemAt(tree, x.section)?.items ?? [] : tree.items;
   const before = siblings.slice(0, siblings.findIndex((s) => s.address === x.address));

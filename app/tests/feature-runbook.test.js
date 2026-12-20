@@ -616,6 +616,37 @@ test("a Wait on a document shows Open in the Slot view, which opens the document
   assert.match(opened[0] ?? "", /\/docs\/demo%23x\/store-design\/$/, "the document's own page, where it's approved");
 });
 
+test("a Wait on a document is for the issue its Goal was added for, or its slot worked on as it was added by hand, never the slot's issue now: it begins, closes and opens there", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const issues = (approvedOn) => ({ demo: Object.fromEntries(["x", "y"].map((k) => [k, { title: k, state: "held", leash: "gated", plans: ["store-design", "map"].map((target) => ({ name: target, target, approved: approvedOn === k ? { at: "2026-12-19T11:00:00.000Z" } : null })) }])) });
+  const refuse = (why) => { throw new Error(why); };
+  const base = { ...templatesIn(SHIPPED), issues: issues(null) };
+  const onX = { ...base, slots: { [SLOT]: { issue: "demo#x" } } };
+  // A Goal for x, and a task added by hand while the slot worked on x.
+  let runbook = feature.change(feature.empty(), { use: "plan", for: "demo#x" }, { at: "t", by: null, state: onX, slot: SLOT, refuse });
+  runbook = feature.change(runbook, { add: { id: "map", kind: "wait", text: "Approve the map", with: { for: "document", document: "map" } }, after: "plan" }, { at: "t", by: SLOT, state: onX, slot: SLOT, refuse });
+  const at = (address) => ({ [address]: { state: "running", at: "2026-12-19T10:00:00.000Z", by: null } });
+  const written = { "plan/write": { state: "done", result: "store-design", at: "t", by: SLOT } };
+  const goal = { ...runbook, states: { ...written, ...at("plan/approve") } };
+  const byHand = { ...runbook, states: { ...written, "plan/approve": { state: "done", at: "t", by: null }, ...at("map") } };
+  // The slot works on y now.
+  const now = (r, approvedOn) => ({ ...base, issues: issues(approvedOn), slots: { [SLOT]: { issue: "demo#y", plugins: { runbook: r } } } });
+  for (const r of [goal, byHand]) assert.deepEqual(waitsOver(now(r, "y")), [], "an approval on the slot's issue now closes neither");
+  assert.deepEqual(waitsOver(now(goal, "x")).map(([, a]) => a), ["plan/approve"], "x's approval closes its Goal's Wait");
+  assert.deepEqual(waitsOver(now(byHand, "x")).map(([, a]) => a), ["map"], "and the task added while the slot worked on x");
+  runbook = { ...runbook, states: { ...written, ...at("plan/approve"), ...at("map") } };
+  const { view, cx, theme, fake } = await slotView({ runbook }, { state: base, record: { issue: "demo#y" } });
+  const tree = view.render(theme);
+  const opened = [];
+  const answer = fake.exec;
+  fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
+  find(tree, "slot-step-plan-approve-open").handlers.on_click(null, cx);
+  find(tree, "slot-step-map-open").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && opened.length < 2; n++) await new Promise((r) => setTimeout(r, 10));
+  fake.exec = answer;
+  assert.deepEqual(opened.map((u) => u.replace(/^.*\/docs\//, "")), ["demo%23x/store-design/", "demo%23x/map/"], "each opened on x");
+});
+
 test("a Runbook sets the word on the user's button for a Wait for them: its label (Land on Coordinator's land Runbook), Approve when none; a label that isn't words is refused", async () => {
   const labelled = { ...WAITS, gate: { items: [{ id: "you", kind: "wait", text: "Land t1: Adds it.", with: { for: "user", label: "Land" } }] } };
   const { view, theme } = await slotView({ runbook: waiting("you") }, { state: templatesIn(labelled) });
