@@ -15,6 +15,7 @@ import { readSlot } from "../worker/records.js";
 import { HC } from "../worker/hc.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
+import { workOnIssue } from "./work.js";
 import { modSyncOf, issueOf, repoIssuesOf } from "../shared/derive.js";
 import { slotName } from "../shared/shared.js";
 
@@ -172,7 +173,7 @@ export async function handOff({ slot }, { send, start, clear: clearIt = clear })
   const [next, ...rest] = queue;
   if (agent && !resting(agent.status)) return [`${next} waits for ${slot} to finish its turn`];
   const task = taskFor(next, issueOf(s, next).title);
-  issues.workOn(slot, next);
+  workOnIssue(slot, next);
   if (agent) await send({ from: { name: "coordinator" }, to: slot, about: next, message: task });
   else await start(next, task, slot);
   set({ current: next, handed: new Date().toISOString(), queue: rest });

@@ -335,7 +335,7 @@ async function issue(args) {
       const at = f.slot || work.onIssueIn(i, group, state) || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
       let said;
       if (task && at && hubLog().state().agents?.[at]) {
-        issues.workOn(at, i.id);
+        work.workOnIssue(at, i.id);
         work.setKeep(at, keep);
         await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
         said = `${at}: running, given the task as a message`;

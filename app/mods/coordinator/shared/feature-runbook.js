@@ -4,15 +4,13 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, STEP_FORM } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, bound, STEP_FORM } from "./runbook.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
 const EMPTY = { template: null };
 const FRESH = { template: null, held: false, sections: {}, states: {}, next: 1 };
 
-// A task for an issue: a hint of up to three words from its title, then its name ("Issue details popup: issue-popup").
-export const taskFor = (i) => `${(i.title ?? "").split(/\s+/).filter(Boolean).slice(0, 3).join(" ").replace(/[.,:;]+$/, "")}: ${i.slug}`;
 
 // A slot's Runbooks with its task list's open tasks ([{ id, text }]) added after what it holds, in order, as tasks
 // added by hand (`task-<id>`), once, as the task list was retired.
@@ -59,18 +57,27 @@ export function issueFor(state, slot, tree, x) {
   return parseIssue(at) ? at : `${parseSlot(slot)?.repo}#${at}`;
 }
 
-// A slot's Runbook as it stands, its tasks filled with its facts. Resolved again only when what it's made from changed
-// (the Runbook, the Runbooks its library holds, its facts' values): State is never changed in place and keeps what an
-// Event doesn't touch, while every view draws a slot's Runbook, and Herdr interrupts a draw past 50ms.
+// The facts of the issue a Goal was added for (its slug, in the slot's repo): {issue}, {issue_title}, {leash}.
+export function issueFactsOf(state, slot, slug) {
+  const repo = parseSlot(slot)?.repo;
+  const i = state.issues?.[repo]?.[slug];
+  return { issue: `${repo}#${slug}`, issue_title: i?.title ?? null, leash: i ? (i.leash ?? "gated") : null };
+}
+
+// A slot's Runbook as it stands, its tasks filled with its facts, a Goal's with its issue's. Resolved again only when
+// what it's made from changed (the Runbook, the Runbooks its library holds, its facts' values, its repo's issues):
+// State is never changed in place and keeps what an Event doesn't touch, while every view draws a slot's Runbook, and
+// Herdr interrupts a draw past 50ms.
 const trees = new WeakMap();
 export function treeOf(runbook, state, slot) {
   const lib = libraryOf(state, slot);
   const facts = factsOf(state, slot);
   const key = JSON.stringify(facts);
+  const issues = state.issues?.[parseSlot(slot)?.repo];
   const kept = trees.get(runbook);
-  if (kept?.key === key && kept.own === lib.own && kept.scopes.length === lib.scopes.length && kept.scopes.every((x, i) => x === lib.scopes[i])) return kept.tree;
-  const tree = resolve(runbook, lib, { facts });
-  trees.set(runbook, { key, own: lib.own, scopes: lib.scopes, tree });
+  if (kept?.key === key && kept.issues === issues && kept.own === lib.own && kept.scopes.length === lib.scopes.length && kept.scopes.every((x, i) => x === lib.scopes[i])) return kept.tree;
+  const tree = resolve(runbook, lib, { facts, issueFacts: (slug) => issueFactsOf(state, slot, slug) });
+  trees.set(runbook, { key, issues, own: lib.own, scopes: lib.scopes, tree });
   return tree;
 }
 
@@ -170,6 +177,12 @@ function goalOf(state, ref, slot) {
   return { goal: state.issues?.[repo]?.[slug]?.title ?? slug, issue: slug };
 }
 
+// Whether the slot's Runbook holds the Runbook `name` added for the issue `slug`, not finished yet.
+function holds(runbook, state, slot, name, slug) {
+  if (!onRunbook(runbook)) return false;
+  return treeOf(runbook, state, slot).items.some((x) => x.kind === "section" && x.template === name && x.issue === slug && !next({ items: [x] }).done);
+}
+
 // Every slot's Runbooks copied into it, once (`runbooks.copied`), so no Runbook's edit reaches a slot by itself.
 export const copiedAll = (state) =>
   Object.fromEntries(Object.entries(state.slots ?? {}).map(([k, r]) => {
@@ -194,18 +207,26 @@ export default {
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state, slot);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
+    // An event for an issue: every Runbook bound to it added for that issue, after the rest, but one the slot holds
+    // unfinished for it already.
+    if (c.event) {
+      if (!["start", "created"].includes(c.event)) refuse("An event for an issue is start or created.");
+      if (!c.for) refuse(`Name the issue the ${c.event} Runbooks are for.`);
+      const goal = goalOf(state, c.for, slot);
+      return bound(lib, c.event).reduce((r, name) => (holds(r, state, slot, name, goal.issue) ? r : adding(r, name, { at, by, lib, ...goal })), runbook);
+    }
     // A document published: noted on the agent's current Step, by the hub alone; nothing with none running.
     if (c.published) {
       if (by) refuse("Only the hub notes a document on a Step, as it's published.");
       const x = onRunbook(runbook) ? currentOf(runbook, state, slot) : null;
-      return x ? change(runbook, { published: c.published, in: x.address }, { at, by, lib, facts: factsOf(state, slot), strict }) : runbook;
+      return x ? change(runbook, { published: c.published, in: x.address }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict }) : runbook;
     }
     if (!onRunbook(runbook)) {
       if (!c.add) return Object.keys(c).length ? refuse(`${slot} isn't on a Runbook.`) : runbook;
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
     }
     const close = c.close === true ? (currentOf(runbook, state, slot)?.address ?? refuse("You have no Step running to close.")) : c.close;
-    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot), strict });
+    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict });
   },
   writers: "own",
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),

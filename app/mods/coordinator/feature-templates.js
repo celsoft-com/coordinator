@@ -43,7 +43,7 @@ const FORM_FIELDS = { label: "Approve", document: "its name, such as an earlier 
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"], ["replace", "Replace"]];
 export const WAITS_ON = { user: "you", document: "a document's approval", plan: "the plan's approval", step: "another slot's task" };
 // Each event a Runbook runs on, in words.
-const WHEN = { start: "an issue starts", handed: "work is handed to a follower", taken: "an issue changes hands", agent: "an agent starts", replaced: "an agent is replaced" };
+const WHEN = { start: "a slot takes on an issue", created: "an issue is created from a slot", agent: "an agent starts", replaced: "an agent is replaced" };
 
 const overlay = (template) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "runbooks", ...(template ? { template } : {}) } });
 // The Runbooks popup, on the Runbook `name` when one is named (a Runbook's Edit in the Slot view).

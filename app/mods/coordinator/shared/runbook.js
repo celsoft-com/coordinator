@@ -184,8 +184,9 @@ const renderAll = (v, options, ref) => (typeof v === "string" ? whole(v, options
 // `with` filled from its Options, then the slot's `facts` (its repo, branch...), and the Overrides set aside. Each
 // Section is read from the slot's copy of its Runbook, else from the library, the copy it would keep then put in
 // `copying` by its path.
-export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
-  const known = Object.fromEntries(Object.entries(facts).filter(([, v]) => v != null).map(([k, v]) => [k, { value: v }]));
+export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts = null } = {}) {
+  const knownOf = (f) => Object.fromEntries(Object.entries(f).filter(([, v]) => v != null).map(([k, v]) => [k, { value: v }]));
+  const slotKnown = knownOf(facts);
   const orphans = [];
   const states = runbook.states ?? {};
   // Each item's Options as it's reached, by address, so a later one names them.
@@ -201,7 +202,9 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       if (!at) return undefined;
     }
   };
-  const section = (path, name, stack) => {
+  // `known`: the facts its items are filled with; a Goal added for an issue fills its own with that issue's
+  // (`issueFacts(slug)`: {issue}, {issue_title}, {leash}).
+  const section = (path, name, stack, known = slotKnown) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
     const kept = runbook.copies?.[path];
     let t = { hold: false, items: [], orphans: [] };
@@ -231,7 +234,7 @@ export function resolve(runbook, lib, { copying = null, facts = {} } = {}) {
       optionsAt[at] = options;
       const filled = { ...known, ...options };
       const ref = refFrom(base);
-      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, ...section(at, options.template.value, [...stack, name]) };
+      if (x.include) return { ...own, kind: "section", ...(x.to ? { to: x.to } : {}), ...(x.goal ? { goal: x.goal } : {}), ...(x.issue ? { issue: x.issue } : {}), options, ...section(at, options.template.value, [...stack, name], x.issue && issueFacts ? { ...known, ...knownOf(issueFacts(x.issue)) } : known) };
       const { chosen: _c, ...item } = x;
       return { ...item, ...own, item, options, text: render(x.text, filled, ref), with: renderAll(x.with, filled, ref) };
     };
@@ -427,8 +430,8 @@ export function issueOf(tree, x) {
 // a whole Runbook, holds and releases, and chooses any
 // Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
-export function change(runbook, c, { at, by = null, lib, facts = {}, strict = false }) {
-  const tree = resolve(runbook, lib, { facts });
+export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts = null, strict = false }) {
+  const tree = resolve(runbook, lib, { facts, issueFacts });
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
   const user = (what) => by && refuse(`Only the user can ${what}.`);
   const unstarted = (x, words) => (x.state === "running" || FINISHED.has(x.state)) && refuse(`${x.address} has started, so it can't be ${words}.`);

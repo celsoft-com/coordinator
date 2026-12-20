@@ -1,6 +1,6 @@
 // Feedback (feature-feedback.js, hub/feature-feedback.js): the Slot view's popup filing what the user says, with the
-// clipboard's image, as an issue Claude drafts in the slot's repo on the hub, the screenshot its document and a task for
-// it on the slot.
+// clipboard's image, as an issue Claude drafts in the slot's repo on the hub, the screenshot its document, and the Runbooks bound
+// to an issue being created added to the slot for it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,14 +12,17 @@ import { scratch, makeHub, makeRepo, json, node, env, MOD, fakeClaude, placeOn }
 import { slotView } from "./feature-helpers.js";
 
 const { NOTICES } = await import(join(MOD, "notices.js"));
+// Coordinator's Runbooks put in the hub's State, as its server does as it starts.
+const shipRunbooks = (home) => node(home, `const { SHIPPED } = await import(mod + "/shared/runbook-templates.js"); (await import(mod + "/worker/records.js")).changeFeature("hub", "templates", { ship: SHIPPED }, null); console.log("{}");`);
 // The notices Coordinator posted, oldest first.
 const notes = () => [...(fake.shared[NOTICES] ?? [])].reverse().map(({ at, ...n }) => n);
 
-test("the user's feedback for a slot: Claude drafts an issue in its repo, the screenshot its document, and the slot gets a task for it", (t) => {
+test("the user's feedback for a slot: Claude drafts an issue in its repo, the screenshot its document, and the Runbooks bound to an issue being created are added to the slot for it", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   placeOn(home, "demo", "t1");
+  shipRunbooks(home);
   const bin = fakeClaude(home, [
     { slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 },
     { slug: "tidy-header", title: "Tidy the header", body: "The header is cramped.\nTests: it isn't.", type: "task", priority: 3 },
@@ -35,7 +38,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   };
   const r = send({ text: "the save button does nothing", images: [{ type: "png", b64: png.toString("base64") }] });
   assert.ok(r.out, r.err);
-  assert.deepEqual([r.out.id, r.out.title, r.out.type, r.out.priority, r.out.task], ["demo#save-button-dead", "Save button does nothing", "bug", 2, "s1"]);
+  assert.deepEqual([r.out.id, r.out.title, r.out.type, r.out.priority], ["demo#save-button-dead", "Save button does nothing", "bug", 2]);
   assert.ok(readFileSync(`${home}/prompt-1`, "utf8").includes("The work:\nthe save button does nothing"), "drafted from what the user said");
   const issue = json(home, ["issue", "demo#save-button-dead"]);
   assert.match(issue.body, /^Clicking Save does nothing\.\nTests: Save saves\.\n\nThe user's screenshot is this issue's document `feedback`/);
@@ -51,12 +54,12 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   assert.equal(kept.folder, join(home, ".local/state/coordinator/docs/demo/save-button-dead/feedback/1"));
   assert.deepEqual(readFileSync(join(kept.folder, "screenshot.png")), png);
   assert.match(kept.refused, /isn't a document's folder/);
-  // None given: no document, and the next task.
+  // None given: no document, and the next Goal.
   const plain = send({ text: "the header is cramped", images: [] });
-  assert.deepEqual([plain.out?.id, plain.out?.task], ["demo#tidy-header", "s2"], plain.err);
+  assert.equal(plain.out?.id, "demo#tidy-header", plain.err);
   assert.equal(json(home, ["doc", "ls", "--issue", "demo#tidy-header"]).length, 0);
-  const tasks = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.runbook.sections[""].map((o) => o.add.text)));`);
-  assert.deepEqual(tasks, ["Save button does: save-button-dead", "Tidy the header: tidy-header"]);
+  const goals = node(home, `const log = (await import(mod + "/worker/hub-log.js")).hubLog(); console.log(JSON.stringify(log.state().slots["demo@t1"].plugins.runbook.sections[""].map((o) => [o.add.include, o.add.issue, o.add.goal])));`);
+  assert.deepEqual(goals, [[["created"], "save-button-dead", "Save button does nothing"], [["created"], "tidy-header", "Tidy the header"]], "Coordinator's created Runbook, a Goal for each issue");
   // Several: each kept in the document under its own name, in order, all named in the issue's body and shown on its page.
   const jpg = Buffer.from("ffd8ffe000104a464946", "hex");
   const png3 = Buffer.from("89504e470d0a1a0a0003", "hex");
@@ -72,22 +75,22 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   const calls = readFileSync(`${home}/calls`, "utf8");
   assert.match(send({ text: "x" }, "demo@nowhere").err, /demo@nowhere isn't a slot the hub has/);
   assert.match(send({ text: "x" }, "demo@t1", "demo@t1").err, /Only the user can run feedback's send\./, "the user's alone");
-  assert.equal(readFileSync(`${home}/calls`, "utf8"), calls, "refused before Claude is asked, so no issue is left without its task");
+  assert.equal(readFileSync(`${home}/calls`, "utf8"), calls, "refused before Claude is asked, so no issue is left without its Runbooks");
 });
 
-test("the task the user's feedback adds to a slot's Runbooks is handed to its agent as its current Step when it's between tasks", (t) => {
+test("the Runbook the user's feedback adds to a slot is handed to its agent as its current Step when it's between tasks, filled with the new issue's facts", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   placeOn(home, "demo", "t1");
+  shipRunbooks(home);
   const bin = fakeClaude(home, [{ slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 }]);
   const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const out = await runHere(["feature", "feedback", "demo@t1", "--action", "send"], { input: JSON.stringify({ text: "the save button does nothing", images: [] }), methods: { send: (m) => sent.push(m) } });
     console.log(JSON.stringify({ out, sent }));`, { PATH: `${bin}:${env(home).PATH}` });
   assert.equal(r.out.code, 0, r.out.stderr);
-  assert.equal(JSON.parse(r.out.stdout).task, "s1");
-  assert.deepEqual(r.sent.map((m) => [m.to, m.message.split("\n").slice(0, 2).join("\n")]), [["demo@t1", "Your current Step, s1:\nSave button does: save-button-dead"]]);
+  assert.deepEqual(r.sent.map((m) => [m.to, m.message.split("\n").slice(0, 2).join("\n").slice(0, 90)]), [["demo@t1", "Your current Step, created/do:\nWork on demo#save-button-dead, Save button does nothing, cr"]]);
 });
 
 test("Feedback in the Slot view: a popup with what it's about and screenshots, the clipboard's image as it opens and each pasted after it, any taken out; Send files it on the hub for the slot", async () => {

@@ -22,6 +22,7 @@ import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
+import { ask as askRunbook } from "./feature-runbook.js";
 
 const SPACE = "herdr.space";
 const TAB = "herdr.tab";
@@ -293,7 +294,7 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
-  issues.workOn(slot, issue.id);
+  workOnIssue(slot, issue.id);
   setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
@@ -302,6 +303,15 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear${placed}.`;
   const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
+}
+
+// The slot set to work on an issue; when that's another than it had, the Runbooks bound to start (the default for
+// issues) added to it for that issue, as the user, in a process of its own. Its id.
+export function workOnIssue(slot, ref) {
+  const before = readSlot(slot)?.issue ?? null;
+  const id = issues.workOn(slot, ref);
+  if (before !== id) askRunbook(slot, { event: "start", for: id });
+  return id;
 }
 
 // The slot already on `issue` (issueOf's) that a start with no slot named takes: with no group named, any one not
@@ -373,7 +383,7 @@ export async function wake(slot, { kept, admit }) {
   const w = wakeFor(slot);
   if (!w?.how) return null;
   if (w.how === "resume") {
-    issues.workOn(slot, w.issue);
+    workOnIssue(slot, w.issue);
     return resume(slot, { kept });
   }
   return startIssue(w.issue, { slot, on: w.on, kept, admit });

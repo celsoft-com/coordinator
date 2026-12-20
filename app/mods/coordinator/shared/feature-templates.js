@@ -9,9 +9,11 @@ import { SHIPPED } from "./runbook-templates.js";
 
 const EMPTY = { shipped: {}, yours: {} };
 
-// The moments a Runbook can be bound to, each adding it to a slot (hub/feature-runbook.js `watcher`): an issue started in
-// it, an issue handed to it as a follower, an issue another slot worked on, any new agent, an agent in another's place.
-export const EVENTS = ["start", "handed", "taken", "agent", "replaced"];
+// The moments a Runbook can be bound to, each adding it to a slot: `start`, the default for issues, added for an issue a
+// slot takes on (hub/work.js `takeOn`, and an issue added from a repo's issues); `created`, for an issue created from a
+// slot (Feedback); `agent`, any new agent, and `replaced`, an agent in another's place (hub/feature-runbook.js `watcher`).
+// Bindings to events from before (`handed`, `taken`) are kept in State and run on nothing.
+export const EVENTS = ["start", "created", "agent", "replaced"];
 // The events some Runbook always runs on, in every slot.
 export const ALWAYS = ["start", "agent"];
 
@@ -80,7 +82,7 @@ export default {
     const yours = changeRunbooks(data.yours, { save, template, remove, apply, op, bind, on }, { at, by, refuse, strict, below: (name) => Boolean(data.shipped?.[name]) });
     if (!yours) return data;
     // Every slot's work comes from a Runbook: what runs as an issue or an agent starts is replaced, never turned off.
-    for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${ev === "start" ? "an issue starts" : "an agent starts"}: bind another to it first.`);
+    for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${ev === "start" ? "a slot takes on an issue" : "an agent starts"}: bind another to it first.`);
     return { ...data, yours };
   },
   writers: "user",

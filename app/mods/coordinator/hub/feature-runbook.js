@@ -149,17 +149,15 @@ function unfinished(state, slot, name) {
 }
 
 // A change to a slot's Runbook made as the user, in a process of its own.
-const ask = (slot, change) =>
+export const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
-// AGAIN_MS; a slot whose issue changed while watching (an issue started in it) given the Runbook bound to start,
-// unless it has one for that issue already; and a slot whose agent started while watching given the
-// Runbook run when an agent starts, next, unless it has it unfinished. Slots as they were when watching began are left
-// as they are.
+// AGAIN_MS; and a slot whose agent started while watching given the Runbook run when an agent starts, next, unless it
+// has it unfinished. Slots as they were when watching began are left as they are. (An issue a slot takes on is no
+// event watched here: hub/work.js `takeOn` adds its Runbooks as it happens.)
 export function watcher(run = ask) {
   const asked = new Map();
-  let issues = null;
   let agents = null;
   return ({ state, now }) => {
     for (const [slot, address, how] of waitsOver(state)) {
@@ -180,19 +178,6 @@ export function watcher(run = ask) {
         const names = [...on("agent", slot), ...(before.get(slot) ? on("replaced", slot) : [])];
         for (const name of names) if (!unfinished(state, slot, name)) run(slot, { use: name, next: true });
       }
-    // An issue started in a slot: every Runbook bound to start after the rest, then those bound to handed (a follower of
-    // a lead) and taken (another slot worked on it) next.
-    const was = issues;
-    issues = new Map(Object.entries(state.slots ?? {}).map(([slot, r]) => [slot, r.issue ?? null]));
-    if (!was) return;
-    for (const [slot, issue] of issues) {
-      if (!issue || was.get(slot) === issue || state.slots[slot].plugins?.runbook?.for === issue) continue;
-      const lead = state.groups?.[slotGroupOf(state, slot)]?.lead;
-      const handed = Boolean(lead) && lead !== slot;
-      const taken = Object.entries(state.slots).some(([other, r]) => other !== slot && (r.issue === issue || r.landing?.issue === issue));
-      for (const name of on("start", slot)) run(slot, { use: name, for: issue });
-      for (const name of [...(handed ? on("handed", slot) : []), ...(taken ? on("taken", slot) : [])]) run(slot, { use: name, for: issue, next: true });
-    }
   };
 }
 

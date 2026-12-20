@@ -7,7 +7,6 @@ import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState } from "./hub-state.js";
 import { repoIssuesOf } from "./shared/derive.js";
 import { PRIORITIES } from "./shared/shared.js";
-import { taskFor } from "./shared/feature-runbook.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
 import { openIssue } from "./feature-issue.js";
@@ -29,7 +28,7 @@ class RepoIssuesDialog {
       name: i.title ?? i.slug,
       detail: i.slug,
       right: [typeChip(t, i.type ?? "task"), priorityWords(t, i.priority, PRIORITIES[i.priority] ?? String(i.priority)),
-        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add as a task to ${slot}'s Runbooks`, () => changeFeature("runbook", slot, { add: { kind: "work", text: taskFor(i) } }).catch((e) => post({ title: `Couldn't add ${i.slug} as a task`, body: String(e?.message ?? e), level: "error" })))],
+        iconButton(t, `ri-task-${i.slug}`, "mods/workspace-chrome/plus.svg", `Add the default Runbook for issues to ${slot}, for ${i.slug}`, () => changeFeature("runbook", slot, { event: "start", for: `${repo}#${i.slug}` }).catch((e) => post({ title: `Couldn't add ${i.slug} to ${slot}'s Runbooks`, body: String(e?.message ?? e), level: "error" })))],
       onClick: () => {
         closeOverlay(overlay);
         openIssue({ repo, slug: i.slug });

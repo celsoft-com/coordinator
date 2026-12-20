@@ -250,3 +250,26 @@ test("an issue names no group: two slots in two groups start it and both run, ea
   i = issue();
   assert.deepEqual([i.state, i.closed.how, i.slots.map((x) => x.status)], ["closed", "landed", ["landed", "landed"]]);
 });
+
+test("a slot taking on an issue gets the default Runbook for issues (those bound to start) for it, once; a start on the same issue adds nothing", (t) => {
+  const home = workHub(t);
+  node(home, `const { SHIPPED } = await import(mod + "/shared/runbook-templates.js"); (await import(mod + "/worker/records.js")).changeFeature("hub", "templates", { ship: SHIPPED }, null); console.log("{}");`);
+  hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
+  const run = (args) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify(out));`);
+  // Its Goals once the Runbook's change, made in a process of its own, is in State.
+  const goals = (count) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js");
+    for (let i = 0; i < 100; i++) {
+      const ops = hubLog().state().slots["demo@t2"]?.plugins?.runbook?.sections?.[""] ?? [];
+      if (ops.length >= ${count} || i === 99) { console.log(JSON.stringify(ops.map((o) => [o.add.include[0], o.add.issue]))); break; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }`);
+  let r = run(["issue", "start", "t2", "--on", "m"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(goals(1), [["change", "t2"]]);
+  r = run(["issue", "start", "t2", "--on", "m"]);
+  assert.equal(r.code, 0, r.stderr);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  assert.deepEqual(goals(2), [["change", "t2"]], "the same issue again adds nothing");
+});

@@ -22,6 +22,13 @@ export const SHIPPED = {
       { id: "land", include: ["land"] },
     ],
   },
+  // An issue created from a slot (Feedback): the work to do it, in that slot.
+  created: {
+    on: ["created"],
+    items: [
+      { id: "do", kind: "work", text: "Work on {issue}, {issue_title}, created from this slot: read it (`issue` with its name), do what it asks, and land it with the land Runbook for it (`step` with change { use: \"land\", for: \"{issue}\" }). Close this Step once it's landed or handed on." },
+    ],
+  },
   plan: {
     items: [
       { id: "write", kind: "work", text: "Plan the change as your plan skill says, and publish its plan page with `doc`. Close this Step with the document's name as its result." },

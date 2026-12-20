@@ -7,7 +7,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
-import { taskFor } from "../shared/feature-runbook.js";
 import { Refusal } from "../worker/refusal.js";
 import { create } from "../worker/issues.js";
 import { hubLog } from "../worker/hub-log.js";
@@ -46,8 +45,9 @@ async function send(slot, { text, images = [] }, { change }) {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const after = await change("runbook", { add: { kind: "work", text: taskFor(issue) } });
-  return { ...issue, task: after.sections[""].at(-1).add.id };
+  // What's done with it is the Runbooks bound to created, added to the slot for it.
+  await change("runbook", { event: "created", for: issue.id });
+  return issue;
 }
 
 export default { name: "feedback", actions: { send: { writers: "user", run: send } } };

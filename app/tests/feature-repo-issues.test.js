@@ -15,7 +15,7 @@ const ISSUES = {
 // The element drawing exactly this text, or null.
 const drawing = (node, text) => (node.texts.includes(text) ? node : node.kids.map((k) => drawing(k, text)).find(Boolean) ?? null);
 
-test("the Slot view's Issues opens its repo's open issues by priority; + adds one as a task to the slot's Runbooks; a row opens the issue's popup; New issue presets the repo", async () => {
+test("the Slot view's Issues opens its repo's open issues by priority; + adds the default Runbook for issues to the slot for it; a row opens the issue's popup; New issue presets the repo", async () => {
   const { view, cx, calls, popup, fake, theme } = await slotView({}, { state: { issues: ISSUES } });
   const button = find(view.render(theme), "slot-repo-issues");
   assert.equal(button.tooltip, "Issues for demo");
@@ -24,11 +24,11 @@ test("the Slot view's Issues opens its repo's open issues by priority; + adds on
   const issues = popup(fake.overlays.at(-1).props);
   assert.deepEqual(find(issues.render(cx), "ri-list").kids.map((r) => r._id), ["ri-both", "ri-the-work"], "its repo's open issues only, by priority");
   assert.ok(textOf(find(issues.render(cx), "ri-both")).includes("Shared work"));
-  // Its + adopts it into the slot as a task: a hint of up to three words, then its name; the popup stays.
+  // Its + adds the Runbooks bound to start (the default for issues) to the slot, for that issue; the popup stays.
   find(issues.render(cx), "ri-task-both").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.join(" ").includes(`feature runbook ${SLOT} --change ${JSON.stringify({ add: { kind: "work", text: "Shared work: both" } })}`)), JSON.stringify(calls));
-  assert.deepEqual(fake.closed, [], "adding a task opens nothing");
+  assert.ok(calls.some((c) => c.join(" ").includes(`feature runbook ${SLOT} --change ${JSON.stringify({ event: "start", for: "demo#both" })}`)), JSON.stringify(calls));
+  assert.deepEqual(fake.closed, [], "adding it opens nothing");
   const overlay = fake.props.overlay;
   find(issues.render(cx), "ri-new").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, [overlay]);
