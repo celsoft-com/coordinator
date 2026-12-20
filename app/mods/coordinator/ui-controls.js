@@ -131,8 +131,8 @@ export const textArea = (t, state, focused = false, id = null, { pills = false }
     .child(Textarea.new(state).size_full().when(pills, (el) => el.token((tok) => pill(t, tok.token.label ?? tok.token.text, tok.selected))));
 
 // A reference in a field, as one pill: its label, in the accent.
-export const pill = (t, text, selected = false) =>
-  div().px(PILL.px).rounded(PILL.radius).bg(selected ? t.accent : t.hover).text_color(selected ? t.accent_foreground : t.accent).child(text);
+export const pill = (t, text, selected = false, { size = null } = {}) =>
+  div().flex_none().px(PILL.px).rounded(PILL.radius).when(Boolean(size), (el) => el.text_size(TYPE[size])).bg(selected ? t.accent : t.hover).text_color(selected ? t.accent_foreground : t.accent).child(text);
 
 // A surface anchored below its trigger (Herdr's Popup), drawn while it has content.
 export const anchored = (id, trigger, content) => Popup.new(id, trigger).when(Boolean(content), (el) => el.content(content));
@@ -352,3 +352,8 @@ export function diffLine(t, { kind, text, old, new: now }) {
     .child(div().w(DIFF.sign).flex_none().text_color(color ? t[color] : t.dim).child(DIFF_SIGN[kind]))
     .child(div().flex_1().min_w(0).text_color(t.foreground).child(text === "" ? " " : text));
 }
+
+// What something means, on hover: a small info icon whose tooltip says it.
+export const info = (t, id, text) =>
+  div().id(id).flex_none().text_color(t.dim).hover((s) => s.text_color(t.foreground)).tooltip(text)
+    .child(svg("mods/coordinator/info.svg").size(ICON.tiny));

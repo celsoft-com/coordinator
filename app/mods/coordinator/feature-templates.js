@@ -14,8 +14,8 @@ import { hubState, follow } from "./hub-state.js";
 import { changeFeature, busTypes } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
-import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow } from "./ui.js";
+import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface, info } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
@@ -231,11 +231,11 @@ class RunbooksDialog {
     return [
       ...EVENTS.flatMap((ev) => {
         const on = everyone.filter((e) => e.on.includes(ev));
-        return on.length ? [label(t, `Runs when ${WHEN[ev]}`, { first: true }), ...on.map((e) => item(e, ev))] : [];
+        return on.length ? [label(t, `Runs when ${WHEN[ev]}`, { first: true, about: `Coordinator adds each of these to a slot's Runbooks when ${WHEN[ev]} there, in every repo but one with its own for this.` }), ...on.map((e) => item(e, ev))] : [];
       }),
-      label(t, "Included or added by hand"),
+      label(t, "Included or added by hand", { about: "Nothing runs these by itself: another Runbook includes them, or you or an agent add one to a slot." }),
       ...everyone.filter((e) => !e.on.length).map((e) => item(e)),
-      ...repos.flatMap((repo) => [label(t, `In ${repo.split("/").pop()}`), ...all.filter((e) => e.own && e.repo === repo).map((e) => item(e))]),
+      ...repos.flatMap((repo) => [label(t, `In ${repo.split("/").pop()}`, { about: `${repo}'s own Runbooks: only ${repo.split("/").pop()}'s slots use them, over any other of the same name. Kept in its .coordinator/runbooks on its default branch, or on the hub when made here.` }), ...all.filter((e) => e.own && e.repo === repo).map((e) => item(e))]),
     ];
   }
 
@@ -459,6 +459,7 @@ class RunbooksDialog {
     const e = this.editing;
     const target = this.picking?.target ?? "text";
     if (target === "repo") return this.repoOptions(hubState() ?? {});
+    if (target === "copy") return this.repoOptions(hubState() ?? {}, this.name);
     const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
     const first = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
     if (target === "script") {
@@ -516,9 +517,40 @@ class RunbooksDialog {
     });
   }
 
-  // A form field taking references as pills, a { in it (or its picker) inserting one.
+  // A form field taking references as pills, a { in it (or its picker) inserting one, each pill in it explained
+  // under it.
   refField(t, name, items) {
-    return this.pickerOn(t, `tpl-insert-${name.replace(/\./g, "-")}`, `with:${name}`, inputField(t, `tpl-with-${name.replace(/\./g, "-")}`, this.fields[name], { pills: true }), items);
+    const id = name.replace(/\./g, "-");
+    return v_flex().w_full().min_w(0)
+      .child(this.pickerOn(t, `tpl-insert-${id}`, `with:${name}`, inputField(t, `tpl-with-${id}`, this.fields[name], { pills: true }), items))
+      .child(this.keyOf(t, `tpl-key-${id}`, this.fields[name], items));
+  }
+
+  // What each pill in a field stands for, under it; nothing while it has none.
+  keyOf(t, id, field, items) {
+    const seen = new Set();
+    const rows = field.tokens().map((x) => x.token).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({ label: x.label ?? x.text, text: this.explain(x.id, items) }));
+    return rows.length ? pillKey(t, id, rows) : v_flex();
+  }
+
+  // What a reference (or a skill named) stands for, in words: where its value comes from and when it's filled.
+  explain(ref, items) {
+    if (ref.startsWith("skill:")) {
+      const full = ref.slice(6);
+      const [group, name] = [full.slice(0, full.lastIndexOf(":")), full.slice(full.lastIndexOf(":") + 1)];
+      const about = (this.skills ?? []).find((g) => g.name === group)?.about?.[name];
+      return `The agent is told to invoke the ${name} skill (${group})${about ? `: ${about}` : "."}`;
+    }
+    if (FACTS[ref]) return `This slot's ${FACTS[ref][1].replace(/^(the slot's|its) /, "")}, filled in as the task is handed out.`;
+    if (ref === "original") return "The text of the task this one replaces.";
+    const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
+    const x = this.earlier(items).find((i) => i.id === address.split("/").pop());
+    if (!x) return `The ${field} of a task ${address}, which isn't before this one here: it's left as written until a task of that name has finished.`;
+    const what = `“${x.text.length > 60 ? `${x.text.slice(0, 59)}…` : x.text}”`;
+    const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
+    if (field === "result") return `What ${what} gives once finished: ${RESULT[x.kind] ?? "its result"}.`;
+    if (field === "note") return `What was said as ${what} closed.`;
+    return `The ${field} Option chosen at ${what}: ${x.options?.[field]?.choices?.join(" or ") ?? "a value"}.`;
   }
 
   // The task's form: what it is (its text, references as pills), its kind, what its kind needs, and Only when.
@@ -566,6 +598,7 @@ class RunbooksDialog {
       }, { kind: "quiet", tooltip: "Run it only when one of the slot's values, or an Option chosen earlier, is what you say" });
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(10)
       .child(this.pickerOn(t, "tpl-insert", "text", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), items))
+      .child(this.keyOf(t, "tpl-key-text", this.stepText, items))
       .child(h_flex().gap(6).items_center()
         .child(words(t, "Type { to insert what the slot knows, an earlier task's result, or a skill.", { size: "meta", tone: "dim", grow: true }))
         .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx, "text"), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))
@@ -574,7 +607,7 @@ class RunbooksDialog {
         cx.notify();
       }), KIND_ABOUT[e.kind]))
       .children(form ? form() : [])
-      .child(formRow(t, "Only when", when))
+      .child(formRow(t, "Only when", when, "Skipped unless one of this slot's values, or an Option chosen earlier, is what you say here."))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
       .child(h_flex().gap(6)
         .child(button(t, "tpl-step-save", `Save to ${this.name}`, (cx) => this.saveStep(cx, items), { kind: "primary" }))
@@ -704,30 +737,20 @@ class RunbooksDialog {
       h_flex().items_center().gap(6)
         .child(words(t, name, { size: "title", weight: "bold", grow: true }))
         .child(button(t, "tpl-duplicate", "Duplicate", (cx) => this.ask(cx, { save: `${name}-copy`, template: mine ?? below.template }), { kind: "quiet" }))
-        .when(!e.kept, (el) => el.child(button(t, "tpl-for-repo", "Copy for a repo", (cx) => {
-          this.forRepo = !this.forRepo;
-          cx.notify();
-        }, { kind: "quiet", selected: this.forRepo, tooltip: "A repo's own copy, inheriting this one: its slots use it instead" })))
+        .when(!e.kept, (el) => el.child(this.pickerOn(t, "tpl-for-repo-pick", "copy", button(t, "tpl-for-repo", "Copy for a repo", (cx) => this.open(cx, "copy"), { kind: "quiet", selected: this.picking?.target === "copy", tooltip: "Make a repo's own copy of this Runbook: only that repo's slots use it, instead of this one, and what you don't change in it follows this one" }), items)))
         .when(Boolean(mine) && !below, (el) => el.child(button(t, "tpl-delete", "Delete", (cx) => this.confirm(cx, { title: `Delete ${name}?`, about: "Slots using it keep their own copy.", label: "Delete", change: { remove: name }, then: { template: null } }), { kind: "quiet" })))
         .when(Boolean(mine) && Boolean(below), (el) => el.child(button(t, "tpl-reset", e.kept ? "Reset" : "Reset to Coordinator's", (cx) => {
           this.ask(cx, { remove: name });
           if (e.kept) this.go(cx, { template: null });
         }, { kind: "quiet", tooltip: e.kept ? `Remove ${short}'s own, so its slots use the one below` : "Remove your changes" }))),
-      ...(this.forRepo && !e.kept
-        ? [h_flex().gap(6).flex_wrap().children((state.repos ?? []).map((full) => button(t, `tpl-for-repo-${full.replace("/", "-")}`, full, (cx) => {
-          this.forRepo = false;
-          this.ask(cx, { save: name, template: { from: name } }, ["repo-runbooks", full.split("/").pop()]);
-          this.go(cx, { template: `${full}:${name}` });
-        }, { kind: "quiet" })))]
-        : []),
       note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
-      label(t, "Runs when"),
+      label(t, "Runs when", { about: e.kept ? `When one of these happens in one of ${short}'s slots, Coordinator adds this Runbook to its Runbooks, instead of the default one for that event.` : "When one of these happens in a slot, Coordinator adds this Runbook to its Runbooks. With none chosen, it runs only when included or added by hand." }),
       h_flex().gap(6).flex_wrap()
         .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),
-      label(t, "Tasks"),
+      label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it reaches this Runbook, so editing here changes no slot until you Re-apply it there." }),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),
       ...this.adder(t, state, items),
-      ...(used.length ? [label(t, "Used by"), ...used.map(([slot, tree]) => listRow(t, `tpl-used-${slot}`, { name: slot, detail: standing(tree), onClick: (cx) => this.openSlot(cx, slot) }))] : []),
+      ...(used.length ? [label(t, "Used by", { about: "Slots holding this Runbook now, each with its own copy. Click one to see its Runbooks." }), ...used.map(([slot, tree]) => listRow(t, `tpl-used-${slot}`, { name: slot, detail: standing(tree), onClick: (cx) => this.openSlot(cx, slot) }))] : []),
     ];
   }
 
@@ -766,16 +789,20 @@ class RunbooksDialog {
     return [
       h_flex().gap(8).items_center().pt(8)
         .child(words(t, "Runbooks repo", { size: "small", tone: "muted" }))
+        .child(info(t, "info-runbooks-repo", "A repo of Runbooks shared by every slot, in every repo: those in its .coordinator/runbooks folder, read from its default branch, so a change to them lands there like any change. They're used over yours and Coordinator's of the same name. A Runbook for one repo alone goes in that repo instead (Copy for a repo)."))
         .child(this.pickerOn(t, "runbooks-repo-pick", "repo", chooser(t, "runbooks-repo", now, "None: yours and Coordinator's only", this.picking?.target === "repo", (cx) => this.open(cx, "repo")), [])),
-      words(t, "Every slot uses its .coordinator/runbooks over yours and Coordinator's.", { size: "meta", tone: "dim" }),
       ...errors.map((x) => failure(t, x)),
     ];
   }
 
   // The picker's options for the Runbooks repo: None, then the hub's repos by org, those holding Runbooks first.
-  repoOptions(state) {
-    const now = state.hub?.runbooks_repo ?? null;
-    const choose = (full) => (cx) => {
+  repoOptions(state, copy = null) {
+    const now = copy ? null : state.hub?.runbooks_repo ?? null;
+    const choose = (full) => copy ? (cx) => {
+      this.picking = null;
+      this.ask(cx, { save: copy, template: { from: copy } }, ["repo-runbooks", full.split("/").pop()]);
+      this.go(cx, { template: `${full}:${copy}` });
+    } : (cx) => {
       this.picking = null;
       cx.spawn(async (cx) => {
         await writeHubSettings({ runbooks_repo: full }).catch((err) => {
@@ -790,7 +817,7 @@ class RunbooksDialog {
     const repos = [...(state.repos ?? [])].sort((a, b) => count(b) - count(a) || a.localeCompare(b));
     const orgs = [...new Set(repos.map((full) => full.split("/")[0]))];
     return [
-      { icon: "mods/coordinator/book-open-check.svg", title: "No Runbooks repo", options: [{ id: "none", name: "None", detail: `yours and Coordinator's only${now ? "" : " · chosen"}`, onPick: choose(null) }] },
+      ...(copy ? [] : [{ icon: "mods/coordinator/book-open-check.svg", title: "No Runbooks repo", options: [{ id: "none", name: "None", detail: `yours and Coordinator's only${now ? "" : " · chosen"}`, onPick: choose(null) }] }]),
       ...orgs.map((org) => ({ icon: "mods/coordinator/github.svg", title: org, options: repos.filter((full) => full.startsWith(`${org}/`)).map(option) })),
     ];
   }

@@ -260,3 +260,22 @@ test("every task says what kind it is: its row names its kind with what it waits
     assert.ok(String(find(v.tree(), `tpl-step-${id}-kind`).tooltip).startsWith(tip), `${id}'s tooltip: ${find(v.tree(), `tpl-step-${id}-kind`).tooltip}`);
   }
 });
+
+test("the Runbooks popup explains itself: each pill in a task is explained under its field, and the Runbooks repo, each list and each heading say what they mean behind an info icon", async () => {
+  const state = { ...templates({ shown: { items: [
+    { id: "write", kind: "work", text: "Write the plan as a document." },
+    { id: "approve", kind: "wait", text: "Wait for {write.result} on {branch}, as the `default:plan` skill says.", with: { for: "document", document: "{write.result}" } },
+  ] } }), repos: ["org/demo"] };
+  const v = await popup(state, {}, { template: "shown" });
+  await v.click("tpl-step-approve");
+  const key = textOf(find(v.tree(), "tpl-key-text"));
+  assert.ok(key.includes("write result") && key.includes("What “Write the plan as a document.” gives once finished: what the agent closed it with."), key);
+  assert.ok(key.includes("Branch") && key.includes("This slot's branch, filled in as the task is handed out."), key);
+  assert.ok(key.includes("plan skill") && key.includes("The agent is told to invoke the plan skill (default): Every change starts with a plan."), key);
+  assert.ok(textOf(find(v.tree(), "tpl-key-document")).includes("What “Write the plan as a document.” gives"), "a form field's pills too");
+  for (const [id, words] of [["info-runbooks-repo", "shared by every slot, in every repo"], ["info-runs-when", "Coordinator adds this Runbook"], ["info-tasks", "Run top to bottom"], ["info-included-or-added-by-hand", "Nothing runs these by itself"]]) {
+    assert.ok(String(find(v.tree(), id)?.tooltip).includes(words), `${id}: ${find(v.tree(), id)?.tooltip}`);
+  }
+  await v.click("tpl-for-repo");
+  assert.ok(find(v.tree(), "tpl-for-repo-pick-org-demo"), "Copy for a repo picks from the hub's repos");
+});

@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
@@ -26,8 +26,15 @@ export function dialogHeader(t, title, onClose, right = null) {
 // What the dialog is for, under its header.
 export const intro = (t, s) => div().pt(6).child(words(t, s, { size: "intro", tone: "muted" }));
 
-// A section's label, above its field or list.
-export const label = (t, s, { first = false } = {}) => div().pt(first ? 10 : 16).pb(6).child(words(t, s, { size: "meta", tone: "dim", weight: "medium" }));
+// A section's label, above its field or list, with what it means behind an info icon when `about` says.
+export const label = (t, s, { first = false, about = null } = {}) =>
+  h_flex().pt(first ? 10 : 16).pb(6).gap(6).items_center().child(words(t, s, { size: "meta", tone: "dim", weight: "medium" }))
+    .when(Boolean(about), (el) => el.child(info(t, `info-${s.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, about)));
+
+// What each pill in a field stands for: the pill, then what it is ([{ label, text }]).
+export const pillKey = (t, id, rows) =>
+  v_flex().id(id).w_full().gap(3).pt(2)
+    .children(rows.map((r) => h_flex().w_full().min_w(0).gap(6).items_center().child(pill(t, r.label, false, { size: "meta" })).child(words(t, r.text, { size: "meta", tone: "dim", grow: true }))));
 
 // A row of a list, as machine-add's: an icon, its name, a dim detail, and what's on its right.
 export function listRow(t, id, { icon: path, name, detail, right, selected = false, onClick }) {

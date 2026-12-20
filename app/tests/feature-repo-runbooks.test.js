@@ -61,7 +61,7 @@ test("the Runbooks popup lists a repo's kept Runbooks under it, edited there lik
   await v.cx.settle();
   const q = v.popup({ dialog: "runbooks", template: "change" });
   find(q.render(v.cx), "tpl-for-repo").handlers.on_click(null, v.cx);
-  find(q.render(v.cx), "tpl-for-repo-org-other").handlers.on_click(null, v.cx);
+  find(q.render(v.cx), "tpl-for-repo-pick-org-other").handlers.on_click(null, v.cx);
   await v.cx.settle();
   const sent = v.calls.map((c) => c.join(" "));
   for (const c of [{ bind: "deploy", on: ["start", "agent"] }, { apply: "deploy", op: { remove: "go" } }]) assert.ok(sent.some((x) => x.includes(`feature repo-runbooks demo --change ${JSON.stringify(c)}`)), `${JSON.stringify(c)} in ${sent.join("\n")}`);
