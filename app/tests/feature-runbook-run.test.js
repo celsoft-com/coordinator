@@ -247,3 +247,25 @@ test("on a gated issue a Runbook lands only after the user approved it: an Actio
   const free = drive(t, sneaky, [use("ship"), ["run", SLOT, "ship/go"]], { work: "hello", leash: "free" });
   assert.match(stateOf(free, "ship/go").note ?? "", /^Landed demo@t1 at /);
 });
+
+test("a Wait on a document the user approved before it began closes, when that approval is of the document as it stands; one republished since waits", (t) => {
+  const early = drive(t, SHIPPED, [
+    use("plan"),
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "plan", { document: "model" }],
+    ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
+    ["agent", { close: true, result: "model" }],
+    ["watch"],
+  ]);
+  assert.equal(stateOf(early, "plan/approve").state, "done", "approved while the agent iterated, before the Wait began");
+  const changed = drive(t, SHIPPED, [
+    use("plan"),
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "plan", { document: "model" }],
+    ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
+    ["agent", { close: true, result: "model" }],
+    ["watch"],
+  ]);
+  assert.equal(stateOf(changed, "plan/approve").state, "running", "republished after the approval: the user hasn't approved what's there now");
+});

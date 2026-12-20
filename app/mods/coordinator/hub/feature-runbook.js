@@ -95,7 +95,11 @@ export function over(state, slot, x) {
   if (w.for === "document") {
     const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
     const p = (state.issues?.[repo]?.[slug]?.plans ?? []).find((q) => q.target === w.document);
-    return Boolean(p?.approved?.at && p.approved.at >= x.at);
+    // Approved since the Wait began, or before it, of the document as it stands: its newest version, approved after
+    // that was published (a republish in place sets its time anew).
+    const v = state.docs?.[repo]?.[slug]?.[w.document]?.versions?.at(-1);
+    const a = p?.approved;
+    return Boolean(a?.at && (a.at >= x.at || (v && a.version === v.n && a.at >= v.at)));
   }
   if (w.for === "plan") {
     const [repo, slug] = (state.slots?.[slot]?.issue ?? "").split("#");
