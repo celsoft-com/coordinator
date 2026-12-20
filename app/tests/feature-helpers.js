@@ -5,6 +5,21 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, makeHub, env, freePort, MOD, API, fakeHubApi } from "./helpers.js";
+import { drawing } from "gpui-base";
+
+// A view whose every draw is marked as one, so what Herdr refuses while drawing is refused here too.
+function whileDrawing(v) {
+  const draw = v.render.bind(v);
+  v.render = (...a) => {
+    drawing.now = true;
+    try {
+      return draw(...a);
+    } finally {
+      drawing.now = false;
+    }
+  };
+  return v;
+}
 
 // The slot every Feature test works on, and its agent's token on the bus.
 export const SLOT = "demo@t1";
@@ -91,7 +106,7 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
   (await import(join(mod, "slots.js"))).pick(SLOT);
   const { SlotView } = await import(join(mod, "slot-view.js"));
   const cx = fakeCx();
-  const view = new SlotView(null, cx);
+  const view = whileDrawing(new SlotView(null, cx));
   await cx.settle();
   // Each Feature's section by its name, for what it keeps (its fields, what's being dragged).
   const section = (name) => view.sections.find((x) => x.name === name)?.section ?? null;
@@ -101,7 +116,7 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
     Object.assign(fake, { props: { ...props, overlay: `ov${(seq += 1)}` }, closed: [] });
     const p = new Coordinator();
     p.init({}, cx);
-    return p;
+    return whileDrawing(p);
   };
   // An Event the hub appends, and this copy of the mod caught up with it.
   const event = async (e) => {

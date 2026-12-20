@@ -8,13 +8,13 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Editor, EditorState } from "gpui-base";
-import { openOverlay, closeOverlay, props } from "herdr";
+import { openOverlay, closeOverlay, props, theme } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { changeFeature, featureAction } from "./hub-features.js";
 import { fieldState } from "./drafts.js";
 import { usesOf } from "./shared/feature-scripts.js";
 import { words, button, link, badge, inputField, box, segmented, code, codeOptions, codeColors } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, countButton, sectionHeading, diffView, callout, actionRow } from "./ui.js";
 import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
@@ -43,25 +43,54 @@ const runWords = (r) => `${r.slot}${withArgs(r.args)}`;
 // The scripts waiting for the user that `slot` asked for: those it has a Run Request for, or proposed.
 export const askedBy = (state, slot) => poolOf(state).filter((s) => s.proposed && (s.proposed.by === slot || s.runs.some((r) => r.slot === slot)));
 
-// One script's content, colored for its kind, under a label naming which version and its path; its code state kept in
-// `memo` while it's the same content.
-function version(t, memo, id, title, v) {
-  if (memo.code?.hash !== v.hash) {
-    memo.code?.state.release();
-    memo.code = { hash: v.hash, state: fieldState(`code:${id}`, EditorState, codeOptions(t, LANGUAGE[KIND_OF(v.path)], v.content)) };
+// Scripts' content shown as code, each by the id it's drawn with: its editor state made only outside a draw (Herdr
+// refuses one made while a view draws), as a view opens, State changes or the user picks one, and released as its
+// content changes, it's no longer shown or the view closes.
+class CodeStates {
+  constructor() {
+    this.kept = new Map();
   }
-  return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(code(t, id, memo.code.state));
+
+  // Keeps a state for each of `shown` ([{ id, v }], v a script's version) and lets the rest go.
+  keep(shown) {
+    const t = theme();
+    const ids = new Set(shown.map((x) => x.id));
+    for (const [id, x] of this.kept) if (!ids.has(id)) this.drop(id, x);
+    for (const { id, v } of shown) {
+      const had = this.kept.get(id);
+      if (had?.hash === v.hash) continue;
+      if (had) this.drop(id, had);
+      this.kept.set(id, { hash: v.hash, state: fieldState(`code:${id}`, EditorState, codeOptions(t, LANGUAGE[KIND_OF(v.path)], v.content)) });
+    }
+  }
+
+  drop(id, x) {
+    x.state.release();
+    this.kept.delete(id);
+  }
+
+  get(id) {
+    return this.kept.get(id)?.state ?? null;
+  }
+
+  forget() {
+    this.keep([]);
+  }
 }
 
-// What a view kept for showing scripts' content, let go as it closes.
-const forget = (memo) => memo?.code?.state.release();
+// The version of a script shown whole (none, when it's a change shown as a diff), for CodeStates.
+const shownOf = (s, id) => (s && !(s.proposed && s.approved) ? [{ id, v: s.proposed ?? s.approved }] : []);
+
+// One script's content, colored for its kind once its state is made, under a label naming which version and its path.
+const version = (t, codes, id, title, v) =>
+  v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(codes.get(id) ? code(t, id, codes.get(id)) : command(t, id, v.content));
 
 // What a script waiting for review would run: its whole content, or for a change to an approved one every line as a
 // diff from it, worked out once per pair of versions (kept in `memo`).
-function contentOf(t, memo, s, ids) {
+function contentOf(t, memo, codes, s, ids) {
   const p = s.proposed;
   const a = s.approved;
-  if (!p || !a) return version(t, memo, ids.content, p ? "Proposed" : "Approved", p ?? a);
+  if (!p || !a) return version(t, codes, ids.content, p ? "Proposed" : "Approved", p ?? a);
   const key = `${a.hash}:${p.hash}`;
   if (memo.diffed?.key !== key) memo.diffed = { key, lines: lineDiff(a.content, p.content) };
   const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
@@ -87,17 +116,26 @@ export class ScriptsDialog {
     this.picked = props().script ?? null;
     this.busy = null;
     this.done = null;
-    follow(cx);
+    this.codes = new CodeStates();
+    this.keepCode();
+    follow(cx, () => this.keepCode());
+  }
+
+  // The picked script's content as code, made here, never while drawing.
+  keepCode() {
+    const s = this.picked ? poolOf(hubState()).find((x) => x.id === this.picked) : null;
+    this.codes.keep(shownOf(s, `scripts-content-${s?.id}`));
   }
 
   close() {
-    forget(this);
+    this.codes.forget();
     closeOverlay(props().overlay);
   }
 
   pick(cx, id) {
     this.picked = id;
     this.done = null;
+    this.keepCode();
     cx.notify();
   }
 
@@ -148,7 +186,7 @@ export class ScriptsDialog {
       ...(what ? [intro(t, what)] : []),
       ...lines.map((l) => words(t, l, { size: "small", tone: "dim" })),
       ...(s.runs.length ? [label(t, "Waiting to run it"), ...s.runs.map((r) => words(t, runWords(r), { size: "small", mono: true }))] : []),
-      contentOf(t, this, s, { content: `scripts-content-${s.id}`, diff: `scripts-diff-${s.id}` }),
+      contentOf(t, this, this.codes, s, { content: `scripts-content-${s.id}`, diff: `scripts-diff-${s.id}` }),
       h_flex().pt(12).gap(8)
         .when(Boolean(p), (el) => el
           .child(button(t, "scripts-approve", "Approve", (cx) => this.decide(cx, s, `Approving ${s.id}`, approval(s)), { kind: "primary" }))
@@ -276,11 +314,18 @@ export class SlotScriptsDialog {
     this.busy = null;
     this.error = null;
     this.memos = {};
-    follow(cx);
+    this.codes = new CodeStates();
+    this.keepCode();
+    follow(cx, () => this.keepCode());
+  }
+
+  // Each asked script's content as code, made here, never while drawing.
+  keepCode() {
+    this.codes.keep(askedBy(hubState(), this.slot).flatMap((s) => shownOf(s, `slot-script-${s.id}-content`)));
   }
 
   close() {
-    for (const memo of Object.values(this.memos)) forget(memo);
+    this.codes.forget();
     closeOverlay(props().overlay);
   }
 
@@ -311,7 +356,7 @@ export class SlotScriptsDialog {
         return [
           sectionHeading(t, s.id),
           callout(t, id, what),
-          contentOf(t, (this.memos[s.id] ??= {}), s, { content: `${id}-content`, diff: `${id}-diff` }),
+          contentOf(t, (this.memos[s.id] ??= {}), this.codes, s, { content: `${id}-content`, diff: `${id}-diff` }),
           actionRow().pt(8).pb(12)
             .child(button(t, `${id}-approve`, busy ? "Deciding…" : "Approve", (cx) => this.decide(cx, s, approval(s)), { kind: "primary", tooltip: "Lets any repo's slot run exactly this content with that repo's own secrets, and runs it now for each slot that asked" }))
             .child(button(t, `${id}-decline`, "Decline", (cx) => this.decide(cx, s, declining(s)))),

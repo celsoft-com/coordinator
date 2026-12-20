@@ -51,8 +51,11 @@ export const Textarea = { new: () => el() };
 // An anchored surface: its trigger always drawn, its content (content(), kept as a child) only while given one.
 export const Popup = { new: (id, trigger) => el().id(id).child(trigger) };
 // An editor's state: its text, as Herdr's has it.
+// Whether a view is drawing now: Herdr refuses an editor's state made then, as this does.
+export const drawing = { now: false };
 export const EditorState = {
   new: (options = {}) => {
+    if (drawing.now) throw new Error("EditorState.new(...) cannot run during render; create state in init() or in an event handler and keep it on the view");
     let text = options.value ?? "";
     const s = { options, released: false, value: () => text, set_value: (v) => { text = v; }, release: () => { s.released = true; return true; } };
     return s;
