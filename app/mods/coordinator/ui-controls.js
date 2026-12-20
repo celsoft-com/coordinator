@@ -148,7 +148,9 @@ export const pickerFrame = (t, id, handle, query, list, { onKey, onDismiss }) =>
     .child(h_flex().px(PICKER.searchPx).py(PICKER.searchPy).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).truncate().text_color(query ? t.foreground : t.dim).child(query || "Type to search"))
       .child(div().flex_none().text_size(TYPE.tiny).text_color(t.dim).child("↑↓ Enter Esc")))
-    .child(v_flex().id(`${id}-list`).max_h(PICKER.h).p(PICKER.pad).overflow_y_scrollbar().children(list));
+    // Capped by its holder, its list scrolling with min_h(0), as the notices and repo issues lists do: a list with the cap
+    // on itself never scrolls.
+    .child(v_flex().max_h(PICKER.h).child(v_flex().id(`${id}-list`).min_h(0).p(PICKER.pad).overflow_y_scrollbar().children(list)));
 
 // A group's title in a picker, with its icon.
 export const pickerHeading = (t, path, title) =>

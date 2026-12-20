@@ -279,3 +279,14 @@ test("the Runbooks popup explains itself: each pill in a task is explained under
   await v.click("tpl-for-repo");
   assert.ok(find(v.tree(), "tpl-for-repo-pick-org-demo"), "Copy for a repo picks from the hub's repos");
 });
+
+test("the picker's list scrolls: capped by its holder, the list itself shrinks to it and scrolls, as the mod's other capped lists do", async () => {
+  const v = await popup();
+  await v.click("tpl-step-read");
+  await v.click("tpl-insert-open");
+  const frame = find(v.tree(), "tpl-insert-frame");
+  const list = find(frame, "tpl-insert-frame-list");
+  const holder = frame.kids.find((k) => k.kids?.includes(list));
+  assert.ok(holder?.styles.max_h, "capped by its holder");
+  assert.ok(list.styles.min_h === 0 && list.styles.overflow_y_scrollbar && !list.styles.max_h, "the list shrinks to it and scrolls");
+});
