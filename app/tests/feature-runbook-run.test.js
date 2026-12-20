@@ -276,6 +276,26 @@ test("a Wait on a document the user approved before it began closes, when that a
   assert.equal(stateOf(changed, "plan/approve").state, "running", "republished after the approval: the user hasn't approved what's there now");
 });
 
+test("a document republished in place after its approval loses it, so the user approves what's there now and the Wait closes", (t) => {
+  const steps = [
+    use("plan"),
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "plan", { document: "model" }],
+    ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
+    ["agent", { close: true, result: "model" }],
+    ["watch"],
+  ];
+  const before = drive(t, SHIPPED, steps);
+  assert.equal(before.issue.plans.find((p) => p.target === "model").approved, null, "a republish clears the approval of what was there before");
+  const byUser = drive(t, SHIPPED, [...steps, ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--version", "1", "--json"]], ["watch"]]);
+  ran(byUser, 7);
+  assert.equal(stateOf(byUser, "plan/approve").state, "done");
+  const inSession = drive(t, SHIPPED, [...steps, ["bus", "approved", { plan: "model", version: 1, words: "yes" }], ["watch"]]);
+  ran(inSession, 7);
+  assert.equal(stateOf(inSession, "plan/approve").state, "done");
+});
+
 test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says it again", async () => {
   const { brief } = await import("../mods/coordinator/shared/shared.js");
   const { AFTER_DONE } = await import("../mods/coordinator/shared/feature-runbook.js");

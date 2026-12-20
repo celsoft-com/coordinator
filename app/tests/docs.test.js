@@ -57,6 +57,22 @@ test("a plan is recorded from a document or a link, and approved with the versio
   assert.deepEqual(i.plans.map((p) => [p.name, Boolean(p.approved)]), [["Phase 1", true], ["Spec", false]]);
 });
 
+test("an approval kept from before its document was republished in place is no approval: the user approves it again", (t) => {
+  const home = hubWithIssue(t);
+  json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--issue", "fix-login"]);
+  json(home, ["plan", "plan", "--issue", "fix-login"]);
+  json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--issue", "fix-login"]);
+  // As a hub before this kept it: approved of version 1, before version 1 was published again.
+  node(home, `const { setPlans, show } = await import(mod + "/worker/issues.js");
+    const i = show("demo#fix-login");
+    setPlans(i.id, i.plans.map((p) => ({ ...p, approved: { at: "2000-01-01T00:00:00.000Z", version: 1 } })));
+    console.log("{}");`);
+  const again = json(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "1"]);
+  assert.equal(again.approved.version, 1);
+  assert.notEqual(again.approved.at, "2000-01-01T00:00:00.000Z");
+  assert.match(coord(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "1"]).err, /approved already/, "approved of what's there now");
+});
+
 test("a plan is named for its document unless named, and a name two plans share is refused, naming their documents", (t) => {
   const home = hubWithIssue(t);
   for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);

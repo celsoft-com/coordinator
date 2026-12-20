@@ -123,6 +123,17 @@ test("an agent takes back a Wait for the user it added itself while it waits (sk
   assert.deepEqual(itemAt(resolve(r, l), "theirs").with, ask.with, "a Wait for the user names the document the user reads");
 });
 
+test("an agent takes back a Wait on a document it added itself while it waits, never one it didn't add", () => {
+  const l = lib(shipped());
+  const ask = { kind: "wait", text: "Approve the engine", with: { for: "document", document: "engine" } };
+  let r = make("fix", l);
+  r = run(r, l, [{ add: { ...ask, id: "mine" }, after: null }, AGENT], { add: { ...ask, id: "theirs" }, after: "mine" }, { begin: "mine" });
+  const back = run(r, l, [{ skip: "mine", why: "a stale ask" }, AGENT]);
+  assert.deepEqual([back.states.mine.state, back.states.mine.why], ["skipped", "a stale ask"]);
+  r = run(r, l, { close: "mine" }, { begin: "theirs" });
+  refused(() => run(r, l, [{ skip: "theirs" }, AGENT]), "theirs has started");
+});
+
 test("the slot's agent shapes its Runbooks as the user does: adds Steps, and edits, skips, removes and moves any not started", () => {
   const l = lib(shipped());
   let r = make("fix", l);

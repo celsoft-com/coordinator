@@ -64,6 +64,9 @@ function publish_({ slug: ref, name, path, title, by }) {
   doc.versions = [...doc.versions.filter((v) => v.n !== n), version];
   if (title) doc.title = title;
   hubLog().append({ type: "doc.saved", repo: issue.repo, slug: issue.slug, name, doc: { ...doc, name: undefined } });
+  // A plan's approval is of what was there: published again, it waits for the user's word on what's there now.
+  const plans = issue.plans ?? [];
+  if (plans.some((p) => p.target === name && p.approved)) setPlans(slug, plans.map((p) => (p.target === name ? { ...p, approved: null } : p)));
   announce();
   return { slug, name, title: doc.title, version: n, folder: into };
 }
@@ -121,8 +124,8 @@ function recordPlan_({ slug: ref, target, name, by, review = false, replaces, wa
     plans = plans.filter((p) => p !== gone);
   }
   const at = plans.findIndex((p) => p.target === target);
-  const newest = isDoc ? readDoc(slug, target)?.versions.at(-1)?.n ?? null : null;
-  if (at >= 0) plans[at] = { ...plans[at], ...(name ? { name } : {}), ...(review && plans[at].approved && plans[at].approved.version !== newest ? { approved: null } : {}) };
+  const newest = isDoc ? readDoc(slug, target)?.versions.at(-1) ?? null : null;
+  if (at >= 0) plans[at] = { ...plans[at], ...(name ? { name } : {}), ...(review && plans[at].approved && !approvedNow(plans[at].approved, newest) ? { approved: null } : {}) };
   else plans.push({ name: name || target, target, doc: isDoc, by, at: now(), approved: null });
   return setPlans(slug, plans);
 }
@@ -174,14 +177,19 @@ function approvePlan_({ slug: ref, plan, seen, session }) {
   if (session && p.doc && !seen) throw new Refusal(`Give the version of ${p.name} the user read.`, 2);
   const newest = p.doc ? readDoc(slug, p.target)?.versions.at(-1) ?? null : null;
   const version = newest?.n ?? null;
+  const approved = approvedNow(p.approved, newest) ? p.approved : null;
   if (seen) {
-    if (p.approved) throw new Refusal(`${p.name} on ${slug} is approved already${p.approved.version ? ` (version ${p.approved.version})` : ""}.`, 4);
+    if (approved) throw new Refusal(`${p.name} on ${slug} is approved already${approved.version ? ` (version ${approved.version})` : ""}.`, 4);
     if (!newest || newest.n !== seen.n || (seen.at !== undefined && newest.at !== seen.at)) throw new Refusal(`Version ${seen.n} of ${p.name} was replaced${newest ? ` by version ${newest.n}, published ${newest.at}` : ""}: read it first.`, 4);
-  } else if (session && p.approved) throw new Refusal(`${p.name} on ${slug} is approved already${p.approved.version ? ` (version ${p.approved.version})` : ""}.`, 4);
+  } else if (session && approved) throw new Refusal(`${p.name} on ${slug} is approved already${approved.version ? ` (version ${approved.version})` : ""}.`, 4);
   plans[at] = { ...p, approved: { at: now(), version, ...(session ? { session } : {}) } };
   const saved = setPlans(slug, plans);
   return { issue: saved, plan: plans[at], tell: session ? null : approvalFor(saved, plans[at]) };
 }
+
+// Whether a plan's approval is of its document as it stands (newest, its newest version): that version, given after it
+// was published (a republish in place sets its time anew). A link's approval always is.
+const approvedNow = (approved, newest) => Boolean(approved) && (!newest || (approved.version === newest.n && approved.at >= newest.at));
 
 // Who hears a plan is approved: the slot that made it, never its whole group; one the user recorded goes to the
 // issue's lead, else to no one. Others read it on the issue, or are told by the lead.

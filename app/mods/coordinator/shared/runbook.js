@@ -426,7 +426,7 @@ export function issueOf(tree, x) {
 
 // The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
 // touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
-// and moves any Step that hasn't started (and skips a running Wait for the user it added itself), removes or re-applies
+// and moves any Step that hasn't started (and skips a running Wait for the user or on a document it added itself), removes or re-applies
 // a whole Runbook, holds and releases, and chooses any
 // Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
@@ -461,8 +461,9 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
   } else if (c.skip) {
     const x = find(c.skip);
-    // An ask of the user's word the agent added itself, not answered yet, it may take back (badly put, say).
-    const takeBack = by && x.state === "running" && x.kind === "wait" && (x.with?.for ?? "user") === "user" && x.added && x.addedBy === by;
+    // An ask of the user's word, or of their approval of a document, the agent added itself, not answered yet, it may
+    // take back (badly put, or stale, say).
+    const takeBack = by && x.state === "running" && x.kind === "wait" && ["user", "document"].includes(x.with?.for ?? "user") && x.added && x.addedBy === by;
     if (!takeBack) unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
   } else if (c.ask) {
