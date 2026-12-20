@@ -15,11 +15,30 @@ export class InputState {
     return s;
   }
   value() { return this._value; }
-  set_value(v) { this._value = v; }
+  // Plain text, or { text, tokens } (a token's text is in the value, its range covering it), as Herdr's.
+  set_value(v) {
+    this._value = typeof v === "string" ? v : v.text;
+    this._tokens = typeof v === "string" ? [] : v.tokens;
+    this._sel = { start: this._value.length, end: this._value.length };
+  }
+  tokens() { return this._tokens ?? []; }
+  selected_range() { return this._sel ?? { start: this._value.length, end: this._value.length }; }
+  set_selected_range(r) { this._sel = r; }
+  // Typed in place of the selection (the cursor), as Herdr's.
+  replace(text) {
+    const { start, end } = this.selected_range();
+    this._value = this._value.slice(0, start) + text + this._value.slice(end);
+    this._tokens = (this._tokens ?? []).map((t) => (t.range.start >= end ? { ...t, range: { start: t.range.start + text.length - (end - start), end: t.range.end + text.length - (end - start) } } : t));
+    this._sel = { start: start + text.length, end: start + text.length };
+  }
+  // A token in place of the selection: its text typed, and kept as one.
+  replace_with_token(token) {
+    const { start } = this.selected_range();
+    this.replace(token.text);
+    this._tokens.push({ range: { start, end: start + token.text.length }, token });
+  }
   on(ev, fn) { this._on[ev] = fn; }
   focus() {}
-  // Typed where the cursor is: here, after what's there.
-  replace(text) { this._value += text; }
 }
 // A textarea's state is an input's, with rows.
 export class TextareaState extends InputState {
@@ -28,6 +47,8 @@ export class TextareaState extends InputState {
   }
 }
 export const Textarea = { new: () => el() };
+// An anchored surface: its trigger always drawn, its content (content(), kept as a child) only while given one.
+export const Popup = { new: (id, trigger) => el().id(id).child(trigger) };
 // An editor's state: its text, as Herdr's has it.
 export const EditorState = {
   new: ({ value = "" } = {}) => {

@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, anchored } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
@@ -367,3 +367,14 @@ export const problem = (t, id, { error, say, fix, cmd }) =>
     .child(h_flex().gap(8).items_start().child(div().mt(5).child(dot(t, error ? "blocked" : t.idle ? "idle" : "dim"))).child(words(t, say, { grow: true })))
     .child(div().w_full().min_w(0).pl(15).child(words(t, fix, { size: "small", tone: "muted" })))
     .when(Boolean(cmd), (el) => el.child(div().ml(15).child(cmd)));
+
+// A searchable picker anchored below `trigger` while open: its search field, then its options in groups, each group's
+// title over them ({ title, options: [{ id, name, detail, onPick }] }), only those matching the search.
+export function picker(t, id, trigger, { open, search, groups, onDismiss }) {
+  const q = open ? search.value().trim().toLowerCase() : "";
+  const shown = groups.map((g) => ({ ...g, options: g.options.filter((o) => !q || `${o.name} ${o.detail ?? ""}`.toLowerCase().includes(q)) })).filter((g) => g.options.length);
+  const list = shown.length
+    ? shown.flatMap((g) => [div().px(10).pt(6).pb(2).child(words(t, g.title, { size: "meta", tone: "dim" })), ...g.options.map((o) => pickerOption(t, `${id}-${o.id}`, o.name, o.detail, o.onPick))])
+    : [div().px(10).py(8).child(words(t, "Nothing matches.", { size: "small", tone: "dim" }))];
+  return anchored(id, trigger, open ? pickerFrame(t, `${id}-frame`, search, list, onDismiss) : null);
+}

@@ -2,9 +2,9 @@
 // alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
 
 import { div, svg, image, uniform_list } from "gpui-kit";
-import { h_flex, Input, Textarea } from "gpui-base";
+import { h_flex, v_flex, Input, Textarea, Popup } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF } from "./ui-scale.js";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF, PICKER, PILL } from "./ui-scale.js";
 import { guarded } from "./errors.js";
 
 const MONO = () => appSettings().font_family ?? "JetBrains Mono";
@@ -117,9 +117,32 @@ export const inputField = (t, id, state, { size = "panel", focused = false } = {
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
 
 // A multi-line text field, as Herdr's feedback form draws its message.
-export const textArea = (t, state, focused = false, id = null) =>
+// `pills`: its inline tokens (references) drawn as pills, each by its label.
+export const textArea = (t, state, focused = false, id = null, { pills = false } = {}) =>
   div().when(Boolean(id), (el) => el.id(id)).w_full().h(AREA.h).flex_none().p(AREA.p).rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_color(t.foreground).text_size(TYPE[FIELD.dialog.type])
-    .child(Textarea.new(state).size_full());
+    .child(Textarea.new(state).size_full().when(pills, (el) => el.token((tok) => pill(t, tok.token.label ?? tok.token.text, tok.selected))));
+
+// A reference in a field, as one pill: its label, in the accent.
+export const pill = (t, text, selected = false) =>
+  div().px(PILL.px).rounded(PILL.radius).bg(selected ? t.accent : t.hover).text_color(selected ? t.accent_foreground : t.accent).child(text);
+
+// A surface anchored below its trigger (Herdr's Popup), drawn while it has content.
+export const anchored = (id, trigger, content) => Popup.new(id, trigger).when(Boolean(content), (el) => el.content(content));
+
+// A picker's frame, as Herdr's font picker draws one: its search field on top, its list scrolling under it.
+export const pickerFrame = (t, id, search, list, onDismiss) =>
+  v_flex().id(id).w(PICKER.w).rounded(PICKER.radius).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground).text_size(TYPE.body)
+    .on_mouse_down_out(guarded(`dismiss ${id}`, (_e, cx) => onDismiss(cx)))
+    .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+    .child(div().px(PICKER.searchPx).py(PICKER.searchPy).border_b(1).border_color(t.border).child(Input.new(search).h(FIELD.panel.h)))
+    .child(v_flex().id(`${id}-list`).max_h(PICKER.h).p(PICKER.pad).overflow_y_scrollbar().children(list));
+
+// One option of a picker: its name, and what it is dim beside it.
+export const pickerOption = (t, id, name, detail, onClick) =>
+  h_flex().id(id).px(PICKER.rowPx).py(PICKER.rowPy).gap(8).rounded(PICKER.rowRadius).cursor_pointer().hover((s) => s.bg(t.hover))
+    .on_click(guarded(`click ${id}`, (_e, cx) => onClick(cx)))
+    .child(div().flex_none().text_color(t.foreground).child(name))
+    .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim ?? t.muted).child(detail)));
 
 // A screenshot in a form, with × taking it out, as Herdr's feedback form shows one.
 // A screenshot, whole inside the width it's given: a wide one is scaled down to fit (an image is drawn contained in

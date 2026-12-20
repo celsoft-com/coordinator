@@ -26,6 +26,8 @@ export function el() {
         for (const c of list) if (c != null) target.kids.push(c);
         return proxy;
       };
+      // A Popup's, a Popover's or a HoverCard's content: drawn, so kept as a child.
+      if (k === "content") return (c) => (target.kids.push(c), proxy);
       if (k === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       if (k === "id") return (v) => ((target._id = v), proxy);
       if (k === "text_color") return (v) => ((target.color = v), proxy);

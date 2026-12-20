@@ -15,7 +15,7 @@ import { changeFeature } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
 import { button, inputField, textArea, icon, words, segmented, dropLine, surface } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision } from "./ui.js";
+import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { factsOf, treeOf } from "./shared/feature-runbook.js";
 import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
@@ -73,12 +73,19 @@ function standing(tree) {
   return `${tree.held ? "held, " : ""}on ${now?.text ?? "nothing"}, ${done} of ${steps.length}`;
 }
 
-// What each of the slot's facts (shared/feature-runbook.js factsOf) a task names in braces is.
+// Each of the slot's facts (shared/feature-runbook.js factsOf) a task names in braces: its label and what it is.
 const FACTS = {
-  repo: "The slot's repo", slot: "The slot's address (repo@group)", branch: "Its branch", worktree: "Its worktree's folder",
-  machine: "The machine its agent runs on", group: "The group it works in", lead: "Its group's lead", issue: "The issue it works on (repo#name)",
-  issue_title: "That issue's title", leash: "That issue's leash: gated or free",
+  repo: ["Repo", "the slot's repo"], slot: ["Slot", "its address, repo@group"], branch: ["Branch", "its branch"],
+  worktree: ["Worktree", "its worktree's folder"], machine: ["Machine", "where its agent runs"], group: ["Group", "the group it works in"],
+  lead: ["Lead", "its group's lead"], issue: ["Issue", "the issue it works on, repo#name"], issue_title: ["Issue title", "that issue's title"],
+  leash: ["Leash", "that issue's leash: gated or free"],
 };
+
+// A task's text with each {reference} in it made one pill (an inline token), labelled by `label`.
+const tokenized = (text, label) => ({
+  text,
+  tokens: [...text.matchAll(/\{([^{}\s]+)\}/g)].map((m) => ({ range: { start: m.index, end: m.index + m[0].length }, token: { id: m[1], text: m[0], label: label(m[1]) } })),
+});
 
 class RunbooksDialog {
   constructor(_view, cx) {
@@ -93,6 +100,12 @@ class RunbooksDialog {
     this.dragging = null;
     this.overId = null;
     this.stepText = fieldState("runbooks.step", TextareaState);
+    this.stepText.on("change", (_e, cx) => this.typed(cx));
+    // The reference picker: open ({ brace: where the { typed to open it is, or null }) or null, and its search.
+    this.picking = null;
+    this.find = fieldState("runbooks.find", InputState, { placeholder: "Search what to insert" });
+    this.find.on("change", (_e, cx) => cx.notify());
+    this.find.on("submit", (_e, cx) => this.pickFirst(cx));
     // The skill groups on the hub, read as a task is first edited, for the editor's Insert.
     this.skills = null;
     this.stepWith = fieldState("runbooks.with", InputState);
@@ -249,7 +262,8 @@ class RunbooksDialog {
 
   edit(cx, item) {
     this.editing = { item, kind: item?.kind ?? "work" };
-    this.stepText.set_value(item?.text ?? "");
+    this.stepText.set_value(tokenized(item?.text ?? "", (ref) => this.labelOf(ref)));
+    this.picking = null;
     const main = item && WITH[item.kind] ? WITH[item.kind][0] : null;
     this.stepWith.set_value(main ? String(item.with?.[main] ?? "") : "");
     const { [main]: _m, args = [], ...rest } = item?.with ?? {};
@@ -266,34 +280,85 @@ class RunbooksDialog {
     cx.notify();
   }
 
-  // Puts text where the cursor is in the task's text, as typing it would.
-  insert(cx, text) {
-    this.stepText.replace(text);
+  // A { typed in the task's text opens the picker, its choice taking the {'s place.
+  typed(cx) {
+    const { start, end } = this.stepText.selected_range();
+    const inToken = this.stepText.tokens().some((x) => x.range.start < start && start <= x.range.end);
+    if (this.picking || start !== end || this.stepText.value()[start - 1] !== "{" || inToken) return;
+    this.open(cx, start - 1);
+  }
+
+  open(cx, brace = null) {
+    this.picking = { brace };
+    this.find.set_value("");
+    this.find.focus();
+    cx.notify();
+  }
+
+  dismiss(cx) {
+    this.picking = null;
     this.stepText.focus();
     cx.notify();
   }
 
-  // What the editor offers to insert, each a click: the slot's facts, earlier tasks' results and notes, skills.
-  helpers(t, items) {
+  // Puts the option picked where the cursor is (over the { that opened the picker): a reference as one pill, a skill as
+  // words.
+  pick(cx, o) {
+    const brace = this.picking?.brace;
+    if (brace != null && this.stepText.value()[brace] === "{") this.stepText.set_selected_range({ start: brace, end: brace + 1 });
+    if (o.ref) this.stepText.replace_with_token({ id: o.ref, text: `{${o.ref}}`, label: o.name });
+    else this.stepText.replace(o.text);
+    this.dismiss(cx);
+  }
+
+  pickFirst(cx) {
+    const q = this.find.value().trim().toLowerCase();
+    const first = this.options(this.editing?.items ?? []).flatMap((g) => g.options).find((o) => !q || `${o.name} ${o.detail ?? ""}`.toLowerCase().includes(q));
+    if (first) first.onPick(cx);
+  }
+
+  // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's.
+  labelOf(ref) {
+    if (FACTS[ref]) return FACTS[ref][0];
+    if (ref === "original") return "Original text";
+    const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
+    return address ? `${address} ${field}` : ref;
+  }
+
+  // What can be inserted into the task being edited, by where it comes from, in the order the Runbook runs: the slot,
+  // each task before this one (its result, its note, its Options), the text it replaces, and the hub's skills.
+  options(items) {
     const e = this.editing;
-    const before = e.item ? items.slice(0, items.findIndex((x) => x.id === e.item.id)) : items;
-    const earlier = before.filter((x) => x.kind && x.kind !== "section" && !x.include && !x.lanes);
-    const chip = (id, text, tooltip) => button(t, `tpl-insert-${id}`, text, (cx) => this.insert(cx, text), { kind: "quiet", tooltip });
-    const group = (title, chips) => (chips.length ? [words(t, title, { size: "meta", tone: "dim" }), h_flex().gap(4).flex_wrap().children(chips)] : []);
-    const skills = (this.skills ?? []).flatMap((g) => g.skills.map((s) => `${g.name}:${s}`));
-    return surface(v_flex().id("tpl-insert").w_full().min_w(0).p(8).gap(4), t, "inset").children([
-      ...group("The slot, filled as the task is handed out", Object.keys(factsOf({}, "repo@group")).map((k) => chip(k, `{${k}}`, FACTS[k] ?? k))),
-      ...group("An earlier task, once it's finished", earlier.flatMap((x) => [chip(`${x.id}-result`, `{${x.id}.result}`, `What ${x.id} produced: ${x.text}`), chip(`${x.id}-note`, `{${x.id}.note}`, `What ${x.id} said as it closed`)])),
-      ...(e.item ? group("This task replaces", [chip("original", "{original}", "The text of the task this one replaces, in a copy or a slot")]) : []),
-      ...group("A skill", skills.map((s) => chip(`skill-${s.replace(/[^a-z0-9]+/gi, "-")}`, `the ${s} skill`, `Has the agent invoke ${s}`))),
-    ]);
+    const at = e?.item ? items.findIndex((x) => x.id === e.item.id) : items.length;
+    const earlier = items.slice(0, at < 0 ? items.length : at).filter((x) => KINDS.some(([k]) => k === x.kind));
+    const ref = (r, name, detail) => ({ id: r.replace(/[^a-z0-9]+/gi, "-"), ref: r, name, detail, onPick: (cx) => this.pick(cx, { ref: r, name }) });
+    const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
+    return [
+      { title: "This slot, as the task is handed out", options: Object.keys(factsOf({}, "repo@group")).map((k) => ref(k, FACTS[k]?.[0] ?? k, FACTS[k]?.[1])) },
+      ...earlier.map((x) => ({
+        title: `After ${x.id}: ${x.text.length > 60 ? `${x.text.slice(0, 59)}…` : x.text}`,
+        options: [
+          ref(`${x.id}.result`, `${x.id} result`, RESULT[x.kind] ?? "what it produced"),
+          ref(`${x.id}.note`, `${x.id} note`, "what was said as it closed"),
+          ...Object.keys(x.options ?? {}).map((o) => ref(`${x.id}.${o}`, `${x.id} ${o}`, `the Option chosen there: ${x.options[o].choices.join(", ")}`)),
+        ],
+      })),
+      ...(e?.item ? [{ title: "This task", options: [ref("original", "Original text", "the text of the task this one replaces, in a copy or a slot")] }] : []),
+      { title: "A skill, for the agent to invoke", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => {
+        const full = `${g.name}:${name}`;
+        return { id: `skill-${full.replace(/[^a-z0-9]+/gi, "-")}`, name: full, detail: g.title ?? g.name, onPick: (cx) => this.pick(cx, { text: `the ${full} skill` }) };
+      })) },
+    ];
   }
 
   editor(t, items) {
     const e = this.editing;
+    e.items = items;
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
-      .child(textArea(t, this.stepText, false, "tpl-step-text"))
-      .child(this.helpers(t, items))
+      .child(picker(t, "tpl-insert", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), { open: Boolean(this.picking), search: this.find, groups: this.options(items), onDismiss: (cx) => this.dismiss(cx) }))
+      .child(h_flex().gap(6).items_center()
+        .child(words(t, "Type { to insert what the slot knows, an earlier task's result, or a skill.", { size: "meta", tone: "dim", grow: true }))
+        .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))
       .child(segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();

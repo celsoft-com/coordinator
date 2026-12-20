@@ -41,6 +41,9 @@ export const INDENT = 16;
 export const BAR_W = 46;
 // A text area: its padding and height; a screenshot shown in a form: its height, rounding and its remove button's size.
 export const AREA = { p: 10, h: 130 };
+// A searchable picker anchored to a field (Herdr's font picker), and a reference drawn as a pill in a field.
+export const PICKER = { w: 380, h: 260, pad: 4, radius: 8, rowPx: 10, rowPy: 5, rowRadius: 6, searchPx: 12, searchPy: 8 };
+export const PILL = { px: 5, radius: 4 };
 export const SHOT = { h: 150, radius: 6, close: 20, closeRadius: 10, closeAt: 4 };
 
 export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11, crown: 10 };
