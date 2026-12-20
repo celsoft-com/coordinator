@@ -129,17 +129,27 @@ export const pill = (t, text, selected = false) =>
 // A surface anchored below its trigger (Herdr's Popup), drawn while it has content.
 export const anchored = (id, trigger, content) => Popup.new(id, trigger).when(Boolean(content), (el) => el.content(content));
 
-// A picker's frame, as Herdr's font picker draws one: its search field on top, its list scrolling under it.
-export const pickerFrame = (t, id, search, list, onDismiss) =>
+// A picker's frame, as Herdr's font picker draws one: what's typed to search on top, its list scrolling under it. It
+// holds the keyboard itself (`handle`), so every key reaches `onKey`: no field of its own takes arrows or Enter first.
+export const pickerFrame = (t, id, handle, query, list, { onKey, onDismiss }) =>
   v_flex().id(id).w(PICKER.w).rounded(PICKER.radius).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground).text_size(TYPE.body)
+    .track_focus(handle)
+    .on_key_down(guarded(`key ${id}`, (e, cx) => onKey(e, cx)))
     .on_mouse_down_out(guarded(`dismiss ${id}`, (_e, cx) => onDismiss(cx)))
     .on_scroll_wheel((_e, cx) => cx.stop_propagation())
-    .child(div().px(PICKER.searchPx).py(PICKER.searchPy).border_b(1).border_color(t.border).child(Input.new(search).h(FIELD.panel.h)))
+    .child(h_flex().px(PICKER.searchPx).py(PICKER.searchPy).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().text_color(query ? t.foreground : t.dim).child(query || "Type to search"))
+      .child(div().flex_none().text_size(TYPE.tiny).text_color(t.dim).child("↑↓ Enter Esc")))
     .child(v_flex().id(`${id}-list`).max_h(PICKER.h).p(PICKER.pad).overflow_y_scrollbar().children(list));
 
-// One option of a picker: its name, and what it is dim beside it.
-export const pickerOption = (t, id, name, detail, onClick) =>
-  h_flex().id(id).px(PICKER.rowPx).py(PICKER.rowPy).gap(8).rounded(PICKER.rowRadius).cursor_pointer().hover((s) => s.bg(t.hover))
+// A group's title in a picker, with its icon.
+export const pickerHeading = (t, path, title) =>
+  h_flex().px(PICKER.rowPx).pt(6).pb(2).gap(6).items_center().text_size(TYPE.meta).text_color(t.dim)
+    .child(svg(path).size(ICON.small).flex_none().text_color(t.dim)).child(div().truncate().child(title));
+
+// One option of a picker: its name, and what it is dim beside it; the one Enter picks highlighted.
+export const pickerOption = (t, id, name, detail, onClick, highlighted = false) =>
+  h_flex().id(id).px(PICKER.rowPx).py(PICKER.rowPy).gap(8).rounded(PICKER.rowRadius).cursor_pointer().when(highlighted, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
     .on_click(guarded(`click ${id}`, (_e, cx) => onClick(cx)))
     .child(div().flex_none().text_color(t.foreground).child(name))
     .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim ?? t.muted).child(detail)));

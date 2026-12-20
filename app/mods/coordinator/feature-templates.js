@@ -81,10 +81,16 @@ const FACTS = {
   leash: ["Leash", "that issue's leash: gated or free"],
 };
 
-// A task's text with each {reference} in it made one pill (an inline token), labelled by `label`.
+// A skill named in a task, as words the agent reads, drawn as one pill.
+const skillToken = (full) => ({ id: `skill:${full}`, text: `the \`${full}\` skill`, label: `${full.split(":").pop()} skill` });
+
+// A task's text with each {reference} and each skill named in it made one pill (an inline token), labelled by `label`.
 const tokenized = (text, label) => ({
   text,
-  tokens: [...text.matchAll(/\{([^{}\s]+)\}/g)].map((m) => ({ range: { start: m.index, end: m.index + m[0].length }, token: { id: m[1], text: m[0], label: label(m[1]) } })),
+  tokens: [...text.matchAll(/\{([^{}\s]+)\}|the `([^`\s]+:[^`\s]+)` skill/g)].map((m) => ({
+    range: { start: m.index, end: m.index + m[0].length },
+    token: m[1] ? { id: m[1], text: m[0], label: label(m[1]) } : skillToken(m[2]),
+  })),
 });
 
 class RunbooksDialog {
@@ -101,11 +107,10 @@ class RunbooksDialog {
     this.overId = null;
     this.stepText = fieldState("runbooks.step", TextareaState);
     this.stepText.on("change", (_e, cx) => this.typed(cx));
-    // The reference picker: open ({ brace: where the { typed to open it is, or null }) or null, and its search.
+    // The reference picker while open: { brace (where the { typed to open it is, or null), query, at (the option
+    // highlighted) }; it holds the keyboard itself.
     this.picking = null;
-    this.find = fieldState("runbooks.find", InputState, { placeholder: "Search what to insert" });
-    this.find.on("change", (_e, cx) => cx.notify());
-    this.find.on("submit", (_e, cx) => this.pickFirst(cx));
+    this.pickHandle = cx.focus_handle();
     // The skill groups on the hub, read as a task is first edited, for the editor's Insert.
     this.skills = null;
     this.stepWith = fieldState("runbooks.with", InputState);
@@ -289,9 +294,8 @@ class RunbooksDialog {
   }
 
   open(cx, brace = null) {
-    this.picking = { brace };
-    this.find.set_value("");
-    this.find.focus();
+    this.picking = { brace, query: "", at: 0 };
+    this.pickHandle.focus();
     cx.notify();
   }
 
@@ -301,20 +305,49 @@ class RunbooksDialog {
     cx.notify();
   }
 
-  // Puts the option picked where the cursor is (over the { that opened the picker): a reference as one pill, a skill as
-  // words.
-  pick(cx, o) {
+  // Puts the option picked where the cursor is, over the { that opened the picker: one pill.
+  pick(cx, token) {
     const brace = this.picking?.brace;
     if (brace != null && this.stepText.value()[brace] === "{") this.stepText.set_selected_range({ start: brace, end: brace + 1 });
-    if (o.ref) this.stepText.replace_with_token({ id: o.ref, text: `{${o.ref}}`, label: o.name });
-    else this.stepText.replace(o.text);
+    this.stepText.replace_with_token(token);
     this.dismiss(cx);
   }
 
-  pickFirst(cx) {
-    const q = this.find.value().trim().toLowerCase();
-    const first = this.options(this.editing?.items ?? []).flatMap((g) => g.options).find((o) => !q || `${o.name} ${o.detail ?? ""}`.toLowerCase().includes(q));
-    if (first) first.onPick(cx);
+  // The picker's keys: typing searches, ↑ ↓ move, Enter or Tab picks, Esc closes, Backspace past the start takes the {
+  // that opened it too.
+  key(cx, e, items) {
+    const p = this.picking;
+    if (!p) return;
+    const flat = this.matching(items).flatMap((g) => g.options);
+    const k = e.key;
+    if (k === "escape") this.dismiss(cx);
+    else if (k === "up") p.at = Math.max(0, p.at - 1);
+    else if (k === "down") p.at = Math.min(flat.length - 1, p.at + 1);
+    else if (k === "enter" || k === "tab") {
+      if (flat[p.at]) flat[p.at].onPick(cx);
+    } else if (k === "backspace") {
+      if (p.query) p.query = p.query.slice(0, -1);
+      else {
+        if (p.brace != null && this.stepText.value()[p.brace] === "{") {
+          this.stepText.set_selected_range({ start: p.brace, end: p.brace + 1 });
+          this.stepText.replace("");
+        }
+        this.dismiss(cx);
+      }
+    } else if (e.key_char && e.key_char.length === 1 && !e.modifiers?.platform && !e.modifiers?.control) {
+      p.query += e.key_char;
+      p.at = 0;
+    } else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  // The options matching what's typed, in their groups: every word typed in the name or what it is.
+  matching(items) {
+    const words = (this.picking?.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    return this.options(items)
+      .map((g) => ({ ...g, options: g.options.filter((o) => words.every((w) => `${o.name} ${o.detail ?? ""} ${g.title}`.toLowerCase().includes(w))) }))
+      .filter((g) => g.options.length);
   }
 
   // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's.
@@ -322,32 +355,33 @@ class RunbooksDialog {
     if (FACTS[ref]) return FACTS[ref][0];
     if (ref === "original") return "Original text";
     const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
-    return address ? `${address} ${field}` : ref;
+    return address ? `${address.split("/").pop()} ${field}` : ref;
   }
 
-  // What can be inserted into the task being edited, by where it comes from, in the order the Runbook runs: the slot,
-  // each task before this one (its result, its note, its Options), the text it replaces, and the hub's skills.
+  // What can be inserted into the task being edited, each one pill, by where it comes from in the order the Runbook
+  // runs: the slot's facts, each task before this one (its result, its note, its Options), the text it replaces, and
+  // the hub's skills.
   options(items) {
     const e = this.editing;
     const at = e?.item ? items.findIndex((x) => x.id === e.item.id) : items.length;
     const earlier = items.slice(0, at < 0 ? items.length : at).filter((x) => KINDS.some(([k]) => k === x.kind));
-    const ref = (r, name, detail) => ({ id: r.replace(/[^a-z0-9]+/gi, "-"), ref: r, name, detail, onPick: (cx) => this.pick(cx, { ref: r, name }) });
+    const option = (id, token, detail) => ({ id: id.replace(/[^a-z0-9]+/gi, "-"), name: token.label, detail, onPick: (cx) => this.pick(cx, token) });
+    const ref = (r, detail) => option(r, { id: r, text: `{${r}}`, label: this.labelOf(r) }, detail);
     const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
+    const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
     return [
-      { title: "This slot, as the task is handed out", options: Object.keys(factsOf({}, "repo@group")).map((k) => ref(k, FACTS[k]?.[0] ?? k, FACTS[k]?.[1])) },
+      { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(factsOf({}, "repo@group")).map((k) => ref(k, FACTS[k]?.[1])) },
       ...earlier.map((x) => ({
-        title: `After ${x.id}: ${x.text.length > 60 ? `${x.text.slice(0, 59)}…` : x.text}`,
+        icon: KIND_ICON[x.kind],
+        title: short(x.text),
         options: [
-          ref(`${x.id}.result`, `${x.id} result`, RESULT[x.kind] ?? "what it produced"),
-          ref(`${x.id}.note`, `${x.id} note`, "what was said as it closed"),
-          ...Object.keys(x.options ?? {}).map((o) => ref(`${x.id}.${o}`, `${x.id} ${o}`, `the Option chosen there: ${x.options[o].choices.join(", ")}`)),
+          ref(`${x.id}.result`, RESULT[x.kind] ?? "what it produced"),
+          ref(`${x.id}.note`, "what was said as it closed"),
+          ...Object.keys(x.options ?? {}).map((o) => ref(`${x.id}.${o}`, `the Option chosen there: ${x.options[o].choices.join(" or ")}`)),
         ],
       })),
-      ...(e?.item ? [{ title: "This task", options: [ref("original", "Original text", "the text of the task this one replaces, in a copy or a slot")] }] : []),
-      { title: "A skill, for the agent to invoke", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => {
-        const full = `${g.name}:${name}`;
-        return { id: `skill-${full.replace(/[^a-z0-9]+/gi, "-")}`, name: full, detail: g.title ?? g.name, onPick: (cx) => this.pick(cx, { text: `the ${full} skill` }) };
-      })) },
+      ...(e?.item ? [{ icon: "mods/coordinator/replace.svg", title: "This task", options: [ref("original", "the text of the task this one replaces")] }] : []),
+      { icon: "mods/coordinator/skills.svg", title: "Skills", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => option(`skill-${g.name}-${name}`, skillToken(`${g.name}:${name}`), g.about?.[name] || g.title || g.name))) },
     ];
   }
 
@@ -355,7 +389,10 @@ class RunbooksDialog {
     const e = this.editing;
     e.items = items;
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(6)
-      .child(picker(t, "tpl-insert", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), { open: Boolean(this.picking), search: this.find, groups: this.options(items), onDismiss: (cx) => this.dismiss(cx) }))
+      .child(picker(t, "tpl-insert", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), {
+        open: Boolean(this.picking), handle: this.pickHandle, query: this.picking?.query ?? "", groups: this.picking ? this.matching(items) : [], highlight: this.picking?.at ?? 0,
+        onKey: (e, cx) => this.key(cx, e, items), onDismiss: (cx) => this.dismiss(cx),
+      }))
       .child(h_flex().gap(6).items_center()
         .child(words(t, "Type { to insert what the slot knows, an earlier task's result, or a skill.", { size: "meta", tone: "dim", grow: true }))
         .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))

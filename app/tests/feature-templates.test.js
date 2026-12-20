@@ -21,7 +21,7 @@ const holding = (names, states = {}) => ({ runbook: { template: null, held: fals
 
 // The Runbooks popup as Herdr draws it from its props, and the changes it sent.
 async function popup(state = templates(MINE), record = {}, props = {}) {
-  const v = await slotView(record.plugins ?? {}, { state, answer: (args) => (args[0] === "skills" ? { groups: [{ name: "default", skills: ["plan", "secrets"] }] } : {}) });
+  const v = await slotView(record.plugins ?? {}, { state, answer: (args) => (args[0] === "skills" ? { groups: [{ name: "default", title: "Default", skills: ["plan", "secrets"], about: { plan: "Every change starts with a plan." } }] } : {}) });
   const p = v.popup({ dialog: "runbooks", ...props });
   const tree = () => p.render(v.cx);
   const click = async (id) => {
@@ -63,24 +63,35 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
   const s = v.shown();
   assert.equal(s.stepText.value(), "Read your issue.");
   s.stepText.set_value("Read your issue twice.");
-  // Typing { opens the picker over the field: what can be inserted, by where it comes from, searched as typed; a pick
-  // takes the {'s place as one pill.
+  // Typing { opens the picker over the field, holding the keyboard: what's typed searches, a pick takes the {'s place
+  // as one pill.
+  const keys = async (...ks) => {
+    for (const k of ks) find(v.tree(), "tpl-insert-frame").handlers.on_key_down(k.length === 1 ? { key: k, key_char: k, modifiers: {} } : { key: k, modifiers: {} }, v.cx);
+    await v.cx.settle();
+  };
   s.stepText.replace("{");
   s.stepText._on.change(null, v.cx);
   assert.ok(find(v.tree(), "tpl-insert-frame"), "the picker opens");
   for (const id of ["tpl-insert-repo", "tpl-insert-leash", "tpl-insert-original", "tpl-insert-skill-default-plan"]) assert.ok(find(v.tree(), id), id);
   assert.ok(!find(v.tree(), "tpl-insert-read-result"), "only tasks before the one edited");
-  assert.ok(textOf(v.tree()).includes("This slot, as the task is handed out"));
-  s.find.set_value("lea");
-  s.find._on.change(null, v.cx);
+  assert.ok(["This slot", "Skills", "Type to search", "that issue's leash: gated or free"].every((x) => textOf(v.tree()).includes(x)));
+  await keys("l", "e", "a", "s");
   assert.ok(find(v.tree(), "tpl-insert-leash") && !find(v.tree(), "tpl-insert-repo"), "searched as typed");
-  await v.click("tpl-insert-leash");
+  assert.ok(find(v.tree(), "tpl-insert-leash").bg, "the first match highlighted");
+  await keys("enter");
   assert.equal(s.stepText.value(), "Read your issue twice.{leash}", "in place of the {");
   assert.deepEqual(s.stepText.tokens().map((x) => x.token.label), ["Leash"], "one pill, by its label");
   assert.ok(!find(v.tree(), "tpl-insert-frame"), "closed once picked");
   await v.click("tpl-insert-open");
-  await v.click("tpl-insert-skill-default-plan");
-  assert.equal(s.stepText.value(), "Read your issue twice.{leash}the default:plan skill", "a skill as words, where the cursor is");
+  await keys("p", "l", "a", "n", " ", "s", "k");
+  await keys("down", "up", "enter");
+  assert.equal(s.stepText.value(), "Read your issue twice.{leash}the `default:plan` skill", "a skill, as words the agent reads");
+  assert.deepEqual(s.stepText.tokens().map((x) => x.token.label), ["Leash", "plan skill"], "and one pill");
+  s.stepText.replace("{");
+  s.stepText._on.change(null, v.cx);
+  await keys("backspace");
+  assert.equal(s.stepText.value(), "Read your issue twice.{leash}the `default:plan` skill", "Backspace with nothing typed takes the { back");
+  assert.ok(!find(v.tree(), "tpl-insert-frame"));
   s.stepText.set_value("Read your issue twice.");
   await v.click("tpl-kind-work");
   await v.click("tpl-step-save");
@@ -160,17 +171,16 @@ test("a slot using the Runbook, clicked, closes the popup and shows its Slot vie
 test("a task's references show as pills as it's edited, and a later task can insert each earlier task's result, note and Options", async () => {
   const mine = { flow: { items: [
     { id: "write", kind: "work", text: "Write it.", options: { size: { choices: ["small", "big"] } } },
-    { id: "ship", kind: "work", text: "Ship {write.result} on {branch}." },
+    { id: "ship", kind: "work", text: "Ship {write.result} on {branch}, as the `default:plan` skill says." },
   ] } };
   const v = await popup(templates(mine), {}, { template: "flow" });
   await v.click("tpl-step-ship");
   const s = v.shown();
-  assert.deepEqual(s.stepText.tokens().map((x) => [x.token.text, x.token.label]), [["{write.result}", "write result"], ["{branch}", "Branch"]]);
+  assert.deepEqual(s.stepText.tokens().map((x) => [x.token.text, x.token.label]), [["{write.result}", "write result"], ["{branch}", "Branch"], ["the `default:plan` skill", "plan skill"]], "references and skills as pills");
   await v.click("tpl-insert-open");
   for (const id of ["tpl-insert-write-result", "tpl-insert-write-note", "tpl-insert-write-size"]) assert.ok(find(v.tree(), id), id);
-  assert.ok(textOf(v.tree()).includes("After write: Write it."), "grouped by the task they come from");
-  s.find.set_value("write note");
-  s.find._on.submit(null, v.cx);
+  assert.ok(textOf(v.tree()).includes("Write it."), "grouped under the task they come from");
+  for (const k of ["n", "o", "t", "e", "enter"]) find(v.tree(), "tpl-insert-frame").handlers.on_key_down(k.length === 1 ? { key: k, key_char: k, modifiers: {} } : { key: k, modifiers: {} }, v.cx);
   await v.cx.settle();
-  assert.match(s.stepText.value(), /\{write\.note\}$/, "Enter picks the first match");
+  assert.match(s.stepText.value(), /\{write\.note\}$/, "Enter picks the highlighted match");
 });

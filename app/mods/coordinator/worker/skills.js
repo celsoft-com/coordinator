@@ -154,7 +154,7 @@ export function view() {
       const g = gs.find((x) => (i.kind === "plugin" ? x.kind === "plugin" && x.origin.startsWith(`${i.plugin}@`) : x.kind === "npx" && x.origin === i.source));
       return { ...i, group: g?.name ?? null, skills: g?.skills.length ?? 0, machines: Object.fromEntries(ms.map((m) => [m, st[i.source]?.[m] ?? { state: "missing" }])) };
     }),
-    groups: gs.map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((s) => s.name) })),
+    groups: gs.map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((s) => s.name), about: Object.fromEntries(g.skills.map((s) => [s.name, s.description ?? ""])) })),
   };
 }
 

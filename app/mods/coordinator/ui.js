@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, anchored } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
@@ -368,13 +368,13 @@ export const problem = (t, id, { error, say, fix, cmd }) =>
     .child(div().w_full().min_w(0).pl(15).child(words(t, fix, { size: "small", tone: "muted" })))
     .when(Boolean(cmd), (el) => el.child(div().ml(15).child(cmd)));
 
-// A searchable picker anchored below `trigger` while open: its search field, then its options in groups, each group's
-// title over them ({ title, options: [{ id, name, detail, onPick }] }), only those matching the search.
-export function picker(t, id, trigger, { open, search, groups, onDismiss }) {
-  const q = open ? search.value().trim().toLowerCase() : "";
-  const shown = groups.map((g) => ({ ...g, options: g.options.filter((o) => !q || `${o.name} ${o.detail ?? ""}`.toLowerCase().includes(q)) })).filter((g) => g.options.length);
-  const list = shown.length
-    ? shown.flatMap((g) => [div().px(10).pt(6).pb(2).child(words(t, g.title, { size: "meta", tone: "dim" })), ...g.options.map((o) => pickerOption(t, `${id}-${o.id}`, o.name, o.detail, o.onPick))])
+// A picker anchored below `trigger` while open: what's typed to search, then its options in groups, each under its
+// icon and title ({ icon, title, options: [{ id, name, detail, onPick }] }), the `highlight`th option (counted across
+// groups) the one Enter picks. Matching is the caller's: it gives the groups as they match.
+export function picker(t, id, trigger, { open, handle, query, groups, highlight = 0, onKey, onDismiss }) {
+  let n = 0;
+  const list = groups.length
+    ? groups.flatMap((g) => [pickerHeading(t, g.icon, g.title), ...g.options.map((o) => pickerOption(t, `${id}-${o.id}`, o.name, o.detail, o.onPick, n++ === highlight))])
     : [div().px(10).py(8).child(words(t, "Nothing matches.", { size: "small", tone: "dim" }))];
-  return anchored(id, trigger, open ? pickerFrame(t, `${id}-frame`, search, list, onDismiss) : null);
+  return anchored(id, trigger, open ? pickerFrame(t, `${id}-frame`, handle, query, list, { onKey, onDismiss }) : null);
 }
