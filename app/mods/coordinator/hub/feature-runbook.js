@@ -101,6 +101,16 @@ function scriptIn(state, slot, ref) {
   return { repo, name, item: state.repoPlugins?.[repo]?.plugins?.scripts?.items?.find((s) => s.name === name) ?? null };
 }
 
+// How the slot's landing since `since` stands, for an Action Step waiting on it: "landed", null while it waits (in its
+// Landing Queue, or a PR open), else why it won't land without the agent (withdrawn, a rebase, a PR closed, refused).
+const STOPPED = { rebase: "its branch needs a rebase onto the default branch first", withdrawn: "it was taken out of its Landing Queue", lost: "its landing process was lost", closed: "its PR was closed without merging", refused: "the hub couldn't land it" };
+export function landingOf(state, slot, since) {
+  const l = state.slots?.[slot]?.landing;
+  if (!l || !l.at || l.at < since || ["waiting", "pr"].includes(l.state)) return null;
+  if (l.state === "landed") return "landed";
+  return `${STOPPED[l.state] ?? `its landing is ${l.state}`}${l.note ? `: ${l.note}` : ""}`;
+}
+
 // Whether a running Step's wait is over, from State (`tree` the slot's Runbook, for the issue a Wait is for).
 export function over(state, slot, x, tree) {
   if (x.waiting === "review") {
@@ -111,6 +121,7 @@ export function over(state, slot, x, tree) {
     const other = runbookOf(state, x.waiting.slot);
     return onRunbook(other) && next(treeOf(other, state, x.waiting.slot)).done;
   }
+  if (x.waiting?.landing) return landingOf(state, slot, x.at) === "landed";
   const w = x.with ?? {};
   if (w.for === "document") {
     const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
@@ -148,7 +159,13 @@ export function waitsOver(state) {
     if (!onRunbook(runbook)) return [];
     try {
       const tree = treeOf(runbook, state, slot);
-      return next(tree).running.filter((x) => (x.kind === "wait" || x.waiting) && over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]);
+      const running = next(tree).running.filter((x) => x.kind === "wait" || x.waiting);
+      // A landing that stopped short fails its Step, so its fix Step has the agent land again.
+      const stopped = running.filter((x) => x.waiting?.landing).map((x) => [x, landingOf(state, slot, x.at)]).filter(([, l]) => l && l !== "landed");
+      return [
+        ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]),
+        ...stopped.map(([x, why]) => [slot, x.address, "fail", why]),
+      ];
     } catch {
       return [];
     }
@@ -178,11 +195,12 @@ export function watcher(run = ask) {
   const asked = new Map();
   let agents = null;
   return ({ state, now }) => {
-    for (const [slot, address, how] of waitsOver(state)) {
+    for (const [slot, address, how, why] of waitsOver(state)) {
       const key = `${slot} ${address}`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
       asked.set(key, now);
       if (how === "run") launch(slot, address);
+      else if (how === "fail") run(slot, { fail: address, why });
       else run(slot, { close: address });
     }
     const on = (event, slot) => bound(libraryOf(state, slot), event);
@@ -199,7 +217,7 @@ export function watcher(run = ask) {
   };
 }
 
-// Why an Action Step may not run its action now, or null: one only a Runbook runs (RUNBOOK_TYPES, landing) runs on a
+// Why an Action Step may not run its action now, or null: one only a Runbook runs that's gated (RUNBOOK_TYPES, landing) runs on a
 // gated issue only after the user approved it, a Wait for the user before it in its Section that the user closed, so
 // no Runbook an agent shapes or makes lands its work without them.
 function gated(state, slot, tree, x, action) {
@@ -251,11 +269,20 @@ async function run(slot, { address }, { change, bus }) {
     const { action, ...body } = x.with ?? {};
     // bus.js loads the Features, this one among them, so it's read as the Step runs.
     const { RUNBOOK_TYPES } = await import("./bus.js");
-    const gate = RUNBOOK_TYPES[action] ? gated(state, slot, treeOf(runbook, state, slot), x, action) : null;
+    const gate = RUNBOOK_TYPES[action]?.gated ? gated(state, slot, treeOf(runbook, state, slot), x, action) : null;
     if (gate) return failed(gate);
     const r = await bus(slot, action, body);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
-    return done(String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`, r.stdout ?? "");
+    const said = String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`;
+    // Its slot closed by it (finish): nothing left to close.
+    if (!hubLog().state().slots?.[slot]) return { address, done: said };
+    // One that waits on the landing (land) closes once it's landed: now, or as the watcher sees it.
+    if (RUNBOOK_TYPES[action]?.waits === "landing") {
+      const l = landingOf(hubLog().state(), slot, x.at);
+      if (l === null) return waiting({ landing: true });
+      if (l !== "landed") return failed(l);
+    }
+    return done(said, r.stdout ?? "");
   }
   if (x.kind === "section" && x.to === "slot") {
     const issue = issueFor(state, slot, treeOf(runbook, state, slot), x);

@@ -19,7 +19,7 @@ export const EVENTS = [
   ["lead_given", "Lead set", "With the message that its issue has a lead: who leads, who follows."],
   ["lead_cleared", "Lead cleared", "With the message that no one leads its issue now."],
   ["follower_added", "Follower added", "To a lead, with the message that a repo follows it now."],
-  ["follower_landed", "Follower landed", "To a lead, with the message that a one-off follower landed and is closed."],
+  ["follower_landed", "Follower landed", "Retired: nothing sends it now. What a lead is told as a one-off follower lands is the tell Step of Coordinator's landed Runbook, yours to edit."],
   ["follower_removed", "Follower removed", "To a lead, with the message that a follower is off its issue."],
   ["script_approved", "Script approved", "With the message that a managed script it proposed or asked to run is approved: its arguments and secrets, or its run's result."],
   ["script_declined", "Script declined", "With the message that a managed script it proposed was declined."],

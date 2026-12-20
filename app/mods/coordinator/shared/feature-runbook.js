@@ -47,7 +47,16 @@ export function factsOf(state, slot) {
     issue,
     issue_title: i ? (state.issues?.[i.repo]?.[i.slug]?.title ?? null) : null,
     leash: i ? (state.issues?.[i.repo]?.[i.slug]?.leash ?? "gated") : null,
+    role: roleOf(state, slot),
   };
+}
+
+// The slot's part in its group, always known: its lead, a one-off follower, a Kept Follower, or alone (no lead).
+export function roleOf(state, slot) {
+  const lead = state.groups?.[slotGroupOf(state, slot)]?.lead ?? null;
+  if (!lead) return "alone";
+  if (lead === slot) return "lead";
+  return state.slots?.[slot]?.keep ? "kept" : "follower";
 }
 
 // The issue an item of the slot's Runbook is for, as repo#slug (shared/runbook.js issueOf), else the slot's own.
@@ -150,6 +159,7 @@ function standing(x) {
   if (x.state !== "running") return `${at} starts now.`;
   if (x.waiting?.review) return `${at} waits for the user to review the script ${w.script}.`;
   if (x.waiting?.slot) return `${at} was handed to ${x.waiting.slot}; it closes once that slot's Runbook is done.`;
+  if (x.waiting?.landing) return `${at} waits for your branch to land: its Turn in the Landing Queue, or its PR to merge.`;
   if (x.kind === "section") return `${at} runs in a slot of its own.`;
   if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
   if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;

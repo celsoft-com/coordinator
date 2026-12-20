@@ -16,8 +16,7 @@ import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { report } from "../worker/errors.js";
-import { shownGroupOf, issueOf, workingOn } from "../shared/derive.js";
-import { close } from "./work.js";
+import { shownGroupOf, workingOn } from "../shared/derive.js";
 import { secretFor, landingSecret } from "./feature-scripts.js";
 
 const STAGE = LABEL.stage;
@@ -71,9 +70,9 @@ const alive = (pid) => {
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
-// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; running(slot): whether its agent runs; closeSlot(slot): a follower done, closed.
+// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; running(slot): whether its agent runs.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, running = null, closeSlot = (name) => close(name, {}) }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, running = null }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -83,31 +82,6 @@ export class Landings {
     this.startTurn = startTurn;
     this.rescue = rescue;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
-    this.closeSlot = closeSlot;
-  }
-
-  // A one-off follower (a slot of a group with a lead, not the lead, nor a Kept Follower) done once it lands for good:
-  // closed completely as Close does (its space's terminals ended, its agent's included, its worktree and landed branch
-  // removed, the slot out of State), last, after everything else its landing does. A worktree holding anything more
-  // (uncommitted files) is left, saying why, to the user too, since only their Close loses work. A lead and a Kept
-  // Follower never close so. Its lead is told (`commit`, the one it landed), since its agent is ended before it can say so.
-  done(name, more, commit) {
-    if (more || readSlot(name).keep) return;
-    const state = hubLog().state();
-    const lead = this.leadOf(name);
-    if (!lead || lead === name) return;
-    const id = readSlot(name).landing?.issue ?? null;
-    const issue = id ? issueOf(state, id) : null;
-    const landed = `${name} landed${id ? ` ${id}` : ""}${commit ? ` as ${commit}` : ""}${issue ? `; ${id} ${issue.state === "closed" ? "is closed" : "stays open for its other slots"}` : ""}.`;
-    let closed;
-    try {
-      this.closeSlot(name);
-      closed = `${name} is closed: a one-off follower is done once it lands.`;
-    } catch (e) {
-      closed = `${name} wasn't closed: ${e.message}`;
-      this.tell("user", `${name} landed, but wasn't closed: ${e.message}`);
-    }
-    this.tell(lead, `${landed} ${closed}${handlersFor(lead, "follower_landed")}`);
   }
 
   queue(repo) {
@@ -319,21 +293,24 @@ export class Landings {
     this.tell("user", said);
   }
 
-  // The slot's landing kept on its record; once landed for good, its issue closes if every slot has. Says how it stands.
+  // The slot's landing kept on its record, with the issue it was for.
   record(name, landing) {
     const issue = readSlot(name).issue ?? null;
     writeSlot(name, { landing: { ...landing, ...(issue ? { issue } : {}), at: new Date().toISOString() } });
-    if (landing.state !== "landed" || landing.more) return null;
-    try {
-      const i = issues.settleLanding(name, issue);
-      if (!i) return null;
-      if (i.state === "closed") for (const ready of issues.readied(i.id)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.id} last.`);
-      if (i.state === "closed") return `${i.id} is closed: ${name} landed it.`;
-      const others = workingOn(i).map((x) => x.slot);
-      return others.length ? `${i.id} stays open: ${others.join(", ")} still ${others.length > 1 ? "work" : "works"} on it.` : null;
-    } catch (e) {
-      return `(the issue wasn't updated: ${e.message})`;
+  }
+
+  // The slot's landing recorded on its issue (`id`, by default the one its landing was for; its Runbook's settle Step):
+  // closed once every slot on it has landed, the user told of each issue that waited on it. Says how it stands.
+  settleIssue(name, id = readSlot(name).landing?.issue ?? readSlot(name).issue ?? null) {
+    if (!id) return `${name} landed for no issue.`;
+    const i = issues.settleLanding(name, id);
+    if (!i) return `${id} isn't open with ${name} landed on it.`;
+    if (i.state === "closed") {
+      for (const ready of issues.readied(i.id)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.id} last.`);
+      return `${i.id} is closed: ${name} landed it.`;
     }
+    const others = workingOn(i).map((x) => x.slot);
+    return others.length ? `${i.id} stays open: ${others.join(", ")} still ${others.length > 1 ? "work" : "works"} on it.` : `${i.id} stays open.`;
   }
 
   // A slot's work landed, the git work on the slot's machine: `slot` (repo@group), or `cwd` (its worktree, here).
@@ -389,12 +366,11 @@ export class Landings {
       const stuck = this.keepCurrent(machine, w.checkout, w.base, name);
       const change = this.remember(slot.repo, { slot: name, issue: readSlot(name).issue ?? null, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
-      const issue = this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
+      this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
       this.release(slot.repo, name);
       this.after(machine, name, w.post_land, w.checkout);
       const then = more ? "" : handlersFor(name, "landed").trim();
-      this.done(name, more, w.commit);
-      return { slot: name, method: "push", commit: w.commit, checkout: stuck ? `left as it was: ${stuck}; it's retried each minute` : "fast-forwarded", issue, change, then };
+      return { slot: name, method: "push", commit: w.commit, checkout: stuck ? `left as it was: ${stuck}; it's retried each minute` : "fast-forwarded", change, then };
     }
     // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
     const before = this.store.get().landings[name];
@@ -448,10 +424,9 @@ export class Landings {
       const stuck = this.keepCurrent(machine, l.checkout, l.base, name);
       if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
-      const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
-      this.tell(name, `${l.url} merged: ${name} has landed${stuck ? ` (the main checkout wasn't fast-forwarded: ${stuck}; it's retried each minute)` : ""}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
+      this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
+      this.tell(name, `${l.url} merged: ${name} has landed${stuck ? ` (the main checkout wasn't fast-forwarded: ${stuck}; it's retried each minute)` : ""}.${l.more ? "" : handlersFor(name, "landed")}`);
       this.after(machine, name, settings.post_land, l.checkout);
-      this.done(name, l.more, pr.mergeCommit?.oid?.slice(0, 7) ?? null);
     } else if (pr.state === "CLOSED") {
       this.stage(name, "");
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });

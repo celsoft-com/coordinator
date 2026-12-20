@@ -8,8 +8,10 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { scratch, makeHub, makeRepo, startSlot, placeOn, coord, json, node, sh, env, MOD, freePort, fakeClaude } from "./helpers.js";
 
+// Landed, then settled on its issue as the landed Runbook's settle Step does: { ...the landing, issue: what settle said }.
 const land = (home, cwd, more = false) =>
-  node(home, `const { Landings } = await import(mod + "/hub/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
+  node(home, `const { Landings } = await import(mod + "/hub/land.js"); const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null });
+    const r = l.land({ cwd: ${JSON.stringify(cwd)}, more: ${more} }); console.log(JSON.stringify({ ...r, issue: l.settleIssue(r.slot) }));`);
 
 test("a machine that isn't a hub refuses issues", (t) => {
   const home = scratch(t);
@@ -68,7 +70,7 @@ test("a piece of the work (--more) doesn't count as the slot landing", (t) => {
   coord(home, ["issue", "new", "t2", "One repo", "--repos", "demo"]);
   const demo = startSlot(home, "demo", "t2");
   sh(home, "git commit -q --allow-empty -m piece", demo);
-  assert.equal(land(home, demo, true).issue, null);
+  assert.equal(land(home, demo, true).issue, "demo#t2 stays open: demo@t2 still works on it.", "settled after a piece of the work, it stays open");
   assert.equal(json(home, ["issue", "demo#t2"]).slots[0].status, "stopped", "not landed: started, with no agent running here");
 });
 
@@ -198,7 +200,7 @@ const landings = (home, bin, code) =>
     ${code}
   `], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
 
-test("a merged PR lands its slot and closes its issue even when the agent's terminal is gone", (t) => {
+test("a merged PR lands its slot, and settled closes its issue, even when the agent's terminal is gone", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo", "pr");
@@ -210,6 +212,7 @@ test("a merged PR lands its slot and closes its issue even when the agent's term
   const r = landings(home, bin, `
     const opened = l.land({ cwd: ${JSON.stringify(demo)} });
     l.watch();
+    l.settleIssue("demo@t8");
     console.log(JSON.stringify({ opened, left: Object.keys(store.landings), calls, told }));`);
   assert.equal(r.opened.url, "https://github.com/org/demo/pull/7");
   assert.deepEqual(r.left, []);
@@ -540,7 +543,7 @@ test("issues sort by priority, Urgent first, each priority keeping the order mov
   assert.match(coord(home, ["issue", "new", "x", "X", "--repos", "demo", "--priority", "high"]).err, /A priority is/);
 });
 
-test("when the last thing an issue waited on lands, the user is told it's ready", (t) => {
+test("when the last thing an issue waited on lands and settles, the user is told it's ready", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -552,9 +555,12 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
   const out = node(home, `
     const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
-    new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(demo)} });
-    console.log(JSON.stringify(told));`);
-  assert.deepEqual(out, ["user: demo#then is ready: everything it waited on has landed, demo#first last."]);
+    const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null });
+    l.land({ cwd: ${JSON.stringify(demo)} });
+    const landed = told.splice(0);
+    l.settleIssue("demo@first");
+    console.log(JSON.stringify({ landed, settled: told }));`);
+  assert.deepEqual(out, { landed: [], settled: ["user: demo#then is ready: everything it waited on has landed, demo#first last."] }, "told as settle closes it, never by the landing alone");
 });
 
 test("the hub's API: coord hub token makes a token (kept only as a hash), and a call with it runs a coord command; without it, or with the old one, refused", async (t) => {

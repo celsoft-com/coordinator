@@ -302,12 +302,29 @@ export const RUNBOOK_TYPES = {
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
     required: ["summary"],
     args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],
-  },};
+    // Its Action Step waits after it runs, until the slot's landing is landed, and runs on a gated issue only after the
+    // user's approval (hub/feature-runbook.js).
+    waits: "landing",
+    gated: true,
+  },
+  settle: {
+    about: "Records your landing on the issue (default: the one your last landing was for): closes it once every slot working on it has landed, telling the user of each issue that waited on it; else says who still works on it. Run only by a Runbook's Action Step (Coordinator's landed Runbook).",
+    body: { issue: str("the issue, repo#name (optional)") },
+    args: (b) => ["land", "settle", ...(b.issue ? ["--issue", b.issue] : [])],
+  },
+  finish: {
+    about: "Closes your slot completely, as the user's Close does: its agent and space ended, its worktree and landed branch removed, the slot out of State; refused while its worktree holds uncommitted files or work not landed. Run only by a Runbook's Action Step (Coordinator's landed Runbook, for a one-off follower).",
+    body: {},
+    args: () => ["slot", "finish"],
+  },
+};
 
 // The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
 // mod or the hub's server runs. Every other hub command has one (a test holds it).
 export const OFF_BUS = {
   land: "a Runbook's Action Step alone (RUNBOOK_TYPES)",
+  "land settle": "a Runbook's Action Step alone (RUNBOOK_TYPES settle)",
+  "slot finish": "a Runbook's Action Step alone (RUNBOOK_TYPES finish)",
   feature: "each Feature's own bus type, made from it (shared/features.js)",
   inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", "land update": "the user's Update",
   "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",

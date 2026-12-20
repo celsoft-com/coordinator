@@ -244,7 +244,10 @@ test("an issue names no group: two slots in two groups start it and both run, ea
     execFileSync("git", ["fetch", "-q", "origin"], { cwd, env: env(home) });
     execFileSync("git", ["rebase", "-q", "origin/main"], { cwd, env: env(home) });
     execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `Work of ${slot}`], { cwd, env: env(home) });
-    return JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "land", "--summary", "Fixes it", "--json"], { cwd: home, env: { ...env(home), COORD_AS_SLOT: slot }, encoding: "utf8" }));
+    const as = { cwd: home, env: { ...env(home), COORD_AS_SLOT: slot }, encoding: "utf8" };
+    const landed = JSON.parse(execFileSync("node", [join(MOD, "hub/hub-run.js"), "land", "--summary", "Fixes it", "--json"], as));
+    // Then settled on its issue, as the landed Runbook's settle Step does.
+    return { ...landed, issue: execFileSync("node", [join(MOD, "hub/hub-run.js"), "land", "settle"], as).trim() };
   };
   assert.match(landOne("demo@t1").issue, /^demo#t1 stays open: demo@t1-2 still works on it\./);
   assert.equal(issue().state, "held", "open while beta's slot still works on it");

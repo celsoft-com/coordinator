@@ -40,6 +40,16 @@ export const SHIPPED = {
       { id: "summary", kind: "work", text: "Say what this landing changes, for the user and the repo's history: commit everything first, then close this Step with that summary as its result (`step` with close true and result). When your issue has more to do after this landing, first choose go's Option more true (`step` with change { choose: go's address, option: \"more\", value: \"true\", why }), so landing leaves it open. Coordinator lands your branch next; don't land it yourself." },
       { id: "approve", kind: "wait", text: "Land {branch}: {summary.result}", with: { for: "user", label: "Land" }, if: "{leash}=gated" },
       { id: "go", kind: "action", text: "Land {branch}.", options: { more: { choices: [false, true], default: false } }, with: { action: "land", summary: "{summary.result}", more: "{more}" } },
+      { id: "landed", include: ["landed"], if: "{go.more}=false" },
+    ],
+  },
+  // What follows a landing for good: its issue closed once every slot on it has landed, and a one-off follower's lead
+  // told and the follower closed.
+  landed: {
+    items: [
+      { id: "settle", kind: "action", text: "Close {issue} once every slot on it has landed.", with: { action: "settle", issue: "{issue}" } },
+      { id: "tell", kind: "action", text: "Tell {lead} this follower landed.", if: "{role}=follower", with: { action: "message", to: "{lead}", text: "{slot} landed {issue}: {settle.result} It closes now: a one-off follower is done once it lands." } },
+      { id: "finish", kind: "action", text: "Close this slot: a one-off follower is done once it lands.", if: "{role}=follower", with: { action: "finish" } },
     ],
   },
 };

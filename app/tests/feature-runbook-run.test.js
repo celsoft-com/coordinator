@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { scratch, makeHub, makeRepo, startSlot, json, node } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, json, node, standIns } from "./helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SLOT = "demo@t1";
@@ -19,15 +19,24 @@ const hash = (c) => createHash("sha256").update(c).digest("hex");
 // tools/later.mjs, each proposed by demo@t1 as demo's managed script, show and bad approved; `templates` shipped. Then
 // each call in order, in one process as the hub's API runs them: ["user", args] as the user, ["run", slot, address] as
 // the process a Step's launch starts, ["watch"] one look of the hub side's watcher (2 minutes after the last), each
-// change it asks for then made as its process would. Says { results, sent, launched (each [slot, address]), slots
+// change it asks for then made as its process would, ["js", code] code run there (hubLog and mod given). Says { results, sent, launched (each [slot, address]), slots
 // (each slot's issue and Runbook), pushed (origin's branches) }.
-function drive(t, templates, calls, { work = null, leash = null } = {}) {
+// `led`: demo@t1 a follower in group Team, led by demo@lead (`keep`: a Kept Follower).
+function drive(t, templates, calls, { work = null, leash = null, led = false, keep = false } = {}) {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   json(home, ["issue", "new", "t1", "Work", "--repos", "demo"]);
   if (leash) json(home, ["issue", "leash", "demo#t1", leash]);
-  startSlot(home, "demo", "t1");
+  // herdr-core's stand-in, for a slot closed as it finishes.
+  if (led) standIns(home);
+  if (led) json(home, ["group", "new", "Team"]);
+  startSlot(home, "demo", "t1", led ? "team" : null);
+  if (led) {
+    startSlot(home, "demo", "lead", "team");
+    json(home, ["group", "lead", "Team", "demo@lead"]);
+    if (keep) node(home, `(await import(mod + "/worker/records.js")).writeSlot("demo@t1", { keep: true });`);
+  }
   const out = node(home, `
     const { mkdirSync, writeFileSync } = await import("node:fs"); const { homedir } = await import("node:os");
     const { hubLog } = await import(mod + "/worker/hub-log.js");
@@ -61,13 +70,14 @@ function drive(t, templates, calls, { work = null, leash = null } = {}) {
         const these = asked.splice(0);
         for (const [slot, change] of these) await go(["feature", "runbook", slot, "--change", JSON.stringify(change)], null);
         results.push(these);
-      } else if (kind === "bus") results.push(await handle(${JSON.stringify(SLOT)}, c[0], c[1], (args, env, input) => go(args, env.COORD_AS_SLOT, input)));
+      } else if (kind === "js") results.push(await new (Object.getPrototypeOf(async () => {}).constructor)("hubLog", "mod", c[0])(hubLog, mod));
+      else if (kind === "bus") results.push(await handle(${JSON.stringify(SLOT)}, c[0], c[1], (args, env, input) => go(args, env.COORD_AS_SLOT, input)));
       else if (kind === "agent") results.push(await go(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c[0])], ${JSON.stringify(SLOT)}));
       else results.push(kind === "run" ? await go(["feature", "runbook", c[0], "--action", "run"], null, JSON.stringify({ address: c[1] })) : await go(c[0], null));
     }
     const s = hubLog().state();
     const slots = Object.fromEntries(Object.entries(s.slots ?? {}).map(([k, r]) => [k, { issue: r.issue ?? null, runbook: r.plugins?.runbook ?? null, properties: r.plugins?.properties ?? null }]));
-    console.log(JSON.stringify({ results, sent, launched, slots, issue: s.issues?.demo?.t1 ?? null, machine: s.slots[${JSON.stringify(SLOT)}].machine ?? null }));`);
+    console.log(JSON.stringify({ results, sent, launched, slots, issue: s.issues?.demo?.t1 ?? null, machine: s.slots[${JSON.stringify(SLOT)}]?.machine ?? null }));`);
   const pushed = execFileSync("git", ["--git-dir", `${home}/remotes/demo.git`, "branch", "--format=%(refname:short)"], { encoding: "utf8" }).split("\n").filter(Boolean);
   return { ...out, pushed };
 }
@@ -177,27 +187,63 @@ test("a Step names an earlier one's result: a script's whole output, an action's
   assert.match(r.results[3].stdout, /^Your current Step, chain\/tell:\nGot 42 after key \[API_KEY\] args key \[API_KEY\] args a,b,c\./);
 });
 
-test("Coordinator's land Runbook: the agent closes its summary with it as the result, the user approves landing on a gated issue (skipped on a free one), and an Action Step lands the branch with that summary", (t) => {
+test("Coordinator's land Runbook: the agent closes its summary with it as the result, the user approves landing on a gated issue (skipped on a free one), an Action Step lands the branch with that summary, then landed's settle closes the issue", (t) => {
   const steps = (r) => Object.fromEntries(Object.entries(r.slots[SLOT].runbook.states).map(([k, v]) => [k, v.state]));
-  const gated = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ close: "land/approve" })]], ["run", SLOT, "land/go"]], { work: "hello" });
+  const gated = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ close: "land/approve" })]], ["run", SLOT, "land/go"], ["run", SLOT, "land/landed/settle"]], { work: "hello" });
   ran(gated, 3);
-  assert.deepEqual(gated.launched, [[SLOT, "land/go"]], "the landing runs once the user approves, not before");
-  assert.deepEqual(steps(gated), { "land/summary": "done", "land/approve": "done", "land/go": "done" });
+  ran(gated, 4);
+  assert.deepEqual(gated.launched, [[SLOT, "land/go"], [SLOT, "land/landed/settle"]], "the landing runs once the user approves, not before, and landed's settle once it has landed");
+  assert.deepEqual(steps(gated), { "land/summary": "done", "land/approve": "done", "land/go": "done", "land/landed/settle": "done" }, "a slot with no lead neither tells nor finishes: their ifs skip them");
   assert.match(stateOf(gated, "land/go").note, /^Landed demo@t1 at [0-9a-f]+/);
+  assert.equal(stateOf(gated, "land/landed/settle").note, "demo#t1 is closed: demo@t1 landed it.");
+  assert.equal(gated.issue.state, "closed", "landing for good closes its issue, by its settle Step");
   assert.match(gated.results[1].stdout, /^Nothing in your Runbook is yours to do now\. Where it stands:\n- land\/approve \(Land .*\) waits for the user to press Land\.\nEnd your turn/m, "says what it waits on and whom, never leaving the agent to guess");
   const told = toSlot(gated);
-  assert.match(told.at(-2), /^Finished since your last Step:\n- land\/approve \(.*\) finished: the user closed it\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/go/, "told as the user closes a task, with what runs now");
-  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\.\nAnything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook .*a decision of the user's is a Wait for them/s, "and as what Coordinator ran finishes, how it went, never twice, then what to do with what's left: never ask in chat");
+  assert.match(told.at(-3), /^Finished since your last Step:\n- land\/approve \(.*\) finished: the user closed it\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/go/, "told as the user closes a task, with what runs now");
+  assert.match(told.at(-2), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/landed\/settle/s);
+  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/landed\/settle \(.*\) finished: demo#t1 is closed: demo@t1 landed it\.\nYour Runbook is done\.\nAnything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook .*a decision of the user's is a Wait for them/s, "and as what Coordinator ran finishes, how it went, never twice, then what to do with what's left: never ask in chat");
   assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
-  const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
+  const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"], ["run", SLOT, "land/landed/settle"]], { work: "hello", leash: "free" });
   ran(free, 2);
   assert.equal(stateOf(free, "land/approve").state, undefined, "a free issue lands without asking: its if skips the approval, never begun");
   assert.match(stateOf(free, "land/go").note, /^Landed demo@t1 at /);
-  assert.equal(free.issue.state, "closed", "landing for good closes its issue");
+  assert.equal(free.issue.state, "closed");
   const piece = drive(t, SHIPPED, [use("land"), ["agent", { change: { choose: "land/go", option: "more", value: "true", why: "more to do" } }], ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
   ran(piece, 3);
   assert.match(stateOf(piece, "land/go").note, /^Landed demo@t1 at /);
-  assert.notEqual(piece.issue.state, "closed", "a piece of the work, its Option more chosen, leaves its issue open");
+  assert.deepEqual(piece.launched, [[SLOT, "land/go"]], "a piece of the work, its Option more chosen, runs nothing of landed");
+  assert.notEqual(piece.issue.state, "closed", "and leaves its issue open");
+});
+
+test("go waits for the landing itself: a landing waiting for its Turn leaves go waiting, closed once it has landed; one taken out of the Landing Queue fails go, a fix Step for the agent", (t) => {
+  const held = `hubLog().append({ type: "watch.put", kind: "queues", key: "demo", value: { turn: { slot: "demo@lead", since: new Date().toISOString(), step: "landing", pid: process.pid, land: {} }, waiting: [] } });`;
+  const landing = (state) => `(await import(mod + "/worker/records.js")).writeSlot("demo@t1", { landing: { method: "push", state: "${state}", at: new Date(Date.now() + 1000).toISOString() } });`;
+  const calls = [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["js", held], ["run", SLOT, "land/go"], ["watch"]];
+  const r = drive(t, SHIPPED, [...calls, ["js", landing("landed")], ["watch"]], { work: "hello", leash: "free", led: true });
+  ran(r, 3);
+  assert.deepEqual(JSON.parse(r.results[3].stdout), { address: "land/go", waiting: { landing: true } }, "in line behind demo@lead: go waits");
+  assert.deepEqual(r.results[4], [], "nothing to close while it waits");
+  assert.deepEqual(r.results[6], [[SLOT, { close: "land/go" }]], "closed once it has landed");
+  assert.equal(stateOf(r, "land/go").state, "done");
+  assert.deepEqual(r.launched.map(([, a]) => a), ["land/go", "land/landed/settle"], "then landed runs");
+  const out = drive(t, SHIPPED, [...calls, ["js", landing("withdrawn")], ["watch"]], { work: "hello", leash: "free", led: true });
+  assert.deepEqual(out.results[6], [[SLOT, { fail: "land/go", why: "it was taken out of its Landing Queue" }]]);
+  assert.match(toSlot(out).at(-1), /Your current Step, land\/fix-\d+:\nland\/go failed: it was taken out of its Landing Queue\./, "the agent lands again after it");
+});
+
+test("a one-off follower's landing for good: landed tells its lead and closes the slot completely; a Kept Follower does neither", (t) => {
+  const calls = [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"], ["run", SLOT, "land/landed/settle"]];
+  const r = drive(t, SHIPPED, [...calls, ["run", SLOT, "land/landed/tell"], ["run", SLOT, "land/landed/finish"]], { work: "hello", leash: "free", led: true });
+  for (const i of [2, 3, 4, 5]) ran(r, i);
+  assert.deepEqual(r.launched.map(([, a]) => a), ["land/go", "land/landed/settle", "land/landed/tell", "land/landed/finish"]);
+  assert.deepEqual(toSlot(r, "demo@lead"), ["demo@t1 landed demo#t1: demo#t1 is closed: demo@t1 landed it. It closes now: a one-off follower is done once it lands."], "its lead told, by the tell Step, from the follower");
+  assert.equal(r.slots[SLOT], undefined, "finish closed the slot: out of State");
+  assert.ok(r.slots["demo@lead"], "its lead stays");
+  assert.equal(r.issue.state, "closed");
+  const kept = drive(t, SHIPPED, calls, { work: "hello", leash: "free", led: true, keep: true });
+  assert.deepEqual(kept.launched.map(([, a]) => a), ["land/go", "land/landed/settle"], "a Kept Follower's ifs skip tell and finish");
+  assert.ok(kept.slots[SLOT], "so it stays");
+  assert.deepEqual(toSlot(kept, "demo@lead"), []);
 });
 
 test("a Wait on a document's approval: the document its Step names (an earlier Step's result) is put before the user for review as the Wait begins, and the Wait closes once they approve it", (t) => {

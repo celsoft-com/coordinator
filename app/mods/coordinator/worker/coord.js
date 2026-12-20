@@ -550,8 +550,9 @@ else if (command === "send") {
 } else if (command === "land") {
   const f = flags(args);
   // land update <slot>: the user's Update of its landing PR; land --queued: a Waiting slot's landing, its Turn come,
-  // started by the hub; land withdraw [<slot>] [--all]: landings taken out of their Landing Queues.
-  const sub = ["update", "withdraw"].includes(f.rest[0]) ? f.rest[0] : null;
+  // started by the hub; land withdraw [<slot>] [--all]: landings taken out of their Landing Queues; land settle
+  // [--issue <id>]: a slot's landing recorded on its issue (its Runbook's settle Step).
+  const sub = ["update", "withdraw", "settle"].includes(f.rest[0]) ? f.rest[0] : null;
   if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
   const here = slotOf(cwd());
@@ -573,6 +574,18 @@ else if (command === "send") {
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
     else print(r.conflict ? `${r.url} conflicts with its base: its agent is asked to rebase it, and it will need review again.` : `Updated ${r.url} with its base.`);
+  } else if (sub === "settle") {
+    const slot = io().as();
+    if (!slot) fail("A slot settles its own landing, from its Runbook's settle Step.", 2);
+    let r;
+    try {
+      r = landings.settleIssue(slot, f.issue ?? undefined);
+    } catch (e) {
+      if (e instanceof Exit) throw e;
+      failed(e);
+    }
+    await Promise.all(told);
+    print(r);
   } else if (sub === "withdraw") {
     let r;
     try {
@@ -590,10 +603,11 @@ else if (command === "send") {
     let said;
     try {
       const r = landings.landTurn(slot);
-      said = r.method === "push" ? `Your Turn came in ${parseSlot(slot).repo}: landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}` : `Your Turn came: opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
+      said = r.method === "push" ? `Your Turn came in ${parseSlot(slot).repo}: landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.then ? `\n\n${r.then}` : ""}` : `Your Turn came: opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
     } catch (e) {
       if (e instanceof Exit) throw e;
       said = `Your Turn came in ${parseSlot(slot).repo}, but ${e.code === BEHIND ? "it needs a rebase first" : "the hub couldn't land it"}: ${e.message}${e instanceof Refusal ? handlersFor(slot, "land_refused") : ""}`;
+      if (e.code !== BEHIND) landings.record(slot, { method: "push", state: "refused", note: e.message });
     }
     told.push(attempt("send", { from: { name: "coordinator" }, to: slot, message: said }));
     await Promise.all(told);
@@ -613,7 +627,7 @@ else if (command === "send") {
     }
     const said = r.waiting
       ? `${r.slot} waits ${ordinal(r.waiting)} in line to land in ${parseSlot(r.slot).repo}, behind ${r.behind}. The hub lands its branch as it stands when its Turn comes, and messages it how it went; don't rebase now.`
-      : r.method === "push" ? `Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}` : `Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
+      : r.method === "push" ? `Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.` : `Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
     else print(`${said}${r.then ? `\n\n${r.then}` : ""}`);
@@ -1242,6 +1256,18 @@ else if (command === "send") {
   const lost = done.filter((r) => r.lost);
   if (lost.length) await say("user", `Couldn't resume after their agents were lost (a machine restarted, or Claude was killed), flagged lost: ${lost.map((r) => `${r.slot} (${r.lost})`).join("; ")}.`);
   print(JSON.stringify({ recovered: done }));
+} else if (command === "slot" && args[0] === "finish") {
+  // On the hub, as a slot (its Runbook's finish Action Step): the slot closed completely, as Close does, refused while
+  // its worktree holds anything not landed.
+  const slot = io().as();
+  if (!slot) fail("A slot finishes itself, from its Runbook's finish Step.", 2);
+  const work = await import("../hub/work.js");
+  try {
+    print(JSON.stringify(work.close(slot, {})));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    failed(e);
+  }
 } else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
   // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed completely (its
   // space's terminals ended, its worktree removed, its branch deleted when landed, the slot out of State), --shown: what the user was shown it would lose (JSON);

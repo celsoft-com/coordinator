@@ -73,6 +73,7 @@ export function detailOf(x) {
   if (x.kind === "wait" && x.with?.for === "document" && x.with.document) return `Wait for your approval of ${x.with.document}`;
   if (x.kind === "wait") return `Wait for ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
   if (x.kind === "script") return `Script: ${x.with?.script ?? "none named"}`;
+  if (x.kind === "action" && x.waiting?.landing) return `Action: ${x.with?.action}, waiting for the landing`;
   if (x.kind === "action") return `Action: ${x.with?.action ?? "none named"}`;
   if (x.kind === "replace") return "Replace: the agent puts what fits in its place";
   return "Work for the agent";
@@ -93,6 +94,7 @@ const FACTS = {
   worktree: ["Worktree", "its worktree's folder"], machine: ["Machine", "where its agent runs"], group: ["Group", "the group it works in"],
   lead: ["Lead", "its group's lead"], issue: ["Issue", "the issue it works on, repo#name"], issue_title: ["Issue title", "that issue's title"],
   leash: ["Leash", "that issue's leash: gated or free"],
+  role: ["Role", "its part in its group: lead, follower (one-off), kept (a Kept Follower) or alone (no lead)"],
   source: ["Source", "created issue's source: feedback (its Feedback) or new (New issue in its Slot view), in a Runbook the created event added"],
 };
 
