@@ -84,6 +84,23 @@ export function stepText(runbook, state, slot) {
   ].join("\n");
 }
 
+// The tasks finished between two of a slot's Runbooks by anything but its agent's own close (a Wait the user closed, a
+// Step Coordinator ran), each with how it finished, in the order they finished; empty when none.
+export function finishedText(before, after, state, slot) {
+  if (!onRunbook(after)) return "";
+  const was = before?.states ?? {};
+  const tree = treeOf(after, state, slot);
+  const lines = Object.entries(after.states ?? {})
+    .filter(([a, s]) => ["done", "skipped"].includes(s.state) && !["done", "skipped"].includes(was[a]?.state) && s.by !== slot)
+    .sort((a, b) => String(a[1].at).localeCompare(String(b[1].at)))
+    .map(([a, s]) => {
+      const x = itemAt(tree, a);
+      const how = s.state === "skipped" ? "skipped" : s.note ?? (s.result != null ? String(s.result).split("\n")[0].slice(0, 200) : x?.kind !== "wait" ? "done" : (x.with?.for ?? "user") === "user" ? "the user closed it" : "its wait is over");
+      return `- ${a}${x?.text ? ` (${x.text})` : ""} finished: ${how}`;
+    });
+  return lines.length ? `Finished since your last Step:\n${lines.join("\n")}\n` : "";
+}
+
 // What a task Coordinator runs or waits on is doing now, in words.
 function standing(x) {
   const w = x.with ?? {};

@@ -92,8 +92,9 @@ test("a Script Step runs its approved script for the slot, launched once as it's
   assert.equal(stateOf(r, "scripted/show").state, "done");
   assert.equal(stateOf(r, "scripted/show").note, "It succeeded: key [API_KEY] args a,b");
   assert.deepEqual(stateOf(r, "scripted/bad").failed.map((f) => f.why.split("\n")[0]), ["the script demo/bad failed (exit status 3); the end of its output:"]);
-  const [told] = toSlot(r);
-  assert.match(told, /^Your current Step, scripted\/fix-1:\nscripted\/bad failed: the script demo\/bad failed \(exit status 3\); the end of its output:\none\nboom \[API_KEY\]/);
+  const [shown, told] = toSlot(r);
+  assert.match(shown, /^Finished since your last Step:\n- scripted\/show \(Show it\.\) finished: It succeeded: key \[API_KEY\] args a,b\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running scripted\/bad/, "told as each task Coordinator ran finishes");
+  assert.match(told, /^(?:Finished since your last Step:\n(?:- .*\n)+)?Your current Step, scripted\/fix-1:\nscripted\/bad failed: the script demo\/bad failed \(exit status 3\); the end of its output:\none\nboom \[API_KEY\]/);
   assert.ok(!JSON.stringify(r).includes("s3cret-value"), "never a value");
 });
 
@@ -121,7 +122,7 @@ test("a Script Step whose script waits for review waits too, never failing for i
   assert.equal(JSON.parse(approved.results[1].stdout).waiting, "review");
   assert.deepEqual(approved.launched, [[SLOT, "later/later"], [SLOT, "later/later"]], "launched again once, after the approval");
   assert.equal(stateOf(approved, "later/later").state, "done");
-  assert.match(toSlot(approved).at(-1), /^Your current Step, later\/after:/);
+  assert.match(toSlot(approved).at(-1), /^(?:Finished since your last Step:\n(?:- .*\n)+)?Your current Step, later\/after:/);
   const declined = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], scripts({ decline: "later" }), ["watch"], ["run", SLOT, "later/later"]]);
   assert.deepEqual(declined.launched, [[SLOT, "later/later"], [SLOT, "later/later"]]);
   assert.match(toSlot(declined).at(-1), /^Your current Step, later\/fix-1:\nlater\/later failed: There's no managed script later of demo/, "after the Scripts Feature's own word of the decline");
@@ -160,7 +161,7 @@ test("a Lane marked to a slot runs in a new slot of the same repo on the same is
   assert.deepEqual(r.results[2], [], "nothing while that slot works");
   assert.deepEqual(r.results[4], [[SLOT, { close: "lead/split/part" }]], "closed once its Runbook is done");
   assert.deepEqual([stateOf(r, "lead/split/part").state, stateOf(r, "lead/split/part").waiting], ["done", undefined]);
-  assert.match(toSlot(r).at(-1), /^Your current Step, lead\/wrap:/);
+  assert.match(toSlot(r).at(-1), /^(?:Finished since your last Step:\n(?:- .*\n)+)?Your current Step, lead\/wrap:/);
 });
 
 test("a Step names an earlier one's result: a script's whole output, an action's answer and what the agent closed with, passed on as a later Step's arguments and text", (t) => {
@@ -184,7 +185,9 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   assert.deepEqual(steps(gated), { "land/summary": "done", "land/approve": "done", "land/go": "done" });
   assert.match(stateOf(gated, "land/go").note, /^Landed demo@t1 at [0-9a-f]+/);
   assert.match(gated.results[1].stdout, /^Nothing in your Runbook is yours to do now\. Where it stands:\n- land\/approve \(Land .*\) waits for the user to press Land\.\nEnd your turn/m, "says what it waits on and whom, never leaving the agent to guess");
-  assert.match(toSlot(gated).at(-1), /^Your Runbook is done\. Its last task, land\/go \(.*\), finished: Landed demo@t1 at [0-9a-f]+/, "told once a landing finishes it, how it went");
+  const told = toSlot(gated);
+  assert.match(told.at(-2), /^Finished since your last Step:\n- land\/approve \(.*\) finished: the user closed it\nNothing in your Runbook is yours to do now\. Where it stands:\n- Coordinator is running land\/go/, "told as the user closes a task, with what runs now");
+  assert.match(told.at(-1), /^Finished since your last Step:\n- land\/go \(.*\) finished: Landed demo@t1 at [0-9a-f]+.*\nYour Runbook is done\./s, "and as what Coordinator ran finishes, how it went");
   assert.match(toSlot(gated).find((m) => m.includes("land/summary")) ?? "", /Say what this landing changes/);
   const free = drive(t, SHIPPED, [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"]], { work: "hello", leash: "free" });
   ran(free, 2);

@@ -249,7 +249,7 @@ test("a Wait Step closed (the user's Approve, or the watcher once its wait is ov
   const r = hubCalls(t, [user({ use: "change" }), step({ close: true }), step({ close: true }), user({ close: "change/approve" })], { setup: SHIP });
   const told = toAgent(r.sent);
   assert.equal(told.length, 2);
-  assert.match(told[1], /^Your current Step, change\/test:/);
+  assert.match(told[1], /^Finished since your last Step:\n- change\/approve \(.*\) finished: its wait is over\nYour current Step, change\/test:/, "what the user finished, then the next Step");
   assert.equal(r.plugins.runbook.states["change/approve"].state, "done");
 });
 
