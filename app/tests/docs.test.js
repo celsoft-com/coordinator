@@ -407,7 +407,7 @@ test("an approval the user gave in the agent's own session is recorded on the bu
   assert.match(r.refused.replaced.stderr, /Version 2 of Plan was replaced by version 1/, "only the version the user read, the newest");
   assert.match(r.refused.noVersion.stderr, /Give the version of Plan the user read/);
   assert.match(r.refused.noWords.stderr, /Give the user's words/);
-  assert.match(r.refused.otherIssue.stderr, /approved takes plan, version, words; not slug/, "only its own issue");
+  assert.match(r.refused.otherIssue.stderr, /Plan on demo#fix-twin isn.t demo@fix-login.s plan/, "on another issue, only a plan it recorded there");
   assert.ok(Object.values(r.refused).every((x) => x.code !== 0));
   assert.ok(r.unapproved.every((p) => p.approved === null), "nothing refused approved it");
   assert.equal(r.ok.code, 0, r.ok.stderr);

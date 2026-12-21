@@ -110,15 +110,24 @@ export function goalIssueOf(state, slot) {
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
-// Why a slot's agent can't publish the document `name` now, or null when it can: from the Work Step it's on, which
-// shows it, or, while a Wait of its Runbook waits on that document, again, which that Wait shows. Never from nowhere,
-// where no Step would show it.
-export function unpublishable(state, slot, name) {
+// The issues a slot's document `name` is on now, as its Runbook says: that of each running Wait on that document, and
+// (`working`, publishing) that of the Work Step its agent is on.
+export function documentIssues(state, slot, name, { working = false } = {}) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
-  const running = onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running : [];
-  if (running.some(agentsStep)) return null;
-  if (running.some((x) => x.kind === "wait" && x.with?.for === "document" && x.with.document === name)) return null;
-  return `Publish a document from a Step of your Runbook, so the user sees it there: you're on none now. Add a task for it (\`step\` with change { add }) and publish from that; while a Wait waits on a document, republish that one.`;
+  if (!onRunbook(runbook)) return [];
+  const tree = treeOf(runbook, state, slot);
+  const on = next(tree).running.filter((x) => (x.kind === "wait" && x.with?.for === "document" && x.with.document === name) || (working && agentsStep(x)));
+  return [...new Set(on.map((x) => issueFor(state, slot, tree, x)).filter(Boolean))].sort();
+}
+
+// Why a slot's agent can't publish the document `name` on `issue` now, or null when it can: from the Work Step it's
+// on, which shows it, or, while a Wait of its Runbook waits on that document, again, which that Wait shows; each on the
+// issue it's for. Never from nowhere, where no Step would show it.
+export function unpublishable(state, slot, name, issue) {
+  const at = documentIssues(state, slot, name, { working: true });
+  if (!at.length) return `Publish a document from a Step of your Runbook, so the user sees it there: you're on none now. Add a task for it (\`step\` with change { add }) and publish from that; while a Wait waits on a document, republish that one.`;
+  if (!at.includes(issue)) return `Publish ${name} on ${issue} from a Step for that issue: yours now are for ${at.join(" and ")}.`;
+  return null;
 }
 
 // What a slot's agent is told of its Runbook: its current Step alone, how to close it, and nothing ahead of it.
@@ -288,7 +297,7 @@ export default {
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
-    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user or on a document you added yourself while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
+    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user or on a document you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },

@@ -413,6 +413,50 @@ test("a document republished after its approval, its next version, loses it, so 
   assert.equal(stateOf(inSession, "plan/approve").state, "done");
 });
 
+test("a plan a slot published for another issue: from a slot on issue y, `doc` republishes it on its Wait's issue x and `approved` records the user's words there, closing that Wait", (t) => {
+  const templates = { ...SHIPPED, ask: { items: [{ id: "ok", kind: "wait", text: "Confirm.", with: { for: "user" } }] } };
+  const r = drive(t, templates, [
+    ["user", ["issue", "new", "t2", "Planned", "--repos", "demo"]],
+    ["agent", { change: { use: "plan", for: "demo#t2" } }],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["agent", { close: true, result: "model" }],
+    ["agent", { change: { use: "ask", for: "demo#t1", next: true } }],
+    ["js", "return hubLog().state().slots['demo@t1'].issue"],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Revised.</p>" }],
+    ["bus", "approved", { plan: "model", version: 2, words: "Yes, that's it." }],
+    ["watch"],
+  ]);
+  for (const i of [1, 2, 3, 4]) ran(r, i);
+  assert.equal(r.results[5], "demo#t1", "the slot is on another issue");
+  ran(r, 6);
+  assert.match(r.results[6].stdout, /^Published model on demo#t2, version 2/, "republished on its Wait's issue");
+  ran(r, 7);
+  assert.equal(stateOf(r, "plan/approve").state, "done", "the Wait closed on the approval");
+  assert.equal(stateOf(r, "ask/ok").state, "running");
+});
+
+test("a document name a slot could mean on two issues (a Wait on it for one, the Work Step it's on for another) is refused until the agent names the issue with slug", (t) => {
+  const r = drive(t, SHIPPED, [
+    ["user", ["issue", "new", "t2", "Planned", "--repos", "demo"]],
+    ["user", ["issue", "new", "t3", "Also planned", "--repos", "demo"]],
+    ["agent", { change: { use: "plan", for: "demo#t2" } }],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["agent", { close: true, result: "model" }],
+    ["agent", { change: { use: "plan", for: "demo#t3", next: true } }],
+    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["bus", "doc", { slug: "t3", name: "model", title: "Model", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["bus", "approved", { plan: "model", version: 1, words: "Yes." }],
+    ["watch"],
+  ]);
+  for (const i of [2, 3, 4, 5]) ran(r, i);
+  assert.notEqual(r.results[6].code, 0);
+  assert.match(r.results[6].stderr, /model could be on demo#t2 or demo#t3: name its issue with slug/);
+  ran(r, 7);
+  assert.match(r.results[7].stdout, /^Published model on demo#t3, version 1/);
+  ran(r, 8);
+  assert.equal(stateOf(r, "plan/approve").state, "done", "approved on t2, the issue its Wait is for");
+});
+
 test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says how", async () => {
   const { brief } = await import("../mods/coordinator/shared/shared.js");
   const { AFTER_DONE } = await import("../mods/coordinator/shared/feature-runbook.js");

@@ -253,6 +253,14 @@ const issueRef = (ref) => {
   return (ref && repo && issueRefOf(hubLog().state(), ref, repo)) || ref;
 };
 
+// The one issue the slot running this has its document `name` on now, as its Runbook says (a running Wait on it, or
+// with `working` the Work Step its agent is on), null when none; refused when it could be several.
+const documentIssue = async (state, name, { working = false } = {}) => {
+  const at = (await import("../shared/feature-runbook.js")).documentIssues(state, me().slot, name, { working });
+  if (at.length > 1) fail(`${name} could be on ${at.join(" or ")}: name its issue with slug.`, 2);
+  return at[0] ?? null;
+};
+
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.
@@ -691,8 +699,8 @@ else if (command === "send") {
   const docs = await import("../hub/docs.js");
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const slug = issueRef(f.issue) ?? issueOfMe();
-  if (!slug) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
+  let slug = issueRef(f.issue) ?? issueOfMe();
+  if (!slug && sub !== "publish") fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   try {
     if (sub === "publish") {
       let path = resolve(f.rest[0] ?? "");
@@ -716,9 +724,12 @@ else if (command === "send") {
         const name = f.name ?? docs.docName(path);
         const state = hubLog().state();
         if (state.slots?.[me().slot]) {
-          const why = (await import("../shared/feature-runbook.js")).unpublishable(state, me().slot, name);
+          const { unpublishable } = await import("../shared/feature-runbook.js");
+          slug = issueRef(f.issue) ?? (await documentIssue(state, name, { working: true })) ?? slug;
+          const why = unpublishable(state, me().slot, name, slug);
           if (why) throw new Refusal(why, 3);
         }
+        if (!slug) throw new Refusal("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
         r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user" });
       } finally {
         if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
@@ -748,7 +759,9 @@ else if (command === "send") {
   const approving = args[0] === "approve" || args[0] === "approved";
   const withdrawing = args[0] === "withdraw";
   const f = flags(approving || withdrawing ? args.slice(1) : args);
-  const slug = issueRef(f.issue) ?? issueOfMe();
+  const state = hubLog().state();
+  // An approval in an agent's session is of the plan its Runbook's Wait puts before the user, on that Wait's issue.
+  const slug = issueRef(f.issue) ?? (args[0] === "approved" && state.slots?.[me().slot] && f.rest[0] ? await documentIssue(state, f.rest[0]) : null) ?? issueOfMe();
   if (!slug && f.rest[0]) fail("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {

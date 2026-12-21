@@ -134,6 +134,16 @@ test("an agent takes back a Wait on a document it added itself while it waits, n
   refused(() => run(r, l, [{ skip: "theirs" }, AGENT]), "theirs has started");
 });
 
+test("an agent takes back a running Wait on a document inside a Goal it added itself, never one in a Goal the user added, nor a Wait for the user there", () => {
+  const l = lib({ doc: { items: [{ id: "ok", kind: "wait", text: "Approve the engine.", with: { for: "document", document: "engine" } }] }, ask: { items: [{ id: "ok", kind: "wait", text: "Confirm.", with: { for: "user" } }] } });
+  const begun = (name, by) => run(adding(null, name, { at: AT, by, lib: l }), l, { begin: `${name}/ok` });
+  const back = run(begun("doc", AGENT), l, [{ skip: "doc/ok", why: "no longer needed" }, AGENT]);
+  assert.deepEqual([back.states["doc/ok"].state, back.states["doc/ok"].why], ["skipped", "no longer needed"]);
+  refused(() => run(begun("doc", null), l, [{ skip: "doc/ok" }, AGENT]), "doc/ok has started");
+  refused(() => run(begun("doc", AGENT), l, [{ skip: "doc/ok" }, "other@t1"]), "doc/ok has started");
+  refused(() => run(begun("ask", AGENT), l, [{ skip: "ask/ok" }, AGENT]), "ask/ok has started");
+});
+
 test("the slot's agent shapes its Runbooks as the user does: adds Steps, and edits, skips, removes and moves any not started", () => {
   const l = lib(shipped());
   let r = make("fix", l);

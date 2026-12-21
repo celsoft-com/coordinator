@@ -464,8 +464,13 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
   } else if (c.skip) {
     const x = find(c.skip);
     // An ask of the user's word, or of their approval of a document, the agent added itself, not answered yet, it may
-    // take back (badly put, or stale, say).
-    const takeBack = by && x.state === "running" && x.kind === "wait" && ["user", "document"].includes(x.with?.for ?? "user") && x.added && x.addedBy === by;
+    // take back (badly put, or stale, say); an ask of a document's approval too in a Goal it added itself.
+    const mine = (at) => at.added && at.addedBy === by;
+    const goalMine = () => {
+      for (let at = x.section ? itemAt(tree, x.section) : null; at; at = at.section ? itemAt(tree, at.section) : null) if (mine(at)) return true;
+      return false;
+    };
+    const takeBack = by && x.state === "running" && x.kind === "wait" && ["user", "document"].includes(x.with?.for ?? "user") && (mine(x) || (x.with?.for === "document" && goalMine()));
     if (!takeBack) unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
   } else if (c.ask) {
