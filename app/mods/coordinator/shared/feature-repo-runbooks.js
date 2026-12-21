@@ -5,7 +5,7 @@
 // its slots (shared/feature-templates.js libraryFor). Pure: loaded by Node and by the mod.
 
 import { changeRunbooks, libraryFor, SCOPES } from "./feature-templates.js";
-import { stepForm } from "./runbook.js";
+import { stepForm, templateOf } from "./runbook.js";
 
 const SCOPE_NAME = Object.fromEntries(Object.entries(SCOPES).map(([k, v]) => [v, k]));
 
@@ -21,19 +21,25 @@ export default {
   },
   writers: "own",
   // What a change is answered with: the repo's Runbooks here, and every Runbook its slots can use, by the scope it
-  // comes from.
-  answer: (after, { state, key }) => {
+  // comes from; with `name`, that Runbook as its slots get it, from whichever scope holds it, Coordinator's included:
+  // its items with what it inherits applied, each Include naming a Runbook read the same way.
+  answer: (after, { state, key, change }) => {
     const lib = libraryFor(state, key);
     const names = [...new Set(lib.scopes.flatMap((s) => Object.keys(s ?? {})))].sort();
-    return { repo: key, runbooks: after.runbooks, available: Object.fromEntries(names.map((n) => [n, SCOPE_NAME[lib.find(n).scope]])) };
+    const out = { repo: key, runbooks: after.runbooks, available: Object.fromEntries(names.map((n) => [n, SCOPE_NAME[lib.find(n).scope]])) };
+    if (!change?.name) return out;
+    const found = lib.find(change.name);
+    if (!found) return { ...out, runbook: null, error: `There's no Runbook ${change.name}: \`available\` names each.` };
+    const { items, hold } = templateOf(lib, change.name);
+    return { ...out, runbook: { name: change.name, scope: SCOPE_NAME[found.scope], ...(found.template.from ? { from: found.template.from } : {}), ...(found.template.on ? { on: found.template.on } : {}), hold, items } };
   },
   bus: {
     type: "runbooks",
     short: "your repo's Runbooks: read, save, change, bind to events",
     // Read as the catalog is made, once every Feature has declared its kind of Wait.
     get about() {
-      return `Your repo's own Runbooks, kept by the hub (no landing): its slots use them over the user's and Coordinator's, and one bound to an event replaces the default for that event in its slots. No fields: them, and every Runbook your slots can use with its scope. save (a name) with template (a Runbook: { items: [...], on?: [events], from?: a Runbook it inherits, overrides?: [...] }); remove (a name); apply (a name) with op (an Override: { add, after } | { remove } | { edit, step } | { move, after }), making your repo's own copy of one from below first; bind (a name) with on (events: start, handed, taken, agent, replaced). A change reaches a slot only once it's added there, or re-applied by the user. ${stepForm()}`;
+      return `Your repo's own Runbooks, kept by the hub (no landing): its slots use them over the user's and Coordinator's, and one bound to an event replaces the default for that event in its slots. No fields: them, and every Runbook your slots can use with its scope. name (any Runbook, Coordinator's included): its Steps as your slots get it, what it inherits applied. save (a name) with template (a Runbook: { items: [...], on?: [events], from?: a Runbook it inherits, overrides?: [...] }); remove (a name); apply (a name) with op (an Override: { add, after } | { remove } | { edit, step } | { move, after }), making your repo's own copy of one from below first; bind (a name) with on (events: start, handed, taken, agent, replaced). A change reaches a slot only once it's added there, or re-applied by the user. ${stepForm()}`;
     },
-    body: { save: { type: "string", description: "a Runbook's name to save (optional)" }, template: { type: "object", description: "with save, the Runbook (optional)" }, remove: { type: "string", description: "a Runbook of your repo's to remove (optional)" }, apply: { type: "string", description: "a Runbook's name to change with op (optional)" }, op: { type: "object", description: "with apply, the Override (optional)" }, bind: { type: "string", description: "a Runbook's name to bind to events (optional)" }, on: { type: "array", description: "with bind, its events (optional)" } },
+    body: { name: { type: "string", description: "a Runbook to read whole, from any scope (optional)" }, save: { type: "string", description: "a Runbook's name to save (optional)" }, template: { type: "object", description: "with save, the Runbook (optional)" }, remove: { type: "string", description: "a Runbook of your repo's to remove (optional)" }, apply: { type: "string", description: "a Runbook's name to change with op (optional)" }, op: { type: "object", description: "with apply, the Override (optional)" }, bind: { type: "string", description: "a Runbook's name to bind to events (optional)" }, on: { type: "array", description: "with bind, its events (optional)" } },
   },
 };

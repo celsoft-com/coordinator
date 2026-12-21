@@ -385,6 +385,21 @@ test("on a gated issue a Runbook lands only after the user approved it: an Actio
   assert.match(stateOf(free, "ship/go").note ?? "", /^Landed demo@t1 at /);
 });
 
+test("on a gated issue the user's approval of its plan, by a Wait on that document earlier in the slot's Runbooks, lets a later Action Step land with no Wait of its own; one the agent skipped, or a plan republished since, doesn't", (t) => {
+  const once = { ...SHIPPED, once: { items: [{ id: "plan", include: ["plan"] }, { id: "build", kind: "work", text: "Build it." }, { id: "go", kind: "action", text: "Land.", with: { action: "land", summary: "Built it." } }] } };
+  const doc = (text) => ["bus", "doc", { name: "model", title: "Model", html: `<!DOCTYPE html><p>${text}</p>` }];
+  const start = [use("once"), doc("The model."), ["user", ["plan", "model", "--issue", "demo#t1"]]];
+  const approved = drive(t, once, [...start, ["agent", { close: true, result: "model" }], ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]], ["watch"], ["agent", { close: true }], ["run", SLOT, "once/go"]], { work: "hello" });
+  assert.equal(stateOf(approved, "once/plan/approve").state, "done");
+  assert.match(stateOf(approved, "once/go").note ?? "", /^Landed demo@t1 at /, JSON.stringify(stateOf(approved, "once/go")));
+  const skipped = drive(t, once, [...start, ["agent", { change: { skip: "once/plan/approve", why: "Not needed." } }], ["agent", { close: true, result: "model" }], ["agent", { close: true }], ["run", SLOT, "once/go"]], { work: "hello" });
+  assert.equal(stateOf(skipped, "once/plan/approve").state, "skipped");
+  assert.match(stateOf(skipped, "once/go").failed?.[0]?.why ?? "", /only after the user approves it/, "a Wait the agent skipped isn't the user's approval");
+  const changed = drive(t, once, [...start, ["agent", { close: true, result: "model" }], ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]], ["watch"], doc("More than the plan said."), ["agent", { close: true }], ["run", SLOT, "once/go"]], { work: "hello" });
+  assert.equal(stateOf(changed, "once/plan/approve").state, "done");
+  assert.match(stateOf(changed, "once/go").failed?.[0]?.why ?? "", /only after the user approves it/, "a plan republished after its approval isn't what the user approved");
+});
+
 test("a Wait on a document the user approved before it began closes, when that approval is of the document as it stands; one republished since waits", (t) => {
   const early = drive(t, SHIPPED, [
     use("plan"),

@@ -49,6 +49,24 @@ test("a repo's agent makes, changes and binds Runbooks for its repo on the bus, 
   assert.match(r.results[5].stderr ?? r.results[5].stdout, /There's no Runbook nope/);
 });
 
+test("runbooks with a name answers that Runbook's Steps from whichever scope holds it, Coordinator's land Runbook included, with what a copy inherits applied", (t) => {
+  const r = hubCalls(t, [
+    ["bus", "runbooks", { name: "land" }],
+    ["bus", "runbooks", { apply: "land", op: { remove: "approve" } }],
+    ["bus", "runbooks", { name: "land" }],
+    ["bus", "runbooks", { name: "nope" }],
+  ]);
+  for (const i of [0, 1, 2, 3]) assert.equal(r.results[i].code ?? 0, 0, JSON.stringify(r.results[i]));
+  const shipped = JSON.parse(r.results[0].stdout).runbook;
+  assert.equal(shipped.scope, "shipped");
+  assert.deepEqual(shipped.items.map((x) => x.id), SHIPPED.land.items.map((x) => x.id));
+  assert.deepEqual(shipped.items.find((x) => x.id === "approve").with, { for: "user", label: "Land" }, "an agent sees the shipped land Runbook's own Wait");
+  const kept = JSON.parse(r.results[2].stdout).runbook;
+  assert.deepEqual([kept.scope, kept.from], ["kept", "land"]);
+  assert.deepEqual(kept.items.map((x) => x.id), ["summary", "go", "landed"], "its Override applied to what it inherits");
+  assert.match(JSON.parse(r.results[3].stdout).error, /There's no Runbook nope/);
+});
+
 test("the Runbooks popup lists a repo's kept Runbooks under it, edited there like the user's; Copy for a repo makes a repo's own copy inheriting the one shown", async () => {
   const state = stateWith({ kept: { deploy: work("Ship it.", ["start"]) } });
   const v = await slotView({}, { state });

@@ -1440,7 +1440,7 @@ else if (command === "send") {
       const after = await changed(name, change, io().as());
       const { featureOf, recordsOf } = await import("../shared/features.js");
       const f = featureOf(name);
-      const answer = f.answer ? f.answer(after, { state: hubLog().state(), key: (await import("./records.js")).recordOf(recordsOf(f), ref).key, by: io().as() }) : after;
+      const answer = f.answer ? f.answer(after, { state: hubLog().state(), key: (await import("./records.js")).recordOf(recordsOf(f), ref).key, by: io().as(), change }) : after;
       print(typeof answer === "string" ? answer : JSON.stringify(answer, null, 2));
     } catch (e) {
       failed(e);

@@ -28,8 +28,8 @@
 //   `by` who changed it. A change `change` answers with `data` itself (a read) writes nothing and tells no one.
 // - `bus`, optional: its bus type for agents, changing their own slot's data (or their group's, `on: "groups"`):
 //   `{ type, about, short, body, required }`, the body being the change.
-// - `answer(after, { state, key, by })`, optional: what a change is answered with (its bus type's answer included),
-//   instead of its data after.
+// - `answer(after, { state, key, by, change })`, optional: what a change is answered with (its bus type's answer
+//   included), instead of its data after.
 // - `shipped(data)`, optional, for one kept on the hub: the change that brings its data in line with Coordinator's
 //   code, or null when it is; the hub's server makes it as it starts, as the user.
 // - `wait`, optional: a kind of Wait of its own, which a Runbook holds and the user decides there (shared/waits.js):

@@ -227,15 +227,43 @@ export function watcher(run = ask) {
 }
 
 // Why an Action Step may not run its action now, or null: one only a Runbook runs that's gated (RUNBOOK_TYPES, landing) runs on a
-// gated issue only after the user approved it, a Wait for the user before it in its Section that the user closed, so
-// no Runbook an agent shapes or makes lands its work without them.
+// gated issue only after the user approved it, so no Runbook an agent shapes or makes lands its work without them:
+// a Wait for the user before it in its Section that the user closed, or a Wait on a document anywhere before it in the
+// slot's Runbooks, for the same issue, closed by the user's approval of that document as it stands now, given since the
+// slot last landed. A Wait the agent skipped, a plan republished since its approval, or one approved for a landing
+// already made never counts.
 function gated(state, slot, tree, x, action) {
-  const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
+  const issue = issueFor(state, slot, tree, x);
+  const [repo, slug] = (issue ?? "").split("#");
   if ((state.issues?.[repo]?.[slug]?.leash ?? "gated") !== "gated") return null;
+  const byUser = (s) => s.kind === "wait" && s.state === "done" && !s.by;
   const siblings = x.section ? itemAt(tree, x.section)?.items ?? [] : tree.items;
   const before = siblings.slice(0, siblings.findIndex((s) => s.address === x.address));
-  if (before.some((s) => s.kind === "wait" && s.with?.for === "user" && s.state === "done" && !s.by)) return null;
-  return `${action} runs on a gated issue only after the user approves it: put a Wait for the user before ${x.address} in its Runbook (Coordinator's land Runbook has one)`;
+  if (before.some((s) => byUser(s) && s.with?.for === "user")) return null;
+  const landed = state.slots?.[slot]?.landing?.state === "landed" ? state.slots[slot].landing.at ?? "" : "";
+  const approvedNow = (name) => {
+    const a = (state.issues?.[repo]?.[slug]?.plans ?? []).find((p) => p.target === name)?.approved;
+    const v = state.docs?.[repo]?.[slug]?.[name]?.versions?.at(-1);
+    return Boolean(a?.at && v && a.version === v.n && a.at >= v.at && a.at > landed);
+  };
+  if (earlier(tree, x).some((s) => byUser(s) && s.with?.for === "document" && issueFor(state, slot, tree, s) === issue && approvedNow(s.with.document))) return null;
+  return `${action} runs on a gated issue only after the user approves it: put a Wait for the user before ${x.address} in its Runbook (Coordinator's land Runbook has one), or a Wait on the issue's plan before it that the user approves`;
+}
+
+// Every Step of a resolved Runbook before `x`, in the order the Runbook runs them.
+function earlier(tree, x) {
+  const out = [];
+  const walk = (items) => {
+    for (const s of items) {
+      if (s.address === x.address) return true;
+      if (s.items || s.lanes) {
+        if (walk(s.items ?? s.lanes)) return true;
+      } else out.push(s);
+    }
+    return false;
+  };
+  walk(tree.items);
+  return out;
 }
 
 const RESULT = 8000;
