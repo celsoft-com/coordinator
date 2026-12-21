@@ -15,10 +15,10 @@ import { changeFeature, busTypes } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
 import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface, info } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey } from "./ui.js";
+import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey, callout } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
-import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES, WHEN } from "./shared/feature-templates.js";
+import Templates, { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, ALWAYS, SCOPES, WHEN } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
 import { skillsOf } from "./hub-skills.js";
@@ -755,7 +755,12 @@ class RunbooksDialog {
       note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
       label(t, "Runs when", { about: e.kept ? `When one of these happens in one of ${short}'s slots, Coordinator adds this Runbook to its Runbooks, instead of the default one for that event.` : "When one of these happens in a slot, Coordinator adds this Runbook to its Runbooks. With none chosen, it runs only when included or added by hand." }),
       h_flex().gap(6).flex_wrap()
-        .children(EVENTS.map((ev) => button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), tooltip: e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}` }))),
+        .children(EVENTS.map((ev) => {
+          // Turning it off where the Templates Feature would refuse it (the only one keeping an event some Runbook
+          // always runs on covered) is disabled, its refusal said before the click.
+          const refused = e.on.includes(ev) && !e.kept ? refusalOf(state, this.binding(e, ev, false)) : null;
+          return button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), disabled: Boolean(refused), tooltip: refused ?? (e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}`) });
+        })),
       label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it reaches this Runbook, so editing here changes no slot until you Re-apply it there." }),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),
       ...this.adder(t, state, items),
@@ -833,7 +838,11 @@ class RunbooksDialog {
 
   // Runs the Runbook `e` on the event `ev` too, or no longer; the others run on it stay.
   bind(cx, e, ev, on) {
-    this.ask(cx, { bind: e.name, on: on ? [...e.on, ev] : e.on.filter((x) => x !== ev) });
+    this.ask(cx, this.binding(e, ev, on));
+  }
+
+  binding(e, ev, on) {
+    return { bind: e.name, on: on ? [...e.on, ev] : e.on.filter((x) => x !== ev) };
   }
 
   openSlot(cx, slot) {
@@ -858,6 +867,7 @@ class RunbooksDialog {
       .children(naming)
       .children(this.confirmation(t))
       .children(state ? this.sharedRepo(t, state) : [])
+      .children(state ? uncovered(state).map((ev) => callout(t, `tpl-unbound-${ev}`, `Nothing runs when ${WHEN[ev]}: bind a Runbook to it.`)) : [])
       .children(!state ? [note(t, "Waiting for the hub's State.")] : shown ? this.pane(t, state, shown) : [note(t, "No Runbooks yet.")])
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return dialogFrame(v_flex().id("runbooks").size_full().min_h(0).p(18).gap(10), t)
@@ -875,6 +885,19 @@ class RunbooksDialog {
       .child(h_flex().flex_1().min_h(0).items_start().child(nav).child(body));
   }
 }
+
+// Why the Templates Feature would refuse the user's change, as the hub would, or null.
+const refusalOf = (state, change) => {
+  try {
+    Templates.change(templatesOf(state), change, { refuse: (m) => { throw new Error(m); } });
+    return null;
+  } catch (err) {
+    return err.message;
+  }
+};
+
+// The events some Runbook always runs on that none is bound to now, for every slot.
+const uncovered = (state) => ALWAYS.filter((ev) => !bound(libraryOf(state), ev).length);
 
 // How many of the slots' Runbooks wait for the user now, worked out once per State: the panel's header draws it, and
 // resolving every slot's Runbook on each draw ran the draw past Herdr's budget for one.

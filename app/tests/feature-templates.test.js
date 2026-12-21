@@ -117,7 +117,7 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
   assert.ok(find(v.tree(), "tpl-confirm"), "asked first");
   await v.click("tpl-confirm-yes");
   assert.ok(find(v.tree(), "tpl-on-start").selected, "an issue's start runs it");
-  await v.click("tpl-on-start");
+  await v.click("tpl-on-lead");
   const apply = (op) => ["templates", { apply: "change", op }];
   assert.deepEqual(v.sent(), [
     apply({ edit: "read", step: { id: "read", kind: "work", text: "Read your issue twice." } }),
@@ -125,7 +125,7 @@ test("a Runbook's tasks are shown by kind and changed whole: a task edited, adde
     apply({ add: { id: "s2", include: ["quick"] }, after: "land" }),
     apply({ add: { id: "s3", lanes: [{ id: "s4", include: ["quick"] }] }, after: "land" }),
     apply({ remove: "land" }),
-    ["templates", { bind: "change", on: [] }],
+    ["templates", { bind: "change", on: ["start", "lead"] }],
   ]);
 });
 
@@ -289,4 +289,29 @@ test("the picker's list scrolls: capped by its holder, the list itself shrinks t
   const holder = frame.kids.find((k) => k.kids?.includes(list));
   assert.ok(holder?.styles.max_h, "capped by its holder");
   assert.ok(list.styles.min_h === 0 && list.styles.overflow_y_scrollbar && !list.styles.max_h, "the list shrinks to it and scrolls");
+});
+
+test("an event some Runbook always runs on is never left uncovered by a click: the only Runbook bound to it can't be turned off there, saying why, and one with none bound is flagged", async () => {
+  const REASON = "A Runbook always runs when a slot takes on an issue: bind another to it first.";
+  const v = await popup(templates(MINE), {}, { template: "change" });
+  const sole = find(v.tree(), "tpl-on-start");
+  assert.ok(sole.selected && !sole.handlers.on_click, "the only one bound to an issue's start: disabled");
+  assert.equal(sole.tooltip, REASON, "the hub's own reason, before the click");
+  assert.ok(find(v.tree(), "tpl-on-lead").handlers.on_click, "an event nothing always runs on stays a toggle");
+  assert.ok(!find(v.tree(), "tpl-unbound-start"), "covered: no flag");
+  await v.event({ type: "plugin.changed", feature: "templates", hub: "hub", change: { bind: "quick", on: ["start"] } });
+  const shared = find(v.tree(), "tpl-on-start");
+  assert.ok(shared.handlers.on_click, "enabled again once another is bound");
+  assert.equal(shared.tooltip, "Stop running it when a slot takes on an issue");
+
+  // The state the user's hub reached: their copy of change bound to nothing, nothing else on an issue's start.
+  const bare = await popup(templates({ change: { from: "change", on: [] } }), {}, { template: "change" });
+  const flag = find(bare.tree(), "tpl-unbound-start");
+  assert.ok(flag, "an always-run event with none bound is flagged");
+  assert.ok(textOf(flag).includes("Nothing runs when a slot takes on an issue"), textOf(flag));
+  for (const ev of ["agent", "error", "rescue"]) assert.ok(find(bare.tree(), `tpl-unbound-${ev}`), `${ev} too`);
+  assert.ok(!find(bare.tree(), "tpl-unbound-lead"), "never one nothing must run on");
+  assert.ok(find(bare.tree(), "tpl-on-start").handlers.on_click, "binding it is the fix");
+  await bare.event({ type: "plugin.changed", feature: "templates", hub: "hub", change: { bind: "change", on: ["start"] } });
+  assert.ok(!find(bare.tree(), "tpl-unbound-start"), "cleared once one is bound");
 });
