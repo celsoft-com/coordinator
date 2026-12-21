@@ -75,8 +75,8 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   const settings = JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8"));
   assert.deepEqual(settings.attribution, { commit: "", pr: "" });
   // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
-  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
-  assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks/.test(r)), "gh's reads are its own");
+  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", ...["push", "submit", "sync", "link", "merge"].map((c) => `Bash(*gh stack ${c}*)`), "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
+  assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks|gh stack (view|status)/.test(r)), "gh's reads are its own");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"], "and a managed script's output kept for it read");
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
   for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);

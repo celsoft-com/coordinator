@@ -143,6 +143,11 @@ const SETTINGS = {
       "Bash(*gh extension *)",
       "Bash(*gh alias *)",
       "Bash(*gh config set *)",
+      "Bash(*gh stack push*)",
+      "Bash(*gh stack submit*)",
+      "Bash(*gh stack sync*)",
+      "Bash(*gh stack link*)",
+      "Bash(*gh stack merge*)",
     ],
   },
 };
