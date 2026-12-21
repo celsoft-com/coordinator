@@ -11,7 +11,7 @@ import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
 import { LABEL, isAgentStart, parseIssue, parseSlot, agentSlotOf, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
-import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
+import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore, loginShellOn, update as updateMachine } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
 import { readSlot, writeSlot, setBadge, changeFeature } from "../worker/records.js";
@@ -752,7 +752,7 @@ ${CHECK}`;
 
 // A machine checked (one agents run on, or the hub's own computer): what it lacks kept in State (`checks`, by
 // machine), and answered: { problems, github, at }. One out of reach is said so.
-export async function check(machine) {
+export async function check(machine, said = (problems) => problems) {
   let problems;
   try {
     if (!reaches(machine)) throw new Error(`${machine || "that computer"} doesn't run agents`);
@@ -760,9 +760,30 @@ export async function check(machine) {
   } catch (e) {
     problems = [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${e.message.split("\n").pop()}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
   }
-  const kept = checkOf(problems, Date.now());
+  const kept = checkOf(said(problems), Date.now());
   hubLog().append({ type: "checks.read", machine, check: kept });
   return kept;
+}
+
+// Node installed on the machine as its check says to (Homebrew on a Mac, nvm on Linux), on the user's click: the
+// check's own command run in the user's login shell there, from the hub's SSH login, then the machine checked again
+// and, with Node there, coord brought onto it. One that fails (a password asked for, say) is said on Node's problem,
+// which then asks the user to run it themselves. { installed, why?, check, coord? }.
+const INSTALL_SECONDS = 420;
+const withoutAction = ({ action, ...p }) => p;
+export async function installNode(machine) {
+  const node = (await check(machine)).problems.find((p) => p.id === "node");
+  if (!node) return { installed: true, check: hubLog().state().checks?.[machine] };
+  if (node.action !== "install") throw new Refusal(`Node can't be installed on ${machine} from here: ${node.fix}`, 3);
+  let why = null;
+  try {
+    await loginShellOn(machine, node.cmd, INSTALL_SECONDS);
+  } catch (e) {
+    why = e.message.split("\n").pop() || "it failed";
+  }
+  const after = await check(machine, (problems) => (why ? problems.map((p) => (p.id === "node" ? { ...withoutAction(p), say: `${p.say} Installing it from here failed (${why}), as it may need your password: run the command yourself in a shell there.` } : p)) : problems));
+  if (after.problems.some((p) => p.id === "node")) return { installed: false, why: why ?? "Node still isn't found there after installing it.", check: after };
+  return { installed: true, check: after, ...(isSelf(machine) ? {} : { coord: await updateMachine(machine) }) };
 }
 
 // Herdr's worktrees folder trusted in Claude's settings on the machine (the user's click is the answer), then checked

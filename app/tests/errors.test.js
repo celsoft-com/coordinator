@@ -68,10 +68,13 @@ test("a hub command whose reader is gone before it prints (the hub's server move
 
 test("errors on the hub: the mod's reported errors and the hub's own, with each machine's that runs agents, oldest first, each naming its machine", (t) => {
   const home = hubHome(t);
-  setHub(home, { self: "hub", machines: ["hub", "box", "far"] });
+  setHub(home, { self: "hub", machines: ["hub", "box", "far", "bare"] });
   putMachine(home, "box");
   putMachine(home, "far");
+  putMachine(home, "bare");
   writeFileSync(join(home, ".unreachable-far"), "");
+  // bare's last check found no Node there, so coord can't run to read its log: named once as not set up, never read.
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "checks.read", machine: "bare", check: { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it.", cmd: null }], github: null, at: 1 } }); console.log("{}");`);
   // box's own log, as coord there writes it.
   const boxLog = join(home, "m/box", LOG);
   mkdirSync(join(boxLog, ".."), { recursive: true });
@@ -85,11 +88,14 @@ test("errors on the hub: the mod's reported errors and the hub's own, with each 
   const r = json(home, ["errors"]);
   assert.deepEqual(r.errors.map((l) => [l.place, l.machine, l.message]), [["hub", "hub", "hub broke"], ["coord", "box", "box broke"], ["mod", null, "Cannot read properties of undefined (reading 'repos')"]]);
   assert.deepEqual(r.unread.map((u) => u.machine), ["far"], "a machine out of reach is said, not hidden");
+  assert.deepEqual(r.unready, [{ machine: "bare", why: "Node isn't installed." }], "a machine not set up is named once");
+  assert.ok(!readFileSync(join(home, "ssh.log"), "utf8").includes('["bare"') && !readFileSync(join(home, "hc.log"), "utf8").includes('"bare"'), "and never reached");
   assert.deepEqual(json(home, ["errors", "--machine", "box"]).errors.map((l) => l.message), ["box broke"]);
   assert.deepEqual(json(home, ["errors", "--since", "2026-01-01T00:00:01.500Z", "--limit", "1"]).errors.map((l) => l.place), ["mod"]);
   const text = coord(home, ["errors"]).out;
   assert.match(text, /mod on the user's computer \(67-abc\), panel: draw \[\w+\]: Cannot read properties/);
   assert.match(text, /Couldn't read far's log/);
+  assert.match(text, /bare isn't set up \(Settings, Hub, Machines\): Node isn't installed\./);
 });
 
 test("agents read the error logs on the bus, and Coordinator's change Runbook has them check before landing; only the mod reports to them", async (t) => {

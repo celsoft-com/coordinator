@@ -503,12 +503,21 @@ async function errors(args) {
     });
   }
   const since = f.since ?? null;
-  const self = hubLog().state().hub?.self ?? null;
+  const state = hubLog().state();
+  const self = state.hub?.self ?? null;
   const found = readErrors({ since }).map((l) => ({ ...l, machine: l.machine ?? (l.place === "mod" ? null : self) }));
   const unread = [];
+  // A machine whose last check found what stops it working (but a login the hub restarts itself) isn't read: it's named
+  // once as not set up, with the first of what it lacks.
+  const unready = [];
   const { agentMachines, isSelf } = await import("./machines.js");
   const { on } = await import("./steps.js");
   for (const m of agentMachines().filter((m) => !isSelf(m) && (!f.machine || f.machine === m))) {
+    const lacks = (state.checks?.[m]?.problems ?? []).find((p) => p.level === "error" && p.id !== "login");
+    if (lacks) {
+      unready.push({ machine: m, why: lacks.say });
+      continue;
+    }
     try {
       found.push(...(await on(m).errors({ since })).map((l) => ({ ...l, machine: m })));
     } catch (e) {
@@ -517,10 +526,11 @@ async function errors(args) {
   }
   const limit = Number(f.limit) || 50;
   const shown = found.filter((l) => !f.machine || l.machine === f.machine).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-limit);
-  if (f.json) return print(JSON.stringify({ errors: shown, unread }, null, 2));
+  if (f.json) return print(JSON.stringify({ errors: shown, unread, unready }, null, 2));
   if (!shown.length) print(`No errors${since ? ` since ${since}` : ""}.`);
   for (const l of shown) print(`${l.at} ${l.place} on ${l.machine ?? "the user's computer"} (${l.version ?? "?"}), ${l.source} [${l.key}]: ${l.message}${l.stack ? `\n  ${l.stack.split("\n").slice(1, 4).map((x) => x.trim()).join("\n  ")}` : ""}`);
   for (const u of unread) print(`Couldn't read ${u.machine}'s log: ${u.why}`);
+  for (const u of unready) print(`${u.machine} isn't set up (Settings, Hub, Machines): ${u.why}`);
 }
 
 // What the user's mods see (mod-view.js), the hub's: `view add` keeps one a mod reports (its JSON on stdin), the last
@@ -1077,6 +1087,8 @@ else if (command === "send") {
     // written there, then checked again.
     else if (sub === "check") r = name ? await (await import("../hub/work.js")).check(name) : fail(USAGE, 2);
     else if (sub === "trust") r = name ? await (await import("../hub/work.js")).trust(name) : fail(USAGE, 2);
+    // install: Node installed there as its check says to, on the user's click, then checked again and coord brought on.
+    else if (sub === "install") r = name ? await (await import("../hub/work.js")).installNode(name) : fail(USAGE, 2);
     else if (sub === "tied") r = name ? await (await import("../hub/work.js")).tied({ machine: name }) : fail(USAGE, 2);
     // rm --decided: as the user decided on what tied said (its slots' spaces closed, its worktrees removed with
     // --remove-worktrees, the hub's key taken off it).

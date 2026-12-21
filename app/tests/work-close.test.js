@@ -335,3 +335,50 @@ test("a machine's setup check is the hub's: run there, kept in State by machine,
   setHub(home, { machines: ["m"] });
   assert.ok(!("far" in stateOf(home).checks));
 });
+
+test("a machine missing Node gets it on the user's Install: the check's own command run in the user's login shell there over the hub's SSH login, checked again, coord brought on; one that fails says to run it yourself", async (t) => {
+  const home = workHub(t, { machines: ["m", "far"] });
+  const check = await import(join(MOD, "check.js"));
+  const far = join(home, "m/far");
+  // The user's login shell there: its PATH finds a node that isn't there (prints nothing) until Node is installed, and
+  // an install command is recorded and installs, or fails asking for a password.
+  writeFileSync(join(home, ".test-bin/plain-shell"), `#!/bin/sh
+shift
+if [ "$1" = "printenv PATH" ]; then
+  mkdir -p "$HOME/no-node" && printf '#!/bin/sh\\nexit 1\\n' > "$HOME/no-node/node" && chmod +x "$HOME/no-node/node"
+  [ -e "$HOME/.node-installed" ] && printenv PATH || echo "$HOME/no-node:$PATH"
+  exit 0
+fi
+case "$1" in *"install node"*|*"nvm install"*)
+  printf '%s\\n' "$1" >> "$HOME/installed-with"
+  [ -e "$HOME/.needs-password" ] && { echo "sudo: a password is required" >&2; exit 1; }
+  touch "$HOME/.node-installed"; exit 0 ;;
+esac
+exec /bin/sh -c "$1"
+`);
+  const problems = await check.recheck("far", "~/Development");
+  const node = problems.find((p) => p.id === "node");
+  assert.equal(node?.action, "install", JSON.stringify(problems));
+  // Failing: said on Node's problem, which asks the user to run it themselves, and nothing brought on.
+  writeFileSync(join(far, ".needs-password"), "");
+  const failed = await check.installNode("far");
+  assert.equal(failed.installed, false);
+  assert.match(failed.why, /a password is required/);
+  const said = stateOf(home).checks.far.problems.find((p) => p.id === "node");
+  assert.match(said.say, /Installing it from here failed \(sudo: a password is required\), as it may need your password: run the command yourself in a shell there\./);
+  assert.equal(said.action, undefined, "no Install offered again");
+  assert.equal(said.cmd, node.cmd, "the command still there to run");
+  assert.ok(!existsSync(join(far, ".local/share/coordinator/code/shared/version.json")));
+  // Installing: the check's own command, over the hub's SSH login, then checked again and coord brought on.
+  execFileSync("rm", [join(far, ".needs-password")]);
+  const r = await check.installNode("far");
+  assert.equal(r.installed, true, JSON.stringify(r));
+  assert.deepEqual(readFileSync(join(far, "installed-with"), "utf8").trim().split("\n"), [node.cmd, node.cmd], "the check's own command, as it says");
+  assert.ok(readFileSync(join(home, "ssh.log"), "utf8").split("\n").some((l) => l.startsWith('["far"') && l.includes("-lic")), "run from the hub's SSH login");
+  assert.ok(!stateOf(home).checks.far.problems.some((p) => p.id === "node"), "checked again: Node there");
+  assert.equal(r.coord.updated, true);
+  assert.ok(existsSync(join(far, ".local/share/coordinator/code/shared/version.json")), "coord brought onto it");
+  // Nothing to install once it's there.
+  assert.equal((await check.installNode("far")).installed, true);
+  assert.equal(readFileSync(join(far, "installed-with"), "utf8").trim().split("\n").length, 2);
+});

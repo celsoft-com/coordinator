@@ -13,7 +13,7 @@ const ACTIONS = new Set([
   "addLink", "removeLink", "addComment", "editComment", "removeComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
   "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills",
   "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree", "removeMachine", "removeRepo",
-  "readWorktrees", "recheck", "trustWorktrees", "changeFeature", "featureAction",
+  "readWorktrees", "recheck", "trustWorktrees", "installNode", "changeFeature", "featureAction",
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {

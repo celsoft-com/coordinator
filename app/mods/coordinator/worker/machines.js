@@ -150,6 +150,15 @@ export async function update(name, force = false) {
   return { updated: true };
 }
 
+// A command run in the user's own login shell on a machine (COORD_SHELL: another shell, for tests), from the hub's SSH
+// login there (the hub's own computer directly), so it runs as the user would in a shell there, whatever login
+// herdr-core keeps: its output, or an error with the last thing it said.
+const IN_LOGIN = `s="\${COORD_SHELL:-\${SHELL:-/bin/sh}}"; exec "$s" -lic "$1" </dev/null`;
+export async function loginShellOn(name, command, timeoutSeconds = 120) {
+  if (isSelf(name)) return run("sh", ["-c", IN_LOGIN, "sh", command], { timeoutSeconds });
+  return run("ssh", [...SSH_OPTIONS, await targetOf(name), remote(IN_LOGIN, [command])], { timeoutSeconds });
+}
+
 // herdr-core's core on a machine restarted from the hub's SSH login, a healthy one: herdr-core gives new terminals the
 // login of whoever restarts it, and retires the old login's holders without ending their programs. (A core started in
 // a desktop login keeps that login after logout, when nothing it starts can look up its user or reach the keychain.)

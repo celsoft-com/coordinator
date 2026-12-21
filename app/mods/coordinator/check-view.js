@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubOf } from "./store.js";
-import { checksOf, recheck, openShell, trustWorktrees as trust } from "./check.js";
+import { checksOf, recheck, openShell, trustWorktrees as trust, installNode } from "./check.js";
 import { openSettings } from "./layout.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { words, button, copyButton } from "./ui-controls.js";
@@ -37,6 +37,27 @@ function trustWorktrees(machine, cx) {
   });
 }
 
+// Node installed there by the hub (the user's click is the answer): the machines installing now, and why the hub
+// refused one, by machine. How it went otherwise comes back in the machine's check.
+const installing = new Set();
+const refusedInstall = new Map();
+function install(machine, cx) {
+  const key = machineKey(machine);
+  if (installing.has(key)) return;
+  installing.add(key);
+  refusedInstall.delete(key);
+  cx.notify();
+  cx.spawn(async (cx) => {
+    try {
+      await installNode(machine);
+    } catch (e) {
+      refusedInstall.set(key, e.message);
+    }
+    installing.delete(key);
+    cx.notify();
+  });
+}
+
 // What a hub lacks, each with what to do and the command to run there, then Open a shell there and Check again.
 export function setupGuide(t, machine, { only } = {}) {
   const c = checksOf(machine);
@@ -50,6 +71,9 @@ export function setupGuide(t, machine, { only } = {}) {
       // Copy, as Herdr's Spaces list copies a machine's login command.
       cmd: p.cmd ? command(t, `ck-cmd-${id}-${i}`, p.cmd, copyButton(t, `ck-copy-${id}-${i}`, p.cmd, copied === p.cmd, (v) => (copied = v))) : null,
     })
+      .when(p.action === "install", (el) => el.child(h_flex().pl(15).gap(8).items_center()
+        .child(button(t, `ck-install-${id}-${i}`, installing.has(machineKey(machine)) ? "Installing…" : "Install", (cx) => install(machine, cx), { kind: "primary" }))
+        .when(refusedInstall.has(machineKey(machine)), (row) => row.child(words(t, refusedInstall.get(machineKey(machine)) ?? "", { grow: true, size: "small", tone: "blocked" })))))
       .when(p.action === "trust", (el) => el.child(h_flex().pl(15).child(button(t, `ck-trust-${id}-${i}`, "Trust it", (cx) => trustWorktrees(machine, cx), { kind: "primary" }))))
       .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(button(t, `ck-gh-${id}-${i}`, "GitHub settings", () => openSettings("github"), { kind: "primary" }))))))
     .child(h_flex().pt(2).gap(8).items_center()

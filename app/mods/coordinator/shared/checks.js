@@ -1,7 +1,7 @@
 // The setup check: what a machine needs, read there by one script (CHECK, one "name<TAB>value" line each, run in the
 // user's own shell so tools are found as they'd find them), and what it lacks made into problems, each with what to
-// do about it for that machine's OS. Nothing is installed for the user. Pure: the hub, each machine and the mod's
-// bootstrap.js share it.
+// do about it for that machine's OS. Nothing is installed but on the user's click (Node's Install). Pure: the hub,
+// each machine and the mod's bootstrap.js share it.
 
 const NODE_MIN = 18;
 
@@ -71,6 +71,8 @@ export function problemsOf(v) {
     out.push({ id: "node", level: "error", say: `Node isn't installed. Coordinator runs a small Node program there (coord), so this comes first; it needs Node ${NODE_MIN} or newer.`, ...node() });
   else if (!(major >= NODE_MIN))
     out.push({ id: "node", level: "error", say: `Node ${v.node} is too old: coord needs ${NODE_MIN} or newer.`, ...(mac && v.brew ? { fix: "Update it with Homebrew, in a shell there:", cmd: "brew upgrade node" } : mac ? { fix: `Update it to ${NODE_MIN} or newer however it was installed (mise, nvm, the installer).`, cmd: null } : node(true)) });
+  // A Node fix with a command to run: the hub runs it there on the user's click (work.js installNode).
+  if (out[0]?.cmd) out[0].action = "install";
   if (!v.git)
     out.push({ id: "git", level: "error", say: "git isn't installed; every agent works in a git worktree.", ...(mac ? { fix: "Install Apple's command line tools, in a shell there (a window asks to confirm):", cmd: "xcode-select --install" } : pkg({ linux: "git" })) });
   const rc = v.shell === "zsh" ? "~/.zshrc" : v.shell === "bash" ? (mac ? "~/.bash_profile" : "~/.bashrc") : v.shell === "fish" ? null : "~/.profile";

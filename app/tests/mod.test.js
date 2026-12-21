@@ -109,6 +109,13 @@ test("Linux and WSL: the package manager's own command, nvm for Node", () => {
   assert.equal(arch.find((x) => x.id === "gh").cmd, "sudo pacman -S --noconfirm github-cli");
 });
 
+test("Node's fix with a command offers Install, which the hub runs; one with none, or anything but Node, doesn't", () => {
+  assert.equal(checkWith({ ...READY, node: "" }).find((x) => x.id === "node").action, "install");
+  assert.equal(checkWith({ ...READY, os: "Linux", brew: "", pm: "apt-get", node: "v12.0.0" }).find((x) => x.id === "node").action, "install", "nvm for one too old");
+  assert.equal(checkWith({ ...READY, brew: "", node: "v12.0.0" }).find((x) => x.id === "node").action, undefined, "too old on a Mac with no command to run");
+  assert.equal(checkWith({ ...READY, os: "Linux", brew: "", pm: "apt-get", git: "" }).find((x) => x.id === "git").action, undefined);
+});
+
 test("Claude missing says how to install it; installed but off PATH says how to put it on", () => {
   assert.equal(checkWith({ ...READY, claude: "" }).find((x) => x.id === "claude")?.cmd, "curl -fsSL https://claude.ai/install.sh | bash");
   const off = checkWith({ ...READY, claude: "", claude_at: "/Users/u/.local/bin/claude" });

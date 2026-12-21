@@ -36,3 +36,7 @@ export async function recheck(machine, development) {
 
 // Herdr's worktrees folder trusted in Claude's settings on the machine by the hub (the user's click is the answer).
 export const trustWorktrees = (machine) => coordJson(["machine", "trust", named(machine)], { timeout: 120000 });
+
+// Node installed on the machine by the hub, as its check says to (the user's click is the answer), then checked again
+// there: { installed, why? }, its check coming back as State.
+export const installNode = (machine) => coordJson(["machine", "install", named(machine)], { timeout: 600000 });

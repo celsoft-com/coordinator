@@ -2516,6 +2516,43 @@ test("the setup dialog lists what a hub lacks with its command and Copy", async 
   await cx.settle();
 });
 
+test("a machine missing Node has Install in its setup guide: the hub installs it there on the click, and a refusal is said beside the button", async (t) => {
+  t.after(() => { fake.exec = null; fake.props = {}; });
+  const node = { id: "node", level: "error", say: "Node isn't installed.", fix: "Install it with Homebrew, in a shell there:", cmd: "brew install node", action: "install" };
+  await hubWith({ hub: { machines: ["mini", "box"] }, checks: { box: { problems: [node], github: null, at: 0 } } });
+  const calls = [];
+  let refuse = false;
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("machine install box")) return refuse ? { code: 3, stdout: "", stderr: "box isn't one of the hub's machines." } : { code: 0, stdout: JSON.stringify({ installed: true }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ problems: [node], github: null, at: 0 }), stderr: "" };
+  };
+  fake.props = { dialog: "check", hub: "box" };
+  const cx = fakeCx();
+  const dialog = new CheckDialog(null, cx);
+  await cx.settle();
+  let tree = dialog.render(theme);
+  assert.ok(textOf(tree).includes("brew install node"), "the command still shown, to run by hand");
+  find(tree, "ck-install-box-0").handlers.on_click(null, cx);
+  assert.ok(textOf(dialog.render(theme)).includes("Installing…"));
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("machine install box")), calls.join("\n"));
+  assert.ok(textOf(dialog.render(theme)).includes("Install"));
+  refuse = true;
+  find(dialog.render(theme), "ck-install-box-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(textOf(dialog.render(theme)).includes("box isn't one of the hub's machines."), "the hub's refusal said");
+  // A hub that can't run coord yet has no Install: its own coord would run it.
+  fake.props = { dialog: "check", hub: "mini" };
+  fake.shared["coordinator.bootCheck"] = { mini: { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 } };
+  tree = new CheckDialog(null, fakeCx()).render(theme);
+  assert.ok(!find(tree, "ck-install-mini-0"));
+  delete fake.shared["coordinator.bootCheck"];
+  await hubWith({});
+});
+
 test("New issue starts from what it's about, and Draft fills in its name, title, body, type and priority", async () => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   fake.props = { dialog: "issue" };

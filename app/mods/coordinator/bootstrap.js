@@ -179,13 +179,14 @@ export async function enroll(name, key) {
 }
 
 // Whether coord can run on the hub at all, before it does: the setup check's problems when it can't be reached or has
-// no Node (kept by machine in shared state, for the panel's header until the hub checks itself), else none.
+// no Node (kept by machine in shared state, for the panel's header until the hub checks itself), else none; never
+// with Install, which the hub's own coord would run.
 const BOOT = "coordinator.bootCheck";
 export async function bootCheck(machine, development) {
   const r = await sh(machine, CHECK, [development, TRUSTED]).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
   const problems = r.code !== 0
     ? [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }]
-    : problemsOf(valuesOf(r.stdout)).filter((p) => p.id === "node");
+    : problemsOf(valuesOf(r.stdout)).filter((p) => p.id === "node").map(({ action, ...p }) => p);
   const kept = { ...(shared(BOOT) ?? {}) };
   const was = kept[machineKey(machine)];
   if (!problems.length) delete kept[machineKey(machine)];
