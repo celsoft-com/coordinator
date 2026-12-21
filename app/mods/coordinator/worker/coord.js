@@ -273,7 +273,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "admitted", "remove-worktrees", "keep-branch", "user", "runbook", "queued", "once", "follower"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "remove-worktrees", "keep-branch", "user", "runbook", "queued", "once", "follower"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -367,7 +367,7 @@ async function issue(args) {
         work.setKeep(at, keep);
         await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
         said = `${at}: running, given the task as a message`;
-      } else said = await work.startIssue(i.id, { slot: f.slot || null, group, branch: f.branch || null, on: f.on || null, task, admitted: Boolean(f.admitted), keep, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
+      } else said = await work.startIssue(i.id, { slot: f.slot || null, group, branch: f.branch || null, on: f.on || null, task, keep, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
@@ -843,8 +843,7 @@ else if (command === "send") {
 } else if (command === "throttle") {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const r = sub === "admit" ? await call("admit", { slot: f.rest[0], issue: f.issue ?? null, repos: (f.repos ?? "").split(",").filter(Boolean), on: f.on ?? null })
-    : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
+  const r = sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
     : await call("throttle");
   print(JSON.stringify(r, null, 2));
 } else if (command === "push" || command === "pr") {

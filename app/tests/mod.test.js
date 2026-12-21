@@ -737,21 +737,6 @@ test("a start's machine: one of those agents run on, preset to the last picked, 
   assert.equal(slots.presetMachine({ machines: [] }), null);
 });
 
-test("a start asks the throttle of the machine it's going to", async () => {
-  const { admit } = await import(join(MOD, "hub-throttle.js"));
-  fakeHubApi(fake);
-  const calls = [];
-  fake.shared["coordinator.settings"] = { hub: "mini", seen: { machine: "mini" }, api: { mini: API("mini") } };
-  fake.exec = async (cmd, args) => {
-    calls.push((args ?? []).join(" "));
-    return { code: 0, stdout: JSON.stringify({ held: true, level: "soft" }), stderr: "" };
-  };
-  const r = await admit({ slot: "fix", issue: "fix", repos: ["api"], on: "box" });
-  assert.equal(r.held, true);
-  assert.ok(calls.some((c) => c.includes("throttle admit fix --issue fix --repos api --on box")), calls.join("\n"));
-  fake.exec = null;
-});
-
 test("the mod's copy of State: loaded once, kept current from the hub's Events, behind but kept while the hub can't answer, and caught up after", async (t) => {
   const hs = await import(join(MOD, "hub-state.js"));
   const { apply, empty } = await import(join(MOD, "shared/state.js"));
