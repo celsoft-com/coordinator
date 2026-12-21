@@ -246,6 +246,35 @@ test("Mod sync reports only a bug in its own code to the hub's log: a line to it
   assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" ")[0]]), [["mod sync", "Expected"]], "the bug reported; the lost line not");
 });
 
+test("the panel's upkeep reports only a bug in its own code to the hub's log: a line to the hub lost mid-call is only said in its status, for the next upkeep to try again", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = [];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  // Herdr's exec on the hub, its line cut as upkeep reads coord's version there: rejected as Herdr rejects it, a plain
+  // Error. The line is back for what follows, so a report would reach the hub.
+  const rest = fake.exec;
+  let lost = 0;
+  fake.exec = async (cmd, args, opts) => {
+    if (opts?.on === "m" && String(args?.[4] ?? "").includes("install-code.js\" --check") && !lost++) throw new Error("`herdr.exec`: lost the line to m during the call");
+    return (rest ?? realExec)(cmd, args, opts);
+  };
+  t.after(() => Object.assign(fake, { exec: rest, bin: null }));
+  const { upkeep, machinesStatus } = await import(join(MOD, "upkeep.js"));
+  const { hub } = await import(join(MOD, "store.js"));
+  await upkeep(hub());
+  assert.equal(lost, 1, "the line was lost reading coord's version on the hub");
+  assert.match(machinesStatus().error, /lost the line to m/, "said in upkeep's status");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(lines(join(home, LOG)), [], "the lost line not reported");
+});
+
 test("the hub's State reports what's wrong with it to the hub's log, never the hub out of reach: the panel says it's behind, and the next step tries again", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);

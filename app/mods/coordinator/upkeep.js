@@ -14,6 +14,7 @@ import { settings, hub as chosenHub } from "./store.js";
 import { timed } from "./timing.js";
 import { sameMachine } from "./machine.js";
 import { reportError } from "./errors.js";
+import { isBug } from "./shared/errors.js";
 
 const MACHINES = "coordinator.machines";
 const keep = (status) => JSON.stringify(status) !== JSON.stringify(machinesStatus()) && setShared(MACHINES, status);
@@ -64,7 +65,9 @@ export async function upkeep(hub) {
   } catch (e) {
     console.log(String(e?.message ?? e));
     keep({ error: String(e?.message ?? e), machines: machinesStatus()?.machines ?? {} });
-    reportError("upkeep", e);
+    // Its status says why it failed, and the next upkeep tries again; only a bug in our own code goes to the hub's
+    // log, never a line to the hub lost, a refusal or a failed command, as Mod sync does.
+    if (isBug(e)) reportError("upkeep", e);
   }
   return problems;
 }
