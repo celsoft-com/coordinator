@@ -201,6 +201,7 @@ export class CloseDialog {
 export default {
   name: "close",
   dialogs: { close: CloseDialog },
-  // Close, for any slot, its space open here or not (a slot never started has none); never the Error Watcher's.
-  slotButtons: (t, slot) => (hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ slot: slot.name }))] : []),
+  // Close, for a slot with its space open here, or one never started (on no machine, so it has none); never the Error
+  // Watcher's. A slot whose agent ended keeps its machine and has no Close here: it's resumed, not closed.
+  slotButtons: (t, slot) => ((slot.space || !hubState()?.slots?.[slot.name]?.machine) && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ slot: slot.name }))] : []),
 };
