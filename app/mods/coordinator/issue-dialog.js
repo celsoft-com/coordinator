@@ -17,6 +17,7 @@ import { startIssue, agentMachines, presetMachine, offSync } from "./slots.js";
 import { repoName } from "./repos.js";
 import { openClose } from "./feature-close.js";
 import { addRepo } from "./hub-repos.js";
+import { openMissingRepo, isMissingRepo, missingAdded } from "./feature-missing-repo.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 import { reportError } from "./errors.js";
@@ -31,7 +32,7 @@ const TYPES = ["bug", "feature", "task", "chore"];
 export class IssueDialog {
   constructor(_view, cx) {
     this.overlay = props()?.overlay;
-    follow(cx, () => this.fill?.());
+    follow(cx, () => (this.fill?.(), this.adopt()));
     const p = props() ?? {};
     // The hub keeps it; where its slots run is picked below.
     this.hub = chosenHub();
@@ -180,13 +181,32 @@ export class IssueDialog {
     closeOverlay(this.overlay);
   }
 
-  // Adds a repo to the hub's list, then checks it for the issue.
+  // Adds a repo to the hub's list, then checks it for the issue. One GitHub doesn't have goes to the missing-repo
+  // popup, and is checked once the popup has created it (adopt).
   clone(cx, repo) {
     this.act(cx, "clone", async () => {
-      await addRepo(repo);
-      this.chosen.add(short(repo));
-      this.filter.set_value("");
+      try {
+        await addRepo(repo);
+      } catch (e) {
+        if (!isMissingRepo(e)) throw e;
+        this.missing = repo;
+        openMissingRepo(repo);
+        return;
+      }
+      this.checkRepo(repo);
     });
+  }
+
+  checkRepo(repo) {
+    this.chosen.add(short(repo));
+    this.filter.set_value("");
+  }
+
+  // The repo sent to the missing-repo popup, checked once it's on the hub's list.
+  adopt() {
+    if (!missingAdded(hubState(), this.missing)) return;
+    this.checkRepo(this.missing);
+    this.missing = null;
   }
 
   async reopen() {

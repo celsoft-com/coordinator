@@ -15,6 +15,8 @@ import { words, button, link, field, toggle, segmented } from "./ui-controls.js"
 import { openStart } from "./start-dialog.js";
 import { dialogFrame, dialogHeader, intro, label, note, panelRow, decision } from "./ui.js";
 import { reportError } from "./errors.js";
+import { repoName } from "./repos.js";
+import { openMissingRepo, isMissingRepo, missingAdded } from "./feature-missing-repo.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -213,6 +215,11 @@ export class AddRepoDialog {
     this.draft.on("submit", (_e, cx) => this.add(cx));
     this.draft.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.draft.focus();
+    // The repo sent to the missing-repo popup: once it's on the hub's list (created there), this is done.
+    this.missing = null;
+    follow(cx, () => {
+      if (missingAdded(hubState(), this.missing)) this.close();
+    });
   }
 
   close() {
@@ -230,8 +237,13 @@ export class AddRepoDialog {
         await addRepo(typed);
         this.close();
       } catch (e) {
-        this.error = String(e?.message ?? e);
-        reportError("repo dialog", e);
+        if (isMissingRepo(e)) {
+          this.missing = repoName(typed);
+          openMissingRepo(this.missing);
+        } else {
+          this.error = String(e?.message ?? e);
+          reportError("repo dialog", e);
+        }
       }
       this.busy = false;
       cx.notify();

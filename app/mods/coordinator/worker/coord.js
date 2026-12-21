@@ -1021,7 +1021,7 @@ else if (command === "send") {
       print(JSON.stringify(work.removeRepo(repos.byName(name) ?? name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) })));
       throw new Exit(0);
     }
-    const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
+    const r = sub === "add" ? repos.add(name, { create: f.create ?? null }) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
     if (sub === "add") (await import("../hub/repo-own.js")).recordOwn([r.repo]);
     print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
   } catch (e) {

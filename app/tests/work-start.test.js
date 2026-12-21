@@ -279,3 +279,18 @@ test("a slot's issue is the one of the Runbook Goal it's on: taking on an issue 
   hubRun(home, "feature", "runbook", "demo@t2", "--change", JSON.stringify({ remove: "change" }));
   assert.equal(slotRecord(home, "demo@t2").issue, "demo#t3");
 });
+
+test("a repo GitHub doesn't have is never added, so no start fails to clone it; created from the Repos panel's choice, a start on it clones it and branches from its first commit", async (t) => {
+  const home = workHub(t);
+  writeFileSync(join(home, ".github-missing"), "org/fresh\n");
+  const { addRepo } = await import(join(MOD, "hub-repos.js"));
+  await assert.rejects(addRepo("org/fresh"), (e) => e.code === 5 && /org\/fresh isn't on GitHub/.test(e.message));
+  hubRun(home, "issue", "new", "t1", "First work", "--repos", "demo");
+  const refused = spawnSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t2", "Fresh work", "--repos", "fresh"], { cwd: home, env: env(home), encoding: "utf8" });
+  assert.match(refused.stderr, /fresh isn't on the hub's list of repos/, "an issue can't name a repo that was refused");
+  assert.deepEqual(await addRepo("org/fresh", { create: "public" }), { repo: "org/fresh", added: true, created: "public" });
+  hubRun(home, "issue", "new", "t2", "Fresh work", "--repos", "fresh");
+  assert.equal(await slots.startIssue("~/Development", { slug: "t2", repos: ["fresh"] }, { on: "m" }), "fresh@t2: started on m, a new slot in the group Default");
+  const worktree = join(home, ".herdr/worktrees/fresh/t2");
+  assert.equal(execFileSync("git", ["-C", worktree, "log", "--format=%s"], { encoding: "utf8" }).trim(), "Initial commit", "branched from the repo's first commit");
+});

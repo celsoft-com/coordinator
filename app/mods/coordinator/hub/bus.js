@@ -210,7 +210,7 @@ export const TYPES = {
     args: () => ["ls"],
   },
   repos: {
-    about: "The hub's list of repos it works with; or one added (org/repo or a GitHub URL) or removed.",
+    about: "The hub's list of repos it works with; or one added (org/repo or a GitHub URL) or removed. A repo is added only once GitHub has it, as the account acting for its org sees it: one that isn't there is refused, never created here (the user creates one from the Repos panel).",
     body: { add: str("a repo to add (optional)"), remove: str("a repo to remove (optional)") },
     args: (b) => (b.add ? ["repos", "add", b.add, "--json"] : b.remove ? ["repos", "rm", b.remove, "--json"] : ["repos", "--json"]),
   },

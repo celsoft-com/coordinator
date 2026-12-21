@@ -70,7 +70,7 @@ export function runningIn(home) {
 // command as it is, never a login shell's.
 export function env(home) {
   const bin = join(home, ".test-bin");
-  const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE, tailscale: FAKE_TAILSCALE };
+  const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", gh: fakeGh(home), "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE, tailscale: FAKE_TAILSCALE };
   for (const [f, text] of Object.entries(stand)) {
     if (existsSync(join(bin, f))) continue;
     mkdirSync(bin, { recursive: true });
@@ -424,10 +424,27 @@ export function hubHome(t) {
   return home;
 }
 
-// A gh that clones org/<name> from this home's bare origins (remotes/<name>.git), wherever it runs.
+// A gh standing in for GitHub: it clones org/<name> from this home's bare origins (remotes/<name>.git), wherever it
+// runs. Every repo is on GitHub but those listed in <home>/.github-missing, one org/repo a line, and one listed with
+// a login in <home>/.github-reach ("org/repo login") is seen only by that login's token (token-<login>), as GitHub
+// hides a private repo; gh's accounts are those in <home>/.github-accounts. repo create (logged in gh.log) makes the
+// repo, a README its first commit on main, as gh repo create --add-readme does.
 const fakeGh = (home) => `#!/bin/sh
 case "$1 $2" in
   "repo clone") name=$(basename "$3"); exec git clone -q "${home}/remotes/$name.git" "$4" ;;
+  "repo view")
+    if grep -qx "$3" "${home}/.github-missing" 2>/dev/null; then echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2; exit 1; fi
+    only=$(grep "^$3 " "${home}/.github-reach" 2>/dev/null | cut -d" " -f2)
+    if [ -n "$only" ] && [ "$GH_TOKEN" != "token-$only" ]; then echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2; exit 1; fi
+    echo '{"name":"'$(basename "$3")'"}' ;;
+  "repo create")
+    echo "$* token=$GH_TOKEN" >> "${home}/gh.log"
+    grep -vx "$3" "${home}/.github-missing" > "${home}/.github-missing.new" 2>/dev/null; mv "${home}/.github-missing.new" "${home}/.github-missing"
+    name=$(basename "$3"); seed="${home}/.github-seed-$name"
+    git init -q --bare "${home}/remotes/$name.git" && git --git-dir="${home}/remotes/$name.git" symbolic-ref HEAD refs/heads/main
+    git init -q -b main "$seed" && echo "# $name" > "$seed/README.md" && git -C "$seed" add README.md && git -C "$seed" -c user.name=gh -c user.email=gh@gh commit -q -m "Initial commit" && git -C "$seed" push -q "${home}/remotes/$name.git" main && rm -rf "$seed" ;;
+  "auth status") [ -f "${home}/.github-accounts" ] || exit 1; sed 's/^/  Logged in to github.com account /' "${home}/.github-accounts" ;;
+  "auth token") [ -n "$6" ] && grep -qx "$6" "${home}/.github-accounts" 2>/dev/null && echo "token-$6" || exit 1 ;;
   *) exit 1 ;;
 esac
 `;

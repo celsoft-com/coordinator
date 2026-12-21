@@ -15,8 +15,10 @@ export const setRepoSetting = (repo, setting, value) =>
 // The hub's list of repos it works with: ["org/repo"].
 export const reposOf = async () => (await coordJson(["repos"])).repos;
 
-// org/repo (or its GitHub URL) added to the hub's list: { repo, added }.
-export const addRepo = (text) => coordJson(["repos", "add", text]);
+// org/repo (or its GitHub URL) added to the hub's list once GitHub has it: { repo, added }. Refused with code 5 when
+// GitHub doesn't have it; `create` (private or public, the user's pick) makes it there first.
+export const MISSING_REPO = 5;
+export const addRepo = (text, { create = null } = {}) => coordJson(["repos", "add", text, ...(create ? ["--create", create] : [])]);
 
 // A repo taken off the hub's list.
 export const removeRepo = (repo) => coordJson(["repos", "rm", repo]);

@@ -152,6 +152,6 @@ export const briefed = (term) => Boolean(term?.labels?.[LABEL.slot]) || ((term?.
 // since a bug behind one is in the hub's own log already.
 export async function coordJson(args, options) {
   const r = await coord([...args, "--json"], options);
-  if (r.code !== 0) throw Object.assign(new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`), { refused: true });
+  if (r.code !== 0) throw Object.assign(new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`), { refused: true, code: r.code });
   return JSON.parse(r.stdout);
 }

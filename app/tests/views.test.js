@@ -2616,6 +2616,80 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
   assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
 });
 
+test("a repo GitHub doesn't have opens the missing-repo popup over Add a repo and the issue dialog: Fix the name and Cancel make nothing, Create only once Private or Public is picked", async () => {
+  let list = ["org/demo"];
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: list };
+  fake.hubEvents = [];
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("repos add") && a.includes("--create")) { const r = a.match(/repos add (\S+)/)[1]; list = [...list, r]; return { code: 0, stdout: JSON.stringify({ repo: r, added: true }), stderr: "" }; }
+    if (a.includes("repos add")) return { code: 5, stdout: "", stderr: `${a.match(/repos add (\S+)/)[1]} isn't on GitHub (as alice). Check its name; to create it, add it from the Repos panel.` };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  const cx = fakeCx();
+  const { AddRepoDialog } = await import(join(MOD, "repo-dialog.js"));
+  const { MissingRepoDialog } = await import(join(MOD, "feature-missing-repo.js"));
+  fake.props = { dialog: "repo-add", overlay: "o-add" };
+  const adding = new AddRepoDialog(null, cx);
+  adding.draft.set_value("https://github.com/org/mischief");
+  find(adding.render(theme), "ra-add").handlers.on_click(null, cx);
+  await cx.settle();
+  const popup = fake.overlays.at(-1);
+  assert.deepEqual([popup.props.dialog, popup.props.repo, popup.modal], ["repo-missing", "org/mischief", true], "the popup, which a click beside never closes");
+  assert.equal(adding.error, null, "no refusal shown under the field: the popup says it");
+
+  // Fix the name: closed, nothing made.
+  fake.props = { ...popup.props, overlay: "o-missing" };
+  let missing = new MissingRepoDialog(null, cx);
+  let text = textOf(missing.render(theme));
+  for (const want of ["org/mischief isn't on GitHub", "mistyped", "Fix the name", "Private", "Public", "Pick Private or Public to create it."]) assert.ok(text.includes(want), want);
+  find(missing.render(theme), "rm-fix").handlers.on_click(null, cx);
+  assert.deepEqual(fake.closed.slice(-1), ["o-missing"]);
+  assert.ok(!find(missing.render(theme), "rm-create").handlers.on_click, "Create does nothing until one is picked");
+  assert.ok(!calls.some((c) => c.includes("--create")), "nothing created");
+
+  // Create, once Public is picked: made and added, and Add a repo closes as State shows it.
+  fake.props = { ...popup.props, overlay: "o-missing-2" };
+  missing = new MissingRepoDialog(null, cx);
+  find(missing.render(theme), "rm-visibility-public").handlers.on_click(null, cx);
+  find(missing.render(theme), "rm-create").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repos add org/mischief --create public")), calls.join("\n"));
+  assert.ok(fake.closed.includes("o-missing-2"));
+  assert.ok(!fake.closed.includes("o-add"), "Add a repo stays until the repo is on the list");
+  hubEvent({ type: "repos.set", repos: list });
+  cx.tick();
+  await cx.settle();
+  assert.ok(fake.closed.includes("o-add"), "then it's done");
+
+  // The issue dialog: its Add row opens the same popup, and checks the repo once it's created.
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue" };
+  const issue = new IssueDialog(null, cx);
+  await cx.settle();
+  issue.filter.set_value("org/fresh");
+  find(issue.render(theme), "is-clone").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.deepEqual([fake.overlays.at(-1).props.dialog, fake.overlays.at(-1).props.repo], ["repo-missing", "org/fresh"]);
+  assert.equal(issue.error, null);
+  assert.ok(!issue.chosen.has("fresh"));
+  fake.props = { ...fake.overlays.at(-1).props, overlay: "o-missing-3" };
+  missing = new MissingRepoDialog(null, cx);
+  find(missing.render(theme), "rm-visibility-private").handlers.on_click(null, cx);
+  find(missing.render(theme), "rm-create").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repos add org/fresh --create private")));
+  hubEvent({ type: "repos.set", repos: list });
+  cx.tick();
+  await cx.settle();
+  // Each view sees it at its next tick (one asks the hub for every copy).
+  cx.tick();
+  assert.ok(issue.chosen.has("fresh"), "checked for the issue once created");
+});
+
 test("Repos panel: the hub's one list by org, a repo added by URL from +; its Configure on hover opens its dialog: how it lands, set there, and removed", async () => {
   const { ReposView } = await import(join(MOD, "repos-view.js"));
   const calls = [];

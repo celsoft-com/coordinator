@@ -127,6 +127,29 @@ test("the hub's repos: one list, added by org/repo or URL, two orgs' repos of on
   assert.deepEqual(json(home, ["repos"]).repos, ["org/web"]);
 });
 
+test("a repo GitHub doesn't have is refused, never added; one only another account sees is refused naming the org's; --create makes it as the user picked, then adds it", async (t) => {
+  const home = hubHome(t);
+  writeFileSync(join(home, ".github-missing"), "org/mischief\n");
+  const missing = coord(home, ["repos", "add", "org/mischief"]);
+  assert.equal(missing.code, 5);
+  assert.match(missing.err, /org\/mischief isn't on GitHub \(as gh's account\)\. Check its name; to create it, add it from the Repos panel\./);
+  assert.deepEqual(json(home, ["repos"]).repos, [], "not added");
+  // Private, seen only by bob's token, while alice acts for org.
+  writeFileSync(join(home, ".github-accounts"), "alice\nbob\n");
+  writeFileSync(join(home, ".github-reach"), "org/secret bob\n");
+  json(home, ["github", "set", "org", "--login", "alice"]);
+  const hidden = coord(home, ["repos", "add", "org/secret"]);
+  assert.equal(hidden.code, 7);
+  assert.match(hidden.err, /org\/secret is on GitHub, but alice, which acts for org, can't reach it \(bob can\)\. Choose org's account in Settings, GitHub\./);
+  assert.equal(coord(home, ["repos", "add", "org/mischief", "--create", "secret"]).code, 2, "private or public only");
+  assert.deepEqual(json(home, ["repos", "add", "org/mischief", "--create", "private"]), { repo: "org/mischief", added: true, created: "private" });
+  assert.equal(readFileSync(join(home, "gh.log"), "utf8"), "repo create org/mischief --private --add-readme token=token-alice\n", "made as the org's account, as picked, with a first commit");
+  assert.deepEqual(json(home, ["repos"]).repos, ["org/mischief"]);
+  // The bus can't create: its repos type has no such field.
+  const { TYPES } = await import(join(MOD, "hub/bus.js"));
+  assert.deepEqual(TYPES.repos.args({ add: "org/x", create: "public" }), ["repos", "add", "org/x", "--json"]);
+});
+
 test("a machine removed takes everything tied to it out of the hub's State: its switch, last pick, slots, throttle, accounts given and skill installs", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);

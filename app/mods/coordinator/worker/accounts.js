@@ -86,14 +86,59 @@ export function apply(checkout, development) {
 }
 
 // gh's environment for a repo: its account's token when it names one gh is logged in to, so gh acts as that account.
-export function ghEnv(cwd) {
-  const login = config(cwd, "github.user");
+export const ghEnv = (cwd) => ghAs(config(cwd, "github.user"));
+
+// gh's environment acting as a login it's signed in to (its token), else gh's own.
+function ghAs(login) {
   if (!login) return process.env;
   try {
     const token = execFileSync("gh", ["auth", "token", "--hostname", "github.com", "--user", login], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return token ? { ...process.env, GH_TOKEN: token } : process.env;
   } catch {
     return process.env;
+  }
+}
+
+// gh's words for a repo it can't see: missing, or private and out of the account's reach (GitHub says the same).
+const UNSEEN = /Could not resolve to a Repository/i;
+
+// Whether org/repo is on GitHub for the account acting for its org: nothing when it is, else a Refusal saying why
+// (5: no account gh has sees it; 7: another account sees it, not the org's; 1: GitHub didn't answer).
+export function onGithub(repo, development) {
+  const org = repo.split("/")[0];
+  const login = orgs(development)[org]?.login ?? null;
+  const sees = (as) => {
+    try {
+      execFileSync("gh", ["repo", "view", repo, "--json", "name"], { env: ghAs(as), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+      return true;
+    } catch (e) {
+      const said = String(e.stderr || e.message).trim();
+      if (UNSEEN.test(said)) return false;
+      throw new Refusal(`Couldn't ask GitHub about ${repo}: ${said}`, 1);
+    }
+  };
+  if (sees(login)) return;
+  const other = ghAccounts().filter((a) => a !== login).find((a) => {
+    try {
+      return sees(a);
+    } catch {
+      return false;
+    }
+  });
+  const who = login ?? "gh's account";
+  if (other) throw new Refusal(`${repo} is on GitHub, but ${who}, which acts for ${org}, can't reach it (${other} can). Choose ${org}'s account in Settings, GitHub.`, 7);
+  throw new Refusal(`${repo} isn't on GitHub (as ${who}). Check its name; to create it, add it from the Repos panel.`, 5);
+}
+
+// org/repo made on GitHub as the account acting for its org, private or public as the user picked, with a README as
+// its first commit so a slot has something to branch from.
+export function createOnGithub(repo, visibility, development) {
+  if (!["private", "public"].includes(visibility)) throw new Refusal("A new repo is private or public: pick one.", 2);
+  const login = orgs(development)[repo.split("/")[0]]?.login ?? null;
+  try {
+    execFileSync("gh", ["repo", "create", repo, `--${visibility}`, "--add-readme"], { env: ghAs(login), encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+  } catch (e) {
+    throw new Refusal(`Couldn't create ${repo} on GitHub: ${String(e.stderr || e.message).trim()}`, 1);
   }
 }
 
@@ -105,12 +150,7 @@ export function clone(repo, development) {
   if (existsSync(join(to, ".git"))) return to;
   const o = orgs(development)[org] ?? {};
   mkdirSync(dirname(to), { recursive: true });
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(o.ssh ? { GIT_SSH_COMMAND: o.ssh } : {}) };
-  if (o.login) {
-    try {
-      env.GH_TOKEN = execFileSync("gh", ["auth", "token", "--hostname", "github.com", "--user", o.login], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {}
-  }
+  const env = { ...ghAs(o.login), GIT_TERMINAL_PROMPT: "0", ...(o.ssh ? { GIT_SSH_COMMAND: o.ssh } : {}) };
   try {
     execFileSync("gh", ["repo", "clone", repo, to, "--", "-q"], { env, stdio: ["ignore", "ignore", "pipe"] });
   } catch (e) {
