@@ -203,6 +203,7 @@ test("the Machines panel's readings come from the hub, as its throttle last read
     console.log(JSON.stringify(machineStats(["hub", "far", "new"], { hub: mine }, { far: "ssh: connect to host far: refused" })));`);
   assert.ok(r.hub.reading.memory.total > 0 && r.hub.reading.disk.total > 0 && r.hub.reading.load.cores > 0, "memory, disk and load");
   assert.ok(r.hub.reading.swap >= 0);
+  assert.equal(r.hub.home, home, "its home, for a slot's {worktree} fact");
   assert.deepEqual(r.far, { error: "ssh: connect to host far: refused" });
   assert.deepEqual(r.new, { error: "not read yet" });
 });

@@ -281,6 +281,8 @@ export function stats(terminals) {
     code: versionFile(ROOT),
     login: login(),
     errors: errorsChanged(),
+    // Its home, so a slot's {worktree} fact is a full path there (shared/feature-runbook.js factsOf).
+    home: homedir(),
   };
 }
 

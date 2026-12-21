@@ -186,6 +186,8 @@ export const DATA = [
   "stats.*.reading.**", "stats.*.error", "stats.*.code.**",
   // When a machine's errors.log last changed, as its stats read it: the Error Watcher reads a log only after it did.
   "stats.*.errors",
+  // The machine's home folder, as its stats read it: a slot's {worktree} fact is its worktree's full path there.
+  "stats.*.home",
   // The Error Watcher (hub/watcher.js): each error key's first sighting, how far each machine's log was read, and when
   // its agent was handed the current error.
   "errorWatch.errors.*.first", "errorWatch.errors.*.place", "errorWatch.errors.*.source", "errorWatch.errors.*.machine",

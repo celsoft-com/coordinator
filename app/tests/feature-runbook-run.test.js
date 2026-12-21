@@ -120,9 +120,16 @@ test("a Script Step whose script takes arguments the Step doesn't give is handed
 });
 
 test("a task names the slot's facts, filled as it's handed out; an Option of the same name wins, and a name that's neither stays as written", (t) => {
-  const r = drive(t, { facts: { items: [{ id: "go", kind: "work", text: "In {repo} ({slot}) on {branch} at {worktree}, {group}, for {issue}: {issue_title}; {machine}; {nope}; {who}.", options: { who: { choices: ["me"] }, repo: { choices: ["mine"] } } }] } }, [use("facts")]);
+  const home = ["js", `const s = hubLog().state(); const machine = s.slots["demo@t1"].machine; hubLog().append({ type: "stats.read", machine, stats: { ...s.stats?.[machine], home: "/home/someone" } });`];
+  const r = drive(t, { facts: { items: [{ id: "go", kind: "work", text: "In {repo} ({slot}) on {branch} at {worktree}, {group}, for {issue}: {issue_title}; {machine}; {nope}; {who}.", options: { who: { choices: ["me"] }, repo: { choices: ["mine"] } } }] } }, [home, use("facts")]);
+  ran(r, 1);
+  assert.equal(toSlot(r)[0].split("\n")[1], "In mine (demo@t1) on t1 at /home/someone/.herdr/worktrees/demo/t1, Default, for demo#t1: Work; " + r.machine + "; {nope}; me.", "{worktree} a full path on its machine, which a script takes as it is");
+});
+
+test("{worktree} stays as written while its machine's home isn't known, never a path a script can't use", (t) => {
+  const r = drive(t, { facts: { items: [{ id: "go", kind: "work", text: "At {worktree}." }] } }, [use("facts")]);
   ran(r, 0);
-  assert.equal(toSlot(r)[0].split("\n")[1], "In mine (demo@t1) on t1 at ~/.herdr/worktrees/demo/t1, Default, for demo#t1: Work; " + r.machine + "; {nope}; me.");
+  assert.equal(toSlot(r)[0].split("\n")[1], "At {worktree}.");
 });
 
 test("a Script Step whose script waits for review waits too, never failing for it: it runs once the user approves, and fails once they decline", (t) => {

@@ -36,12 +36,15 @@ export function factsOf(state, slot) {
   const group = slotGroupOf(state, slot);
   const issue = r.issue ? (parseIssue(r.issue) ? r.issue : `${repo}#${r.issue}`) : null;
   const i = parseIssue(issue);
+  const machine = state.agents?.[slot]?.machine ?? r.machine ?? null;
+  const home = machine ? (state.stats?.[machine]?.home ?? null) : null;
   return {
     repo,
     slot,
     branch: r.branch ?? id,
-    worktree: repo && id ? `~/${WORKTREE(repo, id)}` : null,
-    machine: state.agents?.[slot]?.machine ?? r.machine ?? null,
+    // Its full path on its machine, so a script given it needs no shell; unknown until that machine's home is read.
+    worktree: repo && id && home ? `${home}/${WORKTREE(repo, id)}` : null,
+    machine,
     group: state.groups?.[group]?.name ?? group,
     lead: state.groups?.[group]?.lead ?? null,
     issue,
