@@ -1,8 +1,8 @@
 // Runbooks, the pure model. A Runbook (kept as a Template, its name in code) is a reusable list of tasks (Steps) and
 // other Runbooks it includes, only the source a slot's tasks are copied from. A slot's own Runbook is a tree: its
 // Goals, each a Runbook added to it (a Section named for it after the last, called by its `goal` when it has one), and
-// tasks added by hand. Each Section's Runbook is copied into the slot as it's first reached (`copies`, by its path), so
-// a Runbook's edit changes no slot until the user re-applies it there; a slot's own changes are its Overrides, kept per
+// tasks added by hand. A Goal's Runbook is copied into the slot whole as it's added, every Runbook it includes with it,
+// reached or not (`copies`, by its path), so a Runbook's edit changes no slot until the user re-applies it there; a slot's own changes are its Overrides, kept per
 // Section, and its progress is each reached Step's state. A slot's Runbook from before has a `template`, its root that
 // Runbook itself.
 // Pure: loaded by Node on the hub and machines, and by the mod.
@@ -306,7 +306,7 @@ export function due(tree) {
   return [...ready.filter((x) => !agentsStep(x)), ...(working ? [] : ready.filter(agentsStep).slice(0, 1))];
 }
 
-// A slot's Runbook with its every Section's Runbook copied into it that isn't yet (as first reached, or re-applied),
+// A slot's Runbook with its every Section's Runbook copied into it that isn't yet (as its Goal is added, or re-applied),
 // and copies no Section reads any more let go.
 export function copied(runbook, lib) {
   const copying = {};

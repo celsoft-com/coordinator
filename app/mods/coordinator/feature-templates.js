@@ -761,7 +761,7 @@ class RunbooksDialog {
           const refused = e.on.includes(ev) && !e.kept ? refusalOf(state, this.binding(e, ev, false)) : null;
           return button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), disabled: Boolean(refused), tooltip: refused ?? (e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}`) });
         })),
-      label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it reaches this Runbook, so editing here changes no slot until you Re-apply it there." }),
+      label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it is given this Runbook or one including it, so editing here changes no slot until you Re-apply it there." }),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),
       ...this.adder(t, state, items),
       ...(used.length ? [label(t, "Used by", { about: "Slots holding this Runbook now, each with its own copy. Click one to see its Runbooks." }), ...used.map(([slot, tree]) => listRow(t, `tpl-used-${slot}`, { name: slot, detail: standing(tree), onClick: (cx) => this.openSlot(cx, slot) }))] : []),
