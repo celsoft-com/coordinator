@@ -13,10 +13,14 @@ import { hubState, hubStatus } from "./hub-state.js";
 const QUIET_MS = 10 * 60_000;
 const sent = new Map();
 
+// Herdr's script engine throws null when it can't make the error itself: every mod's memory is full (one ceiling for
+// the window's mods, which keeps the code of each reload), and stays so until Herdr starts its mods afresh.
+const OUT_OF_MEMORY = { message: "Herdr's mods ran out of memory (the script engine threw null); they stay out of it until Herdr restarts them" };
+
 export function reportError(source, error) {
   try {
     if (!hub() || error?.refused) return;
-    const line = errorLine({ place: "mod", source, error });
+    const line = errorLine({ place: "mod", source, error: error === null ? OUT_OF_MEMORY : error });
     if (Date.now() - (sent.get(line.key) ?? -Infinity) < QUIET_MS) return;
     sent.set(line.key, Date.now());
     ownVersion()
