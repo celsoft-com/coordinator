@@ -262,12 +262,28 @@ export function iconGrid(t, id, choices, current, color, onPick) {
       .h_full());
 }
 
+// What a chip looks like: on (in the accent) or off.
+const chipped = (t, el, on) =>
+  el.flex_none().px(9).h(24).flex().items_center().rounded(RADIUS.chip).text_size(TYPE.small).cursor_pointer()
+    .when(on, (el) => el.bg(t.accent + "26").border_1().border_color(t.accent).text_color(t.foreground))
+    .when(!on, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground)));
+
 // A choice that's on or off among several, as a pill.
 export const chip = (t, id, label, on, onClick) =>
-  div().id(id).flex_none().px(9).h(24).flex().items_center().rounded(RADIUS.chip).text_size(TYPE.small).cursor_pointer()
-    .when(on, (el) => el.bg(t.accent + "26").border_1().border_color(t.accent).text_color(t.foreground))
-    .when(!on, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+  chipped(t, div().id(id), on)
     .on_click(guarded(`click ${id}`, (_e, cx) => onClick(cx)))
+    .child(label);
+
+// Something to open (a document, a link) as a chip: its glyph and name; `on` while it waits on the user. A click opens
+// it and goes no further, so a row it sits in isn't clicked too.
+export const linkChip = (t, id, label, onClick, { glyph = null, on = false, tooltip = null } = {}) =>
+  chipped(t, h_flex().id(id).gap(5), on)
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .on_click(guarded(`click ${id}`, (_e, cx) => {
+      cx?.stop_propagation?.();
+      onClick(cx);
+    }))
+    .when(Boolean(glyph), (el) => el.child(glyph))
     .child(label);
 
 // Tabs across the top of a section: [[id, label, count?]], the chosen one underlined in the accent.

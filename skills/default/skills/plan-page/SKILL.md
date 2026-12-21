@@ -297,7 +297,7 @@ unplaced, in the shell's comment list.
 3. **Publish as a document** on the bus: put each screenshot under `screens/` and each mockup under
    `mockups/` in the stage folder, beside `index.html` and `plan.json`, and send `doc` with a name
    for this plan (`store-design`), its title, and `path` the stage folder; it goes into your
-   issue, a new version each time until your work lands. The renderer reads `plan.json` beside it;
+   issue, a new version each time. The renderer reads `plan.json` beside it;
    the user opens it from the issue in Coordinator.
    **Off the bus, publish an artifact** with the Artifact tool: `file_path` the `PAGE` path, `files`
    `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`

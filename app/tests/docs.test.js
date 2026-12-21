@@ -22,18 +22,19 @@ const page = (home, name, html) => {
   return join(home, name);
 };
 
-test("a republish replaces the newest version until work on the issue lands, then adds the next", (t) => {
+test("every publish adds the document's next version, before and after a landing, each kept", (t) => {
   const home = hubWithIssue(t);
   assert.equal(json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--issue", "fix-login"]).version, 1);
   const again = json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--issue", "fix-login", "--title", "The plan"]);
-  assert.equal(again.version, 1);
+  assert.equal(again.version, 2, "republished: the next version, so the page says which the user reads");
   assert.equal(readFileSync(join(again.folder, "index.html"), "utf8"), "<p>two</p>");
   node(home, `const r = await import(mod + "/worker/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
   const third = json(home, ["doc", "publish", page(home, "plan.html", "<p>three</p>"), "--issue", "fix-login"]);
-  assert.equal(third.version, 2);
+  assert.equal(third.version, 3);
   const [doc] = json(home, ["doc", "ls", "--issue", "fix-login"]);
   assert.equal(doc.title, "The plan");
-  assert.deepEqual(doc.versions.map((v) => v.n), [1, 2]);
+  assert.deepEqual(doc.versions.map((v) => v.n), [1, 2, 3]);
+  assert.equal(readFileSync(join(again.folder, "index.html"), "utf8"), "<p>two</p>", "an earlier version stays as it was");
 });
 
 test("a folder with an index.html publishes whole, and its files are listed for copying", (t) => {
@@ -57,20 +58,20 @@ test("a plan is recorded from a document or a link, and approved with the versio
   assert.deepEqual(i.plans.map((p) => [p.name, Boolean(p.approved)]), [["Phase 1", true], ["Spec", false]]);
 });
 
-test("an approval kept from before its document was republished in place is no approval: the user approves it again", (t) => {
+test("an approval kept from before its version was published (as a hub that republished in place kept it) is no approval: the user approves it again", (t) => {
   const home = hubWithIssue(t);
   json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--issue", "fix-login"]);
   json(home, ["plan", "plan", "--issue", "fix-login"]);
   json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--issue", "fix-login"]);
-  // As a hub before this kept it: approved of version 1, before version 1 was published again.
+  // As a hub that replaced a version in place kept it: approved of version 2, before version 2 was published again.
   node(home, `const { setPlans, show } = await import(mod + "/worker/issues.js");
     const i = show("demo#fix-login");
-    setPlans(i.id, i.plans.map((p) => ({ ...p, approved: { at: "2000-01-01T00:00:00.000Z", version: 1 } })));
+    setPlans(i.id, i.plans.map((p) => ({ ...p, approved: { at: "2000-01-01T00:00:00.000Z", version: 2 } })));
     console.log("{}");`);
-  const again = json(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "1"]);
-  assert.equal(again.approved.version, 1);
+  const again = json(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "2"]);
+  assert.equal(again.approved.version, 2);
   assert.notEqual(again.approved.at, "2000-01-01T00:00:00.000Z");
-  assert.match(coord(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "1"]).err, /approved already/, "approved of what's there now");
+  assert.match(coord(home, ["plan", "approve", "plan", "--issue", "fix-login", "--version", "2"]).err, /approved already/, "approved of what's there now");
 });
 
 test("a plan is named for its document unless named, and a name two plans share is refused, naming their documents", (t) => {
@@ -337,17 +338,17 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
   assert.deepEqual(Object.fromEntries(Object.entries(r.refused).map(([k, v]) => [k, v.status])), { none: 401, forged: 401, elsewhere: 403, frame: 403, form: 415 });
   assert.equal(r.unapproved.approved, null, "nothing refused approved it");
   assert.equal(r.republished.code, 0, r.republished.stderr);
-  assert.equal(r.inPlace.status, 409, "a version republished in place isn't the one on screen");
-  assert.deepEqual([r.inPlace.body.newest, r.inPlace.body.approved], [1, null]);
+  assert.equal(r.inPlace.status, 409, "a version republished since isn't the one on screen");
+  assert.deepEqual([r.inPlace.body.newest, r.inPlace.body.approved], [2, null]);
   assert.equal(r.stillWaiting.approved, null);
-  assert.deepEqual([r.ok.status, r.ok.body], [200, { version: 1 }]);
+  assert.deepEqual([r.ok.status, r.ok.body], [200, { version: 2 }]);
   assert.equal(r.again.status, 409, "approved already");
-  assert.equal(r.again.body.approved.version, 1);
+  assert.equal(r.again.body.approved.version, 2);
   assert.match(r.approved.body, /data-state="approved"/);
   assert.ok(!r.approved.body.includes('id="approve"'), "an approved plan's page has no Approve button");
-  const same = (x) => ({ plan: { ...x.plan, approved: { ...x.plan.approved, at: "-" }, at: "-", by: x.plan.by.replace(/@.*/, "") }, sent: x.sent.map((m) => ({ ...m, to: m.to.replace(/@.*/, ""), about: "-", message: m.message.replace(/fix-\w+/g, "-") })) });
+  const same = (x) => ({ plan: { ...x.plan, approved: { ...x.plan.approved, at: "-", version: "-" }, at: "-", by: x.plan.by.replace(/@.*/, "") }, sent: x.sent.map((m) => ({ ...m, to: m.to.replace(/@.*/, ""), about: "-", message: m.message.replace(/fix-\w+/g, "-").replace(/version \d+/g, "version -") })) });
   assert.equal(r.page.sent.length, 1, "the slot is told to build");
-  assert.match(r.page.sent[0].message, /Your plan "Plan" \(document plan, version 1\) on fix-login is approved\./, "naming the document");
+  assert.match(r.page.sent[0].message, /Your plan "Plan" \(document plan, version 2\) on fix-login is approved\./, "naming the document");
   assert.deepEqual(same(r.page), same(r.herdr), "the same record and message as Herdr's Approve");
 });
 
@@ -503,6 +504,19 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
       await fresh.evaluate('document.getElementById("approve").click()');
       for (const end = Date.now() + 5000; Date.now() < end && (await fresh.open()); ) await new Promise((d) => setTimeout(d, 50));
       out.freshOpen = await fresh.open();
+      // Opened twice, as Coordinator's Open does each time: the older tab closes, so one tab shows it.
+      const first = await b.tab(made.url + "/docs/fix-twin/plan/");
+      await first.until('document.readyState === "complete"');
+      const second = await b.tab(made.url + "/docs/fix-twin/plan/");
+      await second.until('document.readyState === "complete"');
+      for (const end = Date.now() + 5000; Date.now() < end && (await first.open()); ) await new Promise((d) => setTimeout(d, 50));
+      out.twice = { first: await first.open(), second: await second.open() };
+      // A tab the browser keeps (one with history, as the user's own navigation makes) says where it went.
+      await b.send("Page.navigate", { url: made.url + "/docs/fix-twin/plan/" });
+      await b.until('document.readyState === "complete"');
+      const third = await b.tab(made.url + "/docs/fix-twin/plan/");
+      await third.until('document.readyState === "complete"');
+      out.kept2 = await b.until('getComputedStyle(document.getElementById("moved")).display !== "none" && document.getElementById("moved").textContent');
       for (const slug of ["fix-login", "fix-twin"]) {
         await b.send("Page.navigate", { url: out[slug].frame });
         out[slug].inFrame = await b.until('document.getElementById("title")?.textContent === "Sign in again" ? "Sign in again" : document.getElementById("notice")?.hidden === false && document.getElementById("notice").textContent');
@@ -517,6 +531,8 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
   assert.deepEqual(r["fix-login"].bar, { state: "waiting", load: "rendered", approve: true, failed: "" }, "the plan rendered, so Approve is offered");
   assert.equal(r["fix-login"].inFrame, "Sign in again", "the renderer read plan.json in its sandboxed frame");
   assert.equal(r["fix-twin"].bar.approve, false, "no Approve for a plan that didn't load");
+  assert.deepEqual(r.twice, { first: false, second: true }, "opened twice, one tab: the newest");
+  assert.equal(r.kept2, "This document is open in a newer tab. You can close this one.", "a tab the browser keeps says where it went");
   assert.equal(r["fix-twin"].bar.load, "failed");
   assert.match(r["fix-twin"].bar.failed, /^Could not read plan\.json: .+[^.]\. It can't be approved until it loads\.$/);
   assert.match(r["fix-twin"].inFrame, /^Could not read plan\.json: /);

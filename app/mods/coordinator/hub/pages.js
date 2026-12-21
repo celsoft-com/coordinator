@@ -119,7 +119,7 @@ export function docPage(path) {
   const plan = (issue.plans ?? []).find((p) => p.doc && p.target === name);
   const base = `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/`;
   const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, newer: base, reports: reports(slug, name, shown.n) };
-  return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar }) };
+  return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar, key: `${slug}/${name}` }) };
 }
 
 // Whether a version's page tells the page around it once it rendered (the plan-page renderer does), so its Approve
@@ -175,8 +175,10 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 // approved ({ version, session? } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
 // says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }. Once the hub
 // approved it the page closes its tab, which a browser allows only for a tab with nothing before it in its history (as
-// Coordinator opens one); a tab it keeps says it can be closed.
-export function shell({ title, frame, bar }) {
+// Coordinator opens one); a tab it keeps says it can be closed. `key` names the document: a page opened on it tells
+// the browser's other pages on it, which close their tabs, so opening a document again leaves one tab, the newest
+// (macOS's open always makes a new one); a page whose tab the browser keeps says where it went instead.
+export function shell({ title, frame, bar, key = null }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
 <span class="name">${esc(bar.plan)}</span>
@@ -213,6 +215,11 @@ header .name{font-weight:600}header>*{display:none}header .name,header .failed{d
 header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
 header[data-state=waiting][data-load=loading] .loading{display:inline-block}header[data-kept] .kept{display:inline}header[data-load=loading] #approve,header[data-load=failed] #approve{display:none}
 button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
+#moved{display:none;margin:0;padding:8px 16px;background:#3a2f1a;color:#e0b45c}body[data-moved] #moved{display:block}
 a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}span.replaced{color:#e0b45c}.failed{color:#ff7a7a}</style></head>
-<body>${strip}<iframe src="${esc(frame)}" sandbox="${SANDBOX.replace(/^sandbox /, "")}" title="${esc(title)}"></iframe></body></html>`;
+<body>${!key ? "" : `<p id="moved">This document is open in a newer tab. You can close this one.</p><script>
+{ const ch = new BroadcastChannel("coord-doc"), me = ${JSON.stringify(key).replace(/</g, "\\u003c")};
+  ch.onmessage = (e) => { if (e.data === me) { close(); document.body.dataset.moved = ""; } };
+  ch.postMessage(me); }
+</script>`}${strip}<iframe src="${esc(frame)}" sandbox="${SANDBOX.replace(/^sandbox /, "")}" title="${esc(title)}"></iframe></body></html>`;
 }

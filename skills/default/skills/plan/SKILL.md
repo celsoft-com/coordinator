@@ -33,8 +33,7 @@ On the bus, whether the user approves it, and what happens then, is your Runbook
    building only once they have.
 5. **Change means review again:** when the user asks for changes, revise the plan and republish it
    under the same name (a document) or at the same link (an artifact); a Wait on it puts the new
-   version before the user. A document keeps one version until the work lands: each publish
-   replaces it, and only a publish after a landing adds the next.
+   version before the user. Each publish adds the document's next version, and every one stays.
 
 ## What goes in
 

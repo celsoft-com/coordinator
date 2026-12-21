@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, linkChip } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { guarded } from "./errors.js";
 import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
@@ -308,6 +308,10 @@ export function slotGlyph(t, status) {
 
 // A file's glyph in a list.
 export const fileGlyph = (t) => icon(t, "mods/files/file.svg");
+
+// A document of an issue to open, wherever a row names one: its glyph and name as a chip, in the accent while it waits
+// on the user's review.
+export const docChip = (t, id, name, onClick, { on = false, tooltip = null } = {}) => linkChip(t, id, name, onClick, { glyph: fileGlyph(t), on, tooltip });
 
 // Something waiting on the user, at the top of a view: what it is, and what they can do.
 export const callout = (t, id, s, actions = []) =>

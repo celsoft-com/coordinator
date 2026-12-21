@@ -1,13 +1,12 @@
 // Documents and plans on an issue, kept on the hub. A document is an HTML page (a file, or a folder with an
-// index.html) an agent publishes into its issue under a name, kept in numbered versions: a publish replaces the
-// newest until work on the issue lands after it, then adds the next, so each version is the page as one landing
-// left it. A plan is a document (or any link) recorded on the issue, approved by the user; approval records the
+// index.html) an agent publishes into its issue under a name, kept in numbered versions: each publish adds the next,
+// so the user always reads which version they're shown, and every one stays. A plan is a document (or any link) recorded on the issue, approved by the user; approval records the
 // version it was given to. Folder: docs/<repo>/<issue>/<name>/: one folder per version.
 // Run by Node, never loaded by the mod.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { HUB, show, landedAt, setPlans } from "../worker/issues.js";
+import { HUB, show, setPlans } from "../worker/issues.js";
 import { parseIssue } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import { announce } from "../worker/records.js";
@@ -48,10 +47,7 @@ function publish_({ slug: ref, name, path, title, by }) {
   if (isDir ? !existsSync(join(path, "index.html")) : !/\.html?$/i.test(path)) throw new Refusal("Publish an .html file, or a folder with an index.html.", 2);
   if (size(path) > MAX_BYTES) throw new Refusal("A document is at most 64MB.", 2);
   const doc = readDoc(slug, name) ?? { title: title ?? name, publisher: by, versions: [] };
-  const newest = doc.versions.at(-1);
-  const landed = landedAt(issue);
-  // A new version once work landed after the newest; else the newest is replaced.
-  const n = newest && !(landed && landed > newest.at) ? newest.n : (newest?.n ?? 0) + 1;
+  const n = (doc.versions.at(-1)?.n ?? 0) + 1;
   const into = join(folder(slug, name), String(n));
   const staged = `${into}.new`;
   rmSync(staged, { recursive: true, force: true });

@@ -14,7 +14,7 @@ import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { button, icon, dropLine, textArea, words } from "./ui-controls.js";
-import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow } from "./ui.js";
+import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow, docChip } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
@@ -203,11 +203,7 @@ class RunbookSection {
       onClick: () => openTask(slot, x.address),
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
-        review && issue ? button(t, `${id}-open`, "Open", (cx) => openDoc(issue, x.with.document).catch((e) => this.host.fail(e)), { kind: "primary", tooltip: `Read ${x.with.document}, and approve it there`, stop: true }) : null,
-        reads && issue ? button(t, `${id}-read`, `Read ${reads}`, () => openDoc(issue, reads).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `What you decide: ${reads}`, stop: true }) : null,
-        named && issue ? button(t, `${id}-named`, `Open ${named}`, () => openDoc(issue, named).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `Read ${named}`, stop: true }) : null,
-        // The documents its agent published while it ran.
-        ...(issue ? (x.docs ?? []).map((name, n) => button(t, `${id}-doc-${n}`, `Open ${name}`, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `Read ${name}, published as this task ran`, stop: true })) : []),
+        ...(issue ? docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `${id}-${key}`, name, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { on, tooltip })) : []),
         open && !review ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
       ],
@@ -269,6 +265,17 @@ class RunbookSection {
 // and result whole) and, while it isn't finished, its text to edit, each {reference} and skill a pill as the Runbooks
 // popup draws them. With no address it writes a new task, after `after` when given. Esc closes it.
 const taskOverlay = (slot, address, after) => ({ mod: "coordinator", kind: "dialog", width: 720, height: 0.7, props: { dialog: "slot-task", slot, address, after } });
+
+// The documents a task names, each [key, name, tooltip, on] for its chip: the one its Wait puts before the user for
+// review (in the accent), the one saying what the user decides, the one a Wait named, and those its agent published
+// while it ran.
+const docsOf = (x, review, reads, named) => [
+  ...(review ? [["open", review, `Read ${review}, and approve it on its page`, true]] : []),
+  ...(reads ? [["read", reads, `What you decide: ${reads}`, true]] : []),
+  ...(named ? [["named", named, `Read ${named}`, false]] : []),
+  ...(x.docs ?? []).map((name, n) => [`doc-${n}`, name, `Read ${name}, published as this task ran`, false]),
+];
+
 export const openTask = (slot, address, after = null) => openOverlay(taskOverlay(slot, address, after));
 
 // An item of a resolved tree by its address.
@@ -324,12 +331,7 @@ class TaskDialog {
     const fail = (e) => {
       this.error = e.message;
     };
-    return [
-      ...(review ? [button(t, "slot-task-open", `Open ${review}`, () => openDoc(issue, review).catch(fail), { kind: "primary", tooltip: `Read ${review}, and approve it on its page` })] : []),
-      ...(reads ? [button(t, "slot-task-read", `Read ${reads}`, () => openDoc(issue, reads).catch(fail), { kind: "primary", tooltip: `What you decide: ${reads}` })] : []),
-      ...(named ? [button(t, "slot-task-named", `Open ${named}`, () => openDoc(issue, named).catch(fail), { tooltip: `Read ${named}` })] : []),
-      ...(x.docs ?? []).map((name, n) => button(t, `slot-task-doc-${n}`, `Open ${name}`, () => openDoc(issue, name).catch(fail), { tooltip: `Read ${name}, published as this task ran` })),
-    ];
+    return docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `slot-task-${key}`, name, () => openDoc(issue, name).catch(fail), { on, tooltip }));
   }
 
   save(cx, x) {
