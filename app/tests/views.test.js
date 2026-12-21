@@ -1323,33 +1323,20 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
   return calls;
 }
 
-test("the Slot view lists a document of its issue that isn't a plan as soon as it's published, and opens it on the hub", async () => {
+test("the Slot view lists no document of its issue by itself: each is under the Step that published or named it, and its issue's popup lists them all", async () => {
   hubAnswers({
-    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [] },
-    // State from before issues were kept by repo, as these tests write it: the hub's own reducer moves it under coordinator.
-    more: { docs: { "herdr-mod": { "security-audit": { title: "Security audit", publisher: "coordinator@herdr-mod", versions: [{ n: 1, at: "t", by: "coordinator@herdr-mod" }, { n: 2, at: "t2", by: "coordinator@herdr-mod" }] } } } },
+    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Rebuild plan", target: "rebuild", doc: true, by: "coordinator@herdr-mod", approved: null }] },
+    more: { docs: { "herdr-mod": { "security-audit": { title: "Security audit", publisher: "coordinator@herdr-mod", versions: [{ n: 1, at: "t", by: "coordinator@herdr-mod" }] } } } },
   });
-  const answer = fake.exec;
-  const opened = [];
-  fake.exec = async (cmd, args, opts) => {
-    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
-    return answer(cmd, args, opts);
-  };
   delete fake.shared[NOTICES];
   const cx = fakeCx();
   const view = new SlotView(null, cx);
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["Documents", "Security audit", "version 2"]) assert.ok(text.includes(want), want);
-  assert.ok(!text.includes("waits for your review"), "a document that isn't a plan asks nothing of the user");
-  find(tree, "slot-doc-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
-  fake.exec = answer;
-  assert.equal(view.error, null);
-  assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/security-audit/"]);
+  for (const gone of ["Documents", "Security audit", "Rebuild plan"]) assert.ok(!text.includes(gone), gone);
+  assert.ok(!find(tree, "slot-doc-0") && !find(tree, "slot-plan-0"), "no rows of its own");
 });
-
 test("the Slot view shows the focused space's slot: its facts, landing and badges, and no messages", async () => {
   const calls = hubAnswers({
     record: { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-12T00:00:00Z" }, badges: [{ label: "Release: Publishing", tone: "info" }] },
@@ -1519,45 +1506,6 @@ test("the Slot view's icon buttons are Herdr's compact ones: frameless squares c
   assert.ok(width(BUTTON.icon.h, row.styles.gap) < 0.8 * before, "the row takes far less room than the outlined buttons did");
 });
 
-test("the Slot view shows the plans its own agent made waiting first, then every document of its issue, another slot's plans among them", async () => {
-  const calls = hubAnswers({
-    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
-      { name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null },
-      { name: "API plan", target: "https://example.com/api", doc: false, by: "api@herdr-mod", approved: null },
-      { name: "Phase 0", target: "phase-0", doc: true, by: "coordinator@herdr-mod", approved: { at: "t", version: 2 } },
-      { name: "Phase 1", target: "phase-1", doc: true, by: "coordinator@herdr-mod", approved: { at: "t", version: 1, session: { by: "coordinator@herdr-mod", words: "approved" } } },
-    ] },
-  });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const tree = view.render(theme);
-  const text = textOf(tree);
-  assert.ok(!text.includes("waits for your review"), "no callout: a plan waiting is its Runbook's Wait to show");
-  for (const want of ["Documents", "Waiting for you", "Approved · v2", "Approved in the session · v1", "API plan"]) assert.ok(text.includes(want), want);
-  assert.ok(!text.includes("Phase 1 waits for your review"), "a plan approved in the session waits no more");
-  assert.ok(!text.includes("API plan waits for your review"), "another slot's plan is listed, never called out here");
-  assert.ok(!find(tree, "slot-plan-approve-0"), "approved on its page, never here");
-  // A plan that's a document: opened on the hub, asking for no code (the hub's page asks if the browser needs one).
-  const docCalls = hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
-  const answer = fake.exec;
-  const opened = [];
-  fake.exec = async (cmd, args, opts) => {
-    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
-    return answer(cmd, args, opts);
-  };
-  delete fake.shared[NOTICES];
-  const docs = new SlotView(null, cx);
-  await cx.settle();
-  find(docs.render(theme), "slot-plan-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
-  fake.exec = answer;
-  assert.equal(docs.error, null);
-  assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
-  assert.ok(!docCalls.some((c) => c.includes("hub pair")), "no code asked for");
-  assert.deepEqual(notes(), []);
-});
-
 test("the Slot view says where its push landing waits in its repo's Landing Queue, and when it holds the Turn to rebase", async () => {
   const waiting = { landing: { method: "push", state: "waiting", at: "2026-11-16T01:00:00Z" } };
   hubAnswers({ record: waiting, more: { queues: { coordinator: { turn: { slot: "coordinator@other", since: "t", step: "landing", pid: 1, land: {} }, waiting: [{ slot: "coordinator@first", at: "t", land: {} }, { slot: "coordinator@herdr-mod", at: "t", land: {} }] } } } });
@@ -1637,7 +1585,9 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   const view = new SlotView(null, cx);
   await cx.settle();
   assert.ok(textOf(view.render(theme)).includes("coordinator @ box"));
-  find(view.render(theme), "slot-plan-0").handlers.on_click(null, cx);
+  // Its document, opened from its issue's popup.
+  const popup = issuePopup("herdr-mod", cx);
+  find(popup.render(theme), "iv-plan-0").handlers.on_click(null, cx);
   for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
   await cx.settle();
   assert.equal(view.error, null);

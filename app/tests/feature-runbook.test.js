@@ -703,6 +703,20 @@ test("a document the agent publishes while a Work Step runs is the Step's: noted
   assert.match(JSON.parse(issue.stdout).docs.find((d) => d.name === "model").url, /\/docs\/demo%23t1\/model\/$/);
 });
 
+test("a finished Wait still shows the document it named, Open in its row and its task popup, so each document shows under its Step", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "The work", state: "held", leash: "gated" } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const made = feature.change(feature.empty(), { use: "plan", for: "demo#x" }, { at: "t", by: null, state: { ...state, slots: { [SLOT]: { issue: "demo#x" } } }, slot: SLOT, refuse });
+  const runbook = { ...made, states: { "plan/write": { state: "done", result: "model", at: "t", by: SLOT }, "plan/approve": { state: "done", at: "t", by: null } } };
+  const { view, cx, theme } = await slotView({ runbook }, { state, record: { issue: "demo#x" } });
+  // Finished tasks shown.
+  find(view.render(theme), "slot-runbook-show-done").handlers.on_click(null, cx);
+  const tree = view.render(theme);
+  assert.ok(find(tree, "slot-step-plan-approve-named"), "Open model on the finished Wait");
+  assert.ok(textOf(find(tree, "slot-step-plan-approve-named")).includes("Open model"));
+});
+
 test("a task with documents shows Open for each in the Slot view, while it runs and after, opening it on the hub", async () => {
   const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
   const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "The work", state: "held", leash: "gated" } } } };
