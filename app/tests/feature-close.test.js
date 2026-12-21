@@ -25,7 +25,9 @@ async function closePrompt(from, issues, { spaces = [SPACE], held = {}, slots = 
     calls.push(a);
     const lose = / slot lose (\S+)@(\S+)/.exec(a);
     if (lose) {
-      const [dirty, unpushed, unlanded] = held[`/Users/u/.herdr/worktrees/${lose[1]}/${lose[2]}`] ?? [0, 0, 0];
+      const h = held[`/Users/u/.herdr/worktrees/${lose[1]}/${lose[2]}`] ?? [0, 0, 0];
+      if (h === "gone") return { code: 0, stdout: JSON.stringify({ machine: null, gone: true }), stderr: "" };
+      const [dirty, unpushed, unlanded] = h;
       return { code: 0, stdout: JSON.stringify({ dirty, unpushed, unlanded, main: "/m" }), stderr: "" };
     }
     return { code: 0, stdout: "{}", stderr: "" };
@@ -48,7 +50,7 @@ const issueClosed = (calls) => calls.some((c) => c.includes("issue close coordin
 const working = (repo, more = {}) => ({ repo, status: "working", ...more });
 
 test("closing a slot that is its issue's last open slot offers the issue, unticked, and says what work it hasn't landed", async () => {
-  const p = await closePrompt({ space: "sp1" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api"], slots: [working("coordinator")] }], { held: { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": [2, 1, 3] } });
+  const p = await closePrompt({ slot: "coordinator@herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator", "api"], slots: [working("coordinator")] }], { held: { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": [2, 1, 3] } });
   for (const want of ["Close coordinator@herdr-mod?", "Pick what to close. What you leave unticked stays.", "Slot coordinator@herdr-mod", "~/.herdr/worktrees/coordinator/herdr-mod, on mini, its branch with it once landed, and takes the slot off the list.",
     "Unlanded work: 2 uncommitted changes, lost on closing; 3 commits not landed, kept on its branch (1 only on mini).", "Issue herdr-mod", "\"The rebuild\". This is its last open slot.", "Cancel", "Close", "Esc"]) assert.ok(p.text().includes(want), want);
   assert.deepEqual([p.dialog.ticked("coordinator@herdr-mod"), p.dialog.ticked("issue")], [true, false], "what was clicked is ticked, the issue not");
@@ -63,7 +65,7 @@ test("closing a slot that is its issue's last open slot offers the issue, untick
 });
 
 test("an unticked issue stays open: closing just the slot leaves it", async () => {
-  const p = await closePrompt({ space: "sp1" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }]);
+  const p = await closePrompt({ slot: "coordinator@herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }]);
   assert.ok(p.has("cl-issue"));
   await p.click("cl-close");
   assert.deepEqual(removed(p.calls), ["coordinator/herdr-mod"]);
@@ -71,7 +73,7 @@ test("an unticked issue stays open: closing just the slot leaves it", async () =
 });
 
 test("closing a slot whose issue has other open slots names them, and doesn't offer the issue", async () => {
-  const p = await closePrompt({ space: "sp1" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }], { spaces: [SPACE, OLD_SPACE], slots: OLD });
+  const p = await closePrompt({ slot: "coordinator@herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }], { spaces: [SPACE, OLD_SPACE], slots: OLD });
   assert.ok(!p.has("cl-issue"));
   assert.ok(p.text().includes("Issue herdr-mod stays open: coordinator@old is still open."), p.text());
   assert.ok(!p.text().includes("Slot coordinator@old"), "only the slot clicked is offered");
@@ -102,11 +104,11 @@ test("closing an issue lists its open slots, unticked, each with its machine and
 
 test("the Close Prompt leaves out what doesn't apply, and closes nothing with nothing ticked", async () => {
   // A slot with no issue: the slot alone.
-  let p = await closePrompt({ space: "sp1" }, []);
+  let p = await closePrompt({ slot: "coordinator@herdr-mod" }, []);
   assert.ok(p.has("cl-coordinator@herdr-mod") && !p.has("cl-issue"));
   assert.ok(!p.text().includes("Issue"));
   // A slot of a closed issue: the slot alone.
-  p = await closePrompt({ space: "sp1" }, [{ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: ["coordinator"], slots: [working("coordinator")] }]);
+  p = await closePrompt({ slot: "coordinator@herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", state: "closed", repos: ["coordinator"], slots: [working("coordinator")] }]);
   assert.ok(!p.has("cl-issue"));
   // An issue with no slot open (none started, as the hub has it): the issue alone.
   p = await closePrompt({ slug: "herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "not started" }] }], { spaces: [] });
@@ -118,24 +120,31 @@ test("the Close Prompt leaves out what doesn't apply, and closes nothing with no
   assert.ok(!issueClosed(p.calls));
 });
 
+test("closing a slot never started (no space, no machine) offers it, with nothing to lose, and the hub closes it", async () => {
+  const slots = { "coordinator@herdr-mod": { machine: null, properties: [], badges: [], issue: null } };
+  const p = await closePrompt({ slot: "coordinator@herdr-mod" }, [], { spaces: [], slots, held: { "/Users/u/.herdr/worktrees/coordinator/herdr-mod": "gone" } });
+  for (const want of ["Close coordinator@herdr-mod?", "Slot coordinator@herdr-mod", "It has no worktree: closing takes the slot off the list."]) assert.ok(p.text().includes(want), want);
+  await p.click("cl-close");
+  assert.ok(p.calls.some((c) => c.includes("slot close coordinator@herdr-mod --on  --shown") && c.includes('"gone":true')), "closed by the hub, on no machine");
+});
+
 test("a slot with its PR still open says, in the Close Prompt, the PR stays and still lands it", async () => {
   const slots = { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [], issue: "herdr-mod", landing: { state: "pr", url: "https://github.com/o/r/pull/3" } } };
-  const p = await closePrompt({ space: "sp1" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }], { slots });
+  const p = await closePrompt({ slot: "coordinator@herdr-mod" }, [{ slug: "herdr-mod", title: "The rebuild", repos: ["coordinator"], slots: [working("coordinator")] }], { slots });
   assert.ok(p.text().includes("Its pull request stays open (https://github.com/o/r/pull/3), and still lands it when it merges; the slot leaves the list then."));
 });
 
-test("the Slot view's Close, an issue's popup's Close and its dialog's Close open the Close Prompt; never for the Error Watcher's slot or one with no space here", async () => {
+test("the Slot view's Close, an issue's popup's Close and its dialog's Close open the Close Prompt, a slot's with no space here too; never for the Error Watcher's slot", async () => {
   const issues = { "the-work": { title: "The work", repos: ["demo"], body: "" } };
-  const { view, cx, popup, fake, theme, event } = await slotView({}, { state: { issues }, record: { issue: "the-work" } });
-  assert.ok(!find(view.render(theme), "slot-close"), "no space here: nothing to close from it");
-  fake.spaces = [{ id: "sp9", folder: "/Users/u/.herdr/worktrees/demo/t1", machine: "mini", name: "t1", status: "idle" }];
+  const { view, cx, popup, fake, theme, event } = await slotView({}, { state: { issues }, record: { issue: "the-work", machine: null } });
   const close = find(view.render(theme), "slot-close");
+  assert.ok(close, "a slot with no space here, never started, has Close");
   const paths = [];
   const walk = (n) => { if (typeof n.path === "string") paths.push(n.path); n.kids.forEach(walk); };
   walk(close);
   assert.deepEqual([close.tooltip, paths], ["Close", ["mods/coordinator/trash.svg"]], "Close is a trash can");
   close.handlers.on_click(null, cx);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", space: "sp9" });
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slot: SLOT });
   find(popup({ dialog: "issue-show", repo: "demo", slug: "the-work" }).render(cx), "iv-state").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "close", slug: "demo#the-work" });
   const dialog = popup({ dialog: "issue", slug: "demo#the-work" });

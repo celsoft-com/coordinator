@@ -62,6 +62,18 @@ test("closing a slot on no machine (as an older Close left it, or never started)
   assert.deepEqual(JSON.parse(hubRun(home, "group", "team", "--json")).slots, []);
 });
 
+test("the Close Prompt closes a slot never started (no machine, no worktree, no space): nothing to lose, taken out of State by the hub", async (t) => {
+  const home = workHub(t);
+  assert.equal(placeOn(home, "demo", "fix", "Team"), "demo@fix");
+  const choices = close.closeChoices(stateOf(home), { slot: "demo@fix" }, [], []);
+  assert.deepEqual([choices.clicked, choices.slots], ["demo@fix", [{ name: "demo@fix", space: null, machine: null }]]);
+  const shown = await slots.slotState("demo@fix", null);
+  assert.deepEqual(shown, { machine: null, gone: true }, "nothing to lose, never refused");
+  assert.deepEqual(await close.closeTicked(choices, new Set(["demo@fix"]), { "demo@fix": shown }), ["demo@fix"]);
+  assert.ok(!stateOf(home).slots["demo@fix"], "the slot out of State");
+  assert.deepEqual(fakeTerminals(home), []);
+});
+
 test("the console closes a slot on the user's word: refused naming what its worktree holds, closed once sent with those counts, a clean one at once", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");

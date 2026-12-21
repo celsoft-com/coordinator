@@ -20,14 +20,16 @@ import { reportError } from "./errors.js";
 // An issue's Open Slots: each of its repos' slots the hub has started and not closed (on a machine in its State:
 // working, stopped, or landed with its worktree still there), with its space in this app's Herdr when it's open here.
 export function openSlotsOf(issue, ss = spaces(), ps = panes()) {
-  const spaceOf = (name) => ss.find((space) => {
-    const slot = slotOfSpace(space, ps);
-    return slot && `${slot.repo}@${slot.group}` === name;
-  }) ?? null;
-  return issue.slots.filter((x) => x.machine && x.status !== "not started").map((x) => ({ name: x.slot, space: spaceOf(x.slot), machine: x.machine ?? null }));
+  return issue.slots.filter((x) => x.machine && x.status !== "not started").map((x) => ({ name: x.slot, space: spaceOf(x.slot, ss, ps), machine: x.machine ?? null }));
 }
 
-// What the Close Prompt lists, from `from` ({ space } for a slot's, { slug } for an issue): `slots` ({ name, space,
+// A slot's space in this app's Herdr, or null.
+const spaceOf = (name, ss, ps) => ss.find((space) => {
+  const slot = slotOfSpace(space, ps);
+  return slot && `${slot.repo}@${slot.group}` === name;
+}) ?? null;
+
+// What the Close Prompt lists, from `from` ({ slot } for a slot's, by name, { slug } for an issue): `slots` ({ name, space,
 // machine }) and `issue` ({ slug, title }, or null) to tick, `clicked` (what the user clicked: a slot's name, or
 // "issue"), and `keeps` ({ slug, open }) when a slot's issue isn't offered because others are still open.
 export function closeChoices(state, from, ss = spaces(), ps = panes()) {
@@ -36,10 +38,10 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
     if (!issue) return { slots: [], issue: null, clicked: null, keeps: null };
     return { slots: openSlotsOf(issue, ss, ps), issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: "issue", keeps: null };
   }
-  const space = ss.find((s) => s.id === from.space);
-  const slot = space ? slotOfSpace(space, ps) : null;
-  if (!slot) return { slots: [], issue: null, clicked: null, keeps: null };
-  const mine = { name: `${slot.repo}@${slot.group}`, space, machine: space.machine ?? null };
+  if (!from.slot) return { slots: [], issue: null, clicked: null, keeps: null };
+  // Its space here, when it has one; its machine that space's, else its record's (none for a slot never started).
+  const space = spaceOf(from.slot, ss, ps);
+  const mine = { name: from.slot, space, machine: space?.machine ?? state.slots?.[from.slot]?.machine ?? null };
   // The issue it works on now (its record's).
   const slug = state.slots?.[mine.name]?.issue;
   const issue = slug ? issueOf(state, slug) : null;
@@ -74,7 +76,7 @@ export class CloseDialog {
     this.overlay = props()?.overlay;
     this.handle = cx.focus_handle();
     const p = props() ?? {};
-    this.from = p.slug ? { slug: p.slug } : { space: p.space };
+    this.from = p.slug ? { slug: p.slug } : { slot: p.slot };
     // Ticked or not, by slot name and "issue"; what the user clicked starts ticked.
     this.ticks = new Map();
     // What each slot's worktree holds (read by the hub, slots.js slotState), or { error }, by name, read once.
@@ -152,7 +154,7 @@ export class CloseDialog {
   slotRow(t, s) {
     const st = this.states[s.name];
     const pr = slotRecordOf(hubState() ?? {}, s.name).landing;
-    const detail = [
+    const detail = st?.gone ? `It has no worktree${s.machine ? ` on ${machineLabel(s.machine)}` : ""}: closing takes the slot off the list.` : [
       `Closes its agent and space, and deletes its worktree, ${s.space ? tilde(placeOf(s.space)) : `~/.herdr/worktrees/${s.name.replace("@", "/")}`}, on ${machineLabel(s.machine)}, its branch with it once landed, and takes the slot off the list.`,
       pr?.state === "pr" ? `Its pull request stays open (${pr.url}), and still lands it when it merges; the slot leaves the list then.` : null,
     ].filter(Boolean).join(" ");
@@ -171,11 +173,11 @@ export class CloseDialog {
 
   render(t) {
     const c = this.choices;
-    const title = this.from.slug ? `Close issue ${this.from.slug}?` : `Close ${c.slots[0]?.name ?? "this space"}?`;
+    const title = this.from.slug ? `Close issue ${this.from.slug}?` : `Close ${this.from.slot}?`;
     const rows = [...c.slots.map((s) => this.slotRow(t, s)), ...(c.issue ? [this.issueRow(t, c)] : [])];
     if (c.clicked === "issue") rows.unshift(rows.pop());
     const checking = c.slots.some((s) => !this.states[s.name]);
-    const gone = !c.clicked ? (this.from.slug ? (hubState() ? "This issue is gone." : "Reading the issue…") : "This space is gone already.") : null;
+    const gone = !c.clicked ? (this.from.slug ? (hubState() ? "This issue is gone." : "Reading the issue…") : "This slot is gone already.") : null;
     return dialogFrame(v_flex().id("close").track_focus(this.handle).size_full().min_h(0).p(18).gap(6), t)
       .on_key_down((e, cx) => {
         if (e.key === "escape") this.close();
@@ -199,6 +201,6 @@ export class CloseDialog {
 export default {
   name: "close",
   dialogs: { close: CloseDialog },
-  // Close, for a slot with its space open here; never the Error Watcher's.
-  slotButtons: (t, slot) => (slot.space && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ space: slot.space.id }))] : []),
+  // Close, for any slot, its space open here or not (a slot never started has none); never the Error Watcher's.
+  slotButtons: (t, slot) => (hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ slot: slot.name }))] : []),
 };

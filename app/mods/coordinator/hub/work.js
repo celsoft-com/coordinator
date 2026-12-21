@@ -450,10 +450,11 @@ export async function adopt(local, slot, on, { kept, leaving = [] }) {
   return { slot, machine: on, session, folder };
 }
 
-// What closing the slot would lose, read on its machine: { gone } or { dirty, unpushed, unlanded, main }.
+// What closing the slot would lose, read on its machine (machineOf): { gone } or { dirty, unpushed, unlanded, main };
+// on no machine, nothing: { machine: null, gone: true }.
 export function lose(slot, on = null) {
-  const machine = readSlot(slot)?.machine ?? on;
-  if (!machine) throw new Refusal(`${slot} isn't on any machine.`, 2);
+  const machine = machineOf(slot, on);
+  if (!machine) return { machine: null, gone: true };
   return { machine, ...stepsOn(machine).slotState({ name: slot }) };
 }
 
