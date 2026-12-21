@@ -17,6 +17,8 @@
 // - `headerButtons(t)`: icon buttons in the panel's header, after Repos.
 // - `notices(state)`: what to tell the user of the hub's State, [{ key, title, body?, level?, action? }]: the panel
 //   posts each (notices.js) once its key is new, never for what was there when State first came.
+// - `docButtons(t, { id, slot, issue, document, version })`: buttons beside a document a slot's Runbook waits for the
+//   user to review (a Wait on it), in its row and its task popup: `id` the prefix of their ids, `version` its newest.
 // - `waiting(state)`: the slots with something of this Feature waiting for the user, { [slot]: [what] }, each what in
 //   words or { what, overlay }: the panel draws each such slot's row as waiting on the user (Herdr's blocked dot),
 //   whatever its agent is doing, a click on the dot opening the first one's overlay.
@@ -25,6 +27,7 @@ import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
 import issue from "./feature-issue.js";
 import feedback from "./feature-feedback.js";
+import planFeedback from "./feature-plan-feedback.js";
 import properties from "./feature-properties.js";
 import lead from "./feature-lead.js";
 import wake from "./feature-wake.js";
@@ -36,7 +39,7 @@ import templates from "./feature-templates.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, secrets, tenets, templates, scripts, runbook, properties, wake];
+export const features = () => [close, repoIssues, issue, lead, feedback, planFeedback, secrets, tenets, templates, scripts, runbook, properties, wake];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
@@ -56,4 +59,5 @@ export function slotsWaiting(state) {
   }
   return waitingKept.get(state);
 }
+export const docButtons = (t, doc) => features().flatMap((f) => f.docButtons?.(t, doc) ?? []);
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);

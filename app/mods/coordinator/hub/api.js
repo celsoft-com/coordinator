@@ -21,7 +21,7 @@ import { takeDue, REMINDING } from "../worker/reminders.js";
 import { mcpAnswer } from "../worker/port.js";
 import * as pages from "./pages.js";
 import { live } from "../worker/install-code.js";
-import { slowOf } from "./features.js";
+import { slowOf, quickOf } from "./features.js";
 import { tailnet, certify, credentials } from "./tailnet.js";
 
 const FILE = () => join(HUB, "api.json");
@@ -74,7 +74,7 @@ const QUICK = new Set(["catalog", "send", "log", "inbox", "seen", "ls", "issue",
 export const quick = (args) =>
   QUICK.has(args[0]) &&
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
-  !(args[0] === "feature" && (args.includes("--action") || slowOf(args[1]))) &&
+  !(args[0] === "feature" && (args.includes("--action") ? !quickOf(args[1], args[args.indexOf("--action") + 1]) : slowOf(args[1]))) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
   !(args[0] === "slot" && ["receive", "resume", "lose", "close", "wake", "move", "new"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&
@@ -134,16 +134,16 @@ function docFile(req, res) {
   res.end(readFileSync(f.file));
 }
 
-// Approve from a plan's page: a paired browser, from the hub's own page (its Origin; a document's sandboxed frame
-// sends none of its own), sending JSON with the version on screen. Runs Herdr's own `plan approve` as the user,
-// refused (409, with where the plan stands) once that version was replaced or the plan approved.
-function approveFromPage(req, res, methods) {
+// A POST from a plan's page: a paired browser, from the hub's own page (its Origin; a document's sandboxed frame sends
+// none of its own), sending JSON (at most 4KB) with the version on screen and when it was published; `run(seen, plan,
+// reply)` answers it, `plan` the one its path names (pages.js planOf).
+function fromPage(req, res, run) {
   const reply = (status, body) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(body));
   };
   if (!pages.paired(req.headers.cookie)) return reply(401, { error: "Pair this browser with the hub first." });
-  if (req.headers.origin !== `https://${req.headers.host}`) return reply(403, { error: "Only the hub's own page approves." });
+  if (req.headers.origin !== `https://${req.headers.host}`) return reply(403, { error: "Only the hub's own page can." });
   if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return reply(415, { error: "Send JSON." });
   let body = "";
   req.on("data", (c) => {
@@ -160,12 +160,32 @@ function approveFromPage(req, res, methods) {
     if (!Number.isInteger(seen?.version) || typeof seen.at !== "string") return reply(400, { error: "Give the version on screen and when it was published." });
     const p = pages.planOf(req.url);
     if (!p) return reply(404, { error: "No such plan." });
+    run(seen, p, reply);
+  });
+}
+
+// Approve from a plan's page (fromPage): Herdr's own `plan approve` run as the user, refused (409, with where the plan
+// stands) once that version was replaced or the plan approved.
+const approveFromPage = (req, res, methods) =>
+  fromPage(req, res, async (seen, p, reply) => {
     const r = await answer(["plan", "approve", p.plan, "--issue", p.slug, "--version", String(seen.version), "--at", seen.at, "--json"], undefined, null, methods);
     if (r.code === 0) return reply(200, { version: JSON.parse(r.stdout).approved.version });
     if (r.code === 4) return reply(409, { error: r.stderr.trim(), ...pages.standing(p.slug, p.name) });
     reply(500, { error: r.stderr.trim() || "The hub couldn't approve it." });
   });
-}
+
+// Request changes from a plan's page (fromPage, its `text` the user's words): Plan feedback's send run as the user,
+// answering who it was told to; refused (409, with where the plan stands) once that version was replaced.
+const feedbackFromPage = (req, res, methods) =>
+  fromPage(req, res, async (seen, p, reply) => {
+    if (typeof seen.text !== "string" || !seen.text.trim()) return reply(400, { error: "Say what to change." });
+    const { id, repo } = pages.issueOfPlan(p.slug);
+    const input = JSON.stringify({ issue: id, document: p.name, version: seen.version, at: seen.at, text: seen.text });
+    const r = await answer(["feature", "plan-feedback", repo, "--action", "send"], input, null, methods);
+    if (r.code === 0) return reply(200, JSON.parse(r.stdout));
+    if (r.code === 4) return reply(409, { error: r.stderr.trim(), ...pages.standing(p.slug, p.name) });
+    reply(r.code === 2 || r.code === 3 ? 400 : 500, { error: r.stderr.trim() || "The hub couldn't send it." });
+  });
 
 // The pairing form: the code used up, the browser's cookie set, and back to the page it came from (a document's
 // only); a wrong or old code is shown the form again.
@@ -221,6 +241,10 @@ export async function listen(log = () => {}, current = () => true, methods = () 
     if (req.method === "POST" && /^\/docs\/[^/]+\/[^/]+\/approve$/.test(req.url)) {
       if (stale()) return;
       return approveFromPage(req, res, methods());
+    }
+    if (req.method === "POST" && /^\/docs\/[^/]+\/[^/]+\/feedback$/.test(req.url)) {
+      if (stale()) return;
+      return feedbackFromPage(req, res, methods());
     }
     if (req.method === "POST" && req.url === "/pair") return pairing(req, res);
     // The hub's State for the user's mod, and the Events after a number (waiting up to 25 seconds for one): the

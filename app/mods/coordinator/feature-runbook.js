@@ -20,6 +20,7 @@ import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf, issueFor } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
+import { docButtons } from "./features.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
@@ -204,6 +205,7 @@ class RunbookSection {
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
         ...(issue ? docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `${id}-${key}`, name, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { on, tooltip })) : []),
+        ...reviewButtons(t, id, slot, issue, review),
         open && !review ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
       ],
@@ -276,6 +278,14 @@ const docsOf = (x, review, reads, named) => [
   ...(x.docs ?? []).map((name, n) => [`doc-${n}`, name, `Read ${name}, published as this task ran`, false]),
 ];
 
+// What the Features add beside a document a Wait puts before the user for review (features.js docButtons), about its
+// newest version.
+function reviewButtons(t, id, slot, issue, document) {
+  const [repo, slug] = (issue ?? "").split("#");
+  const version = document ? hubState()?.docs?.[repo]?.[slug]?.[document]?.versions?.at(-1)?.n : null;
+  return version ? docButtons(t, { id, slot, issue, document, version }) : [];
+}
+
 export const openTask = (slot, address, after = null) => openOverlay(taskOverlay(slot, address, after));
 
 // An item of a resolved tree by its address.
@@ -331,7 +341,7 @@ class TaskDialog {
     const fail = (e) => {
       this.error = e.message;
     };
-    return docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `slot-task-${key}`, name, () => openDoc(issue, name).catch(fail), { on, tooltip }));
+    return [...docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `slot-task-${key}`, name, () => openDoc(issue, name).catch(fail), { on, tooltip })), ...reviewButtons(t, "slot-task", this.slot, issue, review)];
   }
 
   save(cx, x) {

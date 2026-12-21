@@ -118,7 +118,7 @@ export function docPage(path) {
   if (!shown) return null;
   const plan = (issue.plans ?? []).find((p) => p.doc && p.target === name);
   const base = `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/`;
-  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, newer: base, reports: reports(slug, name, shown.n) };
+  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, changes: `${base}feedback`, newer: base, reports: reports(slug, name, shown.n) };
   return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar, key: `${slug}/${name}` }) };
 }
 
@@ -132,11 +132,12 @@ function reports(slug, name, n) {
   }
 }
 
-// The plan an approve route names (/docs/<slug>/<name>/approve): { slug, name, plan } (its document), or null.
+// The plan an approve or feedback route names (/docs/<slug>/<name>/approve or /feedback): { slug, name, plan } (its
+// document), or null.
 export function planOf(path) {
   let m;
   try {
-    m = /^\/docs\/([^/]+)\/([^/]+)\/approve$/.exec(decodeURIComponent(path.split("?")[0]));
+    m = /^\/docs\/([^/]+)\/([^/]+)\/(?:approve|feedback)$/.exec(decodeURIComponent(path.split("?")[0]));
   } catch {
     return null;
   }
@@ -148,6 +149,12 @@ export function planOf(path) {
   } catch {
     return null;
   }
+}
+
+// The issue a plan's route names: { id, repo }.
+export function issueOfPlan(slug) {
+  const id = show(slug).id;
+  return { id, repo: id.split("#")[0] };
 }
 
 // Where a document's versions stand now, for an approve that was refused: { newest, approved }.
@@ -172,7 +179,8 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 // The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
 // it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
 // { plan (its name), version and at (the version on screen and when it was published), newest (its number),
-// approved ({ version, session? } or null), approve (the URL to POST), newer (the newest's page), reports (whether the document
+// approved ({ version, session? } or null), approve (the URL to POST), changes (the URL to POST a request for changes to,
+// the user's words about the version on screen, told to the slot waiting on it), newer (the newest's page), reports (whether the document
 // says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }. Once the hub
 // approved it the page closes its tab, which a browser allows only for a tab with nothing before it in its history (as
 // Coordinator opens one); a tab it keeps says it can be closed. `key` names the document: a page opened on it tells
@@ -182,7 +190,8 @@ export function shell({ title, frame, bar, key = null }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
 <span class="name">${esc(bar.plan)}</span>
-${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : ""}
+${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button><button class="waiting quiet" id="changes">Request changes</button><span class="waiting" id="told"></span>
+<div class="ask"><textarea id="said" rows="4" placeholder="What should change in version ${bar.version}?"></textarea><div><button id="send">Send</button><button class="quiet" id="cancel">Cancel</button></div></div>` : ""}
 <span class="approved badge">Approved${bar.approved?.session ? " in the session" : ""} · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
 <span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
 <span class="kept">You can close this tab.</span>
@@ -196,6 +205,20 @@ addEventListener("message", (e) => {
   if (word === "failed") document.getElementById("failed").textContent = String(e.data.error || "The plan didn't load").replace(/\.?$/, ".") + " It can't be approved until it loads.";
   bar.dataset.load = word === "rendered" ? "rendered" : "failed";
 });
+const said = document.getElementById("said"), send = document.getElementById("send"), told = document.getElementById("told");
+document.getElementById("changes").onclick = () => { bar.dataset.ask = ""; told.textContent = ""; said.focus(); };
+document.getElementById("cancel").onclick = () => { delete bar.dataset.ask; };
+send.onclick = async () => {
+  const text = said.value.trim();
+  if (!text) { document.getElementById("failed").textContent = "Say what to change."; return; }
+  send.disabled = true; send.textContent = "Sending…"; document.getElementById("failed").textContent = "";
+  const r = await fetch(${JSON.stringify(bar.changes)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)}, text }) }).catch(() => null);
+  const a = r && await r.json().catch(() => null);
+  send.disabled = false; send.textContent = "Send";
+  if (r?.ok) { said.value = ""; delete bar.dataset.ask; told.textContent = "Sent to " + a.slots.join(", ") + "."; return; }
+  if (r?.status === 409 && a?.newest) { document.getElementById("newest").textContent = a.newest; delete bar.dataset.ask; bar.dataset.state = "replaced"; return; }
+  document.getElementById("failed").textContent = a?.error ?? "The hub didn't answer. Try again.";
+};
 btn.onclick = async () => {
   btn.disabled = true; btn.textContent = "Approving…"; document.getElementById("failed").textContent = "";
   const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)} }) }).catch(() => null);
@@ -215,6 +238,8 @@ header .name{font-weight:600}header>*{display:none}header .name,header .failed{d
 header[data-state=waiting] .waiting,header[data-state=approved] .approved,header[data-state=replaced] .replaced{display:inline-block}
 header[data-state=waiting][data-load=loading] .loading{display:inline-block}header[data-kept] .kept{display:inline}header[data-load=loading] #approve,header[data-load=failed] #approve{display:none}
 button{font:inherit;padding:5px 12px;border-radius:6px;border:0;background:#4c8dff;color:#fff;cursor:pointer}button:disabled{opacity:.6;cursor:default}
+button.quiet{background:#2c3038;color:#e6e6e6}header .ask{flex-basis:100%;flex-direction:column;gap:8px}header[data-state=waiting][data-ask] .ask{display:flex}header .ask div{display:flex;gap:8px}
+textarea{font:inherit;width:100%;box-sizing:border-box;padding:8px;background:#22252c;color:inherit;border:1px solid #3a3f4a;border-radius:6px;resize:vertical}#told{color:#7ed69a}
 #moved{display:none;margin:0;padding:8px 16px;background:#3a2f1a;color:#e0b45c}body[data-moved] #moved{display:block}
 a{color:#7aa7ff}.badge{padding:2px 8px;border-radius:10px;background:#1f3a2a;color:#7ed69a;font-size:12px}span.replaced{color:#e0b45c}.failed{color:#ff7a7a}</style></head>
 <body>${!key ? "" : `<p id="moved">This document is open in a newer tab. You can close this one.</p><script>

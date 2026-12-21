@@ -194,8 +194,9 @@ export const link = atomic(link_);
 
 // A comment on the issue, by a slot or the user, named by when it was made (`at`, unique on its issue). Given `at`,
 // that comment is edited (`text`, marked `edited`) or taken off (`remove`), only by its author or the user. Answers
-// the issue and the comment as it was before (`was`, null for a new one).
-function comment_(ref, { text, by, at, remove = false }) {
+// the issue and the comment as it was before (`was`, null for a new one). A new one may say which of the issue's
+// documents it's about (`doc`, { name, version }).
+function comment_(ref, { text, by, at, remove = false, doc = null }) {
   const issue = show(ref);
   const slug = issue.id;
   const comments = issue.comments ?? [];
@@ -203,7 +204,7 @@ function comment_(ref, { text, by, at, remove = false }) {
   if (at === undefined) {
     let made = Date.now();
     while (comments.some((c) => c.at === new Date(made).toISOString())) made++;
-    return { issue: save({ ...issue, comments: [...comments, { by, at: new Date(made).toISOString(), text: text.trim() }] }), was: null };
+    return { issue: save({ ...issue, comments: [...comments, { by, at: new Date(made).toISOString(), text: text.trim(), ...(doc ? { doc } : {}) }] }), was: null };
   }
   const found = comments.filter((c) => c.at === at);
   if (!found.length) throw new Refusal(`${slug} has no comment made at ${at}.`, 2);

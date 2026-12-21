@@ -1,0 +1,163 @@
+// Plan feedback (hub/feature-plan-feedback.js, feature-plan-feedback.js): the user's request for changes to one version
+// of a document a slot's Runbook waits on, sent from the document's page or its Wait in the Slot view: recorded on its
+// issue as a comment naming the document and version, and told to each slot waiting on it, which revises and
+// republishes it while its Wait stays open.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { textOf, find } from "gpui-kit";
+import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
+import { scratch, makeHub, coord, node, placeOn, MOD } from "./helpers.js";
+import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
+
+const SHIP = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
+const ISSUE = `${SHIP} { const i = await import(mod + "/worker/issues.js"); i.create({ slug: "x", title: "Store design", repos: ["demo"] }); i.workOn(${JSON.stringify(SLOT)}, "demo#x"); }`;
+const send = (input) => ["here", ["feature", "plan-feedback", "demo", "--action", "send"], JSON.stringify(input)];
+const templatesIn = (shipped) => ({ hubPlugins: { hub: { plugins: { templates: { shipped, yours: {} } } } } });
+
+test("the user's request for changes to the version of a document a slot waits on: recorded on its issue naming the document and version, told to the slot from the user (kept for its next agent), and after it republishes, its Wait stays open on the new version", (t) => {
+  const r = hubCalls(t, [
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#x" }), "--json"]],
+    ["bus", "doc", { html: "<p>the store</p>", name: "store-design" }],
+    ["bus", "step", { close: true, result: "store-design" }],
+    send({ issue: "demo#x", document: "store-design", version: 1, text: "Split the store in two." }),
+    send({ issue: "demo#x", document: "store-design", version: 2, text: "No such version." }),
+    send({ issue: "demo#x", document: "notes", version: 1, text: "Nothing waits on it." }),
+    send({ issue: "demo#x", document: "store-design", version: 1, text: "   " }),
+    ["as", SLOT, ["feature", "plan-feedback", "demo", "--action", "send"]],
+    ["bus", "doc", { html: "<p>the store, in two</p>", name: "store-design" }],
+    send({ issue: "demo#x", document: "store-design", version: 1, text: "Replaced since." }),
+    send({ issue: "demo#x", document: "store-design", version: 2, text: "Name the halves." }),
+    ["bus", "issue", {}],
+  ], { setup: ISSUE, mail: true });
+  const [, published, closed, first, noVersion, notWaited, empty, agent, republished, replaced, second, issue] = r.results;
+  assert.equal(published.code, 0, published.stderr);
+  assert.equal(closed.code, 0, closed.stderr);
+  assert.equal(first.code, 0, first.stderr ?? first.error);
+  const told = r.sent.filter((m) => m.to === SLOT && /Changes requested/.test(m.message));
+  assert.equal(told.length, 2, "each request told to the slot waiting on it");
+  assert.deepEqual(told[0].from, { name: "the user" }, "from the user");
+  for (const [m, v, text] of [[told[0], 1, "Split the store in two."], [told[1], 2, "Name the halves."]]) {
+    assert.match(m.message, new RegExp(`Changes requested on store-design, version ${v}, of demo#x`), "naming the document, its version and its issue");
+    assert.ok(m.message.includes(text), "the user's words");
+    assert.match(m.message, /\/docs\/demo%23x\/store-design\//, "its link");
+    assert.match(m.message, /republish it under the same name/, "what to do");
+  }
+  assert.match(r.kept[SLOT] ?? "", /Changes requested on store-design, version 1/, "kept for the slot's next agent, none running");
+  assert.match(noVersion.stderr ?? noVersion.error ?? "", /version 2 of store-design/i);
+  assert.match(notWaited.stderr ?? notWaited.error ?? "", /Nothing waits on notes/);
+  assert.match(empty.stderr ?? empty.error ?? "", /Say what to change/);
+  assert.match(agent.stderr, /Only the user can run plan-feedback's send/, "the user's alone");
+  assert.equal(republished.code, 0, republished.stderr);
+  assert.match(replaced.stderr ?? replaced.error ?? "", /Version 1 of store-design was replaced by version 2/);
+  assert.equal(second.code, 0, second.stderr ?? second.error);
+  assert.equal(r.plugins.runbook.states["plan/approve"].state, "running", "the Wait stays open on the new version");
+  const comments = JSON.parse(issue.stdout).comments;
+  assert.deepEqual(comments.map((c) => [c.by, c.text, c.doc]), [
+    ["the user", "Split the store in two.", { name: "store-design", version: 1 }],
+    ["the user", "Name the halves.", { name: "store-design", version: 2 }],
+  ], "recorded on the issue, each naming its document and version");
+});
+
+test("a plan's page offers Request changes beside Approve while it waits, sending the user's words for the version on screen, from a paired browser on the hub's own page alone", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["repos", "add", "org/demo"]);
+  coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
+  placeOn(home, "demo", "fix-login");
+  writeFileSync(join(home, "plan.html"), "<p>the plan</p>");
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port: p } = probe.address();
+      probe.close(() => done(String(p)));
+    });
+  });
+  const r = node(home, `
+    ${SHIP}
+    (await import(mod + "/worker/issues.js")).workOn("demo@fix-login", "demo#fix-login");
+    const a = await import(mod + "/hub/api.js"); const made = a.newToken();
+    const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const methods = { send: async (p) => { sent.push(p); return {}; } };
+    const s = await a.listen(() => {}, () => true, () => methods);
+    await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
+    const runbook = (change, as = null) => runHere(["feature", "runbook", "demo@fix-login", "--change", JSON.stringify(change)], { as, methods });
+    await runbook({ add: { id: "write", kind: "work", text: "Write the plan." } });
+    await runbook({ add: { id: "approve", kind: "wait", text: "Approve the plan.", with: { for: "document", document: "plan" } } });
+    const publish = () => runHere(["doc", "publish", ${JSON.stringify(join(home, "plan.html"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
+    await publish();
+    await runbook({ close: "write" });
+    const { newCode, pair } = await import(mod + "/hub/pages.js");
+    const cookie = "coord_browser=" + pair(newCode().code);
+    const origin = made.url;
+    const get = (path) => fetch(made.url + path, { headers: { cookie } }).then((r) => r.text());
+    const seenOn = (html) => ({ version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] });
+    const feedback = (body, { c = cookie, o = origin, type = "application/json" } = {}) => fetch(made.url + "/docs/fix-login/plan/feedback", { method: "POST", headers: { cookie: c, origin: o, "content-type": type }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const out = {};
+    out.waiting = await get("/docs/fix-login/plan/");
+    const seen = seenOn(out.waiting);
+    out.refused = {
+      none: await feedback({ ...seen, text: "x" }, { c: "" }),
+      elsewhere: await feedback({ ...seen, text: "x" }, { o: "https://elsewhere.example" }),
+      form: await feedback({ ...seen, text: "x" }, { type: "text/plain" }),
+      empty: await feedback({ ...seen, text: "" }),
+    };
+    out.sent = await feedback({ ...seen, text: "Cover the sign out too." });
+    out.told = sent.splice(0).filter((m) => m.to === "demo@fix-login" && /Changes requested/.test(m.message)).map((m) => m.message);
+    await new Promise((d) => setTimeout(d, 5));
+    await publish();
+    out.replaced = await feedback({ ...seen, text: "Too late." });
+    out.issue = JSON.parse((await runHere(["issue", "fix-login", "--json"], { methods })).stdout);
+    await runHere(["plan", "approve", "plan", "--issue", "fix-login", "--json"], { methods });
+    out.approved = await get("/docs/fix-login/plan/");
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify(out));`, { COORD_API_PORT: port });
+  assert.match(r.waiting, /<button class="waiting quiet" id="changes">Request changes<\/button>/, "beside Approve while it waits");
+  assert.match(r.waiting, /id="approve">Approve version 1</);
+  assert.deepEqual(Object.fromEntries(Object.entries(r.refused).map(([k, v]) => [k, v.status])), { none: 401, elsewhere: 403, form: 415, empty: 400 });
+  assert.equal(r.sent.status, 200, JSON.stringify(r.sent.body));
+  assert.deepEqual(r.sent.body.slots, ["demo@fix-login"], "says who it went to");
+  assert.equal(r.told.length, 1);
+  assert.match(r.told[0], /Changes requested on plan, version 1, of demo#fix-login.*Cover the sign out too\./s);
+  assert.equal(r.replaced.status, 409, "a version replaced since isn't the one on screen");
+  assert.equal(r.replaced.body.newest, 2);
+  assert.deepEqual(r.issue.comments.map((c) => [c.text, c.doc]), [["Cover the sign out too.", { name: "plan", version: 1 }]]);
+  assert.ok(!r.approved.includes('id="changes"'), "an approved plan's page has no Request changes");
+});
+
+test("a Wait on a document offers Request changes in its row and its task popup, opening a popup that sends what the user says about the document's newest version through the hub", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "Store design", state: "held", leash: "gated" } } }, docs: { demo: { x: { "store-design": { title: "Store design", versions: [{ n: 1, at: "t1" }, { n: 2, at: "t2" }] } } } } };
+  const refuse = (why) => { throw new Error(why); };
+  const made = feature.change(feature.empty(), { use: "plan", for: "demo#x" }, { at: "t", by: null, state: { ...state, slots: { [SLOT]: { issue: "demo#x" } } }, slot: SLOT, refuse });
+  const runbook = { ...made, states: { "plan/write": { state: "done", result: "store-design", at: "t", by: SLOT }, "plan/approve": { state: "running", at: "t", by: null } } };
+  const v = await slotView({ runbook }, { state, record: { issue: "demo#x" }, answer: () => ({ comment: "t3", slots: [SLOT] }) });
+  const row = find(v.view.render(v.theme), "slot-step-plan-approve-changes");
+  assert.ok(row && textOf(row).includes("Request changes"), textOf(v.view.render(v.theme)));
+  row.handlers.on_click(null, v.cx);
+  const props = v.fake.overlays.at(-1).props;
+  assert.deepEqual([props.dialog, props.issue, props.document, props.version], ["plan-feedback", "demo#x", "store-design", 2], "about the version the user reads now");
+  const task = v.popup({ dialog: "slot-task", slot: SLOT, address: "plan/approve", after: null });
+  find(task.render(v.cx), "slot-task-changes").handlers.on_click(null, v.cx);
+  assert.equal(v.fake.overlays.at(-1).props.dialog, "plan-feedback", "and from its task popup");
+  v.fake.props = { ...props, overlay: "ov-pf" };
+  v.fake.closed = [];
+  const Dialog = (await import(join(MOD, "features.js"))).featureDialogs()["plan-feedback"];
+  const popup = new Dialog(null, v.cx);
+  const drawn = popup.render(v.theme);
+  assert.ok(textOf(drawn).includes("store-design") && textOf(drawn).includes("version 2"), "naming the document and version");
+  find(drawn, "plan-feedback-send").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  const asked = () => v.calls.filter((c) => c.includes("plan-feedback"));
+  assert.equal(asked().length, 0, "nothing sent with nothing said");
+  popup.text.set_value("  Split the store in two.  ");
+  find(popup.render(v.theme), "plan-feedback-send").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  const [call] = asked();
+  assert.ok(call, JSON.stringify(v.calls));
+  assert.deepEqual(call.slice(call.indexOf("feature")), ["feature", "plan-feedback", "demo", "--action", "send", "--json"]);
+  assert.deepEqual(JSON.parse(call.input), { issue: "demo#x", document: "store-design", version: 2, text: "Split the store in two." });
+  assert.ok(v.fake.closed.length, "closed once sent");
+});

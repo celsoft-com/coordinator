@@ -195,6 +195,24 @@ const attempt = async (method, params) => {
   return ready().then(() => request(method, params)).catch(() => null);
 };
 
+// A message sent as `coord send` sends one, its answer { m, wake }: a lead address (lead:<group>) goes to the slot
+// leading that group now, m.to; kept for a slot with no agent, the hub starts or resumes it (wake, work.js wakeFor), in
+// a process of its own, to read it, or says why it waits ({ why }).
+async function sendWaking({ from, to, message, about = null }) {
+  const m = await call("send", { from, to, message, about });
+  // Kept already, so what keeps it from starting one (no machine runs agents, say) is why it waits, never a failure.
+  let wake = null;
+  try {
+    wake = m?.state === "queued" ? (await import("../hub/work.js")).wakeFor(m.to) : null;
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    wake = { why: e.message };
+  }
+  const sender = from?.slot ?? null;
+  if (wake?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", m.to, ...(sender && sender !== m.to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  return { m, wake };
+}
+
 // The hub's landings, as a process of its own works them (a landing, the minute's watch, a lead closing a follower):
 // its messages kept in `told`, to wait on before it exits. `more`: options of its own.
 async function landingsHere(more = {}) {
@@ -537,12 +555,7 @@ else if (command === "send") {
   const f = flags(args);
   const [to, ...words] = f.rest;
   if (!to || !words.length) fail(USAGE, 2);
-  const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
-  // A lead address (lead:<group>) is sent to the slot leading that group now, m.to.
-  // Kept for a slot with no agent: the hub starts or resumes it, in a process of its own, to read it.
-  const w = m.state === "queued" ? (await import("../hub/work.js")).wakeFor(m.to) : null;
-  const sender = me().slot;
-  if (w?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", m.to, ...(sender && sender !== m.to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
+  const { m, wake: w } = await sendWaking({ from: me(), to, message: words.join(" "), about: f.about ?? null });
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${m.to} (${m.address}).`);
   else if (m.state === "held") print(`Held for ${m.to} (${m.address}): its agent takes it once the prompt it's on closes.`);
@@ -1365,6 +1378,7 @@ else if (command === "send") {
       const ctx = {
         change: (feature, change, at = ref) => changed(feature, change, io().as(), at),
         send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
+        message: (to, message) => sendWaking({ from: io().as() ? me() : { name: "the user" }, to, message }),
         bus: (slot, type, body) => handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), undefined, { runbook: true }),
         by: io().as(),
       };
