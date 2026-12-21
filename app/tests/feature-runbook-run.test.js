@@ -397,3 +397,29 @@ test("an agent never asks the user in chat: its brief says what it would ask goe
   assert.match(said, /a Wait for the user \(`step` with change \{ add: \{ kind: "wait"/);
   assert.match(AFTER_DONE, /^Anything left goes in your Runbook, never a question in chat/);
 });
+
+test("a slot's issue is the Goal its agent's running Work Step is in, never another Goal's running Wait: doc publishes there", (t) => {
+  const r = drive(t, SHIPPED, [
+    ["user", ["issue", "new", "t2", "Other", "--repos", "demo"]],
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#t1" })]],
+    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["agent", { close: true, result: "store-design" }],
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#t2", next: true })]],
+    ["js", `const { goalIssueOf } = await import(mod + "/shared/feature-runbook.js"); return goalIssueOf(hubLog().state(), "demo@t1");`],
+    ["bus", "doc", { name: "other-design", title: "Other design", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["js", `const s = hubLog().state(); return ["t1", "t2"].map((i) => Object.keys(s.docs?.demo?.[i] ?? {}));`],
+  ]);
+  assert.equal(stateOf(r, "plan/approve").state, "running", "the first Goal waits on its document");
+  assert.equal(stateOf(r, "plan-2/write").state, "running", "the agent is on the second's");
+  assert.equal(r.results[5], "demo#t2");
+  assert.equal(r.slots[SLOT].issue, "demo#t2");
+  assert.equal(r.results[6].code ?? 0, 0, JSON.stringify(r.results[6]));
+  assert.deepEqual(r.results[7], [["store-design"], ["other-design"]], "doc published on the issue of the Goal the agent is on");
+});
+
+test("a document Wait that fails as it begins has its fix Step begun and handed to the agent in the same answer", (t) => {
+  const r = drive(t, SHIPPED, [use("plan"), ["agent", { close: true, result: "nope" }]]);
+  assert.match(stateOf(r, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/);
+  assert.equal(stateOf(r, "plan/fix-1").state, "running", "its fix Step begun");
+  assert.match(r.results[1].stdout, /Your current Step, plan\/fix-1:\nplan\/approve failed: .*No document nope on demo#t1/, "and handed in the answer to the agent's close");
+});
