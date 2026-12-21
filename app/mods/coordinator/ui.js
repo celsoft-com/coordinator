@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, linkChip } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, codeWord, linkChip } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { guarded } from "./errors.js";
 import { UNREACHABLE } from "./shared/shared.js";
@@ -33,10 +33,11 @@ export const label = (t, s, { first = false, about = null } = {}) =>
   h_flex().pt(first ? 10 : 16).pb(6).gap(6).items_center().child(words(t, s, { size: "meta", tone: "dim", weight: "medium" }))
     .when(Boolean(about), (el) => el.child(info(t, `info-${s.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, about)));
 
-// What each pill in a field stands for: the pill, then what it is ([{ label, text }]).
+// What each pill in a field stands for: the pill (code for a bus type, `code`), then what it is
+// ([{ label, text, code }]).
 export const pillKey = (t, id, rows) =>
   v_flex().id(id).w_full().gap(3).pt(2)
-    .children(rows.map((r) => h_flex().w_full().min_w(0).gap(6).items_center().child(pill(t, r.label, false, { size: "meta" })).child(words(t, r.text, { size: "meta", tone: "dim", grow: true }))));
+    .children(rows.map((r) => h_flex().w_full().min_w(0).gap(6).items_center().child((r.code ? codeWord : pill)(t, r.label, false, { size: "meta" })).child(words(t, r.text, { size: "meta", tone: "dim", grow: true }))));
 
 // A row of a list, as machine-add's: an icon, its name, a dim detail, and what's on its right.
 export function listRow(t, id, { icon: path, name, detail, right, selected = false, onClick }) {

@@ -15,7 +15,7 @@ import { hubState } from "./hub-state.js";
 import { changeFeature } from "./hub-features.js";
 import { button, icon, dropLine, textArea, words } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow, docChip } from "./ui.js";
-import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel } from "./feature-templates.js";
+import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel, knownTypes, typesKnown, tipOf } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf, issueFor, puts } from "./shared/feature-runbook.js";
@@ -321,6 +321,16 @@ function reviewButtons(t, id, slot, issue, document) {
 
 export const openTask = (slot, address, after = null) => openOverlay(taskOverlay(slot, address, after));
 
+// The items before the one at `address`, in the list holding it.
+const before = (items, address) => {
+  for (const [n, x] of (items ?? []).entries()) {
+    if (x.address === address) return items.slice(0, n);
+    const inner = before(x.items, address);
+    if (inner) return inner;
+  }
+  return null;
+};
+
 // An item of a resolved tree by its address.
 const itemAt = (items, address) => {
   for (const x of items ?? []) {
@@ -342,11 +352,19 @@ class TaskDialog {
     this.asking = null;
     const x = this.item();
     this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
-    this.text.set_value(tokenized(x?.item?.text ?? "", refLabel));
+    const text = x?.item?.text ?? "";
+    const known = typesKnown().length;
+    this.text.set_value(tokenized(text, refLabel, typesKnown().map((k) => k.type)));
     // What a Feature's own kind of Wait has the user fill in, made once for this popup, though the task may begin later.
     const Fields = x && !FINISHED.includes(x.state) ? waitUi(x)?.fields : null;
     this.fields = Fields ? new Fields({ slot: this.slot, step: x }) : null;
     if (!this.fields || !asksUser(hubState(), this.slot, x)) this.text.focus();
+    // Bus types named in its text become code once they're known, unless it's been typed in since.
+    if (!known) cx.spawn(async (cx) => {
+      const names = (await knownTypes()).map((k) => k.type);
+      if (names.length && this.text.value() === text) this.text.set_value(tokenized(text, refLabel, names));
+      cx.notify();
+    });
     cx.notify();
   }
 
@@ -416,7 +434,7 @@ class TaskDialog {
       .child(dialogHeader(t, x ? `${this.slot}: ${x.address}` : `New task for ${this.slot}`, () => this.close()))
       .children(facts.map((f) => words(t, f, { size: "small", tone: "dim" })))
       .child(edits
-        ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: true }), "Type { for a reference; it's filled in as the task is handed to the agent.")
+        ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: (tok) => tipOf(tok, { types: typesKnown(), earlier: (x ? before(this.tree?.items, x.address) : null) ?? [] }) }), "Type { for a reference; it's filled in as the task is handed to the agent.")
         : formRow(t, asks ? "What it asks" : "What it said", words(t, x.text)))
       .when(asks && Boolean(this.fields), (el) => el.child(this.fields.render(t, { slot: this.slot, step: x })))
       .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))

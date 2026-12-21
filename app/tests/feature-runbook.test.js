@@ -7,6 +7,8 @@ import { textOf, find } from "gpui-kit";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
 import { over, waitsOver, watcher } from "../mods/coordinator/hub/feature-runbook.js";
 import runbookUi from "../mods/coordinator/feature-runbook.js";
+import { tokenized, refLabel } from "../mods/coordinator/feature-templates.js";
+const tokenizedRead = (text) => tokenized(text, refLabel, ["issue"]);
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 import { treeOf } from "../mods/coordinator/shared/feature-runbook.js";
 
@@ -283,6 +285,21 @@ test("a task clicked opens in a popup of its own, read whole and edited there fo
   let stopped = false;
   done.render(cx).handlers.on_key_down({ key: "escape" }, { ...cx, stop_propagation: () => { stopped = true; } });
   assert.deepEqual([finished.fake.closed.length, stopped], [1, true], "Esc closes the popup and goes no further, never to the agent");
+});
+
+test("a task's popup draws a bus type it names as code and a {reference} as a pill, each saying on hover what it is", async () => {
+  const runbook = holding(["change"]);
+  const catalog = [{ type: "issue", about: "An issue as it stands now. More." }, { type: "changes", about: "What landed in a repo. More." }];
+  const v = await slotView({ runbook }, { state: templatesIn({ ...SHIPPED, ...FLAT }), answer: (args) => (args[0] === "catalog" ? catalog : {}) });
+  const task = v.popup({ dialog: "slot-task", slot: SLOT, address: "change/read", after: null });
+  await v.cx.settle();
+  assert.deepEqual(task.shown.text.tokens().map((x) => x.token.id), ["bus:issue", "bus:changes"], "the bus types it names, once the hub's catalog is read");
+  task.shown.text.set_value(tokenizedRead("Read {issue} with `issue`."));
+  const field = find(task.render(v.cx), "slot-task-text");
+  const [ref, bus] = task.shown.text.tokens().map((tok) => field.kids[0].styles.token({ ...tok, selected: false }));
+  assert.ok(bus.styles.font_family && !ref.styles.font_family, "code in mono, the reference a pill");
+  assert.equal(bus.tooltip, "The bus type issue, which the agent sends: An issue as it stands now.");
+  assert.equal(ref.tooltip, "{issue}: the issue it works on, repo#name, filled in as the task is handed out.");
 });
 
 test("a Lane handed to a slot of its own shows in the Slot view as where it went, never its tasks, which are that slot's", async () => {

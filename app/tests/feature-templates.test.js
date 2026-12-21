@@ -24,6 +24,7 @@ const holding = (names, states = {}) => ({ runbook: { template: null, held: fals
 const TYPES = [
   { type: "push", about: "Pushes your branch. More.", body: { properties: {} } },
   { type: "pr", about: "Opens a work PR.", body: { properties: { title: { type: "string", description: "its title" }, draft: { type: "boolean" } }, required: ["title"] } },
+  { type: "issue", about: "An issue as it stands now. More.", body: { properties: {} } },
 ];
 
 async function popup(state = templates(MINE), record = {}, props = {}) {
@@ -314,4 +315,33 @@ test("an event some Runbook always runs on is never left uncovered by a click: t
   assert.ok(find(bare.tree(), "tpl-on-start").handlers.on_click, "binding it is the fix");
   await bare.event({ type: "plugin.changed", feature: "templates", hub: "hub", change: { bind: "change", on: ["start"] } });
   assert.ok(!find(bare.tree(), "tpl-unbound-start"), "cleared once one is bound");
+});
+
+test("a task's text tells a bus type from a reference: `issue` is code, the bus type the agent sends, and {issue} a pill, the issue's name filled in, each explained on hover and under the field, the picker keeping them apart", async () => {
+  const mine = { flow: { items: [{ id: "read", kind: "work", text: "Read your issue (`issue`) on {issue}, as `git status` and `nothing` say." }] } };
+  const v = await popup(templates(mine), {}, { template: "flow" });
+  await v.click("tpl-step-read");
+  const s = v.shown();
+  assert.deepEqual(s.stepText.tokens().map((x) => [x.token.text, x.token.id, x.token.label]), [["`issue`", "bus:issue", "issue"], ["{issue}", "issue", "Issue"]], "only a bus type's name in backticks is a token; other code stays as written");
+  assert.equal(s.stepText.value(), mine.flow.items[0].text, "the text stays as the agent reads it");
+
+  const field = find(v.tree(), "tpl-step-text");
+  const draw = (tok) => field.kids[0].styles.token({ ...tok, selected: false });
+  const [bus, ref] = s.stepText.tokens().map(draw);
+  assert.ok(bus.styles.font_family && !ref.styles.font_family, "the bus type in mono, the reference not");
+  assert.equal(bus.color, v.theme.foreground, "code in the foreground");
+  assert.equal(ref.color, v.theme.accent, "a reference's pill in the accent");
+  assert.equal(bus.tooltip, "The bus type issue, which the agent sends: An issue as it stands now.");
+  assert.equal(ref.tooltip, "{issue}: the issue it works on, repo#name, filled in as the task is handed out.");
+
+  const key = textOf(find(v.tree(), "tpl-key-text"));
+  assert.ok(key.includes("The bus type issue, which the agent sends") && key.includes("The issue it works on, repo#name, filled in"), key);
+
+  await v.click("tpl-insert-open");
+  const text = textOf(v.tree());
+  assert.ok(text.indexOf("This slot") < text.indexOf("Bus types, for the agent to send"), "the bus types a group of their own, after the references");
+  assert.ok(find(v.tree(), "tpl-insert-issue") && find(v.tree(), "tpl-insert-bus-issue"), "{issue} and `issue` two options, apart");
+  await v.click("tpl-insert-bus-issue");
+  assert.deepEqual(s.stepText.tokens().at(-1).token, { id: "bus:issue", text: "`issue`", label: "issue" }, "picked, the bus type as the agent reads it");
+  assert.match(s.stepText.value(), /`issue`$/);
 });

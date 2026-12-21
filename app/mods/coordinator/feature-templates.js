@@ -102,7 +102,19 @@ const FACTS = {
 // A skill named in a task, as words the agent reads, drawn as one pill.
 export const skillToken = (full) => ({ id: `skill:${full}`, text: `the \`${full}\` skill`, label: `${full.split(":").pop()} skill` });
 
-// A task's text with each {reference} and each skill named in it made one pill (an inline token), labelled by `label`.
+// A bus type named in a task, as the agent reads it (in backticks), drawn as code: something the agent sends, never a
+// value filled in as a {reference} is.
+export const busToken = (type) => ({ id: `bus:${type}`, text: `\`${type}\``, label: type });
+
+// The hub's bus types an Action Step can run (`coord catalog --runbook`), read once while the mod is loaded and kept
+// for every copy of it (`typesKnown`), asked again while none came.
+let busKnown = [];
+export async function knownTypes() {
+  if (!busKnown.length) busKnown = [await busTypes().catch(() => [])].flat().filter((x) => x?.type);
+  return busKnown;
+}
+export const typesKnown = () => busKnown;
+
 // A reference's label in its pill: a fact by its name, an earlier task's result, note or Option by that task's id.
 export function refLabel(ref) {
   if (FACTS[ref]) return FACTS[ref][0];
@@ -111,13 +123,55 @@ export function refLabel(ref) {
   return address ? `${address.split("/").pop()} ${field}` : ref;
 }
 
-export const tokenized = (text, label) => ({
+// A task's text with each {reference} and each skill named in it made one pill (an inline token), labelled by `label`,
+// and each bus type named in backticks (of `types`, their names) one token drawn as code.
+export const tokenized = (text, label, types = []) => ({
   text,
-  tokens: [...text.matchAll(/\{([^{}\s]+)\}|the `([^`\s]+:[^`\s]+)` skill/g)].map((m) => ({
-    range: { start: m.index, end: m.index + m[0].length },
-    token: m[1] ? { id: m[1], text: m[0], label: label(m[1]) } : skillToken(m[2]),
-  })),
+  tokens: [...text.matchAll(/\{([^{}\s]+)\}|the `([^`\s]+:[^`\s]+)` skill|`([a-z_]+)`/g)]
+    .filter((m) => !m[3] || types.includes(m[3]))
+    .map((m) => ({
+      range: { start: m.index, end: m.index + m[0].length },
+      token: m[1] ? { id: m[1], text: m[0], label: label(m[1]) } : m[2] ? skillToken(m[2]) : busToken(m[3]),
+    })),
 });
+
+const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
+const firstSentence = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
+
+// What a token of a task's text stands for, in words: a bus type, what the agent sends it for; a reference, where its
+// value comes from and when it's filled; a skill, what it is. `skills` the hub's skill groups, `types` its bus types,
+// `earlier` the tasks before it.
+export function explainRef(ref, { skills = [], types = [], earlier = [] } = {}) {
+  if (ref.startsWith("bus:")) {
+    const type = ref.slice(4);
+    const about = firstSentence(types.find((x) => x.type === type)?.about);
+    return `The bus type ${type}, which the agent sends${about ? `: ${about}` : "."}`;
+  }
+  if (ref.startsWith("skill:")) {
+    const full = ref.slice(6);
+    const [group, name] = [full.slice(0, full.lastIndexOf(":")), full.slice(full.lastIndexOf(":") + 1)];
+    const about = (skills ?? []).find((g) => g.name === group)?.about?.[name];
+    return `The agent is told to invoke the ${name} skill (${group})${about ? `: ${about}` : "."}`;
+  }
+  if (FACTS[ref]) {
+    const what = FACTS[ref][1];
+    return `${/^(the slot's|its) /.test(what) ? what.replace(/^(the slot's|its) /, "This slot's ") : what.charAt(0).toUpperCase() + what.slice(1)}, filled in as the task is handed out.`;
+  }
+  if (ref === "original") return "The text of the task this one replaces.";
+  const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
+  const x = earlier.find((i) => i.id === address.split("/").pop());
+  if (!x) return `The ${field} of a task ${address}, which isn't before this one here: it's left as written until a task of that name has finished.`;
+  const what = `“${x.text.length > 60 ? `${x.text.slice(0, 59)}…` : x.text}”`;
+  if (field === "result") return `What ${what} gives once finished: ${RESULT[x.kind] ?? "its result"}.`;
+  if (field === "note") return `What was said as ${what} closed.`;
+  return `The ${field} Option chosen at ${what}: ${x.options?.[field]?.choices?.join(" or ") ?? "a value"}.`;
+}
+
+// A token's tooltip in a task's text: explainRef's words, a {reference} led by itself as written.
+export function tipOf(token, given) {
+  const words = explainRef(token.id, given);
+  return token.text.startsWith("{") ? `${token.text}: ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+}
 
 class RunbooksDialog {
   constructor(_view, cx) {
@@ -140,8 +194,6 @@ class RunbooksDialog {
     this.pickHandle = cx.focus_handle();
     // The skill groups on the hub, read as a task is first edited, for the editor's Insert.
     this.skills = null;
-    // The bus types an Action Step can run, read as a task is first edited.
-    this.types = null;
     // The fields of a task's form, by what they set: each takes references as pills, a { opening the picker on it.
     this.fields = {};
     for (const [name, placeholder] of Object.entries(FORM_FIELDS)) this.withField(name, placeholder);
@@ -328,7 +380,7 @@ class RunbooksDialog {
 
   // An Action's bus type's body fields, as the hub's catalog gives them.
   bodyOf(type) {
-    return (this.types ?? []).find((x) => x.type === type)?.body?.properties ?? {};
+    return typesKnown().find((x) => x.type === type)?.body?.properties ?? {};
   }
 
   // Each body field of an Action's bus type, as a form field, filled from `given`.
@@ -354,7 +406,8 @@ class RunbooksDialog {
       rest: managed ? Object.fromEntries(Object.entries(w).filter(([k]) => !managed.includes(k))) : {},
     };
     const fill = (name, v) => this.fields[name].set_value(tokenized(v == null ? "" : String(v), (ref) => this.labelOf(ref)));
-    this.stepText.set_value(tokenized(item?.text ?? "", (ref) => this.labelOf(ref)));
+    const text = item?.text ?? "";
+    this.stepText.set_value(tokenized(text, (ref) => this.labelOf(ref), typesKnown().map((x) => x.type)));
     for (const name of ["label", "document", "title", "slot", "step"]) fill(name, w[name]);
     fill("args", Array.isArray(w.args) ? w.args.join(" ") : w.args);
     fill("if", m?.[3] ?? "");
@@ -363,8 +416,11 @@ class RunbooksDialog {
     this.stepText.focus();
     cx.spawn(async (cx) => {
       if (!this.skills) this.skills = (await skillsOf().catch(() => null))?.groups ?? [];
-      if (!this.types) this.types = [await busTypes().catch(() => [])].flat().filter((x) => x?.type);
+      const known = typesKnown().length;
+      const names = (await knownTypes()).map((x) => x.type);
       const e = this.editing;
+      // Bus types named in its text become code once they're known, unless it's been typed in since.
+      if (!known && e?.item === item && this.stepText.value() === text) this.stepText.set_value(tokenized(text, (ref) => this.labelOf(ref), names));
       if (e?.item === item && e.action) {
         e.rest = Object.fromEntries(Object.entries(item.with ?? {}).filter(([k]) => k !== "action" && !(k in this.bodyOf(e.action))));
         this.actionFields(e.action, item.with);
@@ -465,14 +521,14 @@ class RunbooksDialog {
 
   // What the picker offers, by what it's open on: for a field, what can be inserted (each one pill), by where it comes
   // from in the order the Runbook runs: the slot's facts, each earlier task (its result, note, Options), the text it
-  // replaces, the hub's skills; for a choice, the approved scripts, the bus types, or what Only when can test.
+  // replaces, the hub's skills, then apart the bus types the agent sends (as code); for a choice, the approved scripts,
+  // the bus types, or what Only when can test.
   options(items) {
     const e = this.editing;
     const target = this.picking?.target ?? "text";
     if (target === "repo") return this.repoOptions(hubState() ?? {});
     if (target === "copy") return this.repoOptions(hubState() ?? {}, this.name);
     const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
-    const first = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
     if (target === "script") {
       const pool = poolOf(hubState());
       const repos = [...new Set(pool.map((x) => x.repo))];
@@ -482,7 +538,7 @@ class RunbooksDialog {
       } })) }));
     }
     if (target === "action") {
-      return [{ icon: KIND_ICON.action, title: "Bus types, run as the slot", options: (this.types ?? []).map((x) => ({ id: x.type, name: x.type, detail: first(x.about), onPick: (cx) => {
+      return [{ icon: KIND_ICON.action, title: "Bus types, run as the slot", options: typesKnown().map((x) => ({ id: x.type, name: x.type, detail: firstSentence(x.about), onPick: (cx) => {
         e.action = x.type;
         e.rest = {};
         this.actionFields(x.type);
@@ -502,7 +558,6 @@ class RunbooksDialog {
     }
     const option = (id, token, detail) => ({ id: id.replace(/[^a-z0-9]+/gi, "-"), name: token.label, detail, onPick: (cx) => this.pick(cx, token) });
     const ref = (r, detail) => option(r, { id: r, text: `{${r}}`, label: this.labelOf(r) }, detail);
-    const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
     return [
       { icon: "mods/coordinator/git-branch.svg", title: "This slot", options: Object.keys(FACTS).map((k) => ref(k, FACTS[k]?.[1])) },
       ...this.earlier(items).map((x) => ({
@@ -516,6 +571,8 @@ class RunbooksDialog {
       })),
       ...(e?.item ? [{ icon: "mods/coordinator/replace.svg", title: "This task", options: [ref("original", "the text of the task this one replaces")] }] : []),
       ...(target === "text" ? [{ icon: "mods/coordinator/skills.svg", title: "Skills", options: (this.skills ?? []).flatMap((g) => g.skills.map((name) => option(`skill-${g.name}-${name}`, skillToken(`${g.name}:${name}`), g.about?.[name] || g.title || g.name))) }] : []),
+      // Apart from the references: a bus type is what the agent sends, never a value filled in.
+      ...(target === "text" ? [{ icon: KIND_ICON.action, title: "Bus types, for the agent to send", options: typesKnown().map((x) => option(`bus-${x.type}`, busToken(x.type), firstSentence(x.about))) }] : []),
     ];
   }
 
@@ -533,36 +590,22 @@ class RunbooksDialog {
   refField(t, name, items) {
     const id = name.replace(/\./g, "-");
     return v_flex().w_full().min_w(0)
-      .child(this.pickerOn(t, `tpl-insert-${id}`, `with:${name}`, inputField(t, `tpl-with-${id}`, this.fields[name], { pills: true }), items))
+      .child(this.pickerOn(t, `tpl-insert-${id}`, `with:${name}`, inputField(t, `tpl-with-${id}`, this.fields[name], { pills: (tok) => tipOf(tok, this.given(items)) }), items))
       .child(this.keyOf(t, `tpl-key-${id}`, this.fields[name], items));
   }
 
   // What each pill in a field stands for, under it; nothing while it has none.
   keyOf(t, id, field, items) {
     const seen = new Set();
-    const rows = field.tokens().map((x) => x.token).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({ label: x.label ?? x.text, text: this.explain(x.id, items) }));
+    const rows = field.tokens().map((x) => x.token).filter((x) => !seen.has(x.id) && seen.add(x.id)).map((x) => ({ label: x.label ?? x.text, text: explainRef(x.id, this.given(items)), code: x.id.startsWith("bus:") }));
     return rows.length ? pillKey(t, id, rows) : v_flex();
   }
 
-  // What a reference (or a skill named) stands for, in words: where its value comes from and when it's filled.
-  explain(ref, items) {
-    if (ref.startsWith("skill:")) {
-      const full = ref.slice(6);
-      const [group, name] = [full.slice(0, full.lastIndexOf(":")), full.slice(full.lastIndexOf(":") + 1)];
-      const about = (this.skills ?? []).find((g) => g.name === group)?.about?.[name];
-      return `The agent is told to invoke the ${name} skill (${group})${about ? `: ${about}` : "."}`;
-    }
-    if (FACTS[ref]) return `This slot's ${FACTS[ref][1].replace(/^(the slot's|its) /, "")}, filled in as the task is handed out.`;
-    if (ref === "original") return "The text of the task this one replaces.";
-    const [address, field] = [ref.slice(0, ref.lastIndexOf(".")), ref.slice(ref.lastIndexOf(".") + 1)];
-    const x = this.earlier(items).find((i) => i.id === address.split("/").pop());
-    if (!x) return `The ${field} of a task ${address}, which isn't before this one here: it's left as written until a task of that name has finished.`;
-    const what = `“${x.text.length > 60 ? `${x.text.slice(0, 59)}…` : x.text}”`;
-    const RESULT = { work: "what the agent closed it with", replace: "what the agent closed it with", script: "the script's whole output", action: "its answer", wait: "what it waited on" };
-    if (field === "result") return `What ${what} gives once finished: ${RESULT[x.kind] ?? "its result"}.`;
-    if (field === "note") return `What was said as ${what} closed.`;
-    return `The ${field} Option chosen at ${what}: ${x.options?.[field]?.choices?.join(" or ") ?? "a value"}.`;
+  // What a token of a field stands for, in words (explainRef), and its tooltip (tipOf).
+  given(items) {
+    return { skills: this.skills ?? [], types: typesKnown(), earlier: this.earlier(items) };
   }
+
 
   // The task's form: what it is (its text, references as pills), its kind, what its kind needs, and Only when.
   editor(t, items) {
@@ -571,7 +614,7 @@ class RunbooksDialog {
     const choice = (target, id, text, placeholder) => this.pickerOn(t, `tpl-pick-${target}`, target, chooser(t, id, text, placeholder, this.picking?.target === target, (cx) => this.open(cx, target)), items);
     const named = e.kind === "script" ? poolOf(hubState()).find((x) => x.id === e.script) : null;
     const body = e.kind === "action" ? this.bodyOf(e.action) : {};
-    const required = (this.types ?? []).find((x) => x.type === e.action)?.body?.required ?? [];
+    const required = typesKnown().find((x) => x.type === e.action)?.body?.required ?? [];
     const form = {
       wait: () => [
         formRow(t, "Waits for", segmented(t, "tpl-wait-for", [["user", "You"], ["document", "A document"], ["step", "Another slot's task"]], e.for, (v, cx) => {
@@ -608,11 +651,11 @@ class RunbooksDialog {
         this.open(cx, "if");
       }, { kind: "quiet", tooltip: "Run it only when one of the slot's values, or an Option chosen earlier, is what you say" });
     return v_flex().id("tpl-step-editor").flex_1().min_w(0).gap(10)
-      .child(this.pickerOn(t, "tpl-insert", "text", textArea(t, this.stepText, false, "tpl-step-text", { pills: true }), items))
+      .child(this.pickerOn(t, "tpl-insert", "text", textArea(t, this.stepText, false, "tpl-step-text", { pills: (tok) => tipOf(tok, this.given(items)) }), items))
       .child(this.keyOf(t, "tpl-key-text", this.stepText, items))
       .child(h_flex().gap(6).items_center()
-        .child(words(t, "Type { to insert what the slot knows, an earlier task's result, or a skill.", { size: "meta", tone: "dim", grow: true }))
-        .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx, "text"), { kind: "quiet", tooltip: "Insert a reference where the cursor is" })))
+        .child(words(t, "Type { to insert what the slot knows, an earlier task's result, a skill, or a bus type for the agent to send.", { size: "meta", tone: "dim", grow: true }))
+        .child(button(t, "tpl-insert-open", "Insert", (cx) => this.open(cx, "text"), { kind: "quiet", tooltip: "Insert a reference or a bus type where the cursor is" })))
       .child(formRow(t, "Kind", segmented(t, "tpl-kind", KINDS, e.kind, (kind, cx) => {
         e.kind = kind;
         cx.notify();

@@ -110,7 +110,7 @@ export const inputField = (t, id, state, { size = "panel", focused = false, pill
   const m = FIELD[size];
   return div().id(id).flex_1().min_w(0).h(m.h).px(m.px).flex().items_center().rounded(m.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_size(TYPE[m.type]).text_color(t.foreground)
     .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .child(Input.new(state).h_full().when(pills, (el) => el.token((tok) => pill(t, tok.token.label ?? tok.token.text, tok.selected))));
+    .child(Input.new(state).h_full().when(Boolean(pills), (el) => el.token((tok) => inlineToken(t, tok, pills))));
 };
 
 // What's chosen, in a box a click opens a picker from (Herdr's font button): its name, or dim words saying what to
@@ -139,14 +139,28 @@ export const code = (t, id, state) => {
 export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
 
 // A multi-line text field, as Herdr's feedback form draws its message.
-// `pills`: its inline tokens (references) drawn as pills, each by its label.
+// `pills`: its inline tokens drawn (inlineToken), true or a function giving each token's tooltip.
 export const textArea = (t, state, focused = false, id = null, { pills = false } = {}) =>
   div().when(Boolean(id), (el) => el.id(id)).w_full().h(AREA.h).flex_none().p(AREA.p).rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_color(t.foreground).text_size(TYPE[FIELD.dialog.type])
-    .child(Textarea.new(state).size_full().when(pills, (el) => el.token((tok) => pill(t, tok.token.label ?? tok.token.text, tok.selected))));
+    .child(Textarea.new(state).size_full().when(Boolean(pills), (el) => el.token((tok) => inlineToken(t, tok, pills))));
 
 // A reference in a field, as one pill: its label, in the accent.
 export const pill = (t, text, selected = false, { size = null } = {}) =>
   div().flex_none().px(PILL.px).rounded(PILL.radius).when(Boolean(size), (el) => el.text_size(TYPE[size])).bg(selected ? t.accent : t.hover).text_color(selected ? t.accent_foreground : t.accent).child(text);
+
+// A word the agent sends, such as a bus type, as code: its name in mono, in the foreground, never the accent a
+// reference's pill has.
+export const codeWord = (t, text, selected = false, { size = null } = {}) =>
+  div().flex_none().px(PILL.px).rounded(PILL.radius).font_family(MONO()).when(Boolean(size), (el) => el.text_size(TYPE[size])).bg(selected ? t.accent : t.hover).text_color(selected ? t.accent_foreground : t.foreground).child(text);
+
+// An inline token of a field: a bus type (an id `bus:<type>`) as code, anything else (a reference, a skill) as a pill,
+// by its label; with its tooltip when `tips` is a function giving it.
+export const inlineToken = (t, tok, tips) => {
+  const label = tok.token.label ?? tok.token.text;
+  const el = tok.token.id.startsWith("bus:") ? codeWord(t, label, tok.selected) : pill(t, label, tok.selected);
+  const tip = typeof tips === "function" ? tips(tok.token) : null;
+  return tip ? el.id(`token-${tok.range.start}`).tooltip(tip) : el;
+};
 
 // A surface anchored below its trigger (Herdr's Popup), drawn while it has content.
 export const anchored = (id, trigger, content) => Popup.new(id, trigger).when(Boolean(content), (el) => el.content(content));
