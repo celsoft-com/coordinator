@@ -1,5 +1,5 @@
-// Feedback, its UI side (its hub side is hub/feature-feedback.js): a button in the Slot view opening a popup for filing
-// an issue for the slot to work on, quickly: what's wrong or wanted, and screenshots, the clipboard's image as it opens
+// Feedback, its UI side (its hub side is hub/feature-feedback.js): the one way the user files an issue from a slot
+// (the + of its repo's issues, feature-repo-issues.js), a popup for filing an issue for the slot to work on, quickly: what's wrong or wanted, and screenshots, the clipboard's image as it opens
 // and each one pasted after it (× takes one out). Send has Claude draft it as an issue of the slot's repo on the hub,
 // the screenshots its document, and adds it to the slot's tasks.
 
@@ -7,12 +7,12 @@ import { v_flex, h_flex, TextareaState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { words, button, textArea, screenshot } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, iconAction } from "./ui.js";
+import { dialogFrame, dialogHeader, intro, label } from "./ui.js";
 import { clipboardImage, imageData, forget } from "./clipboard.js";
 import { featureAction } from "./hub-features.js";
 import { reportError } from "./errors.js";
 
-const open = (slot, repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "feedback", slot, repo } });
+export const openFeedback = (slot, repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "feedback", slot, repo } });
 
 export class FeedbackDialog {
   constructor(_view, cx) {
@@ -121,6 +121,5 @@ export class FeedbackDialog {
 }
 
 export default {
-  slotButtons: (t, slot) => [iconAction(t, "slot-feedback", "mods/coordinator/feedback.svg", `Feedback for ${slot.name}`, () => open(slot.name, slot.repo))],
   dialogs: { feedback: FeedbackDialog },
 };

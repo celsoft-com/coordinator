@@ -1,7 +1,7 @@
-// Repo issues: a button in the Slot view opening a popup of every open issue of the slot's repo, the same for every
-// slot of that repo; a click on one opens its details (feature-issue.js), its + adds it as a task to the slot's Runbooks (a
-// hint of up to three words from its title, then its name), and New issue in its header makes one for the repo, created
-// from the slot (its Save fires created for it).
+// Repo issues: a button in the Slot view, with how many open issues its repo has, opening a popup of every one, the
+// same for every slot of that repo; a click on one opens its details (feature-issue.js), its + adds the default Runbook
+// for issues to the slot for it, and the + in its header files a new one from the slot through Feedback
+// (feature-feedback.js: Claude drafts it, and its created event adds it to the slot).
 
 import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
@@ -11,7 +11,7 @@ import { PRIORITIES } from "./shared/shared.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
 import { openIssue } from "./feature-issue.js";
-import { openIssueDialog } from "./issue-dialog.js";
+import { openFeedback } from "./feature-feedback.js";
 import { changeFeature } from "./hub-features.js";
 import { post } from "./notices.js";
 
@@ -36,9 +36,9 @@ class RepoIssuesDialog {
       },
     }));
     return dialogFrame(v_flex().id("ri").w_full(), t)
-      .child(sidebarHeader(t, `Issues for ${repo}`, [iconButton(t, "ri-new", "mods/workspace-chrome/plus.svg", `New issue for ${repo}`, () => {
+      .child(sidebarHeader(t, `Issues for ${repo}`, [iconButton(t, "ri-new", "mods/workspace-chrome/plus.svg", `Report an issue for ${repo}: Claude drafts it, and it's added to ${slot}`, () => {
         closeOverlay(overlay);
-        openIssueDialog({ repos: [repo], slot });
+        openFeedback(slot, repo);
       })]))
       .child(v_flex().max_h(MOST - HEADER).child(v_flex().id("ri-list").min_h(0).overflow_y_scrollbar().px(6).pb(6)
         .children(rows.length ? rows : [note(t, `No open issues for ${repo}.`)])));
@@ -46,6 +46,6 @@ class RepoIssuesDialog {
 }
 
 export default {
-  slotButtons: (t, slot) => [iconAction(t, "slot-repo-issues", "mods/coordinator/issues.svg", `Issues for ${slot.repo}`, () => open(slot.name, slot.repo))],
+  slotButtons: (t, slot) => [iconAction(t, "slot-repo-issues", "mods/coordinator/issues.svg", `Issues for ${slot.repo}`, () => open(slot.name, slot.repo), { count: repoIssuesOf(hubState() ?? {}, slot.repo).length })],
   dialogs: { "repo-issues": RepoIssuesDialog },
 };

@@ -117,7 +117,12 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   };
   const { view, cx, app, theme } = await slotView({}, { exec });
   const folder = join(app, "coordinator/feedback");
-  find(view.render(theme), "slot-feedback").handlers.on_click(null, cx);
+  // Filed from the slot's Issues popup, its header's +.
+  find(view.render(theme), "slot-repo-issues").handlers.on_click(null, cx);
+  const RepoIssues = (await import(join(MOD, "features.js"))).featureDialogs()["repo-issues"];
+  const issues = new RepoIssues(null, cx);
+  fake.props = { ...fake.overlays.at(-1).props, overlay: "ov-ri" };
+  find(issues.render(theme), "ri-new").handlers.on_click(null, cx);
   const opened = fake.overlays.at(-1);
   assert.deepEqual([opened.kind, opened.props.dialog, opened.props.slot, opened.props.repo], ["dialog", "feedback", "demo@t1", "demo"]);
   fake.props = { ...opened.props, overlay: "ov-fb" };

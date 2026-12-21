@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, linkChip } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { guarded } from "./errors.js";
-import { ROW, DOT, CROWN_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
+import { ROW, DOT, CROWN_OUT, COUNT_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
@@ -181,7 +181,10 @@ export const tabBarIcon = (t, id, path, title, on, onClick) => button(t, id, "",
 
 // A button with its icon alone and its name as the tooltip, in a view's row of actions (the Slot view's): Herdr's
 // icon button, framed only while hovered unless it's the one main action.
-export const iconAction = (t, id, path, title, onClick, { kind = "quiet" } = {}) => button(t, id, "", (cx) => onClick(cx), { size: "icon", kind, icon: path, tooltip: title });
+// `count`: how many it holds, at its top right corner (none drawn at 0), so the square stays a square.
+export const iconAction = (t, id, path, title, onClick, { kind = "quiet", count = 0 } = {}) =>
+  button(t, id, "", (cx) => onClick(cx), { size: "icon", kind, icon: path, tooltip: title })
+    .when(count > 0, (b) => b.relative().child(div().absolute().top(-COUNT_OUT).right(-COUNT_OUT).child(badge(t, String(count), "neutral", { id: `${id}-count`, color: "accent" }))));
 // A row of those, spaced as Herdr spaces its own.
 export const actionRow = () => h_flex().gap(BUTTONS_GAP).items_center();
 

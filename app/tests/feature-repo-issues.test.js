@@ -35,10 +35,13 @@ test("New issue from the Slot view's Issues fires created for that slot, from Ne
   assert.ok(calls.some((c) => c.join(" ").includes("issue new")) && !calls.some(created), "made from no slot: nothing fired");
 });
 
-test("the Slot view's Issues opens its repo's open issues by priority; + adds the default Runbook for issues to the slot for it; a row opens the issue's popup; New issue presets the repo", async () => {
+test("the Slot view's one Issues icon, with its repo's open issues' count, opens them by priority; + adds the default Runbook for issues to the slot for it; a row opens the issue's popup; the header's + files one through Feedback", async () => {
   const { view, cx, calls, popup, fake, theme } = await slotView({}, { state: { issues: ISSUES } });
-  const button = find(view.render(theme), "slot-repo-issues");
+  const tree = view.render(theme);
+  const button = find(tree, "slot-repo-issues");
   assert.equal(button.tooltip, "Issues for demo");
+  assert.equal(textOf(find(tree, "slot-repo-issues-count")), "2", "how many open issues its repo has");
+  assert.equal(find(tree, "slot-feedback"), null, "no Feedback icon of its own: it's the Issues popup's +");
   button.handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "repo-issues", slot: SLOT, repo: "demo" });
   const issues = popup(fake.overlays.at(-1).props);
@@ -52,7 +55,7 @@ test("the Slot view's Issues opens its repo's open issues by priority; + adds th
   const overlay = fake.props.overlay;
   find(issues.render(cx), "ri-new").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, [overlay]);
-  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "issue", repos: ["demo"], slot: SLOT }, "the issue dialog, its repo preset, made from the slot");
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "feedback", slot: SLOT, repo: "demo" }, "Feedback, for the slot: Claude drafts the issue");
   fake.closed = [];
   find(issues.render(cx), "ri-the-work").handlers.on_click(null, cx);
   assert.deepEqual(fake.closed, [overlay]);

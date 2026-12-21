@@ -50,6 +50,8 @@ export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11, crown:
 
 // How far the crown on a group's lead's icon sits out past the icon's top right corner.
 export const CROWN_OUT = 5;
+// How far an icon button's count sits out past its top right corner.
+export const COUNT_OUT = 6;
 
 // A status dot.
 export const DOT = 7;
