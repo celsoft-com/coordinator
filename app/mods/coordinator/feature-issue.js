@@ -1,7 +1,9 @@
 // An issue's details, in a popup opened from wherever an issue is named (a repo's issues, a slot's issue, a group,
 // the panel, a notice): what waits on the user (a plan to approve, what blocks it), Start and the repos' actions, its
 // slots (each in the group it works in: an issue names no group or lead of its own), its description, documents,
-// links, what it waits on and its comments, with Edit, Close or Reopen and its place among the open ones in its header. Opened with { repo, slug }: the repo it was
+// links, what it waits on and its comments, with Edit, Close or Reopen and its place among the open ones in its header;
+// an open one's Send to lists the hub's other repos, one click opening it again there with its documents (filed in the
+// wrong repo, from Feedback say) and closing this one, the popup going on to the new one. Opened with { repo, slug }: the repo it was
 // named from (an issue's first repo when it has several), since a slug is its repo's alone.
 
 import { div } from "gpui-kit";
@@ -17,6 +19,7 @@ import { openGroup } from "./group-dialog.js";
 import { openIssueDialog } from "./issue-dialog.js";
 import { reopenIssue, setLeash, openDoc, addLink, removeLink, addComment, editComment, removeComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { runAction } from "./hub-profiles.js";
+import { featureAction } from "./hub-features.js";
 import { openClose } from "./feature-close.js";
 import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
 import { PRIORITIES, parseIssue, issueId, commentText } from "./shared/shared.js";
@@ -146,6 +149,23 @@ class IssuePopup {
     });
   }
 
+  // Send to's list: the hub's other repos, each sending the issue on there.
+  sendTargets(t, i) {
+    const repos = (hubState()?.repos ?? []).map((r) => r.split("/").pop()).filter((r) => r !== i.repo).sort();
+    return [panelSection(t, "Send it to"),
+      ...(repos.length ? repos.map((r) => panelRow(t, `iv-send-${r}`, { glyph: icon(t, "mods/workspace-chrome/chevron-right.svg", { size: "tiny" }), name: r, detail: `opened again as ${r}#${i.slug}, this one closed`, onClick: (cx) => this.sendTo(cx, i, r) })) : [note(t, "The hub has no other repo.")])];
+  }
+
+  // Opened again in `to` with its documents, this one closed; the popup goes on to the new one.
+  sendTo(cx, i, to) {
+    this.act(cx, "send", async () => {
+      const made = await featureAction("feedback", i.repo, "forward", { issue: i.id, to });
+      this.sending = false;
+      this.repo = to;
+      this.slug = made?.slug ?? i.slug;
+    });
+  }
+
   // An issue's actions: those its repos' profiles give (the repos' own and the user's), as the hub's State has them.
   actionsOf(i) {
     return hubState() ? actionsOf(hubState(), [i.repo]) : [];
@@ -197,6 +217,7 @@ class IssuePopup {
         .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", () => runAction(hub?.development ?? "~/Development", i, a)))))))
       .when(Boolean(offsync), (el) => el.child(warning(t, offsync)))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
+      .children(live && this.sending ? this.sendTargets(t, i) : [])
 
       .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.id, leash === "gated" ? "free" : "gated"))) : null))
       .when(live, (el) => el.child(div().px(2).pb(4).child(words(t, leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.", { size: "meta", tone: "dim" }))))
@@ -301,6 +322,7 @@ class IssuePopup {
         .when(i.state === "open", (el) => el.children(MOVES.map(([w, tip]) => iconButton(t, `iv-move-${w}`, `mods/coordinator/move-${w}.svg`, tip, (cx) => this.act(cx, "move", () => moveIssue(i.id, w))))))
         .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
         .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ slug: i.id })))
+        .when(i.state !== "closed", (el) => el.child(link(t, "iv-send", this.sending ? "Don't send" : "Send to…", (_e, cx) => { this.sending = !this.sending; cx.notify(); }, { tooltip: "Open it again in another repo, closing this one" })))
         .child(i.state === "closed"
           ? link(t, "iv-state", "Reopen", (_e, cx) => this.act(cx, "state", () => reopenIssue(i.id)))
           : link(t, "iv-state", "Close", () => openClose({ slug: i.id }))) : null))

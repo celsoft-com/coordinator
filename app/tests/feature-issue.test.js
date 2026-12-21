@@ -162,3 +162,18 @@ test("an issue's popup lists slots of two groups working on it at once, each wit
   find(tree, "iv-group-demo@b").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "group", id: "beta" });
 });
+
+test("an open issue's popup sends it on to another of the hub's repos the user picks, then shows the issue opened there", async () => {
+  const { draw, cx, calls, p } = await issuePopup("track-name", [{ slug: "track-name", title: "Show the track name", repos: ["demo"] }], { state: { repos: ["org/demo", "org/other", "org/third"] } });
+  assert.ok(!find(draw(), "iv-send-other"), "its repos listed only once Send to is clicked");
+  find(draw(), "iv-send").handlers.on_click(null, cx);
+  const listed = textOf(draw());
+  assert.ok(listed.includes("other") && listed.includes("third"), listed);
+  assert.ok(!find(draw(), "iv-send-demo"), "never its own repo");
+  find(draw(), "iv-send-other").handlers.on_click(null, cx);
+  await cx.settle();
+  const sent = calls.find((c) => c.join(" ").includes("--action forward"));
+  assert.deepEqual(sent.slice(0, 5), ["feature", "feedback", "demo", "--action", "forward"]);
+  assert.deepEqual(JSON.parse(sent.input), { issue: "demo#track-name", to: "other" });
+  assert.deepEqual([p.repo, p.slug], ["other", "track-name"], "the popup goes on to the issue sent on");
+});

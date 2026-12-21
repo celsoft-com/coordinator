@@ -1,17 +1,19 @@
 // Feedback, its hub side (hub/features.js; its UI side is feature-feedback.js): the user's feedback for a slot, sent:
 // Claude drafts an issue in the slot's repo from what they said (draft.js, the one way issues are written), the
 // screenshots they gave are kept as the issue's document `feedback`, and the slot gets a task for the issue in its Runbooks.
+// An issue filed in the wrong repo is sent on (`forward`): opened again in the right one, its documents with it.
 // Run by Node on the hub, never loaded by the mod.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
+import { openGoals } from "../shared/feature-runbook.js";
 import { Refusal } from "../worker/refusal.js";
-import { create } from "../worker/issues.js";
+import { create, show, close, setLeash } from "../worker/issues.js";
 import { hubLog } from "../worker/hub-log.js";
 import { draft } from "./draft.js";
-import { publish } from "./docs.js";
+import { publish, list } from "./docs.js";
 
 export const DOC = "feedback";
 const IMAGE = /^(png|jpeg)$/;
@@ -50,4 +52,27 @@ async function send(slot, { text, images = [] }, { change }) {
   return issue;
 }
 
-export default { name: "feedback", actions: { send: { writers: "user", run: send } } };
+// { issue, to } from the user: the open issue of this repo opened again in the repo `to` under its name, with its
+// title, text, type, priority and leash, and each of its documents as it stands now (its screenshots among them); then
+// closed, naming the new one, and its Goals taken out of the slots working on it, each told, since its work is no
+// longer theirs. Its comments stay on it.
+async function forward(repo, { issue: ref, to }, { change, send }) {
+  const was = show(ref, repo);
+  if (was.repo !== repo) throw new Refusal(`${was.id} isn't an issue of ${repo}.`, 2);
+  if (was.state === "closed") throw new Refusal(`${was.id} is closed.`, 2);
+  if (to === repo) throw new Refusal(`${was.id} is ${repo}'s already.`, 2);
+  const made = create({ slug: was.slug, title: was.title, body: was.body, repos: [to], type: was.type ?? "task", priority: was.priority });
+  if (was.leash) setLeash(made.id, was.leash);
+  for (const d of list(was.id)) publish({ slug: made.id, name: d.name, path: d.folder, title: d.title, by: "the user" });
+  close(was.id, { note: `Sent on to ${made.id}.` });
+  const state = hubLog().state();
+  for (const slot of Object.keys(state.slots ?? {}).filter((s) => parseSlot(s)?.repo === repo)) {
+    const goals = openGoals(state.slots[slot].plugins?.runbook, state, slot, was.slug);
+    if (!goals.length) continue;
+    for (const g of goals) await change("runbook", { remove: g.address }, slot);
+    await send(slot, `The user sent ${was.id} on to ${made.id}, closing it: its Goal is out of your Runbook, and its work isn't yours.`);
+  }
+  return show(made.id);
+}
+
+export default { name: "feedback", actions: { send: { writers: "user", run: send }, forward: { writers: "user", on: "repos", run: forward } } };
