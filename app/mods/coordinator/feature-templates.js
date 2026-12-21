@@ -10,7 +10,7 @@
 import { h_flex, v_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { fieldState } from "./drafts.js";
-import { hubState, follow } from "./hub-state.js";
+import { hubState, follow, prepare } from "./hub-state.js";
 import { changeFeature, busTypes } from "./hub-features.js";
 import { pick } from "./slots.js";
 import { showSlot } from "./layout.js";
@@ -907,6 +907,8 @@ function waitingCount(state) {
   if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && x.with?.for === "user")).length);
   return waitingKept.get(state);
 }
+
+prepare(waitingCount);
 
 export default {
   name: "templates",

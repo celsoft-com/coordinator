@@ -16,7 +16,7 @@ import { LABEL, parseSlot } from "./shared/shared.js";
 import { lacks } from "./hub-issues.js";
 import { PAIRING_ASKED } from "./commands.js";
 import { newForUser, lastSeenTimes } from "./hub-messages.js";
-import { hubState, hubStatus, follow } from "./hub-state.js";
+import { hubState, hubStatus, follow, prepare } from "./hub-state.js";
 import { issueOf, groupsOf, inboxOf, waitingOf, throttleOf, githubMissing } from "./shared/derive.js";
 import { DEFAULT_GROUP, slotGroupOf } from "./shared/shared.js";
 import { openGroup } from "./group-dialog.js";
@@ -64,6 +64,12 @@ const readFolded = () => {
     return new Set();
   }
 };
+// What the panel's draw works out from State, done as each State arrives (hub-state.js prepare), never in its draw.
+prepare((state) => {
+  shownGroups(state);
+  slotsWaiting(state);
+  inboxOf(state);
+});
 const act = (title, work) => work().catch((e) => post({ title, body: String(e?.message ?? e), level: "error" }));
 
 export class PanelView {

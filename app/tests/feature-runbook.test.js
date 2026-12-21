@@ -154,14 +154,15 @@ test("the Slot view resolves its slot's Runbook again only when the Runbook, its
   const states = kept.states;
   Object.defineProperty(kept, "states", { enumerable: true, get: () => (reads++, states) });
   assert.ok(textOf(view.render(theme)).includes("Work on First title."));
+  // Resolved as State arrived (hub-state.js prepare) or for its first draw.
   const first = reads;
-  assert.ok(first > 0, "resolved for its first draw");
   await event({ type: "stats.read", machine: "mini", stats: { reading: { memory: { total: 8, available: 4 } } } });
   view.render(theme);
   view.render(theme);
   assert.equal(reads, first, "an Event touching none of it, and drawing again, resolve nothing");
   await event({ type: "issue.saved", repo: "demo", slug: "work", issue: { ...issue, title: "Second title" } });
   assert.ok(textOf(view.render(theme)).includes("Work on Second title."), "a fact changed is drawn at once");
+  assert.ok(reads > first, "a fact changed resolves it again");
   await event({ type: "plugin.changed", feature: "templates", hub: "hub", change: { save: "one", template: { items: [{ id: "run", kind: "script", text: "Run it now.", with: { script: "x" } }] } } });
   assert.ok(textOf(view.render(theme)).includes("Run it now."), "a Runbook it can use changed is drawn at once");
 });

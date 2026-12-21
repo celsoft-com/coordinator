@@ -113,6 +113,33 @@ test("the panel's draw after an Event works out only the issues it shows, and it
   await cx.settle();
 });
 
+// What the panel's draw costs most to work out from State (every slot's Runbook resolved to find what waits for the
+// user, the user's messages counted) is worked out as each State arrives, in the task bringing it, which Herdr gives
+// 500ms, never in the draw after it, which it gives 50ms: the draw after an Event only lays out.
+test("the panel's draw after an Event works out nothing from State: what it needs was worked out as State arrived", async () => {
+  await hubSlot({ messages: [{ at: "1", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "hi" }], slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [], issue: "herdr-mod" } } });
+  const { hubState } = await import(join(MOD, "hub-state.js"));
+  const view = new Coordinator();
+  fake.props = {};
+  const cx = fakeCx();
+  view.init({}, cx);
+  view.render(cx);
+  hubEvent({ type: "stats.read", machine: "mini", stats: { reading: { memory: { total: 8, available: 3 } } } });
+  await stepHub();
+  // Reads of the slot's Features' data (its Runbook) and of the messages, counted from here on: in the draw alone.
+  let reads = 0;
+  const state = hubState();
+  const record = state.slots["coordinator@herdr-mod"];
+  for (const [o, k] of [[record, "plugins"], [state, "messages"]]) {
+    const v = o[k];
+    Object.defineProperty(o, k, { enumerable: true, get: () => (reads++, v) });
+  }
+  const tree = view.render(cx);
+  assert.ok(find(tree, `unread-${ROW_ID}`), "the slot's row still shows its message for the user");
+  assert.equal(reads, 0, "the draw after an Event reads no Runbook or message: they were worked out as State arrived");
+  await cx.settle();
+});
+
 test("the panel lists the hub's groups and slots with no machine band, each slot naming its machine and its worktree's branch; its header's + makes a group", async () => {
   await hubSlot();
   const view = new Coordinator();

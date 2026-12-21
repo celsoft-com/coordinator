@@ -225,7 +225,9 @@ export function messagesOf(state, { limit = 20, slot = null } = {}) {
 export const waitingOf = (state) => Object.fromEntries(Object.entries(state.pending ?? {}).filter(([, ats]) => ats.length).map(([slot, ats]) => [slot, ats.length]));
 
 // The user's messages, by the slot that sent them: { slot: { unread, last } } (unread: since the user last saw it).
-export function inboxOf(state) {
+// Worked out once per State, as the panel draws it on every draw.
+export const inboxOf = perState((state) => inboxWorkedOut(state));
+function inboxWorkedOut(state) {
   const seen = state.seen ?? {};
   const out = {};
   for (const m of (state.messages ?? []).filter((m) => m.to === USER)) {

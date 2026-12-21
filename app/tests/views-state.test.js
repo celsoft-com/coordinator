@@ -29,7 +29,7 @@ const READS = {
   changeStamps: "Herdr's live labels on the hub's terminal",
 };
 // Plain helpers that reach nothing.
-const PURE = new Set(["checksOf", "githubOf", "openShell", "lacks", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "missingSays", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "statRows", "levelBadge", "statsOf", "hubState", "hubStatus", "follow", "followHub"]);
+const PURE = new Set(["checksOf", "githubOf", "openShell", "lacks", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "missingSays", "takeOnRefusal", "looseWorktrees", "hasWork", "worktreeLines", "statRows", "levelBadge", "statsOf", "hubState", "hubStatus", "follow", "followHub", "prepare"]);
 // The modules that reach the hub; and what no view may take from anywhere: the hub's API or a machine's shell.
 const REACHING = ["bootstrap.js", "check.js", "hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-features.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js", "removal.js", "machine-stats.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);

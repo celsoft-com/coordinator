@@ -27,6 +27,21 @@ export function keepState() {
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
 
+// What views draw from State that costs most, worked out as each State arrives, before any view is told to draw it:
+// Herdr gives a draw 50ms and interrupts it past that, while the task bringing State gets 500ms. Each `fn(state)`
+// keeps what it works out per State (a WeakMap on it), so the draw that follows finds it done. Each fails alone.
+const preparers = [];
+export const prepare = (fn) => void preparers.push(fn);
+function prepared(state) {
+  for (const fn of preparers) {
+    try {
+      fn(state);
+    } catch (e) {
+      reportError("preparing State", e);
+    }
+  }
+}
+
 // How current it is: { ready, behind, at, updating, kept: drawn from the copy kept before Mod sync's reload }.
 export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating, kept: held?.kept ?? false });
 
@@ -140,6 +155,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
     if (shared(KEPT)) setShared(KEPT, null);
+    prepared(held.state);
     changed();
   };
   const step = async () => {
@@ -150,6 +166,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     const kept = held ? null : shared(KEPT);
     if (kept?.key === key) {
       held = { ...kept, behind: false, kept: true };
+      prepared(held.state);
       changed();
     }
     try {
@@ -162,6 +179,7 @@ export function followHub(changed, { get = hubGet } = {}) {
       const moved = events.length > 0;
       const was = held.behind;
       held = { ...held, state, seq: state.seq, at: Date.now(), behind: false };
+      if (moved) prepared(state);
       if (moved || was) changed();
     } catch (e) {
       // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and, but for
