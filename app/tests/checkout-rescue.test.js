@@ -43,12 +43,16 @@ async function landed(t, { group = null, dirty }) {
   return { home, checkout, key: r.rescued[0], landed: r.landed, stuck: r.stuck[r.rescued[0]] };
 }
 
-// coord landings rescue run as the hub's server starts it, its server's methods answered here: { out, calls }.
+// coord landings rescue run as the hub's server starts it, its server's methods answered here, then each Runbook Step
+// it launched run as its own process would: { out, calls }.
 const rescueRun = (home, key, quiet = "0") =>
   node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const calls = [];
+    const launched = []; (await import(mod + "/hub/feature-runbook.js")).setLaunch((slot, address) => launched.push([slot, address]));
     const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? "" : k === "admit" ? { held: false } : {});
-    const out = await runHere(["landings", "rescue", ${JSON.stringify(key)}], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
+    const methods = { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") };
+    const out = await runHere(["landings", "rescue", ${JSON.stringify(key)}], { methods });
     if (out.code !== 0) throw new Error(out.stderr);
+    for (const [slot, address] of launched.splice(0)) await runHere(["feature", "runbook", slot, "--action", "run"], { input: JSON.stringify({ address }), methods });
     console.log(JSON.stringify({ out: JSON.parse(out.stdout.trim().split("\\n").pop()), calls }));`, { COORD_START_WAIT_MS: "300", COORD_RESCUE_QUIET_MS: quiet });
 
 const dirtyFiles = (checkout) => {
@@ -78,7 +82,8 @@ test("a loose slot's landing left behind by uncommitted files: they move byte fo
   assert.ok(state.groups[branch]?.loose, "a loose slot in the default group");
   assert.ok(existsSync(join(home, ".herdr/worktrees/demo", branch, "thing.txt")), "its worktree is on that branch");
   assert.equal(readFileSync(join(home, ".herdr/worktrees/demo", branch, "thing.txt"), "utf8"), "mine\n");
-  assert.ok(calls.some(([k, p]) => k === "send" && p.to === "user" && p.message.includes(out.issue)), "the user told");
+  assert.ok(calls.some(([k, p]) => k === "send" && p.to === "user" && p.message.includes(out.issue)), "the user told, by its rescue Runbook");
+  assert.ok(!Object.keys(state.slots[out.slot].plugins.runbook.states).some((a) => a.startsWith("change")), "its rescue Runbook, in place of start's");
   assert.equal(rescueRun(home, key).out, null, "nothing more to do");
 });
 

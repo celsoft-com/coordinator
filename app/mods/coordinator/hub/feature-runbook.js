@@ -160,10 +160,14 @@ export function waitsOver(state) {
     try {
       const tree = treeOf(runbook, state, slot);
       const running = next(tree).running.filter((x) => x.kind === "wait" || x.waiting);
+      // One waiting to clear its agent runs again once its turn is over, or its agent gone.
+      const agent = state.agents?.[slot];
+      const clearing = running.filter((x) => x.waiting?.clear && (!agent || agent.status === "idle" || agent.status === "done"));
       // A landing that stopped short fails its Step, so its fix Step has the agent land again.
       const stopped = running.filter((x) => x.waiting?.landing).map((x) => [x, landingOf(state, slot, x.at)]).filter(([, l]) => l && l !== "landed");
       return [
         ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]),
+        ...clearing.map((x) => [slot, x.address, "run"]),
         ...stopped.map(([x, why]) => [slot, x.address, "fail", why]),
       ];
     } catch {
@@ -271,6 +275,13 @@ async function run(slot, { address }, { change, bus }) {
     const { RUNBOOK_TYPES } = await import("./bus.js");
     const gate = RUNBOOK_TYPES[action]?.gated ? gated(state, slot, treeOf(runbook, state, slot), x, action) : null;
     if (gate) return failed(gate);
+    // One that clears the agent's conversation: /clear typed once its turn ends (run again by the watcher then).
+    if (RUNBOOK_TYPES[action]?.waits === "clear") {
+      const agent = state.agents?.[slot];
+      if (!agent) return done("No agent runs: nothing to clear.");
+      const { clear } = await import("./watcher.js");
+      return clear(agent.address) ? done("Its conversation is cleared.") : x.waiting?.clear ? { address, waiting: x.waiting } : waiting({ clear: true });
+    }
     const r = await bus(slot, action, body);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
     const said = String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`;

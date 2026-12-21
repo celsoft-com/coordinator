@@ -384,7 +384,7 @@ test("an edit saved to one of Coordinator's Templates makes the user's own copy 
   assert.equal(yours.from, "change", "inherits Coordinator's own");
   assert.deepEqual(yours.overrides.map((o) => [o.edit, o.step.text, o.by]), [["read", "Read it twice.", null], ["test", "Write two tests.", null]]);
   assert.deepEqual(yours.on, ["start"]);
-  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start, created, agent, replaced."]);
+  assert.deepEqual([r.results[5].code, r.results[5].stderr.trim()], [2, "An event is one of start, created, agent, replaced, lead, error, rescue."]);
   assert.equal(r.results[6].code, 2, "an agent can't change Templates");
   assert.deepEqual([r.results[7].code, r.results[7].stderr.trim()], [2, "There's no Runbook nope."]);
 });
@@ -407,8 +407,20 @@ test("an event for an issue adds every Runbook bound to it to the slot, for that
   const tree = treeOf(runbook, { ...state, slots: { [SLOT]: { issue: "demo#y", plugins: { runbook } } } }, SLOT);
   assert.equal(tree.items[0].items[0].text, "Do demo#x, The x, leash free.");
   assert.deepEqual(tree.items[2].items.map((x) => [x.text, x.state ?? null]), [["Do demo#y, from new.", null], ["Thank them.", "skipped"]], "{source} fills its tasks and its if");
-  assert.throws(() => feature.change(runbook, { event: "agent", for: "demo#x" }, ctx), /An event for an issue is start or created/);
+  assert.throws(() => feature.change(runbook, { event: "agent", for: "demo#x" }, ctx), /An event is lead, or for an issue start, created, error, rescue/);
   assert.equal(feature.change(feature.empty(), { event: "start", for: "demo#x" }, { ...ctx, state: { ...templatesIn(UNBOUND), issues: state.issues, slots: {} } }).template, null, "nothing bound: nothing added");
+});
+
+test("a slot made lead has every Runbook bound to lead put next, ahead of what it hasn't finished, never one it holds unfinished", async () => {
+  const { default: feature } = await import("../mods/coordinator/shared/feature-runbook.js");
+  const state = { ...templatesIn({ ...UNBOUND, lead: { on: ["lead"], items: [{ id: "tasks", kind: "work", text: "Lead {group}." }] }, mine: { items: [{ id: "a", kind: "work", text: "Mine." }] } }), issues: {}, slots: { [SLOT]: {} } };
+  const ctx = { at: "t", by: null, state, slot: SLOT, refuse: (why) => { throw new Error(why); } };
+  let runbook = feature.change(feature.empty(), { use: "mine" }, ctx);
+  runbook = feature.change(runbook, { event: "lead" }, ctx);
+  const goals = () => treeOf(runbook, { ...state, slots: { [SLOT]: { plugins: { runbook } } } }, SLOT).items.map((x) => x.address);
+  assert.deepEqual(goals(), ["lead", "mine"], "put next");
+  runbook = feature.change(runbook, { event: "lead" }, ctx);
+  assert.deepEqual(goals(), ["lead", "mine"], "never twice while it's unfinished");
 });
 
 test("the watcher adds nothing as a slot's issue changes: Runbooks for an issue are added as a slot takes it on (work.js workOnIssue), never by watching", () => {
@@ -620,6 +632,12 @@ test("Runbooks always drive a slot's work: Coordinator's change runs as an issue
   assert.throws(() => templates.change(data, { bind: "change", on: [] }, { at: "t", by: null, refuse }), /A Runbook always runs when a slot takes on an issue: bind another to it first/, "never turned off");
   const other = templates.change(data, { save: "mine", template: { on: ["start"], items: [{ id: "go", kind: "work", text: "Go." }] } }, { at: "t", by: null, refuse });
   assert.deepEqual(templates.change(other, { bind: "change", on: [] }, { at: "t", by: null, refuse }).yours.change.on, [], "replaced by another, it can be unbound");
+  // Coordinator's own processes, each a Runbook: the Error Watcher's errors and a stuck checkout's rescue always run
+  // one; lead only when one is bound.
+  assert.deepEqual(["error", "rescue", "lead"].map((ev) => bound(libraryOf(state, "other@t1"), ev)), [["error"], ["rescue"], ["lead"]]);
+  assert.throws(() => templates.change(data, { bind: "error", on: [] }, { at: "t", by: null, refuse }), /A Runbook always runs when the Error Watcher opens an issue for an error: bind another to it first/);
+  assert.throws(() => templates.change(data, { bind: "rescue", on: [] }, { at: "t", by: null, refuse }), /A Runbook always runs when a stuck main checkout's issue starts: bind another to it first/);
+  assert.equal(templates.change(data, { bind: "lead", on: [] }, { at: "t", by: null, refuse }).yours.lead.on.length, 0, "a lead with no lead Runbook is the user's choice");
 });
 
 test("a Wait on a document shows Open in the Slot view, which opens the document to approve on its page; it has no Approve or Done of its own", async () => {

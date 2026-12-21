@@ -18,7 +18,7 @@ import { button, inputField, textArea, chooser, icon, words, segmented, dropLine
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
 import { treeOf } from "./shared/feature-runbook.js";
-import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES } from "./shared/feature-templates.js";
+import { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, SCOPES, WHEN } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
 import { poolOf } from "./feature-scripts.js";
 import { skillsOf } from "./hub-skills.js";
@@ -43,7 +43,6 @@ const FORM_FIELDS = { label: "Approve", document: "its name, such as an earlier 
 const KINDS = [["work", "Work"], ["wait", "Wait"], ["script", "Script"], ["action", "Action"], ["replace", "Replace"]];
 export const WAITS_ON = { user: "you", document: "a document's approval", plan: "the plan's approval", step: "another slot's task" };
 // Each event a Runbook runs on, in words.
-const WHEN = { start: "a slot takes on an issue", created: "an issue is created from a slot", agent: "an agent starts", replaced: "an agent is replaced" };
 
 const overlay = (template) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "runbooks", ...(template ? { template } : {}) } });
 // The Runbooks popup, on the Runbook `name` when one is named (a Runbook's Edit in the Slot view).

@@ -1,5 +1,6 @@
 // The Error Watcher (hub/watcher.js): a standing slot on the hub's computer whose tab reads every machine's errors.log,
-// opens one issue per new error, and hands each to the slot's agent in turn, clearing it in between.
+// opens one issue per new error, and adds Coordinator's error Runbook to the slot for each: its agent handed them in
+// turn, the Runbook clearing it in between (feature-runbook-run.test.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -39,10 +40,11 @@ const terminal = (home, address, change) => {
   writeFileSync(file, JSON.stringify(s));
 };
 
-// One pass of the Watcher's loop, as its tab runs it, with the hub's server's methods: what it printed and sent.
+// One pass of the Watcher's loop, as its tab runs it, with the hub's server's methods (a message kept for a slot, as
+// the server keeps one for a slot with no agent): what it printed and sent.
 const pass = (home) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
   const sent = [];
-  const out = await runHere(["errors", "watch", "--once"], { methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+  const out = await runHere(["errors", "watch", "--once"], { methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: ({ slot }) => sent.filter((m) => m.to === slot).map((m) => m.message).join("\\n\\n"), take: () => {} } });
   console.log(JSON.stringify({ ...out, sent }));`);
 
 test("the hub keeps the Error Watcher's tab running in its slot's space on the hub's computer, in the repo Mod sync syncs from; switched off, it doesn't run", (t) => {
@@ -186,16 +188,20 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   assert.match(hub.body, /\nTests: /);
   assert.match(s.issues.coordinator["error-box00001"].body, /coord on box/);
   assert.match(s.issues.coordinator[`error-${modKey}`].body, /mod on the user's computer/);
-  // The oldest (the mod's) handed to the slot's agent: none ran, so a fresh one started in the slot's space with it.
-  assert.equal(s.errorWatch.current, `coordinator#error-${modKey}`);
-  assert.equal(s.errorWatch.queue.length, 2);
+  // Each a Goal of the slot's, Coordinator's error Runbook, the oldest (the mod's) first and its fix Step handed to the
+  // slot's agent: none ran, so a fresh one started in the slot's space with it.
+  const goals = s.slots[SLOT].plugins.runbook.sections[""].map((x) => [x.add.include[0], x.add.issue]);
+  assert.equal(goals.length, 3);
+  assert.deepEqual(goals[0], ["error", `error-${modKey}`]);
+  assert.ok(goals.every(([name]) => name === "error"));
+  assert.equal(s.errorWatch.queue, undefined, "the slot's Runbook is its queue");
   assert.equal(slotRecord(home, SLOT).issue, `coordinator#error-${modKey}`);
   const agent = fakeTerminals(home).find((x) => !x.labels["coord.watcher"]);
   assert.equal(agent.argv.join(" "), AGENT, "a fresh conversation, not the last one carried on");
   assert.equal(agent.labels["herdr.space"], fakeTerminals(home)[0].labels["herdr.space"], "a second tab of the Watcher's space");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/coordinator/error-watch/launch.json"), "utf8"));
-  assert.match(JSON.stringify(launch), new RegExp(`A new error from Coordinator's error logs is yours: coordinator#error-${modKey}`));
-  assert.match(second.stdout, new RegExp(`coordinator#error-${modKey} handed to coordinator@error-watch, started fresh; 2 more waiting`));
+  assert.match(JSON.stringify(launch), new RegExp(`Your current Step, error/fix:\\\\nA new error from Coordinator's error logs is yours: coordinator#error-${modKey}`));
+  assert.match(second.stdout, /error\/fix handed to coordinator@error-watch: resumed\n/);
   assert.deepEqual(second.sent.filter((m) => m.to === "user"), [], "issues handed to the Watcher's agent need nothing of the user");
   // The same errors again, and nothing new: nothing opened or handed.
   write(join(home, LOG), line(T(5), "hub", "hub00001", "hub broke again"));
@@ -220,49 +226,30 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   assert.equal(state(home).issues.coordinator["flaky-land"].comments.length, 1, "commented once per error");
 });
 
-test("the agent's next error waits until it's done with this one, then its conversation is cleared before it's handed; an error seen again after its fix closed opens a new issue", (t) => {
+test("errors queued before Runbooks drove the Watcher become its slot's Goals once, ahead of new ones; one handed then keeps its own; an error seen again after its fix closed opens a new issue", (t) => {
   const home = watcherHub(t);
   coord(home, ["errors", "keep"]);
   pass(home);
-  write(join(home, LOG), line(T(1), "hub", "aaaa0001", "first"), line(T(2), "hub", "bbbb0002", "second"));
+  node(home, `const issues = await import(mod + "/worker/issues.js");
+    for (const slug of ["old-handed", "old-queued", "old-fixed"]) issues.create({ slug, title: slug, body: "x", repos: ["coordinator"] });
+    issues.close("old-fixed", { how: "landed" }); console.log("{}");`);
+  append(home, { type: "errorWatch.set", change: { current: "coordinator#old-handed", handed: "coordinator#old-handed", queue: ["coordinator#old-queued", "coordinator#old-fixed"] } });
+  write(join(home, LOG), line(T(1), "hub", "aaaa0001", "first"));
   pass(home);
-  assert.equal(state(home).errorWatch.current, "coordinator#error-aaaa0001");
-  const agent = fakeTerminals(home).find((x) => !x.labels["coord.watcher"]).address;
-  // Its agent runs, at work on the first: the second waits.
-  terminal(home, agent, { status: "working" });
-  append(home, { type: "agents.read", agents: { [SLOT]: { machine: "m", address: agent, status: "working" } } });
-  const waiting = pass(home);
-  assert.deepEqual(waiting.sent, []);
-  assert.match(waiting.stdout, /coordinator@error-watch works on coordinator#error-aaaa0001/);
-  // It says it's done but still works: cleared only once its turn ends.
-  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot(${JSON.stringify(SLOT)}, { stage: { name: "done", text: null, at: new Date().toISOString() } }); console.log("{}");`);
-  assert.match(pass(home).stdout, /done with coordinator#error-aaaa0001; clearing it once its turn ends/);
-  assert.deepEqual(fakeTerminals(home).find((x) => x.address === agent).typed ?? [], []);
-  // Its turn over: /clear typed in, then the second handed to it as a message from the coordinator.
-  terminal(home, agent, { status: "done" });
-  append(home, { type: "agents.read", agents: { [SLOT]: { machine: "m", address: agent, status: "done" } } });
-  const handed = pass(home);
-  assert.deepEqual(fakeTerminals(home).find((x) => x.address === agent).typed, ["/clear"]);
-  assert.equal(handed.sent.length, 1);
-  assert.equal(handed.sent[0].to, SLOT);
-  assert.equal(handed.sent[0].about, "coordinator#error-bbbb0002");
-  assert.match(handed.sent[0].message, /error-bbbb0002, Error in agents: second/);
-  assert.match(handed.sent[0].message, /set your stage to `done`/);
-  const s = state(home);
-  assert.equal(s.errorWatch.current, "coordinator#error-bbbb0002");
-  assert.deepEqual(s.errorWatch.queue, []);
-  assert.equal(slotRecord(home, SLOT).issue, "coordinator#error-bbbb0002");
-  // The stage from before doesn't count for the new one.
-  assert.deepEqual(pass(home).sent, []);
-  assert.equal(state(home).errorWatch.current, "coordinator#error-bbbb0002");
-  // The first's fix landed (its issue closed); the same error logged after that is new again.
+  const issueOfGoals = () => state(home).slots[SLOT].plugins.runbook.sections[""].map((x) => x.add.issue);
+  assert.deepEqual(issueOfGoals(), ["old-queued", "error-aaaa0001"], "the queued one first; one closed since dropped");
+  const w = state(home).errorWatch;
+  assert.ok(!("queue" in w) && !("current" in w) && !("handed" in w), "nothing left of the queue");
+  pass(home);
+  assert.deepEqual(issueOfGoals(), ["old-queued", "error-aaaa0001"], "once");
+  // The first's fix landed (its issue closed); the same error logged after that is new again, a Goal of its own.
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.close("error-aaaa0001", { how: "landed" }); console.log("{}");`);
   write(join(home, LOG), line(T(10), "hub", "aaaa0001", "first"));
   pass(home);
   const again = state(home).issues.coordinator["error-aaaa0001-2"];
   assert.ok(again, "a new issue for it");
   assert.match(again.body, /Seen again after error-aaaa0001 closed/);
-  assert.deepEqual(state(home).errorWatch.queue, ["coordinator#error-aaaa0001-2"]);
+  assert.deepEqual(issueOfGoals(), ["old-queued", "error-aaaa0001", "error-aaaa0001-2"]);
   assert.equal(state(home).errorWatch.errors.aaaa0001.issue, "coordinator#error-aaaa0001-2");
 });
 

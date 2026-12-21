@@ -11,11 +11,15 @@ const EMPTY = { shipped: {}, yours: {} };
 
 // The moments a Runbook can be bound to, each adding it to a slot: `start`, the default for issues, added for an issue a
 // slot takes on (hub/work.js `takeOn`, and an issue added from a repo's issues); `created`, for an issue created from a
-// slot (Feedback); `agent`, any new agent, and `replaced`, an agent in another's place (hub/feature-runbook.js `watcher`).
-// Bindings to events from before (`handed`, `taken`) are kept in State and run on nothing.
-export const EVENTS = ["start", "created", "agent", "replaced"];
+// slot (Feedback); `agent`, any new agent, and `replaced`, an agent in another's place (hub/feature-runbook.js `watcher`);
+// `lead`, a slot made its group's lead (put next); `error`, an error issue the Error Watcher opened, for its slot
+// (hub/watcher.js); `rescue`, a stuck main checkout's issue, in place of start (hub/checkout.js). Bindings to events
+// from before (`handed`, `taken`) are kept in State and run on nothing.
+export const EVENTS = ["start", "created", "agent", "replaced", "lead", "error", "rescue"];
 // The events some Runbook always runs on, in every slot.
-export const ALWAYS = ["start", "agent"];
+export const ALWAYS = ["start", "agent", "error", "rescue"];
+// Each event, as "when" says it.
+export const WHEN = { start: "a slot takes on an issue", created: "an issue is created from a slot", agent: "an agent starts", replaced: "an agent is replaced", lead: "a slot is made its group's lead", error: "the Error Watcher opens an issue for an error", rescue: "a stuck main checkout's issue starts" };
 
 // A repo's own Runbooks read from its default branch into State (.coordinator/runbooks), by its org/repo or short name.
 export const repoRunbooks = (state, repo) => {
@@ -82,7 +86,7 @@ export default {
     const yours = changeRunbooks(data.yours, { save, template, remove, apply, op, bind, on }, { at, by, refuse, strict, below: (name) => Boolean(data.shipped?.[name]) });
     if (!yours) return data;
     // Every slot's work comes from a Runbook: what runs as an issue or an agent starts is replaced, never turned off.
-    for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${ev === "start" ? "a slot takes on an issue" : "an agent starts"}: bind another to it first.`);
+    for (const ev of ALWAYS) if (bound(library(data.yours, data.shipped), ev).length && !bound(library(yours, data.shipped), ev).length) refuse(`A Runbook always runs when ${WHEN[ev]}: bind another to it first.`);
     return { ...data, yours };
   },
   writers: "user",

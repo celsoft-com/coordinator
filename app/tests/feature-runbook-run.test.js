@@ -22,14 +22,14 @@ const hash = (c) => createHash("sha256").update(c).digest("hex");
 // change it asks for then made as its process would, ["js", code] code run there (hubLog and mod given). Says { results, sent, launched (each [slot, address]), slots
 // (each slot's issue and Runbook), pushed (origin's branches) }.
 // `led`: demo@t1 a follower in group Team, led by demo@lead (`keep`: a Kept Follower).
-function drive(t, templates, calls, { work = null, leash = null, led = false, keep = false } = {}) {
+function drive(t, templates, calls, { work = null, leash = null, led = false, keep = false, hc = false } = {}) {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
   json(home, ["issue", "new", "t1", "Work", "--repos", "demo"]);
   if (leash) json(home, ["issue", "leash", "demo#t1", leash]);
   // herdr-core's stand-in, for a slot closed as it finishes.
-  if (led) standIns(home);
+  if (led || hc) standIns(home);
   if (led) json(home, ["group", "new", "Team"]);
   startSlot(home, "demo", "t1", led ? "team" : null);
   if (led) {
@@ -229,6 +229,52 @@ test("go waits for the landing itself: a landing waiting for its Turn leaves go 
   const out = drive(t, SHIPPED, [...calls, ["js", landing("withdrawn")], ["watch"]], { work: "hello", leash: "free", led: true });
   assert.deepEqual(out.results[6], [[SLOT, { fail: "land/go", why: "it was taken out of its Landing Queue" }]]);
   assert.match(toSlot(out).at(-1), /Your current Step, land\/fix-\d+:\nland\/go failed: it was taken out of its Landing Queue\./, "the agent lands again after it");
+});
+
+// The slot's agent at `address`, as herdr-core and State's agents show it, `status` (working, idle, done).
+const agentIs = (status, address = "t9") => ["js", `const { homedir } = await import("node:os"); const fs = await import("node:fs");
+  const file = homedir() + "/.fake-hc.json"; const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
+  s.terminals = [...(s.terminals ?? []).filter((x) => x.address !== "${address}"), { address: "${address}", labels: {}, state: "live", status: "${status}", typed: s.terminals?.find((x) => x.address === "${address}")?.typed }];
+  fs.writeFileSync(file, JSON.stringify(s));
+  hubLog().append({ type: "agents.read", agents: { "demo@t1": { machine: hubLog().state().hub.self, address: "${address}", status: "${status}" } } });
+  return s.terminals.find((x) => x.address === "${address}").typed ?? [];`];
+
+test("Coordinator's error Runbook, one Goal per error: the agent fixes the first, its conversation is cleared only once its turn ends, then it's handed the next", (t) => {
+  const error = (id) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ event: "error", for: id })]];
+  const r = drive(t, SHIPPED, [
+    ["user", ["issue", "new", "t2", "Other", "--repos", "demo"]],
+    error("demo#t1"), error("demo#t2"), error("demo#t1"),
+    agentIs("working"),
+    ["agent", { close: true, note: "Fixed and landed." }],
+    ["run", SLOT, "error/clear"], ["watch"],
+    agentIs("done"), ["watch"], ["run", SLOT, "error/clear"], agentIs("done"),
+  ], { leash: "free", hc: true });
+  assert.deepEqual(r.slots[SLOT].runbook.sections[""].map((x) => [x.add.id, x.add.issue]), [["error", "t1"], ["error-2", "t2"]], "a Goal per error, in order; the one held unfinished not added again");
+  assert.match(toSlot(r)[0], /^Your current Step, error\/fix:\nA new error from Coordinator's error logs is yours: demo#t1, Work\./, "the first error's fix handed");
+  ran(r, 6);
+  assert.deepEqual(JSON.parse(r.results[6].stdout), { address: "error/clear", waiting: { clear: true } }, "its agent still works: clear waits");
+  assert.deepEqual(r.results[7], [], "nothing while it works");
+  assert.deepEqual(r.results[8], [], "nothing typed yet");
+  ran(r, 10);
+  assert.deepEqual(r.results[11], ["/clear"], "typed once its turn ended");
+  assert.equal(stateOf(r, "error/clear").state, "done");
+  assert.deepEqual(r.launched.map(([, a]) => a), ["error/clear", "error/clear"], "begun, then run again once its turn ended");
+  assert.match(toSlot(r).at(-1), /Your current Step, error-2\/fix:\nA new error from Coordinator's error logs is yours: demo#t2, Other\./, "then the next error's fix handed");
+  assert.equal(r.slots[SLOT].issue, "demo#t2", "the slot's issue follows its Goal");
+});
+
+test("Coordinator's rescue Runbook tells the group's lead of a follower's stuck checkout, else the user, then hands the agent sorting it out; never the change Runbook", (t) => {
+  const rescue = ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ event: "rescue", for: "demo#t1" })]];
+  const led = drive(t, SHIPPED, [rescue, ["run", SLOT, "rescue/tell-lead"]], { leash: "free", led: true });
+  ran(led, 1);
+  assert.deepEqual(led.launched.map(([, a]) => a), ["rescue/tell-lead"], "a follower's lead told, never the user");
+  assert.deepEqual(toSlot(led, "demo@lead"), ["Work: demo@t1 sorts it out in demo#t1, which says what was moved."]);
+  assert.match(toSlot(led).at(-1), /Your current Step, rescue\/sort:\nRead demo#t1/);
+  assert.ok(!Object.keys(led.slots[SLOT].runbook.states).some((a) => a.startsWith("change")), "rescue in place of start");
+  const alone = drive(t, SHIPPED, [rescue, ["run", SLOT, "rescue/tell-user"]], { leash: "free" });
+  ran(alone, 1);
+  assert.deepEqual(alone.launched.map(([, a]) => a), ["rescue/tell-user"]);
+  assert.deepEqual(toSlot(alone, "user"), ["Work: demo@t1 sorts it out in demo#t1, which says what was moved."]);
 });
 
 test("a one-off follower's landing for good: landed tells its lead and closes the slot completely; a Kept Follower does neither", (t) => {

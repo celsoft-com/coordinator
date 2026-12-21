@@ -43,9 +43,9 @@ test("Make lead, from the Slot view or the row's right click, makes the slot its
     console.log(JSON.stringify({ code: x.code, err: x.stderr, lead: hubLog().state().groups.team.lead, sent }));`);
   assert.equal(r.code, 0, r.err);
   assert.equal(r.lead, SLOT);
-  assert.equal(r.sent.length, 1);
-  assert.equal(r.sent[0].to, SLOT);
+  assert.deepEqual(r.sent.map((m) => m.to), [SLOT, SLOT]);
   assert.match(r.sent[0].message, /^You lead the group team: its other slots follow you/);
+  assert.match(r.sent[1].message, /^Your current Step, lead\/tasks:\nYou lead team\./, "its lead Runbook put next, its first Step handed over");
 });
 
 test("Stop leading, on a slot that leads, clears its group's lead", async () => {

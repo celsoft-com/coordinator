@@ -1,9 +1,11 @@
 // A Stuck Checkout (State's `stuck`: a repo's main checkout the hub couldn't fast-forward after a landing) handed to a
 // slot, once, in a process of its own (`coord landings rescue <key>`, which land.js keepCurrent starts while the record
 // has no issue): an issue opened in its repo and started in a new slot on the checkout's machine, in the group its
-// landing slot worked in when that group has a lead, else a loose slot. When uncommitted files keep it behind, they're
-// moved into that slot's branch first (steps.js rescue), never while one changed in the last half hour, and the
-// checkout fast-forwarded; any other cause is the slot's task with nothing moved. Its lead is told, else the user.
+// landing slot worked in when that group has a lead, else a loose slot, with the Runbooks bound to `rescue`
+// (Coordinator's rescue Runbook tells its lead, else the user, and has its agent sort it out). When uncommitted files
+// keep it behind, they're moved into that slot's branch first (steps.js rescue), never while one changed in the last
+// half hour, and the checkout fast-forwarded; any other cause is the slot's task with nothing moved. A start that
+// fails is told to its lead, else the user.
 // Run by Node on the hub, never loaded by the mod.
 
 import { basename } from "node:path";
@@ -54,13 +56,12 @@ export async function rescue(key, { kept, admit, say }) {
   const group = s.group && hubLog().state().groups?.[s.group]?.lead ? s.group : null;
   const lead = group ? hubLog().state().groups[group].lead : null;
   const slot = placeSlot(repo, group ?? DEFAULT_GROUP, slug);
-  let started;
+  let said;
   try {
-    started = await startIssue(id, { slot, on: machine, task: `Work ${id}.`, kept, admit });
+    said = await startIssue(id, { slot, on: machine, kept, admit, event: "rescue" });
   } catch (e) {
-    started = `${slot} didn't start: ${e.message}`;
+    said = `The main checkout ${s.checkout}${where} was left behind (${s.why}), so ${id} was opened${moved.length ? ` and its uncommitted files moved to ${slot}'s branch` : ""}, but ${slot} didn't start: ${e.message}`;
+    await say(lead ?? "user", said);
   }
-  const said = `The main checkout ${s.checkout}${where} was left behind (${s.why}), so ${id} was opened${moved.length ? ` and its uncommitted files moved to ${slot}'s branch` : ""}: ${started}`;
-  await say(lead ?? "user", said);
   return { slot, issue: id, moved, said };
 }

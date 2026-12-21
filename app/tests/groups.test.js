@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 import { MOD, scratch, makeHub, makeRepo, startSlot, onIssue, coord, json, node, sh, keepProfile, slotRecord, placeOn } from "./helpers.js";
 
 // The word for what groups replaced, built from pieces so this file doesn't hold it.
@@ -122,7 +123,7 @@ test("the default group: an issue taken on into it is a loose group of its own, 
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const r = await runHere(${JSON.stringify(["group", "lead", "default", "WHO", "--json"])}.map((a) => (a === "WHO" ? ${JSON.stringify(who)} : a)), { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
-    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.map((m) => [m.to, m.message])) }));`);
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.filter((m) => !m.message.startsWith("Your current Step")).map((m) => [m.to, m.message])) }));`);
   let r = lead("demo@fix-b");
   assert.equal(r.group.lead, "demo@fix-b", r.err);
   assert.match(r.told["demo@fix-b"], /^You lead the group Default: its other slots follow you \(demo@fix-a\)/);
@@ -157,7 +158,7 @@ test("the user moves a slot into another group, running: its address, branch, wo
     const { runHere } = await import(mod + "/worker/coord.js");
     const sent = [];
     const r = await runHere(${JSON.stringify(argv)}, { as: ${JSON.stringify(as)}, methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
-    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.map((m) => [m.to, m.message])) }));`);
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, group: r.code ? null : JSON.parse(r.stdout), told: Object.fromEntries(sent.filter((m) => !m.message.startsWith("Your current Step")).map((m) => [m.to, m.message])) }));`);
   let r = move(["group", "move", "demo@fix", "Beta", "--json"]);
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.group.slots.map((s) => [s.slot, s.status]).sort(), [["demo@fix", "working"], ["web@web-work", "stopped"]], "under Beta, its agent still running");
@@ -239,10 +240,11 @@ test("a group works on more than one issue; each slot works on one at a time and
 // The three guidelines every lead is given, wherever it's told it leads (its start's brief, or the message making it lead).
 function leadsByTheGuidelines(text) {
   assert.match(text, /Every lead follows the same three guidelines:/);
-  assert.match(text, /\n- Leaders decide\. Make the calls your followers would otherwise wait on.*Ask the user only what only the user can decide\./, "leaders decide");
-  assert.match(text, /\n- Leaders move their followers forward, proactively\..*Never leave a follower sitting unattended/, "leaders move followers forward");
-  assert.match(text, /\n- Leaders keep things clean\. When a follower's work is done, its slot goes completely, worktree and all/, "leaders keep things clean");
-  assert.match(text, /\nKeep the group moving with your wake-up: while followers work, send `wake` on the bus.*Turn it off \(`wake` with off true\) once nothing is in flight\./, "leads know their wake-up");
+  assert.match(text, /\n- Leaders decide: make the calls your followers would otherwise wait on, and ask the user only what only the user can decide\./, "leaders decide");
+  assert.match(text, /\n- Leaders move their followers forward, proactively: you keep the group's work as tasks and hand it out; never build/, "leaders move followers forward");
+  assert.match(text, /\n- Leaders keep things clean: a finished follower's slot goes completely/, "leaders keep things clean");
+  assert.match(text, /Your lead Runbook \(in your Runbooks\) says how you hand out the group's work\./, "its lead Runbook drives the work");
+  assert.doesNotMatch(text, /wake-up|`start`, naming no slot/, "how it hands out work is its lead Runbook's, never the brief's");
   assert.doesNotMatch(text, /\b(wait for|ask) the user (before|to approve)/i, "nothing tells a lead to hold its decisions for the user");
 }
 
@@ -268,12 +270,15 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
     console.log(JSON.stringify({ prompt: a[a.indexOf("--append-system-prompt") + 1], follower: leadBrief("t9", "api"), sent: sent.state, waiting: m.waiting(), refused }));`);
   assert.match(r.prompt, /You lead the group team: its other slots follow you \(api@t9\)/);
   leadsByTheGuidelines(r.prompt);
-  assert.match(r.prompt, /You're the group's task tracker, never a worker: don't build, fix or plan a task yourself\./, "the lead never works a task itself");
-  assert.match(r.prompt, /hand it to a slot with `start`, naming no slot and no group: it gets a new one-off follower of its own in your group .*addressed by its repo and its branch \(the issue's name\), never by the group, so it never takes your address/, "each task goes to a new slot in the lead's group, which can't take its address");
-  assert.match(r.prompt, /Start every ready task at once, so as many slots work in parallel as there are tasks ready/, "in parallel");
+  // How a lead hands out the group's work is its lead Runbook's, never its brief's.
+  const lead = SHIPPED.lead.items.map((x) => x.text).join("\n");
+  assert.deepEqual(SHIPPED.lead.on, ["lead"]);
+  assert.match(lead, /You keep the group's work: never build, fix or plan a task yourself\./, "the lead never works a task itself");
+  assert.match(lead, /Start every ready task at once with `start`, naming no slot and no group: each gets a one-off follower of its own in your group/, "each ready task to a new slot in the lead's group, in parallel");
+  assert.match(lead, /one for each follower pending or working, naming its issue \(a hint of up to three words, then its slug/, "a task per follower at work");
+  assert.match(lead, /Close each task once its follower lands or is closed/);
+  assert.equal(SHIPPED.lead.items.at(-1).with.action, "wake", "its wake-up turned on while followers work");
   assert.doesNotMatch(r.prompt, /at most one follower/, "no cap on followers of a repo");
-  assert.match(r.prompt, /Keep a task in your Runbooks for every follower of the group that's pending or working, naming the issue it works on \(a hint of up to three words, then its slug/, "a task per follower at work");
-  assert.match(r.prompt, /close its task as that follower lands or is closed/);
   assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
   assert.doesNotMatch(r.prompt, OLD, "no brief speaks of the old concept");
   assert.match(r.follower, /^demo@t9 leads the group team/);
@@ -299,7 +304,8 @@ test("a profile's words for the lead events reach the slot made lead or no longe
     console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);
   const given = run(["group", "lead", "team", "demo"]);
   assert.equal(given.code, 0, given.err);
-  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true]], "only the slot made lead told");
+  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true], ["demo@t7", false]], "only the slot made lead told, then handed its lead Runbook's Step");
+  assert.match(given.sent[1].message, /^Your current Step, lead\/tasks:/);
   const added = run(["feature", "followers", "team", "--action", "bring"], JSON.stringify({ repo: "web" }));
   assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
   const cleared = run(["group", "lead", "team", "none"]);

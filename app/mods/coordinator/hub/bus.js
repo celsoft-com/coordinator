@@ -312,6 +312,14 @@ export const RUNBOOK_TYPES = {
     body: { issue: str("the issue, repo#name (optional)") },
     args: (b) => ["land", "settle", ...(b.issue ? ["--issue", b.issue] : [])],
   },
+  clear: {
+    about: "Clears your conversation (/clear) once your turn ends, so what comes next starts with nothing before it; with no agent running, there's nothing to clear. Run only by a Runbook's Action Step (Coordinator's error Runbook, between errors).",
+    body: {},
+    // Never a command: its Action Step waits for the agent's turn to end, and the hub types /clear then
+    // (hub/feature-runbook.js).
+    args: () => [],
+    waits: "clear",
+  },
   finish: {
     about: "Closes your slot completely, as the user's Close does: its agent and space ended, its worktree and landed branch removed, the slot out of State; refused while its worktree holds uncommitted files or work not landed. Run only by a Runbook's Action Step (Coordinator's landed Runbook, for a one-off follower).",
     body: {},

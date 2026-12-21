@@ -290,7 +290,7 @@ export function joinWatcher({ machine }, agent, label) {
 // beside any other group's. On the slot's own machine when it has one, else on
 // machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor); held
 // while memory is short there unless `admitted`. Says what happened, warning of Mod sync's repo started elsewhere.
-export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null }) {
+export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null, event = "start" }) {
   const issue = issues.show(ref);
   if (issue.blocked?.length) throw new Refusal(`${issue.id} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
@@ -301,7 +301,7 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
-  await workOnIssue(slot, issue.id, kept?.send);
+  await workOnIssue(slot, issue.id, kept?.send, event);
   setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
@@ -312,13 +312,14 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
 }
 
-// A slot taking on an issue: the Runbooks bound to start (the default for issues) added to it for that issue, unless
-// it holds them unfinished for it, its issue then the one of the Goal it's on (followGoal), and its due Steps begun,
-// the Work Step it's on now handed over with `send(to, message)` (kept for its agent when none runs). The issue's id.
-export async function workOnIssue(slot, ref, send = null) {
+// A slot taking on an issue: the Runbooks bound to `event` (start, the default for issues; rescue for a stuck main
+// checkout's) added to it for that issue, unless it holds them unfinished for it, its issue then the one of the Goal
+// it's on (followGoal), and its due Steps begun, the Work Step it's on now handed over with `send(to, message)` (kept
+// for its agent when none runs). The issue's id.
+export async function workOnIssue(slot, ref, send = null, event = "start") {
   const id = issues.idOf(ref, parseSlot(slot)?.repo);
   if (parseIssue(id)?.repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id)?.repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
-  changeFeature(slot, "runbook", { event: "start", for: id }, null);
+  changeFeature(slot, "runbook", { event, for: id }, null);
   followGoal(slot);
   if (send) await handOver(slot, { send });
   return id;

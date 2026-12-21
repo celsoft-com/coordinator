@@ -160,6 +160,7 @@ function standing(x) {
   if (x.waiting?.review) return `${at} waits for the user to review the script ${w.script}.`;
   if (x.waiting?.slot) return `${at} was handed to ${x.waiting.slot}; it closes once that slot's Runbook is done.`;
   if (x.waiting?.landing) return `${at} waits for your branch to land: its Turn in the Landing Queue, or its PR to merge.`;
+  if (x.waiting?.clear) return `${at} clears your conversation (/clear) once your turn ends.`;
   if (x.kind === "section") return `${at} runs in a slot of its own.`;
   if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
   if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;
@@ -195,6 +196,8 @@ function replacing(tree, x) {
 
 // Where an issue created from a slot came from: its Feedback, or New issue in its Slot view.
 export const SOURCES = ["feedback", "new"];
+// The events that add Runbooks for an issue (shared/feature-templates.js EVENTS).
+export const ISSUE_EVENTS = ["start", "created", "error", "rescue"];
 
 // The Goal a Runbook added for an issue works toward: the issue's title and name; nothing for none.
 function goalOf(state, ref, slot) {
@@ -238,10 +241,12 @@ export default {
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state, slot);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
+    // A slot made lead: every Runbook bound to lead put next, but one it holds unfinished.
+    if (c.event === "lead") return bound(lib, "lead").reduce((r, name) => (holds(r, state, slot, name, undefined) ? r : adding(r, name, { at, by, lib, next: true })), runbook);
     // An event for an issue: every Runbook bound to it added for that issue, after the rest, but one the slot holds
     // unfinished for it already; created's give their tasks {source}, where it was created (SOURCES).
     if (c.event) {
-      if (!["start", "created"].includes(c.event)) refuse("An event for an issue is start or created.");
+      if (!ISSUE_EVENTS.includes(c.event)) refuse(`An event is lead, or for an issue ${ISSUE_EVENTS.join(", ")}.`);
       if (!c.for) refuse(`Name the issue the ${c.event} Runbooks are for.`);
       if (c.event === "created" && !SOURCES.includes(c.source)) refuse(`Say where the issue was created: source ${SOURCES.join(" or ")}.`);
       const goal = goalOf(state, c.for, slot);

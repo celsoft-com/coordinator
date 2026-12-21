@@ -1,9 +1,10 @@
 // The Error Watcher: a standing slot, <repo>@error-watch, on the hub's computer, in the repo Mod sync syncs from. Its
 // space has one tab of two panes: the slot's Claude agent on top and the Watcher below it (this loop, `coord errors
 // watch`, in a terminal of its own, so the user sees both at once). The Watcher reads each machine's errors.log once its stats say it changed, opens one
-// issue per new error (by its key; or comments on the open issue already naming it), tells the user of each issue it
-// opens, and hands those issues to the agent one at a time, sending it /clear once it says it's done with one (its
-// stage `done`). What it handled is State's `errorWatch`; the logs stay the record of every occurrence. Run by Node on the hub, never loaded by the mod.
+// issue per new error (by its key; or comments on the open issue already naming it), and adds the Runbooks bound to
+// `error` (Coordinator's error Runbook) to its slot for each issue it opens: the slot's Goals are its queue, handed to
+// its agent one at a time, its conversation cleared between them by the Runbook's own Step. What it handled is State's
+// `errorWatch`; the logs stay the record of every occurrence. Run by Node on the hub, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
 import { hubLog } from "../worker/hub-log.js";
@@ -11,18 +12,16 @@ import { liveVersion, versionOf } from "../worker/install-code.js";
 import { readErrors } from "../worker/errors.js";
 import { errorsChanged } from "../worker/throttle.js";
 import { agentMachines, isSelf } from "../worker/machines.js";
-import { readSlot, changeFeature } from "../worker/records.js";
+import { changeFeature } from "../worker/records.js";
 import { HC } from "../worker/hc.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
-import { workOnIssue } from "./work.js";
 import { modSyncOf, issueOf, repoIssuesOf } from "../shared/derive.js";
-import { parseIssue, slotName } from "../shared/shared.js";
-import { openGoals } from "../shared/feature-runbook.js";
+import { slotName } from "../shared/shared.js";
+import { currentOf } from "../shared/feature-runbook.js";
+import { followGoal } from "./feature-runbook.js";
 
 export const GROUP = "error-watch";
-// The stage the agent names once it's done with an error (fixed and landed, or handed on).
-export const DONE = "done";
 // The label on the Watcher's terminal: its slot.
 export const LABEL = "coord.watcher";
 // How long the loop waits for State to change before it looks again (the hub's own log has no stats of its own when
@@ -90,8 +89,8 @@ const freeSlug = (s, base, repo) => {
 
 // New lines into issues, each key once: a key whose issue is open is a repeat (nothing); one an open issue already
 // names gets a comment there; a key whose issue closed, seen again after it closed, and every other new key, get an
-// issue of their own, taken on by the Watcher's group and queued for its agent. Says what it did, a line each.
-export function triage(lines, { repo }) {
+// issue of their own, its error Runbooks added to the Watcher's slot for it. Says what it did, a line each.
+export function triage(lines, { repo, slot }) {
   const said = [];
   const firsts = new Map();
   for (const l of [...lines].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) if (l.key && !firsts.has(l.key)) firsts.set(l.key, l);
@@ -113,25 +112,18 @@ export function triage(lines, { repo }) {
     const id = issues.create({ slug, title: titleOf(l), body: bodyOf(l, was?.slug), repos: [repo], type: "bug", priority: 2 }).id;
     issues.setLeash(id, "free");
     record(id);
-    set({ queue: [...(state().errorWatch?.queue ?? []), id] });
+    changeFeature(slot, "runbook", { event: "error", for: id }, null);
     said.push(`${key}: opened ${id}${was ? ` (seen again after ${was.id} closed)` : ""}, ${titleOf(l)}`);
   }
   return said;
 }
 
-// What the agent is told with each error.
-export const taskFor = (slug, title) => `A new error from Coordinator's error logs is yours: ${slug}, ${title}. Its issue has what it said, where and when, its stack and its key.
-
-- Bring your branch up to date with the default branch first: your last fix landed from it.
-- Fix its cause here, with a test that fails without the fix, and land it; or, when another slot's change caused it and that slot is still at work, hand it on: message that slot and comment on the issue.
-- Once you're done either way, set your stage to \`${DONE}\` (stage, name ${DONE}) and end your turn: the error watcher clears your conversation (/clear) and hands you the next error.`;
-
-// Whether an agent is between turns (idle, or done with its last turn): only then is it cleared or handed an error.
+// Whether an agent is between turns (idle, or done with its last turn): only then is it cleared.
 const resting = (status) => status === "idle" || status === "done";
 
 // /clear typed into the agent's terminal while it rests; false when it doesn't. herdr-core's --if knows idle but not
-// done, so a done agent's status is read first and /clear sent to it plainly. Sent as the hub, never from this
-// terminal, so herdr-core types it as it is.
+// done, so a done agent's status is read first and /clear sent to it plainly. Sent as the hub, never from a
+// terminal, so herdr-core types it as it is. Run by the error Runbook's clear Step (hub/feature-runbook.js).
 export function clear(address) {
   const env = { ...process.env, HC_TERMINAL_ID: "" };
   let status = null;
@@ -148,39 +140,27 @@ export function clear(address) {
   }
 }
 
-// The agent's current error seen through, then the next one handed to it: once it's done with one (its stage `done`
-// named after it was handed, or the issue gone) its conversation is cleared; with no current error and one queued, the
-// issue becomes the slot's and it's given the task: a running agent as a message, else a fresh agent started with it.
-// Says what it did, or what it waits for.
-export async function handOff({ slot }, { send, start, clear: clearIt = clear }) {
+// Errors queued before Runbooks drove the Watcher (errorWatch.queue, current and handed) made error Goals of its slot,
+// once, in order; the one handed then keeps the Goal it was given.
+function queued({ slot }) {
+  const w = state().errorWatch ?? {};
+  if (!w.queue?.length && !w.current && !w.handed) return;
+  for (const id of w.queue ?? []) if (issueOf(state(), id) && issueOf(state(), id).state !== "closed") changeFeature(slot, "runbook", { event: "error", for: id }, null);
+  set({ queue: null, current: null, handed: null });
+}
+
+// The slot's Runbook carried on: its due Steps begun and the one its agent is on handed over (`hand`, kept for the
+// next agent when none runs), and a fresh agent started (`start`) when there's a Step for one and none runs. Says
+// what it did.
+export async function handOn({ slot }, { hand, start }) {
+  followGoal(slot);
+  const { handed } = await hand(slot);
   const s = state();
-  const w = s.errorWatch ?? {};
-  const agent = s.agents?.[slot] ?? null;
-  if (w.current) {
-    const stage = readSlot(slot).stage;
-    const gone = !issueOf(s, w.current);
-    if (!gone && !(stage?.name === DONE && stage.at > (w.handed ?? ""))) return [`${slot} works on ${w.current}`];
-    if (agent && !clearIt(agent.address)) return [`${slot} is done with ${w.current}; clearing it once its turn ends`];
-    // Its agent is done with it: what's left of its Goals goes, so its Runbook hands it the next one's.
-    for (const g of openGoals(s.slots?.[slot]?.plugins?.runbook, s, slot, parseIssue(w.current)?.slug)) changeFeature(slot, "runbook", { remove: g.address }, null);
-    set({ current: null, handed: null });
-    const said = [`${slot} is done with ${w.current}${agent ? ", its conversation cleared" : ""}`];
-    return [...said, ...(await handOff({ slot }, { send, start, clear: clearIt }))];
-  }
-  const queue = (w.queue ?? []).filter((slug) => {
-    const i = issueOf(s, slug);
-    return i && i.state !== "closed";
-  });
-  if (JSON.stringify(queue) !== JSON.stringify(w.queue ?? [])) set({ queue });
-  if (!queue.length) return [];
-  const [next, ...rest] = queue;
-  if (agent && !resting(agent.status)) return [`${next} waits for ${slot} to finish its turn`];
-  const task = taskFor(next, issueOf(s, next).title);
-  await workOnIssue(slot, next);
-  if (agent) await send({ from: { name: "coordinator" }, to: slot, about: next, message: task });
-  else await start(next, task, slot);
-  set({ current: next, handed: new Date().toISOString(), queue: rest });
-  return [`${next} handed to ${slot}${agent ? "" : ", started fresh"}${rest.length ? `; ${rest.length} more waiting` : ""}`];
+  const step = currentOf(s.slots?.[slot]?.plugins?.runbook, s, slot);
+  if (!step) return [];
+  if (s.agents?.[slot]) return handed ? [`${step.address} handed to ${slot}`] : [`${slot} works on ${step.address}`];
+  const said = await start(slot);
+  return said === "running" ? [] : [`${step.address} handed to ${slot}: ${said}`];
 }
 
 // The Watcher kept in its slot's agent's tab, a pane below Claude: once for each agent terminal State names (an agent
@@ -193,11 +173,11 @@ export async function keepBelow({ slot, machine }, joined, join = async (...a) =
   await join({ slot, machine }, agent, LABEL);
 }
 
-// The machines' new lines read and triaged, then the agent handed what's next. `seen`: when each machine's log was
+// The machines' new lines read and triaged, then the agent handed what's next (handOn). `seen`: when each machine's log was
 // last read (in memory, the loop's), so a log is read only after it changed; a machine never read before starts at its
 // newest line, since what it logged before the Watcher came isn't new, and one with no log yet from its first line.
 // The Watcher moved below the agent first (keepBelow). Says what it did.
-export async function pass(place, { seen = {}, joined = {}, send, start, clear: clearIt, read } = {}) {
+export async function pass(place, { seen = {}, joined = {}, hand, start, read } = {}) {
   await keepBelow(place, joined);
   const said = [];
   const s = state();
@@ -222,8 +202,9 @@ export async function pass(place, { seen = {}, joined = {}, send, start, clear: 
   }
   if (JSON.stringify(since) !== JSON.stringify(s.errorWatch?.since ?? {})) set({ since });
   // Its issues are handed to its agent, never told to the user: an error being fixed needs nothing of them.
+  queued(place);
   said.push(...triage(lines, place));
-  said.push(...(await handOff(place, { send, start, clear: clearIt })));
+  said.push(...(await handOn(place, { hand, start })));
   return said;
 }
 
@@ -239,7 +220,7 @@ export function ready(place) {
 // minute goes by, each step printed; `once`, a single pass. It runs only on the current code: once newer code is
 // current (`fresh`), or the hub's log holds an Event only newer code knows, it stops, and the hub's server opens it
 // again on that code (server.js watcherKeeper).
-export async function watch({ once = false, print, send, start, report, fresh = () => liveVersion() === versionOf() }) {
+export async function watch({ once = false, print, hand, start, report, fresh = () => liveVersion() === versionOf() }) {
   const seen = {};
   const joined = {};
   let last = null;
@@ -258,7 +239,7 @@ export async function watch({ once = false, print, send, start, report, fresh = 
         last = "watching";
         try {
           ready(place);
-          const said = await pass(place, { seen, joined, send, start });
+          const said = await pass(place, { seen, joined, hand, start });
           for (const line of said) if (!shown.has(line)) print(line);
           shown = new Set(said);
         } catch (e) {

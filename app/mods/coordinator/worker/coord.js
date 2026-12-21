@@ -406,6 +406,12 @@ async function group(args) {
       if (g.lead && g.lead !== was) {
         const p = parseSlot(g.lead);
         await attempt("send", { from: user, to: g.lead, message: `${groups.leadBrief(p.group, p.repo)}${handlersFor(g.lead, "lead_given")}` });
+        // Its lead Runbooks put next, and the Step it's on handed over.
+        const { changeFeature } = await import("./records.js");
+        const { followGoal, handOver } = await import("../hub/feature-runbook.js");
+        changeFeature(g.lead, "runbook", { event: "lead" }, null);
+        followGoal(g.lead);
+        await handOver(g.lead, { send: (await kept()).send });
       }
       printGroup(g, f.json);
     } else {
@@ -458,8 +464,13 @@ async function errors(args) {
     return watcher.watch({
       once: Boolean(f.once),
       print: (line) => print(`${stamp()} ${line}`),
-      send: (p) => call("send", p),
-      start: async (slug, task, slot) => work.startIssue(slug, { slot, task, kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false }, anew: true }),
+      hand: async (slot) => (await import("../hub/feature-runbook.js")).handOver(slot, { send: (await kept()).send }),
+      // A fresh agent for the slot, opening with what's kept for it (its Step): the throttle asked first.
+      start: async (slot) => {
+        const place = watcher.placeOf();
+        if ((await attempt("admit", { slot, on: place.machine }))?.held) return `held: memory is short on ${place.machine}`;
+        return work.startSlot(place.repo, watcher.GROUP, place.machine, { kept: await kept(), anew: true });
+      },
       report: (e) => logError(e, "coord errors watch"),
     });
   }
