@@ -54,6 +54,9 @@ const TARGETS = {
   login: (s, v) => (s.github ? (s.github.accounts ?? []).some((a) => a.login === v) : undefined),
 };
 
+// Whether State has `value` as a target of this kind (a key of TARGETS), as the schema would say it.
+export const exists = (state, kind, value) => Boolean(TARGETS[kind](state, value));
+
 // Every reference: where it is (`at`), what it names (`to`), and what goes when that's gone: the reference itself
 // (a field cleared, a list item or key taken out), or `remove`, what holds it. `observed`: read from the world (a
 // machine, gh), so one naming what isn't there is dropped, never refused.

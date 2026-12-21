@@ -53,7 +53,7 @@ test("the hub's server wakes a resting agent whose wake-up is on, each time it h
     let now = 0;
     const watch = agentWatchers(undefined, deliver, () => now);
     const log = hubLog();
-    const keeper = agentKeeper(log, (done) => done(listed()), () => watch(log));
+    const keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]);
     const out = [];
     for (const [minutes, status] of ${JSON.stringify(steps)}) {
       const k = JSON.parse(listed()); k.terminals[0].status = status; writeFileSync(file, JSON.stringify(k));

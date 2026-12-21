@@ -61,7 +61,7 @@ const run = (home, steps) => node(home, `
   let now = 0;
   const watch = agentWatchers(undefined, deliver, () => now);
   const log = hubLog();
-  const keeper = agentKeeper(log, (done) => done(listed()), () => watch(log));
+  const keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]);
   const out = [];
   const as = (args, slot) => execFileSync(process.execPath, [mod + "/hub/hub-run.js", ...args], { encoding: "utf8", env: { ...process.env, ...(slot ? { COORD_AS_SLOT: slot } : {}) } });
   for (const [minutes, status, then] of ${JSON.stringify(steps)}) {

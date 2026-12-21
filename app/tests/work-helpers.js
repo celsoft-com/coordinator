@@ -193,7 +193,7 @@ export const onHub = (home, code, more) => node(home, `
     }
   };
   const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(listed()).terminals), hc, deliver });
-  const keep = () => agentKeeper(hubLog(), (done) => done(listed()), () => mail.release()).read();
+  const keep = () => agentKeeper(hubLog(), (done) => done(listed()), [() => mail.release()]).read();
   const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
   const until = async (ok) => {
     for (let i = 0; i < 600; i++) if (ok()) return; else await new Promise((d) => setTimeout(d, 50));
@@ -241,7 +241,7 @@ export const hcLog = (home) => (existsSync(join(home, "hc.log")) ? readFileSync(
 // told of and State's agents after; the terminals it labels labelled as the server labels them.
 export const keeperRead = (home) =>
   node(home, `const { agentKeeper, labelAgent } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
-    const lost = []; await new Promise((done) => agentKeeper(hubLog(), undefined, done, { label: labelAgent, lost: (g) => lost.push(...g) }).read());
+    const lost = []; await new Promise((done) => agentKeeper(hubLog(), undefined, [done], { label: labelAgent, lost: (g) => lost.push(...g) }).read());
     await new Promise((r) => setTimeout(r, 500));
     console.log(JSON.stringify({ lost, agents: hubLog().state().agents ?? {} }));`);
 

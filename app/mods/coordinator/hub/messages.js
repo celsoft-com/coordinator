@@ -5,6 +5,7 @@
 
 import { parseSlot, sender, LABEL } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
+import { exists } from "../shared/schema.js";
 import { messagesOf, waitingOf, inboxOf, groupIdOf } from "../shared/derive.js";
 
 export const USER = "user";
@@ -90,13 +91,14 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   }
 
   // A message its agent didn't take: held for that agent while it still runs (hc send refuses a program blocked on a
-  // prompt, such as AskUserQuestion), else kept for the slot's next agent.
+  // prompt, such as AskUserQuestion), else kept for the slot's next agent, or dropped when its slot is gone since.
   const liveAt = (m) => state().agents?.[m.to]?.address === m.address;
   function notTaken(m) {
     if (liveAt(m)) {
       if (m.state !== "held") log.append({ type: "message.held", to: m.to, at: m.at });
       return;
     }
+    if (!exists(state(), "slot", m.to)) return void log.append({ type: "message.dropped", to: m.to, at: m.at });
     log.append({ type: "message.undelivered", to: m.to, at: m.at });
     tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
   }
