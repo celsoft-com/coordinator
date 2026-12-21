@@ -22,10 +22,11 @@ export default {
   name: "rest",
   fields: ["asked", "why", "handoff.text", "handoff.at", "rested"],
   empty: () => ({}),
-  // The agent's handoff; the hub's ask, its shutdown (rested) and its fresh start (given, which clears it all).
+  // The agent's handoff (its bus type's body, { text }); the hub's ask, its shutdown (rested) and its fresh start
+  // (given, which clears it all).
   change: (data, c, { at, by, refuse }) => {
-    if (c.handoff !== undefined) {
-      const text = typeof c.handoff === "string" ? c.handoff.trim() : "";
+    if (c.text !== undefined) {
+      const text = typeof c.text === "string" ? c.text.trim() : "";
       if (!text) refuse("A handoff says where you stand.");
       if (text.length > MOST) refuse(`A handoff is at most ${MOST} characters.`);
       return { ...data, handoff: { text, at } };
@@ -34,7 +35,7 @@ export default {
     if (c.ask) return { asked: at, why: String(c.ask) };
     if (c.rested) return { ...data, rested: at };
     if (c.given) return {};
-    refuse("A change to rest is a handoff, an ask, rested or given.");
+    refuse("A change to rest is a handoff (text), an ask, rested or given.");
   },
   writers: "own",
   answer: (after, { by }) => (by ? "Your handoff is kept. End your turn now: your agent is shut down, and the next one starts fresh from it." : after),

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { hubHome, node, putTerminal, fakeTerminals, MOD, env } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub } from "./work-helpers.js";
+import { hubCalls } from "./feature-helpers.js";
 
 beforeEach(resetFake);
 
@@ -32,6 +33,18 @@ test("rest_after and wake_limit are the hub's settings, whole minutes and counts
   assert.deepEqual([JSON.parse(hubRun(home, "hub", "settings")).rest_after, JSON.parse(hubRun(home, "hub", "settings")).wake_limit], [30, 0], "read back from the hub's State");
   assert.match(settings(home, { rest_after: -1 }).err, /rest_after is whole minutes, 0 or more/);
   assert.match(settings(home, { wake_limit: 2.5 }).err, /wake_limit is a whole number, 0 or more/);
+});
+
+test("an agent's handoff sent on its bus is kept on its slot's rest data; one saying nothing is refused", (t) => {
+  const r = hubCalls(t, [
+    ["bus", "handoff", { text: "  Done: the tests. Next: the build.  " }],
+    ["bus", "handoff", { text: " " }],
+  ]);
+  const [kept, empty] = r.results;
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.match(kept.stdout, /^Your handoff is kept\./);
+  assert.equal(r.plugins.rest.handoff.text, "Done: the tests. Next: the build.");
+  assert.deepEqual([empty.code, empty.stderr.trim()], [2, "A handoff says where you stand."]);
 });
 
 // A hub whose slot demo@t1 works on demo#t1, its agent the stand-in's terminal t1; `hub` its settings.
@@ -72,7 +85,7 @@ const run = (home, steps) => node(home, `
     // What it does is sent on its own (hc send and kill, never waiting): given a moment to land.
     for (let i = 0; i < 20 && term() && typed().length === before.length; i++) await new Promise((d) => setTimeout(d, 50));
     out.push([term() ? typed().slice(before.length) : "ended"]);
-    if (then === "handoff") as(["feature", "rest", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ handoff: "Done: the tests. Next: the build." })], ${JSON.stringify(SLOT)});
+    if (then === "handoff") as(["feature", "rest", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ text: "Done: the tests. Next: the build." })], ${JSON.stringify(SLOT)});
     if (then === "news") as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ hold: true })]);
   }
   console.log(JSON.stringify(out));`);
@@ -113,7 +126,7 @@ test("a rested slot starts fresh, opening with its handoff and its current Step,
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   assert.match(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), /^demo@t1: started on m/);
-  rest(home, { handoff: "Done: the tests. Next: the build." });
+  rest(home, { text: "Done: the tests. Next: the build." });
   rest(home, { rested: true }, null);
   // Its agent shut down: its terminal gone, its space kept.
   const file = join(home, ".fake-hc.json");
