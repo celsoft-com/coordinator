@@ -17,7 +17,7 @@ const sent = new Map();
 // code of each reload), and stays so until Herdr starts its mods afresh. It throws its own "out of memory" error, or
 // null when it can't make even that; either is said one way, under one key, so it's one error in the hub's log.
 const OUT_OF_MEMORY = "Herdr's mods ran out of memory; they stay out of it until Herdr restarts them";
-const outOfMemory = (error) => error === null || error?.message === "out of memory";
+export const outOfMemory = (error) => error === null || error?.message === "out of memory";
 
 export function reportError(source, error) {
   try {

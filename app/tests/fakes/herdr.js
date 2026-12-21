@@ -119,5 +119,9 @@ export const readTextFile = async (path) => {
     return null;
   }
 };
-export const writeTextFile = async () => null;
+// Herdr's writeTextFile, recorded (fake.written) and never written: a test reads what the mod would have written.
+export const writeTextFile = async (path, text, expected) => {
+  (fake.written ??= []).push({ path, text, expected });
+  return null;
+};
 export const ensureDir = (p) => mkdirSync(dirname(p), { recursive: true });

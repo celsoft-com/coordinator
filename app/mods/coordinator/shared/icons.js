@@ -11,6 +11,10 @@ let icons = null;
 // name → [its SVG body, the words it's found by beyond its name's]
 const library = () => (icons ??= new Map(Object.entries(JSON.parse(gunzipSync(Buffer.from(LUCIDE, "base64")).toString("utf8")))));
 
+// The decoded library let go: the mod's next load retires this one's (the mod's hub-state.js), since Herdr's engine
+// keeps what a reloaded load's modules hold.
+export const forgetIcons = () => void (icons = null);
+
 // Keys saved before groups picked from the whole library that aren't Lucide names, read as the icon each drew.
 const RENAMED = { flask: "flask-conical" };
 

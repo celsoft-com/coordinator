@@ -55,3 +55,9 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
     `props()` (Herdr made the copy anew), so `closeOverlay(props().overlay)` then throws and the dialog stays open after
     its work is done. Each dialog keeps `this.overlay` from its constructor and closes that (`overlay-close.test.js`
     holds it), and keeps from before an await whatever else of its props it needs after.
+14. **A reload keeps the old load's modules.** Every mod of a window shares one script engine (256 MB), which frees a
+    reloaded load's modules only with the whole engine, so whatever a module holds at its top level (State, caches,
+    views) outlives the reload until Herdr starts a fresh engine (only at a reload while it's nearly full). Each load
+    retires the one before it as it starts, letting go of what's big (`hub-state.js`, through the engine's one global
+    object, the only thing both loads reach), and `mod-memory.test.js` measures what each reload
+    leaves behind.

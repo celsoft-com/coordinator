@@ -177,6 +177,51 @@ test("the panel lists the hub's groups and slots with no machine band, each slot
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "api", group: "herdr-mod" }, "no issue of api's is worked on in the group: a click opens Start an agent, preset to the group");
 });
 
+// Herdr's script engine full: every mod of the window shares one, and Herdr starts a fresh one only at a reload of a
+// mod while it's nearly full (herdr-app src/window.rs, RESTART_MODS_AT), never while one runs. So the mod has Herdr
+// reload it, by writing one of its own files again as it is, at most once in 10 minutes; if that left it full, the
+// panel says why it's stuck instead of Catching up, once in the bell too; and it catches up once there's room again.
+test("loading State out of Herdr's script memory: the mod has Herdr start its mods afresh, else says Herdr's mods are out of memory, and catches up once there's room", async () => {
+  await hubSlot();
+  const view = new Coordinator();
+  fake.props = {};
+  const cx = fakeCx();
+  view.init({}, cx);
+  const { followHub, hubStatus, hubState } = await import(join(MOD, "hub-state.js"));
+  const { beingReplaced } = await import(join(MOD, "errors.js"));
+  const version = join(APP, "mods/coordinator/shared/version.json");
+  const text = readFileSync(version, "utf8");
+  // The hub's log started afresh: State loaded whole, and the engine throws null, unable to make even its error.
+  fake.written = [];
+  let full = true;
+  const get = async (path) => {
+    if (path !== "/state") return { events: null };
+    if (full) throw null;
+    return { seq: fake.hubState.seq, state: fake.hubState };
+  };
+  const seq = hubState().seq;
+  await followHub(() => {}, { get });
+  assert.deepEqual(fake.written, [{ path: version, text, expected: text }], "one of its own files written again as it is, so Herdr reloads it on a fresh engine");
+  assert.equal(fake.shared["coordinator.keptState"]?.seq, seq, "its State handed over for the next load to draw, as at Mod sync's reload");
+  // Herdr's reload left it full (its engine below the share Herdr restarts at, or something else filling it): the
+  // kept State drawn again, Herdr asked once in 10 minutes, then said.
+  beingReplaced(false);
+  await followHub(() => {}, { get });
+  assert.equal(hubState()?.seq, seq, "what it had still drawn");
+  await followHub(() => {}, { get: async () => { throw new Error("out of memory"); } });
+  assert.equal(fake.written.length, 1, "Herdr asked once in 10 minutes");
+  assert.ok(hubStatus().outOfMemory, "out of memory, said as that");
+  const tree = view.render(cx);
+  assert.ok(find(tree, "hub-out-of-memory") && !find(tree, "hub-behind"), "the panel says Herdr's mods are out of memory, not Catching up");
+  assert.deepEqual(notes().filter((n) => /out of memory/.test(n.title)).map((n) => n.title), ["Herdr's mods are out of memory"], "one notice in the bell, however often it fails");
+  // Room again (Herdr restarted, or what filled it let go): caught up, nothing said.
+  full = false;
+  await followHub(() => {}, { get });
+  assert.ok(!hubStatus().behind && !hubStatus().outOfMemory, "caught up");
+  assert.ok(!find(view.render(cx), "hub-out-of-memory") && !find(view.render(cx), "hub-behind"), "and nothing said");
+  await cx.settle();
+});
+
 test("slots moved into a group that aren't started each show as their own row, by its worktree's name, and a click opens its Slot view", async () => {
   await hubSlot({
     groups: { team: { name: "Team", repos: [] }, a: { name: "a", repos: ["coordinator"], loose: true }, b: { name: "b", repos: ["coordinator"], loose: true } },

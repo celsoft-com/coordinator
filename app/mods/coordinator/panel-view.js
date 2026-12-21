@@ -181,8 +181,10 @@ export class PanelView {
     return [
       memory && badge(t, memory[0], memory[1], { id: "hub-memory", tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
+      // Herdr's script engine too full to load State: said as that, since only Herdr starting its mods afresh frees it.
+      hubStatus().outOfMemory && badge(t, "Out of memory", "danger", { id: "hub-out-of-memory", tooltip: "Herdr's mods are out of memory, so what you see stays as last heard from the hub. Quit and reopen Herdr to free it." }),
       // What's drawn isn't the hub's State now: kept from before the mod reloaded, or not followed for a minute.
-      h.online && hubState() && (hubStatus().behind || hubStatus().kept) && badge(t, "Catching up", "warning", { id: "hub-behind", tooltip: "What you see is as last heard from the hub; it updates by itself once the hub answers." }),
+      !hubStatus().outOfMemory && h.online && hubState() && (hubStatus().behind || hubStatus().kept) && badge(t, "Catching up", "warning", { id: "hub-behind", tooltip: "What you see is as last heard from the hub; it updates by itself once the hub answers." }),
       setup && link(t, "hub-check", setup, () => openCheck(h.machine)),
       lacking.length > 0 && link(t, "hub-github", "GitHub access", () => openSettings("github")),
     ];

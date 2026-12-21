@@ -4,25 +4,47 @@
 // answers again. Every copy of the mod (the panel, each view and dialog) runs from the same loaded module, so they
 // share this one copy and its one request to the hub. Mod sync's reload of the mod would drop it, so Mod sync keeps it
 // in Herdr's shared notes (memory, never disk) just before, and the new load draws it until the hub's State replaces it.
-import { shared, setShared } from "herdr";
+//
+// Herdr runs every mod of a window in one script engine, which frees a reloaded mod's modules only with the whole engine
+// (herdr-app src/window.rs): whatever a load's modules still hold after its reload stays until Herdr starts a fresh one.
+// So each load retires the one before it, and when the engine is full anyway, the mod has Herdr start a fresh one.
+import { shared, setShared, appHome, readTextFile, writeTextFile } from "herdr";
 import { apply } from "./shared/state.js";
 import { hub } from "./store.js";
 import { hubGet, checkAgain } from "./install.js";
 import { machineKey } from "./machine.js";
 import { timed } from "./timing.js";
-import { reportError } from "./errors.js";
+import { reportError, beingReplaced, outOfMemory } from "./errors.js";
 import { reportView } from "./mod-view.js";
+import { post } from "./notices.js";
+import { forgetIcons } from "./shared/icons.js";
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
 // Whether the hub is being brought onto this mod's version of coord (install.js), so there's no State to read yet.
 let updating = false;
 
-// The copy kept for the next load as Mod sync reloads the mod: { key, seq, state, at }, or null.
+// The copy kept for the next load as the mod reloads: { key, seq, state, at }, or null.
 const KEPT = "coordinator.keptState";
+// Whether this load kept one, which its own next load of State takes back when no reload came.
+let keeping = false;
 export function keepState() {
-  if (held) setShared(KEPT, { key: held.key, seq: held.seq, state: held.state, at: held.at });
+  if (!held) return;
+  setShared(KEPT, { key: held.key, seq: held.seq, state: held.state, at: held.at });
+  keeping = true;
 }
+
+// A reload evaluates the mod again in the same engine, so the load before this one is still there, with everything
+// its modules hold, until Herdr starts a fresh engine. This load retires it as it starts: its State, the views it
+// followed and Lucide's decoded icons let go. The engine's one global object is the only thing both loads reach.
+const RETIRE = Symbol.for("coordinator.retire");
+globalThis[RETIRE]?.();
+globalThis[RETIRE] = () => {
+  held = null;
+  asking = null;
+  followers.clear();
+  forgetIcons();
+};
 
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
@@ -43,7 +65,30 @@ function prepared(state) {
 }
 
 // How current it is: { ready, behind, at, updating, kept: drawn from the copy kept before Mod sync's reload }.
-export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating, kept: held?.kept ?? false });
+export const hubStatus = () => ({ ready: Boolean(held), behind: held?.behind ?? false, at: held?.at ?? null, updating, kept: held?.kept ?? false, outOfMemory: full });
+
+// Herdr's script engine out of memory as State loaded. Herdr starts a fresh engine only at a reload of a mod while it's
+// nearly full, so the mod has it reload this one, by writing one of its own files again as it is, its State kept for
+// the next load as Mod sync does; at most once in RESTART_MS (kept in shared notes, which outlive the engine), so a reload that
+// leaves it full never loops. Until there's room again it's said (`full`): the panel's badge, and once in the bell.
+const RESTART = "coordinator.memoryRestart";
+const RESTART_MS = 10 * 60_000;
+let full = false;
+async function outOfRoom() {
+  if (Date.now() - (shared(RESTART) ?? 0) >= RESTART_MS) {
+    setShared(RESTART, Date.now());
+    const file = `${appHome()}/mods/coordinator/shared/version.json`;
+    const text = await readTextFile(file);
+    if (text === null) return;
+    keepState();
+    beingReplaced(true);
+    await writeTextFile(file, text, text);
+    return;
+  }
+  if (full) return;
+  full = true;
+  post({ title: "Herdr's mods are out of memory", body: "Coordinator can't load the hub's State until Herdr starts its mods afresh: quit and reopen Herdr.", level: "warning" });
+}
 
 // Whether the hub's API last failed to answer, and when it last answered again after that (null before it has):
 // the console's bus is reconnected then (console.js).
@@ -154,7 +199,9 @@ export function followHub(changed, { get = hubGet } = {}) {
     const r = await timed("State from the hub", () => request("/state", { copying: () => ((updating = true), changed()) }));
     held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
-    if (shared(KEPT)) setShared(KEPT, null);
+    full = false;
+    if (keeping) setShared(KEPT, null);
+    keeping = false;
     prepared(held.state);
     changed();
   };
@@ -164,6 +211,7 @@ export function followHub(changed, { get = hubGet } = {}) {
     const key = machineKey(h.machine);
     if (held && held.key !== key) held = null;
     const kept = held ? null : shared(KEPT);
+    if (kept) setShared(KEPT, null);
     if (kept?.key === key) {
       held = { ...kept, behind: false, kept: true };
       prepared(held.state);
@@ -185,6 +233,7 @@ export function followHub(changed, { get = hubGet } = {}) {
       // A gap, an Event this code doesn't know, or the hub out of reach: keep what's here, marked behind (and, but for
       // the hub out of reach, which the panel already says and the next step retries, said in the hub's error log).
       if (!e?.unreachable) reportError("hub State", e);
+      if (outOfMemory(e)) await outOfRoom().catch(() => {});
       if (updating) {
         updating = false;
         changed();
