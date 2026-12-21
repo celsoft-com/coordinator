@@ -27,7 +27,8 @@ test("a request runs as the asking slot alone, typed: wrong types and bodies ref
   assert.match(r.out[2].stderr, /There's no type nope/);
   assert.match(r.out[3].stderr, /message needs text/);
   assert.match(r.out[4].stderr, /stage takes name, text; not extra/);
-  assert.ok(["message", "read", "stage", "issue", "plan", "doc"].every((x) => r.types.includes(x)));
+  assert.ok(["message", "read", "stage", "issue", "doc"].every((x) => r.types.includes(x)));
+  assert.ok(!r.types.includes("plan"), "a document reaches the user for review only by a Runbook's Wait on it");
 });
 
 test("an agent opens an issue on the bus: on the hub, in its own repo unless it names others", async (t) => {

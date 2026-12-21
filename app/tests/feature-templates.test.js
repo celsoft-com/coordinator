@@ -9,7 +9,7 @@ import { slotView, SLOT } from "./feature-helpers.js";
 
 const CHANGE = { items: [
   { id: "read", kind: "work", text: "Read your issue." },
-  { id: "approve", kind: "wait", text: "Wait for the plan's approval.", with: { for: "plan" } },
+  { id: "approve", kind: "wait", text: "Wait for the plan's approval.", with: { for: "user" } },
   { id: "build", kind: "work", text: "Build it." },
   { id: "land", kind: "work", text: "Land it." },
 ] };
@@ -199,7 +199,7 @@ test("a task's settings are a form, never JSON: a Wait for whom or what and its 
   const s = v.shown();
   await v.click("tpl-step-approve");
   assert.ok(find(v.tree(), "tpl-wait-for-user"), "Waits for: you, a document, another slot's task");
-  assert.ok(find(v.tree(), "tpl-wait-for-plan"), "one from before on its issue's plan keeps it");
+  assert.ok(!find(v.tree(), "tpl-wait-for-plan"), "never the issue's plan: a document's Wait is the one way a plan reaches the user");
   await v.click("tpl-wait-for-user");
   s.fields.label.set_value("Ship");
   await v.click("tpl-step-save");

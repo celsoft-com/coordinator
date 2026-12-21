@@ -700,7 +700,13 @@ else if (command === "send") {
       }
       let r;
       try {
-        r = docs.publish({ slug, name: f.name ?? docs.docName(path), path, title: f.title, by: me().slot ?? "the user" });
+        const name = f.name ?? docs.docName(path);
+        const state = hubLog().state();
+        if (state.slots?.[me().slot]) {
+          const why = (await import("../shared/feature-runbook.js")).unpublishable(state, me().slot, name);
+          if (why) throw new Refusal(why, 3);
+        }
+        r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user" });
       } finally {
         if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
       }

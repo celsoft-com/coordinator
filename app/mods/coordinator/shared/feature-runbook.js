@@ -107,6 +107,17 @@ export function goalIssueOf(state, slot) {
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
+// Why a slot's agent can't publish the document `name` now, or null when it can: from the Work Step it's on, which
+// shows it, or, while a Wait of its Runbook waits on that document, again, which that Wait shows. Never from nowhere,
+// where no Step would show it.
+export function unpublishable(state, slot, name) {
+  const runbook = state.slots?.[slot]?.plugins?.runbook;
+  const running = onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running : [];
+  if (running.some(agentsStep)) return null;
+  if (running.some((x) => x.kind === "wait" && x.with?.for === "document" && x.with.document === name)) return null;
+  return `Publish a document from a Step of your Runbook, so the user sees it there: you're on none now. Add a task for it (\`step\` with change { add }) and publish from that; while a Wait waits on a document, republish that one.`;
+}
+
 // What a slot's agent is told of its Runbook: its current Step alone, how to close it, and nothing ahead of it.
 export function stepText(runbook, state, slot, { last = true } = {}) {
   if (!onRunbook(runbook)) return "Your slot isn't on a Runbook.";

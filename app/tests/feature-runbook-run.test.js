@@ -311,17 +311,35 @@ test("a Wait on a document's approval: the document its Step names (an earlier S
   assert.match(stateOf(other, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/, "a document that isn't there fails the Wait, a fix Step for the agent");
 });
 
-test("a plan the slot's Runbook waits on isn't withdrawn or replaced from under its Wait: it's republished instead", (t) => {
+test("an agent puts a document before the user only by its Runbook's Wait on it: `plan` isn't on its bus, and a Wait for the issue's plan can't be added", (t) => {
   const r = drive(t, SHIPPED, [
     use("plan"),
     ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
-    ["bus", "doc", { name: "other-design", title: "Other design", html: "<!DOCTYPE html><p>Another.</p>" }],
-    ["agent", { close: true, result: "store-design" }],
-    ["bus", "plan", { document: "store-design", withdraw: true }],
-    ["bus", "plan", { document: "other-design", replaces: "store-design" }],
+    ["bus", "plan", { document: "store-design" }],
+    ["agent", { change: { add: { id: "old", kind: "wait", text: "Waits on the issue's plan.", with: { for: "plan" } } } }],
   ]);
-  for (const i of [4, 5]) assert.match(r.results[i].stderr, /store-design is what demo@t1's Runbook waits on: republish it under the same name instead/, JSON.stringify(r.results[i]));
-  assert.equal(stateOf(r, "plan/approve").state, "running", "its Wait still waits on it");
+  assert.notEqual(r.results[2].code ?? 0, 0, JSON.stringify(r.results[2]));
+  assert.match(r.results[2].stderr ?? r.results[2].error ?? "", /plan/, "no such type for an agent");
+  assert.notEqual(r.results[3].code ?? 0, 0, JSON.stringify(r.results[3]));
+  assert.match(r.results[3].stderr, /Step old: A Wait Step's with is/, "a Wait for the issue's plan is refused, naming the form");
+  assert.deepEqual(r.issue.plans ?? [], [], "nothing was put before the user");
+});
+
+test("an agent publishes a document only from a Step: with none running it's refused; on a Work Step it's noted there; while its Runbook's Wait waits on one, only that one is republished", (t) => {
+  const none = drive(t, SHIPPED, [["bus", "doc", { name: "loose", title: "Loose", html: "<!DOCTYPE html><p>Loose.</p>" }]]);
+  assert.notEqual(none.results[0].code ?? 0, 0, JSON.stringify(none.results[0]));
+  assert.match(none.results[0].stderr, /Publish a document from a Step of your Runbook/);
+  const r = drive(t, SHIPPED, [
+    use("plan"),
+    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["agent", { close: true, result: "store-design" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>Revised.</p>" }],
+    ["bus", "doc", { name: "aside", title: "Aside", html: "<!DOCTYPE html><p>Aside.</p>" }],
+  ]);
+  for (const i of [1, 2, 3]) assert.equal(r.results[i].code ?? 0, 0, JSON.stringify(r.results[i]));
+  assert.deepEqual(stateOf(r, "plan/write").docs, ["store-design"], "noted on the Step that published it");
+  assert.equal(stateOf(r, "plan/approve").state, "running", "its Wait shows it as it's revised");
+  assert.match(r.results[4].stderr, /Publish a document from a Step of your Runbook/, "no other document while only a Wait runs");
 });
 
 test("a Replace Step is handed to the agent as what's wanted and how to replace it, here and in the Runbook it came from; what it adds after it comes next", (t) => {
@@ -351,7 +369,7 @@ test("a Wait on a document the user approved before it began closes, when that a
   const early = drive(t, SHIPPED, [
     use("plan"),
     ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
-    ["bus", "plan", { document: "model" }],
+    ["user", ["plan", "model", "--issue", "demo#t1"]],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
     ["agent", { close: true, result: "model" }],
     ["watch"],
@@ -360,7 +378,7 @@ test("a Wait on a document the user approved before it began closes, when that a
   const changed = drive(t, SHIPPED, [
     use("plan"),
     ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
-    ["bus", "plan", { document: "model" }],
+    ["user", ["plan", "model", "--issue", "demo#t1"]],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
     ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
     ["agent", { close: true, result: "model" }],
@@ -373,19 +391,18 @@ test("a document republished after its approval, its next version, loses it, so 
   const steps = [
     use("plan"),
     ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
-    ["bus", "plan", { document: "model" }],
+    ["agent", { close: true, result: "model" }],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
     ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
-    ["agent", { close: true, result: "model" }],
     ["watch"],
   ];
   const before = drive(t, SHIPPED, steps);
   assert.equal(before.issue.plans.find((p) => p.target === "model").approved, null, "a republish clears the approval of what was there before");
   const byUser = drive(t, SHIPPED, [...steps, ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--version", "2", "--json"]], ["watch"]]);
-  ran(byUser, 7);
+  ran(byUser, 6);
   assert.equal(stateOf(byUser, "plan/approve").state, "done");
   const inSession = drive(t, SHIPPED, [...steps, ["bus", "approved", { plan: "model", version: 2, words: "yes" }], ["watch"]]);
-  ran(inSession, 7);
+  ran(inSession, 6);
   assert.equal(stateOf(inSession, "plan/approve").state, "done");
 });
 

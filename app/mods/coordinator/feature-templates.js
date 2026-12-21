@@ -572,7 +572,7 @@ class RunbooksDialog {
     const required = (this.types ?? []).find((x) => x.type === e.action)?.body?.required ?? [];
     const form = {
       wait: () => [
-        formRow(t, "Waits for", segmented(t, "tpl-wait-for", [["user", "You"], ["document", "A document"], ["step", "Another slot's task"], ...(e.for === "plan" ? [["plan", "The plan"]] : [])], e.for, (v, cx) => {
+        formRow(t, "Waits for", segmented(t, "tpl-wait-for", [["user", "You"], ["document", "A document"], ["step", "Another slot's task"]], e.for, (v, cx) => {
           e.for = v;
           cx.notify();
         })),

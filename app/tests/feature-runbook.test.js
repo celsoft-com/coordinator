@@ -15,8 +15,8 @@ const FLAT = {
   change: {
     items: [
       { id: "read", kind: "work", text: "Read your issue (`issue`) and the code it names, and check it still holds against the code as it is now and what landed since (`changes`). If it no longer holds, message the user why, then close this Step with a note saying so." },
-      { id: "plan", kind: "work", text: "Plan the change: publish its plan page with `doc` and record it with `plan`, as your plan skill says. Then close this Step; the next waits for the user to approve it." },
-      { id: "approve", kind: "wait", text: "Waits for the user to approve your plan.", with: { for: "plan" } },
+      { id: "plan", kind: "work", text: "Plan the change: publish its plan page with `doc`, as your plan skill says. Then close this Step; the next waits for the user to approve it." },
+      { id: "approve", kind: "wait", text: "Waits for the user to approve your plan.", with: { for: "user" } },
       { id: "test", kind: "work", text: "Write the test your issue's Tests line names. Run only that test, and see it fail without your change." },
       { id: "build", kind: "work", text: "Make the change, running that test until it passes. Commit each finished change as you go, staging only your own files." },
       { id: "check", kind: "work", text: "Rebase onto origin's default branch, then run the repo's whole test suite once and fix what fails." },
@@ -305,7 +305,7 @@ test("a Wait Step closed (the user's Approve, or the watcher once its wait is ov
   const r = hubCalls(t, [user({ use: "change" }), step({ close: true }), step({ close: true }), user({ close: "change/approve" })], { setup: SHIP });
   const told = toAgent(r.sent);
   assert.equal(told.length, 2);
-  assert.match(told[1], /^Finished since your last Step:\n- change\/approve \(.*\) finished: its wait is over\nYour current Step, change\/test:/, "what the user finished, then the next Step");
+  assert.match(told[1], /^Finished since your last Step:\n- change\/approve \(.*\) finished: the user closed it\nYour current Step, change\/test:/, "what the user finished, then the next Step");
   assert.equal(r.plugins.runbook.states["change/approve"].state, "done");
 });
 

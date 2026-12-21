@@ -183,6 +183,8 @@ test("an agent publishes a page from a folder on its own machine: the hub reads 
   makeRepo(home, "demo");
   coord(home, ["issue", "new", "t9", "Do it", "--repos", "demo"]);
   const demo = startSlot(home, "demo", "t9");
+  // An agent publishes from the Step it's on.
+  coord(home, ["feature", "runbook", "demo@t9", "--change", JSON.stringify({ add: { kind: "work", text: "Publish the plan." } })]);
   mkdirSync(join(demo, "stage/screens"), { recursive: true });
   writeFileSync(join(demo, "stage/index.html"), "<h1>Plan</h1>");
   writeFileSync(join(demo, "stage/plan.json"), "{}");
@@ -281,6 +283,8 @@ test("the hub serves an issue's documents live to a browser paired once with a c
 test("a plan is approved from its page as Herdr approves it, for the version on screen alone, from a paired browser on the hub's own page alone", async (t) => {
   const home = hubWithIssue(t);
   coord(home, ["issue", "new", "fix-twin", "Fix login too", "--repos", "demo"]);
+  // demo@fix-login republishes its plan from the Step it's on.
+  coord(home, ["feature", "runbook", "demo@fix-login", "--change", JSON.stringify({ add: { kind: "work", text: "Revise the plan." } })]);
   for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", page(home, "plan.html", "<p>the plan</p>"), "--name", "plan", "--issue", slug]);
   json(home, ["doc", "publish", page(home, "notes.html", "<p>notes</p>"), "--name", "notes", "--issue", "fix-login"]);
   const port = await new Promise((done) => {

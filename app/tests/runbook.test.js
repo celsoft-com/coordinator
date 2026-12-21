@@ -355,13 +355,13 @@ test("a Step's with is checked against its kind's form as it's saved, the refusa
   refused({ kind: "wait", with: { for: "document" } }, /\{ for: "document", document/);
   refused({ kind: "wait", with: { for: "step", slot: "a@b" } }, /\{ for: "step", slot, step \}/);
   refused({ kind: "wait", with: { for: "nobody" } }, /Wait Step's with is/);
+  refused({ kind: "wait", with: { for: "plan" } }, /Wait Step's with is/);
   for (const x of [
     { kind: "script", with: { script: "demo/publish", args: ["a", 1] } },
     { kind: "script", with: { script: "{which}" } },
     { kind: "action", with: { action: "land", summary: "{summary.result}" } },
     { kind: "wait" },
     { kind: "wait", with: { for: "user" } },
-    { kind: "wait", with: { for: "plan" } },
     { kind: "wait", with: { for: "document", document: "{write.result}", title: "Plan" } },
     { kind: "wait", with: { for: "step", slot: "demo@t2", step: "build" } },
     { kind: "work" },
