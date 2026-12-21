@@ -37,76 +37,41 @@ On the bus, whether the user approves it, and what happens then, is your Runbook
 
 ## What goes in
 
-A plan is sized by one question: what does the user need to see to approve this change? It holds
-exactly that, however big or small the work, and nothing that would not change their answer. No
-template and no size decides it; you do, from the issue and the code.
+A plan is high level: what the user needs to understand the change and judge it, in plain words,
+a few lines a part. By default it has four parts, and nothing else:
 
-1. **Always:** what the change will do, and how it will be known done (its tests).
-2. **When it bears on approval:** each thing that could make the user approve, refuse, or redirect
-   the work gets a part of its own: a real concern (security, data loss, a migration,
-   compatibility, performance), a data model change, UI they should see, a real choice, or where
-   a change lands when that would surprise them.
-3. **As long as the judgment needs:** a big change with one real question is a small plan; a small
-   change with a security concern details that concern as fully as any plan would.
+1. **The problem:** what's wrong or wanted, with the context a reader needs to see why it matters.
+2. **The solution:** what the change does about it, at a high level: the approach, not its parts.
+3. **Pros and cons:** what it gains, and what it costs or risks. Name every real risk you know of
+   here (security, data loss, a migration, compatibility), since the user won't ask about one
+   they can't see.
+4. **What it affects:** the parts of the system, other work, and people it touches, and what it
+   leaves alone when that would surprise them.
+
+Detail goes in only where the user asks for it: a data model, the tests, the files, a screen, a
+risk worked through. When they ask about something, add a part on that alone and republish;
+everything else stays high level.
 
 Exceptions:
 
-1. **Unsure whether a part bears on approval:** ask whether the user would decide differently
-   without it; if not, leave it out.
-2. **The user asks:** for more or less, they get it.
-
-## What comes first
-
-A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
-importance, which says what to get right first:
-
-1. **The approach:** the working theory of how to do the work, stated first and kept current as
-   you learn.
-2. **The data model and mockups:** authoritative for everything else, the boundaries every other
-   part stays inside; the data model first when the work changes it. They are guardrails, never
-   granite: when something does not work inside them, change them first, then return to the
-   details.
-3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
-   they change.
-
-Gated work whose data model or mockups must be settled before the rest can be judged is planned in
-two rounds (free work writes its plan whole and builds on):
-
-1. **Round one, the proof:** publish only the approach plus the data model, the mockups, or both,
-   and nothing else. Tell the user it is ready to look at, with no approval prompt, and revise and
-   republish as they comment until they say it is right.
-2. **Round two, the rest:** find what the data model and mockups leave unclear and ask about it one
-   question at a time (Questions). Fold each answer into the plan, republish, and keep iterating on
-   the whole plan; when a detail shows the data model or a mockup is wrong, change it first and say
-   so.
-
-Any other work, such as most bugs and features with a set implementation, skips round one: its
-plan is written whole.
-
-Gated, approval is asked once, to build, when the plan holds what the work needs and every
-question in it is settled; never ask to pass a part or a round, and never build with a question
-still open.
+1. **A real choice:** when the solution turns on a choice that is the user's to make, name it in
+   the solution with the option you'd take and why.
+2. **The user asks:** for more or less, they get it, for that plan.
 
 ## Questions
 
 Ask only to resolve a specific issue that came up on a path the user already chose.
 
-1. **No interview:** never open with questions, never use them to steer the user toward a choice,
-   and never quiz them before the approach and proof exist; a question with set answers boxes them
-   in. Round two's questions, one at a time on the proof the user liked, are the path they chose.
+1. **No interview:** never open with questions, and never use them to steer the user toward a
+   choice.
 2. **Listen:** when the user is giving direction, take it in and follow it; reflect it back in a
    few lines, without asking anything.
-3. **One at a time:** go through open questions one by one, each in its own message, waiting for
-   the answer before the next; ask several together only when they are related and must be weighed
-   together.
-4. **Drive or listen:** when the user says they are unsure what to do, or gives a broad problem
-   with no direction, first ask whether they want you to drive or to listen and do as directed.
+3. **One at a time:** each in its own message, waiting for the answer before the next.
 
 ## How the page is made
 
 Follow the skill the user gives you for making plan pages, `plan-page` unless they chose another.
-With none, make the page your own way, in the order above: the approach, what is not working,
-the data model and mockups, and only what they leave unclear.
+With none, make the page your own way, with the four parts above.
 
 ## Without documents or artifacts
 
