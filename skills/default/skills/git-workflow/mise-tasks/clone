@@ -23,12 +23,13 @@ if [[ -e "$dest" ]]; then
     exit 1
 fi
 
-# SSH so any per-org keys and URL rewrites apply.
+# HTTPS: on a Coordinator machine git signs in through coord's credential helper as the org's account.
+# A machine that signs in with per-org SSH keys rewrites https://github.com/<org>/ with url.<alias>.insteadOf.
 info "Cloning $org/$repo into $dest..."
 mkdir -p "${dest:h}"
-if ! git clone "git@github.com:$org/$repo.git" "$dest"; then
+if ! git clone "https://github.com/$org/$repo.git" "$dest"; then
     error "Clone failed for $org/$repo."
-    dim "  If this is an auth or permission error, the SSH key in use is not one GitHub accepts for '$org'."
+    dim "  If this is an auth or permission error, the account git signs in with for '$org' can't read it."
     exit 1
 fi
 

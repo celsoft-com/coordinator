@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-verified: 2026-10-29
+verified: 2026-12-20
 description: "MUST READ before starting work that edits files in a git repo, and before any git commit, git add, git push, git clone, or git worktree add. Covers per-repo git identity (never global), committing as work happens without asking, conventional commit format, staging rules, the unpushed-commit summary and approval before every push, and the on-disk repo/worktree layout every other skill defers to."
 ---
 
@@ -116,7 +116,7 @@ git config --local user.email                    # set? done, commit
 
 `gh-org apply` maps `origin` → org → GitHub account → cached name/email, and writes both to the repo's `--local` config. Report the account it used, so a wrong mapping is visible.
 
-In a repo a coordinator keeps, the check always finds the identity set: the coordinator writes it, with the org's SSH key (`core.sshCommand`) and login (`github.user`), into the repo's own config, which its worktrees share. Never change those values there; change the login in the coordinator instead. For a clone it does not keep, `coordinator git apply` writes the same, or `gh-org apply` sets the identity alone.
+In a repo Coordinator keeps, the check always finds the identity set: Coordinator writes the org's account (`github.user`), name and email into the repo's own config, which its worktrees share. Git signs in over HTTPS through Coordinator's credential helper as that account; there is no SSH key. Never change those values there; the org's account is the user's, in Coordinator's Settings, GitHub. For a clone Coordinator doesn't keep, `gh-org apply` sets the identity.
 
 When `apply` fails:
 
@@ -200,8 +200,11 @@ mise run <skill>/mise-tasks/worktree-add <src> <branch> [base]
 - **`repo-list`:** prints every clone under `repos/` as one `org/repo` per line, nothing
   else, so it pipes straight into a prompt. Ask it rather than globbing the path yourself.
   A directory whose `.git` is a *file* is a linked worktree, not a clone, and is skipped.
-- **`clone`:** clones `git@github.com:<org>/<repo>` into `repos/<org>/<repo>`. SSH always,
-  so any per-org SSH keys and URL rewrites apply.
+- **`clone`:** clones `https://github.com/<org>/<repo>.git` into `repos/<org>/<repo>`. On a
+  Coordinator machine git signs in through Coordinator's credential helper as the org's account.
+  Off Coordinator, a machine that signs in with per-org SSH keys rewrites
+  `https://github.com/<org>/` to its SSH alias with `url.<alias>:<org>/.insteadOf`, and the
+  task follows it.
 - **`worktree-add`:** adds a worktree at `worktrees/<branch>/<org>/<repo>`: reuses a local
   branch if one exists, else tracks `origin/<branch>`, else creates the branch off a base.
 
@@ -267,18 +270,15 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
    - "Other" lets the user type a custom path
 
 3. **Clone.**
-   - **Standard path:** run the layout task, which handles SSH, the parent directory, and
-     the already-cloned case:
+   - **Standard path:** run the layout task, which clones over HTTPS and handles the parent
+     directory and the already-cloned case:
      ```bash
      mise run <skill>/mise-tasks/clone <org> <repo>
      ```
-   - **Custom path:** clone by hand. If the URL is HTTPS, ask first with
-     `AskUserQuestion` (Header: "Protocol", options "SSH" (recommended, works with per-org
-     SSH keys) and "HTTPS") and convert to `git@github.com:<org>/<repo>.git`
-     if chosen.
+   - **Custom path:** clone by hand, over HTTPS, as the task does:
      ```bash
      mkdir -p <parent>
-     git clone <url> <path>
+     git clone https://github.com/<org>/<repo>.git <path>
      ```
 
 4. **Set identity immediately:** see [Git identity](#git-identity-per-repo-never-global).
@@ -291,4 +291,4 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
 
 ## Credential errors on push or clone
 
-Any time `git push` or `git clone` fails with an authentication or permission error, the SSH key in use is not one GitHub accepts for that org. In a repo a coordinator keeps, tell the user to fix the org's login in the coordinator's Settings, GitHub. Elsewhere, tell the user, and suggest an ed25519 key for the org, uploaded to their GitHub account, with an SSH host alias and a `url.<alias>:<org>/.insteadOf` rewrite so later commands use it automatically. Never generate or upload a key without their approval.
+Any time `git push` or `git clone` fails with an authentication or permission error, the account git signs in with can't reach that org's repo. On a Coordinator machine that is the org's account in Coordinator's Settings, GitHub: tell the user (an agent Coordinator started sends `message` to the user), and never change git's credential helper or remotes. Elsewhere, tell the user; on a machine that uses per-org SSH keys, suggest an ed25519 key for the org, uploaded to their GitHub account, with an SSH host alias and a `url.<alias>:<org>/.insteadOf` rewrite so later commands use it automatically. Never generate or upload a key without their approval.

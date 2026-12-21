@@ -257,9 +257,8 @@ test("gh's accounts on the hub and who acts for each org are kept in State when 
   assert.deepEqual(read().github.accounts, ["alice-work"], "a sign-out at once");
 });
 
-test("on a machine whose coord is a code/ copy, as the hub lays one out, git's credential helper is that home's launcher, and git signs in through it", async (t) => {
-  const home = scratch(t);
-  statefulGh(home, {}, null);
+// A machine whose coord is a code/ copy, as the hub lays one out, given alice-work for org by the hub. Says coord's home.
+async function coordMachine(home) {
   const { PACKAGE, SHIM } = await import(join(MOD, "shared/shared.js"));
   const coordHome = join(realpathSync(home), ".local/share/coordinator");
   for (const f of ["shared", "worker"]) cpSync(join(MOD, f), join(coordHome, "code", f), { recursive: true });
@@ -270,7 +269,29 @@ test("on a machine whose coord is a code/ copy, as the hub lays one out, git's c
   chmodSync(join(coordHome, "bin/coord"), 0o755);
   sh(home, `printf 'tok-alice-work\\n' | "${coordHome}/bin/coord" github receive alice-work --json >/dev/null`);
   sh(home, `printf '{"org":{"login":"alice-work"}}' | "${coordHome}/bin/coord" github orgs-receive --json --dev ~/Development >/dev/null`);
+  return coordHome;
+}
+
+test("on a machine whose coord is a code/ copy, as the hub lays one out, git's credential helper is that home's launcher, and git signs in through it", async (t) => {
+  const home = scratch(t);
+  statefulGh(home, {}, null);
+  const coordHome = await coordMachine(home);
   const helper = sh(home, "git config --global --get-all credential.https://github.com.helper").split("\n")[1];
   assert.equal(helper, `!"${join(coordHome, "bin/coord")}" git-credential`);
   assert.equal(sh(home, "printf 'protocol=https\\nhost=github.com\\npath=org/demo.git\\n\\n' | git credential fill"), "protocol=https\nhost=github.com\npath=org/demo.git\nusername=alice-work\npassword=tok-alice-work\n");
+});
+
+test("the git-workflow skill's clone task, on a machine Coordinator set up, clones over HTTPS and signs in as the org's account, with no SSH key", { skip: !existsSync("/bin/zsh") && "no zsh here" }, async (t) => {
+  const home = scratch(t);
+  statefulGh(home, {}, null);
+  await coordMachine(home);
+  // GitHub stands in as a local repo for https://github.com/ alone, and SSH always fails: only an HTTPS clone works.
+  sh(home, `git init -q --bare remote/org/demo.git && git clone -q remote/org/demo.git seed && cd seed && git commit -q --allow-empty -m first && git push -q origin HEAD`, home);
+  sh(home, `git config --global url."${home}/remote/".insteadOf https://github.com/`);
+  const task = join(MOD, "../../../skills/default/skills/git-workflow/mise-tasks/clone");
+  const out = sh(home, `MISE_ORIGINAL_CWD= DEVELOPMENT_ROOT="$HOME/Development" GIT_SSH_COMMAND=false zsh "${task}" org demo 2>/dev/null`, home);
+  const dest = join(home, "Development/repos/org/demo");
+  assert.equal(out.trim(), dest, "its one stdout line is the clone's path");
+  assert.equal(sh(home, "git config remote.origin.url", dest).trim(), "https://github.com/org/demo.git");
+  assert.equal(sh(home, "printf 'protocol=https\\nhost=github.com\\npath=org/demo.git\\n\\n' | git credential fill", dest), "protocol=https\nhost=github.com\npath=org/demo.git\nusername=alice-work\npassword=tok-alice-work\n", "git there signs in through coord as the org's account");
 });

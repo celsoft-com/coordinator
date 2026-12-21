@@ -74,7 +74,7 @@ Omit `<org>` inside a git repo: it is parsed from the `origin` remote. Pass it e
 
 Bare `gh` is fine only for account-agnostic commands: `gh --version`, `gh auth status`, `gh auth login`.
 
-**Never `gh repo clone`.** It writes into the current directory and ignores the on-disk layout. Cloning belongs to the `git-workflow` skill: read its **Repo layout** section and run its `clone` task, which places the repo correctly and uses SSH so the org keys apply.
+**Never `gh repo clone`.** It writes into the current directory and ignores the on-disk layout. Cloning belongs to the `git-workflow` skill: read its **Repo layout** section and run its `clone` task, which places the repo correctly and clones over HTTPS, as Coordinator signs git in.
 
 Examples:
 
