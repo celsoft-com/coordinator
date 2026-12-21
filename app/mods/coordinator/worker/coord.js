@@ -1369,15 +1369,15 @@ else if (command === "send") {
   if (!name || !ref) fail("coord feature <name> <repo@group | group> --change <json> | --action <action>", 2);
   // A Feature's data on the record `at` names changed by `by` (an agent's slot, or null for the user), told as the
   // Feature says when anyone but its record's owner changed it: its data after.
-  const changed = async (feature, change, by, at = ref) => {
-    const { changeFeature } = await import("./records.js");
+  const changed = async (feature, change, by, at = ref) => told(feature, change, by, (await import("./records.js")).changeFeature(at, feature, change, by));
+  // What follows a Feature's change made (changeFeature's answer): told, and its hub side's `changed` run.
+  const told = async (feature, change, by, { before, after, key, owner, changed: done }) => {
     const { featureOf, recordsOf, STORE } = await import("../shared/features.js");
-    const { before, after, key, owner, changed: done } = changeFeature(at, feature, change, by);
     if (!done) return after;
     const records = recordsOf(featureOf(feature));
     const to = records === "slots" ? (by === owner ? null : key) : by ? "user" : null;
-    const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
-    if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
+    const said = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
+    if (said) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: said });
     const heard = (await import("../hub/features.js")).changedOf(feature);
     if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, change: (feature, change, at = ref) => changed(feature, change, by, at), send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }), message: (to, message) => sendWaking({ from: by ? me() : { name: "the user" }, to, message }) });
     // As it is once its hub side has run, which may have changed it again.
@@ -1397,6 +1397,18 @@ else if (command === "send") {
       const { handle } = await import("../hub/bus.js");
       const ctx = {
         change: (feature, change, at = ref) => changed(feature, change, io().as(), at),
+        // Several changes ({ feature, change, at? }), each on a record of its own, made together or none: each checked
+        // against State before any is written, with no other process's change between; then each told as one is.
+        changes: async (list) => {
+          const { changeFeature } = await import("./records.js");
+          const made = hubLog().locked(() => {
+            for (const c of list) changeFeature(c.at ?? ref, c.feature, c.change, io().as(), { dry: true });
+            return list.map((c) => changeFeature(c.at ?? ref, c.feature, c.change, io().as()));
+          });
+          const out = [];
+          for (const [i, c] of list.entries()) out.push(await told(c.feature, c.change, io().as(), made[i]));
+          return out;
+        },
         send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
         message: (to, message) => sendWaking({ from: io().as() ? me() : { name: "the user" }, to, message }),
         bus: (slot, type, body) => handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), undefined, { runbook: true }),

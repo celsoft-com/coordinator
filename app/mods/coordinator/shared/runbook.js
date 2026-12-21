@@ -17,8 +17,9 @@
 // - Lanes: { id, lanes: [Includes] }, Sections run side by side, done once all are.
 // A Step added with `beside` (only a Feature's kind of Wait, put in already running) holds up nothing after it, though
 // its Runbook is done only once it is.
-// An Override is one of { add, after?, into? }, { remove }, { move, after? }, { edit, step }, { choose, option, value,
-// why? }, each with `by` and `at`; one whose item or anchor is gone is set aside, never placed by guesswork.
+// An Override is one of { add, after?, into?, moved? } (`moved`, where the user moved it from: { from, address, added,
+// by, edits }), { remove }, { move, after? }, { edit, step }, { choose, option, value, why? }, each with `by` and `at`;
+// one whose item or anchor is gone is set aside, never placed by guesswork.
 
 import { refusal } from "./refusal.js";
 import { waitOf, waitForms } from "./waits.js";
@@ -221,14 +222,14 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
     }
     const ops = runbook.sections?.[path] ?? [];
     // The tasks added by hand here, each by whoever added it (its slot's agent, or null for the user), with the issue
-    // its slot worked on then.
-    const added = new Map(ops.filter((o) => o.add && o.into == null).map((o) => [o.add.id, { by: o.by ?? null, issue: o.issue ?? null }]));
+    // its slot worked on then, and where it was moved from.
+    const added = new Map(ops.filter((o) => o.add && o.into == null).map((o) => [o.add.id, { by: o.by ?? null, issue: o.issue ?? null, moved: o.moved ?? null }]));
     const { items, orphans: lost } = applied(t.items, ops);
     orphans.push(...t.orphans, ...lost.map((op) => ({ section: path, op })));
     // Every item knows the Section whose Overrides change it, a Lane's being the one holding its Lanes.
     const node = (x, base = path) => {
       const at = base ? `${base}/${x.id}` : x.id;
-      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true, addedBy: added.get(x.id).by, ...(added.get(x.id).issue && !x.include ? { issue: added.get(x.id).issue } : {}) } : {}), ...states[at] };
+      let own = { id: x.id, address: at, section: path, by: x.by ?? null, ...(base === path && added.has(x.id) ? { added: true, addedBy: added.get(x.id).by, ...(added.get(x.id).issue && !x.include ? { issue: added.get(x.id).issue } : {}), ...(added.get(x.id).moved ? { moved: added.get(x.id).moved } : {}) } : {}), ...states[at] };
       // Its `if`, filled as its text is: false skips it by itself, undecided holds its path until it's known.
       if (x.if && !states[at]) {
         const yes = decide(render(x.if, { ...known, ...valuesOf(x) }, refFrom(base)));
@@ -577,6 +578,8 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     if (strict && c.now && !waitOf(c.add)) refuse("Only a Feature's kind of Wait is added with now, starting beside what runs; any other task takes its place in the order.");
     // One asking the same already running isn't asked twice.
     if (c.now && next(tree).running.some((x) => x.beside && x.item?.text === c.add.text && same(x.item?.with, c.add.with))) return runbook;
+    // One the user moved here from another slot keeps where it came from (`moved`), so its history goes with it.
+    if (c.moved) user("move a task in from another slot");
     const anchor = c.after ? find(c.after) : null;
     const lanes = c.into ? find(c.into) : null;
     if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
@@ -588,7 +591,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
     // With no after, after the rest of its Section; after null, first.
     const last = "after" in c || lanes ? null : (path ? find(path).items : tree.items).at(-1);
-    override(path, { add: item, after: anchor?.id ?? last?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include && !(c.now && path && issueOf(tree, find(path))) ? { issue: facts.issue } : {}) });
+    override(path, { add: item, after: anchor?.id ?? last?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include && !(c.now && path && issueOf(tree, find(path))) ? { issue: facts.issue } : {}), ...(c.moved ? { moved: c.moved } : {}) });
     if (c.now) state(path ? `${path}/${item.id}` : item.id, { state: "running" });
   } else if (c.remove) {
     const x = find(c.remove);

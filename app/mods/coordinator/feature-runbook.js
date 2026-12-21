@@ -12,7 +12,7 @@ import { h_flex, v_flex, TextareaState } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { fieldState } from "./drafts.js";
 import { hubState } from "./hub-state.js";
-import { changeFeature } from "./hub-features.js";
+import { changeFeature, featureAction } from "./hub-features.js";
 import { button, icon, dropLine, textArea, words } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow, docChip } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel, knownTypes, typesKnown, tipOf } from "./feature-templates.js";
@@ -224,7 +224,7 @@ class RunbookSection {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
       tip: kindTip(x.kind),
       text: x.text,
-      detail: [STATE[x.state], detailOf(x), x.added ? "added here" : null, line(x.note), x.result != null ? `result: ${line(x.result) ?? "nothing"}` : null].filter(Boolean).join(" · ") || null,
+      detail: [STATE[x.state], detailOf(x), addedOf(x), line(x.note), x.result != null ? `result: ${line(x.result) ?? "nothing"}` : null].filter(Boolean).join(" · ") || null,
       done: !open,
       depth,
       dragged: this.dragging === x.address,
@@ -293,9 +293,13 @@ class RunbookSection {
   }
 }
 
+// How a task came to the slot: added here by hand, or moved here from another slot.
+const addedOf = (x) => (x.moved ? `moved from ${x.moved.from}` : x.added ? "added here" : null);
+
 // A task of a slot's Runbooks in a popup of its own (`slot-task`): all of it to read (what it is, its state, its note
 // and result whole) and, while it isn't finished, its text to edit, each {reference} and skill a pill as the Runbooks
-// popup draws them. With no address it writes a new task, after `after` when given. Esc closes it.
+// popup draws them; while it hasn't started, Move to lists the other slots, one click moving it to that slot's
+// Runbooks. With no address it writes a new task, after `after` when given. Esc closes it.
 const taskOverlay = (slot, address, after) => ({ mod: "coordinator", kind: "dialog", width: 720, height: 0.7, props: { dialog: "slot-task", slot, address, after } });
 
 // The documents a task names, each [key, name, tooltip, on] for its chip: the one its Wait puts before the user for
@@ -350,6 +354,8 @@ class TaskDialog {
     this.after = p.after ?? null;
     this.error = null;
     this.asking = null;
+    // Move to's list of the other slots, open.
+    this.moving = false;
     const x = this.item();
     this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
     const text = x?.item?.text ?? "";
@@ -416,6 +422,29 @@ class TaskDialog {
     });
   }
 
+  // The task moved to the slot `to`'s Runbooks, as the user adds one there; closed once it's moved.
+  move(cx, x, to) {
+    cx.spawn(async (cx) => {
+      try {
+        await featureAction("runbook", this.slot, "move", { address: x.address, to });
+        this.close();
+      } catch (e) {
+        this.error = e.message;
+        cx.notify();
+      }
+    });
+  }
+
+  // Move to's list: every other slot the hub has, by its address.
+  targets(t, x) {
+    if (!this.moving) return [];
+    const slots = Object.keys(hubState()?.slots ?? {}).filter((s) => s !== this.slot).sort();
+    if (!slots.length) return [note(t, "There's no other slot to move it to.")];
+    return [v_flex().id("slot-task-targets").w_full().gap(2)
+      .child(words(t, "Move it to", { size: "meta", tone: "dim", weight: "medium" }))
+      .children(slots.map((s) => panelRow(t, `slot-task-to-${s}`, { glyph: icon(t, KIND_ICON.work), name: s, detail: hubState().slots[s].issue ?? null, onClick: (cx) => this.move(cx, x, s) })))];
+  }
+
   render(t) {
     const x = this.item();
     // One waiting on a Feature's own kind is read and decided here, never edited.
@@ -425,7 +454,8 @@ class TaskDialog {
     }, { fields: this.fields, close: () => this.close() }) : [];
     const open = !x || !FINISHED.includes(x.state);
     const edits = open && !asks;
-    const facts = x ? [kindTip(x.kind), [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ")].filter(Boolean) : ["A task of this slot's own, handed to its agent in turn."];
+    const movable = edits && Boolean(x) && !x.state && x.kind !== "section" && x.kind !== "lanes";
+    const facts = x ? [kindTip(x.kind), [STATE[x.state], detailOf(x), addedOf(x)].filter(Boolean).join(" · ")].filter(Boolean) : ["A task of this slot's own, handed to its agent in turn."];
     return dialogFrame(v_flex().id("slot-task").size_full().min_h(0).p(18).gap(12), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -440,10 +470,15 @@ class TaskDialog {
       .when(asks && Boolean(this.fields), (el) => el.child(this.fields.render(t, { slot: this.slot, step: x })))
       .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))
       .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
+      .children(this.targets(t, x))
       .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
       .child(actionRow().pt(4).flex_wrap()
         .children(this.documents(t, x))
         .children(own)
+        .when(movable, (el) => el.child(button(t, "slot-task-move", this.moving ? "Don't move" : "Move to…", (cx) => {
+          this.moving = !this.moving;
+          cx.notify();
+        }, { kind: "quiet", tooltip: "Move this task to another slot's Runbooks" })))
         .when(edits, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: this.documents(t, x).length ? "secondary" : "primary" })))
         .child(button(t, "slot-task-cancel", open ? "Cancel" : "Close", () => this.close(), { kind: "quiet" })));
   }

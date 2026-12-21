@@ -79,8 +79,8 @@ export function featureRecord(name, ref) {
 }
 
 // A Feature's data on its record (a slot, or a group) changed by its own rules (state.js plugin.changed), as `by`
-// asks: { before, after, key, owner, changed }.
-export function changeFeature(ref, name, change, by = null) {
+// asks: { before, after, key, owner, changed }; with `dry`, only checked.
+export function changeFeature(ref, name, change, by = null, { dry = false } = {}) {
   const { f, records, key, owner } = featureRecord(name, ref);
   const no = refusedFor(f.writers, by, owner, `change a ${KEY[records]}'s ${name}`, records);
   if (no) throw refusal(no);
@@ -90,6 +90,8 @@ export function changeFeature(ref, name, change, by = null) {
   const state = hubLog().state();
   const ctx = { at: new Date().toISOString(), [KEY[records]]: key, by, record: state[STORE[records]]?.[key], state, refuse: (why) => { throw refusal(why); } };
   if (f.change(before, change, ctx) === before) return { before, after: before, key, owner, changed: false };
+  // Only checked (`dry`): refused as it would be, nothing written.
+  if (dry) return { before, after: before, key, owner, changed: false };
   hubLog().append({ type: "plugin.changed", feature: name, [KEY[records]]: key, change, by });
   announce();
   return { before, after: data(), key, owner, changed: true };

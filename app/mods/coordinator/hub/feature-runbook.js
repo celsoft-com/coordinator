@@ -329,9 +329,31 @@ function answered(before, after, state, slot, handed) {
   });
 }
 
+// { address, to }: the unstarted Step at `address` of the slot's Runbook moved to the slot `to`'s, after the rest, as
+// the user adds a task there (so its agent is told as of any), its text as edited, its author kept, and where it came
+// from with its history (`moved`: the slot, its address, when and by whom it was added, its edits); taken out of this
+// slot in the same go, so it's never in both or neither.
+async function move(slot, { address, to }, { changes }) {
+  const state = hubLog().state();
+  if (!state.slots?.[to]) throw new Refusal(`${to} isn't a slot the hub has.`, 3);
+  if (to === slot) throw new Refusal(`${address} is in ${slot} already.`, 2);
+  const runbook = runbookOf(state, slot);
+  const x = onRunbook(runbook) ? itemAt(treeOf(runbook, state, slot), address) : null;
+  if (!x) throw new Refusal(`There's no ${address} in ${slot}'s Runbook.`, 3);
+  if (x.kind === "section" || x.kind === "lanes") throw new Refusal(`${address} isn't a task: only a task moves to another slot.`, 2);
+  if (x.state) throw new Refusal(`${address} has started, so it can't be moved to another slot.`, 2);
+  const ops = runbook.sections?.[x.section] ?? [];
+  const added = ops.find((o) => o.add?.id === x.id && o.into == null);
+  const edits = ops.filter((o) => o.edit === x.id).map(({ edit: _e, ...e }) => e);
+  const { id: _id, ...item } = x.item;
+  const moved = { from: slot, address, added: added?.at ?? null, by: added?.by ?? null, edits };
+  await changes([{ feature: "runbook", change: { add: item, moved }, at: to }, { feature: "runbook", change: { remove: address } }]);
+  return { moved: address, to };
+}
+
 export default {
   name: "runbook",
-  actions: { run: { writers: "user", run } },
+  actions: { run: { writers: "user", run }, move: { writers: "user", run: move } },
   watchAgents: () => watcher(),
   changed: async (slot, _change, before, _after, { state, by, send, message }) => {
     followGoal(slot);
