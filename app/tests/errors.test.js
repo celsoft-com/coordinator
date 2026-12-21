@@ -313,7 +313,7 @@ test("the hub's State reports what's wrong with it to the hub's log, never the h
   assert.deepEqual(reported().map((l) => l.message.split(":")[0]), ["There's no Event no.such.event in this code"], "the unknown Event reported; the hub out of reach not");
 });
 
-test("State the mod can't load because Herdr's mods ran out of memory (the engine throws null) is reported saying so, never as null", async (t) => {
+test("State the mod can't load because Herdr's mods ran out of memory is reported saying so, one error whether the engine throws its own or null", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -322,12 +322,14 @@ test("State the mod can't load because Herdr's mods ran out of memory (the engin
   fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
   fake.coordCurrent = ["m"];
   fake.bin = standIns(home);
-  // Herdr's QuickJS, out of memory as it parses State's body, throws null: it can't make the error itself.
+  // Herdr's QuickJS, out of memory as it parses State's body, throws its own InternalError, or null when it can't
+  // make even that.
+  let thrown = null;
   const served = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const res = await served(url, init);
     if (!/\.hub\.test\/state$/.test(String(url))) return res;
-    return { ok: res.ok, status: res.status, json: () => Promise.reject(null) };
+    return { ok: res.ok, status: res.status, json: () => Promise.reject(thrown) };
   };
   t.after(() => {
     globalThis.fetch = served;
@@ -339,6 +341,11 @@ test("State the mod can't load because Herdr's mods ran out of memory (the engin
   const reported = () => lines(join(home, LOG)).filter((l) => l.source === "hub State");
   for (let i = 0; i < 100 && !reported().length; i++) await new Promise((r) => setTimeout(r, 50));
   assert.match(reported()[0]?.message ?? "", /^Herdr's mods ran out of memory/);
+  // The same out of memory as the engine's own error is that one error, reported once in its 10 minutes.
+  thrown = Object.assign(new Error("out of memory"), { name: "InternalError" });
+  await followHub(() => {});
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(reported().length, 1, "the engine's own out of memory is the error already reported, never one of its own");
 });
 
 test("a refusal the hub answers a view's action with is shown there and never reported: the hub's own log has any bug behind it", async (t) => {
