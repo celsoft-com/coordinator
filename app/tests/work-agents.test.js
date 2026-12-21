@@ -106,6 +106,37 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
   assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" \(document last, version 1\) on t1 is approved/);
 });
 
+test("a message held for an agent whose slot was closed since is dropped as the hub next reads its agents, never kept for a slot that's gone", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  const held = onHub(home, `
+    hcEdit((k) => { k.terminals[0].status = "blocked"; }); keep();
+    mail.send({ from: { name: "the user" }, to: "demo@t1", message: "after the prompt" });
+    await until(() => sent("demo@t1").some(([, st]) => st === "held"));
+    console.log(JSON.stringify(sent("demo@t1")));`);
+  assert.deepEqual(held, [["after the prompt", "held"]]);
+  hubRun(home, "slot", "close", "demo@t1");
+  const r = onHub(home, `
+    keep(); keep();
+    const { readErrors } = await import(mod + "/worker/errors.js");
+    console.log(JSON.stringify({ sent: sent("demo@t1"), pending: hubLog().state().pending, errors: readErrors().map((e) => e.message) }));`);
+  assert.deepEqual(r.errors, [], "nothing refused");
+  assert.deepEqual(r.sent, [["after the prompt", "dropped"]]);
+  assert.deepEqual(r.pending, {}, "kept for no next agent");
+});
+
+test("each hook the agent keeper runs after a read runs on its own: one that throws is logged, and the next still runs", (t) => {
+  const home = workHub(t);
+  const r = node(home, `const { agentKeeper } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+    const { readErrors } = await import(mod + "/worker/errors.js");
+    const ran = [];
+    agentKeeper(hubLog(), (done) => done(JSON.stringify({ terminals: [] })), [() => { throw new TypeError("first broke"); }, () => ran.push("second")]).read();
+    console.log(JSON.stringify({ ran, errors: readErrors().map((e) => e.message) }));`);
+  assert.deepEqual(r.ran, ["second"]);
+  assert.deepEqual(r.errors, ["first broke"]);
+});
+
 test("the console starts an issue's slot through the hub, its agent opening with the task; on a running slot the task goes to it as a message", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
