@@ -187,6 +187,8 @@ class RunbookSection {
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     // A Wait for the user's word names what they read before deciding.
     const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && open && x.with?.document;
+    // A finished Wait still names the document it was about, opened from its row.
+    const named = x.kind === "wait" && !review && !reads && x.with?.document;
     const issue = issueFor(hubState(), slot, this.tree, x);
     return stepRow(t, id, {
       glyph: icon(t, KIND_ICON[x.kind] ?? KIND_ICON.work, { tone: x.state === "running" ? "accent" : "dim" }),
@@ -203,6 +205,7 @@ class RunbookSection {
       right: [
         review && issue ? button(t, `${id}-open`, "Open", (cx) => openDoc(issue, x.with.document).catch((e) => this.host.fail(e)), { kind: "primary", tooltip: `Read ${x.with.document}, and approve it there`, stop: true }) : null,
         reads && issue ? button(t, `${id}-read`, `Read ${reads}`, () => openDoc(issue, reads).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `What you decide: ${reads}`, stop: true }) : null,
+        named && issue ? button(t, `${id}-named`, `Open ${named}`, () => openDoc(issue, named).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `Read ${named}`, stop: true }) : null,
         // The documents its agent published while it ran.
         ...(issue ? (x.docs ?? []).map((name, n) => button(t, `${id}-doc-${n}`, `Open ${name}`, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { kind: "quiet", tooltip: `Read ${name}, published as this task ran`, stop: true })) : []),
         open && !review ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
@@ -317,12 +320,14 @@ class TaskDialog {
     if (!x || !issue) return [];
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && x.state === "running" && x.with?.document;
+    const named = x.kind === "wait" && !review && !reads && x.with?.document;
     const fail = (e) => {
       this.error = e.message;
     };
     return [
       ...(review ? [button(t, "slot-task-open", `Open ${review}`, () => openDoc(issue, review).catch(fail), { kind: "primary", tooltip: `Read ${review}, and approve it on its page` })] : []),
       ...(reads ? [button(t, "slot-task-read", `Read ${reads}`, () => openDoc(issue, reads).catch(fail), { kind: "primary", tooltip: `What you decide: ${reads}` })] : []),
+      ...(named ? [button(t, "slot-task-named", `Open ${named}`, () => openDoc(issue, named).catch(fail), { tooltip: `Read ${named}` })] : []),
       ...(x.docs ?? []).map((name, n) => button(t, `slot-task-doc-${n}`, `Open ${name}`, () => openDoc(issue, name).catch(fail), { tooltip: `Read ${name}, published as this task ran` })),
     ];
   }

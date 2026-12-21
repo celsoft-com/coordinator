@@ -1,6 +1,6 @@
 // Slot: the sidebar's selected slot (`slots.js` `selected`), in the side panel beside Files and Changes: its
 // group, the issue it works on, its branch, repo, machine, agent and stage; a box to message its agent (its messages to the
-// user marked seen while it shows, since the bell shows them); the Features' sections (features.js); its plans, landing and badges.
+// user marked seen while it shows, since the bell shows them); the Features' sections (features.js), its Runbooks with each document under the Step that published or named it; its landing and badges.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
@@ -10,16 +10,16 @@ import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/share
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
-import { slotRecordOf, issueOf, inboxOf, actionsOf, documentsOf, queueOf } from "./shared/derive.js";
+import { slotRecordOf, issueOf, inboxOf, actionsOf, queueOf } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
 import { openMoveGroup } from "./move-group-dialog.js";
 import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { updatePr, openDoc } from "./hub-issues.js";
+import { updatePr } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
-import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, fileGlyph, callout, composer, iconAction, actionRow } from "./ui.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, callout, composer, iconAction, actionRow } from "./ui.js";
 import { post } from "./notices.js";
 import { openIssue } from "./feature-issue.js";
 import { reportError } from "./errors.js";
@@ -83,26 +83,6 @@ export class SlotView {
     if (c?.name !== this.errorOn) this.error = null;
     this.errorOn = c?.name ?? null;
     cx.notify();
-  }
-
-  // Every document of its issue, as soon as it's published, each opened from its row. A document waiting for the
-  // user's review is its Runbook's Wait, which shows it (Open) and tells them.
-  plans(t, c) {
-    const slug = this.issue?.id;
-    const open = (d) => (d.doc ? () => openDoc(slug, d.doc).catch((e) => this.fail(e)) : () => openLink(d.link));
-    const { plans, docs } = documentsOf(hubState(), this.issue);
-    return {
-      rows: [
-        ...plans.map((d, n) => panelRow(t, `slot-plan-${n}`, {
-          glyph: fileGlyph(t),
-          name: d.title,
-          detail: d.detail,
-          right: badge(t, d.approval, d.plan.approved ? "success" : "warning"),
-          onClick: open(d),
-        })),
-        ...docs.map((d, n) => panelRow(t, `slot-doc-${n}`, { glyph: fileGlyph(t), name: d.title, detail: d.detail, onClick: open(d) })),
-      ],
-    };
   }
 
   actionsRow(t, c) {
@@ -260,7 +240,6 @@ export class SlotView {
     const watcher = hubState()?.errorWatch?.slot === c.name;
     const landing = this.landing(t, c);
     const behind = this.prBehind(t, c);
-    const plans = this.plans(t, c);
     const issue = this.issue;
     const toIssue = () => openIssue({ repo: c.slot.repo, slug: issue?.slug });
     // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
@@ -310,7 +289,6 @@ export class SlotView {
       ])))
       // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
       .children(features("start"))
-      .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Documents")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(Boolean(behind), (el) => el.child(behind))
       .children(features("end"))
