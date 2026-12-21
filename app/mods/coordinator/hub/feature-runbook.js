@@ -40,7 +40,6 @@ let launch = (slot, address) => {
 // For tests: what launches a Step instead.
 export const setLaunch = (f) => (launch = f);
 
-// Begins each Step due on the slot's Runbook, launching each Coordinator runs; whether a Work Step was begun.
 // The slot's issue (`slots.<slot>.issue`) kept as the Goal it's on says (goalIssueOf), written only here as its
 // Runbook changes; left as it is while it's on nothing, or on what no issue was added for.
 export function followGoal(slot) {
@@ -59,23 +58,31 @@ export async function handOver(slot, { send }) {
   return { handed: true };
 }
 
+// Begins each Step due on the slot's Runbook, launching each Coordinator runs; whether a Work Step was begun. Read
+// again after each pass, so what a pass makes due (a Wait failing as it begins, its fix Step) is begun too; then the
+// slot's issue follows the Goal it's on now.
 function begin(slot) {
-  const state = hubLog().state();
-  const runbook = runbookOf(state, slot);
-  if (!onRunbook(runbook)) return false;
   let handed = false;
-  const tree = treeOf(runbook, state, slot);
-  for (const x of due(tree)) {
-    try {
-      changeFeature(slot, "runbook", { begin: x.address });
-    } catch (e) {
-      if (!e.refused) throw e;
-      continue;
+  for (let begun = true; begun; ) {
+    begun = false;
+    const state = hubLog().state();
+    const runbook = runbookOf(state, slot);
+    if (!onRunbook(runbook)) return handed;
+    const tree = treeOf(runbook, state, slot);
+    for (const x of due(tree)) {
+      try {
+        changeFeature(slot, "runbook", { begin: x.address });
+      } catch (e) {
+        if (!e.refused) throw e;
+        continue;
+      }
+      begun = true;
+      if (agentsStep(x)) handed = true;
+      else if (x.kind === "wait" && x.with?.for === "document") review(slot, x, tree);
+      else if (x.kind !== "wait") launch(slot, x.address);
     }
-    if (agentsStep(x)) handed = true;
-    else if (x.kind === "wait" && x.with?.for === "document") review(slot, x, tree);
-    else if (x.kind !== "wait") launch(slot, x.address);
   }
+  followGoal(slot);
   return handed;
 }
 

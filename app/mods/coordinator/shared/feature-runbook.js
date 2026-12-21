@@ -90,14 +90,15 @@ export function treeOf(runbook, state, slot) {
   return tree;
 }
 
-// The issue a slot works on, as its Runbook says: that of the Goal holding what it's on (its running Step, else the
-// next one ready), as repo#slug; null when it's on nothing, or on what no issue was added for.
+// The issue a slot works on, as its Runbook says: that of the Goal holding what it's on (its agent's running Work Step,
+// else the running Step begun last, else the next one ready), as repo#slug; null when it's on nothing, or on what no
+// issue was added for.
 export function goalIssueOf(state, slot) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
   if (!onRunbook(runbook)) return null;
   const tree = treeOf(runbook, state, slot);
   const { running, ready } = next(tree);
-  const x = running[0] ?? ready[0];
+  const x = running.find(agentsStep) ?? running.reduce((a, b) => ((b.at ?? "") > (a?.at ?? "") ? b : a), null) ?? ready[0];
   const at = x ? (issueOf(tree, x) ?? (runbook.template ? runbook.for ?? null : null)) : null;
   if (!at) return null;
   return parseIssue(at) ? at : `${parseSlot(slot)?.repo}#${at}`;
