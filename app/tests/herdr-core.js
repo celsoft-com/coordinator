@@ -260,6 +260,15 @@ async function here() {
     return [...shape(g, { state: "string", exit_code: "number|null" }), ...(g.state === "finished" ? [] : [`state is ${g.state}, not finished`])];
   });
 
+  await check("hc send to a finished terminal: refused, its kind on stderr as JSON", "server.js deliver: a message to an agent that just ended kept for its next, never logged as an error", () => {
+    const r = hc(["send", t, `not-typed-${ID}`]);
+    let kind = null;
+    try {
+      kind = JSON.parse(r.err).error?.kind;
+    } catch {}
+    return [...(r.code === 0 ? ["it typed into a finished terminal"] : []), ...(kind === "finished" ? [] : [`its refusal's kind is ${JSON.stringify(kind)}, not finished: ${r.err.trim()}`])];
+  });
+
   await check("hc rm", "coord.js serve", () => {
     hc(["rm", t]);
     started.delete(t);

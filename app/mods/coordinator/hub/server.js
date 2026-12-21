@@ -293,9 +293,10 @@ export const addressed = (from, agents) => (from?.slot && !from.address ? { ...f
 
 // The hub's delivery (messages.js deliver), never holding its server up: hc send waits while the user has an unfinished
 // draft in the agent's terminal, so it runs on its own; it refuses a program blocked on a prompt, and one just started
-// whose output hasn't settled (unavailable, nothing typed), which are no errors: the message is held and typed in as
-// the hub next reads its agents (messages.js release).
-const HELD_KINDS = ["blocked", "unavailable"];
+// whose output hasn't settled (unavailable, nothing typed), and one whose program ended as it went out (finished),
+// which are no errors: the message is held and typed in as the hub next reads its agents, or kept for the slot's next
+// agent once that read shows this one gone (messages.js notTaken, release).
+const HELD_KINDS = ["blocked", "unavailable", "finished"];
 const refusalKind = (err) => {
   try {
     return JSON.parse(err).error?.kind ?? null;

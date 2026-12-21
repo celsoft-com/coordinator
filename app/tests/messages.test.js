@@ -146,11 +146,12 @@ test("delivery never waits on the agent's terminal; one that fails is kept for t
   assert.match(r.after, /From the user: hi/, "kept for its next agent");
 });
 
-test("the hub's delivery to an agent blocked on a prompt, or just started with its output not settled, fails without logging an error (it's held); any other refusal is logged", async (t) => {
+test("the hub's delivery to an agent blocked on a prompt, just started with its output not settled, or whose terminal has just finished, fails without logging an error (held, or kept for its next agent); any other refusal is logged", async (t) => {
   const home = scratch(t);
   standIns(home);
   putTerminal(home, { address: "t4", status: "blocked" });
   putTerminal(home, { address: "t5", status: "idle", starting: true });
+  putTerminal(home, { address: "t6", status: null, state: "finished" });
   const r = node(home, `
     const { deliver } = await import(mod + "/hub/server.js");
     const { readErrors } = await import(mod + "/worker/errors.js");
@@ -159,12 +160,16 @@ test("the hub's delivery to an agent blocked on a prompt, or just started with i
     const afterBlocked = readErrors().length;
     const starting = await tried("t5");
     const afterStarting = readErrors().length;
+    const finished = await tried("t6");
+    const afterFinished = readErrors().length;
     const gone = await tried("t9");
-    console.log(JSON.stringify({ blocked, afterBlocked, starting, afterStarting, gone, errors: readErrors().map((e) => e.source) }));`);
+    console.log(JSON.stringify({ blocked, afterBlocked, starting, afterStarting, finished, afterFinished, gone, errors: readErrors().map((e) => e.source) }));`);
   assert.equal(r.blocked, "failed");
   assert.equal(r.afterBlocked, 0, "a blocked agent isn't an error");
   assert.equal(r.starting, "failed");
   assert.equal(r.afterStarting, 0, "a terminal still starting isn't an error");
+  assert.equal(r.finished, "failed");
+  assert.equal(r.afterFinished, 0, "an agent that ended as its message went out isn't an error");
   assert.equal(r.gone, "failed");
   assert.deepEqual(r.errors, ["delivering to t9"]);
 });
