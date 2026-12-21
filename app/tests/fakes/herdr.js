@@ -85,7 +85,7 @@ export const terminals = () => fake.terminals;
 export const layout = () => fake.layout;
 export const focused = () => fake.focused ?? null;
 export const theme = () => new Proxy({}, { get: (_t, k) => (typeof k === "string" ? `#${k}` : undefined) });
-export const settings = () => ({ font_family: "Mono" });
+export const settings = () => ({ font_family: "Mono", zoom: fake.zoom ?? 1 });
 export const window = () => ({ platform: "macos" });
 export const props = () => fake.props;
 export const appHome = () => fake.appHome;

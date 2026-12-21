@@ -39,7 +39,7 @@ export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
 export const INDENT = 16;
 // The width of a short bar of progress on a row.
 export const BAR_W = 46;
-// A text area: its padding and height; a screenshot shown in a form: its height, rounding and its remove button's size.
+// A text area: its padding and height; a screenshot shown in a form: its greatest height, rounding and its remove button's size.
 export const AREA = { p: 10, h: 130 };
 // A searchable picker anchored to a field (Herdr's font picker), and a reference drawn as a pill in a field.
 export const PICKER = { w: 380, h: 260, pad: 4, radius: 8, rowPx: 10, rowPy: 5, rowRadius: 6, searchPx: 12, searchPy: 8 };

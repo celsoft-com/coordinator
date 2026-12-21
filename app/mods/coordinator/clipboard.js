@@ -66,3 +66,36 @@ export function forget(img) {
   if (!img) return;
   for (const f of [img.file, `${img.file}.b64`]) fs.unlink(f).catch(() => null);
 }
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// The `n` bytes of base64 `b64` from byte `at`, decoded alone, so a size is read without decoding the whole image.
+function bytes(b64, at, n) {
+  const from = Math.floor(at / 3);
+  const out = [];
+  for (let q = from * 4; q < Math.ceil((at + n) / 3) * 4; q += 4) {
+    const v = [0, 1, 2, 3].map((i) => B64.indexOf(b64[q + i]));
+    const x = (v[0] << 18) | (v[1] << 12) | (Math.max(v[2], 0) << 6) | Math.max(v[3], 0);
+    out.push((x >> 16) & 255, (x >> 8) & 255, x & 255);
+  }
+  return out.slice(at - from * 3, at - from * 3 + n);
+}
+const be16 = (b, i) => (b[i] << 8) | b[i + 1];
+
+// An image's size in pixels, { width, height }, read from its PNG or JPEG header in what the hub is sent.
+export function imageSize({ type, b64 }) {
+  if (type === "png") {
+    const b = bytes(b64, 16, 8);
+    return { width: be16(b, 0) * 65536 + be16(b, 2), height: be16(b, 4) * 65536 + be16(b, 6) };
+  }
+  // A JPEG's segments, each its marker and length, up to the frame's (SOF0 to SOF15, but DHT, JPG and DAC).
+  for (let at = 2; at + 9 <= (b64.length * 3) / 4;) {
+    const [ff, m, ...len] = bytes(b64, at, 4);
+    if (ff !== 255) break;
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
+      const f = bytes(b64, at + 5, 4);
+      return { width: be16(f, 2), height: be16(f, 0) };
+    }
+    at += 2 + be16(len, 0);
+  }
+  throw new Error("Couldn't read the image's size.");
+}

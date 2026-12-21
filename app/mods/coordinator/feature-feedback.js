@@ -5,10 +5,10 @@
 
 import { v_flex, h_flex, TextareaState } from "gpui-base";
 import { fieldState } from "./drafts.js";
-import { openOverlay, closeOverlay, props } from "herdr";
+import { openOverlay, closeOverlay, props, settings } from "herdr";
 import { words, button, textArea, screenshot } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label } from "./ui.js";
-import { clipboardImage, imageData, forget } from "./clipboard.js";
+import { clipboardImage, imageData, imageSize, forget } from "./clipboard.js";
 import { featureAction } from "./hub-features.js";
 import { reportError } from "./errors.js";
 
@@ -24,6 +24,8 @@ export class FeedbackDialog {
     // A paste with no text: the clipboard's image, added to those here.
     this.text.on("paste_other", (_e, cx) => this.paste(cx));
     this.shots = [];
+    // The screenshots' row's width, as Herdr last laid it out: each is scaled to fit it, drawn once it's known.
+    this.room = null;
     this.reading = false;
     this.busy = false;
     this.error = null;
@@ -44,7 +46,7 @@ export class FeedbackDialog {
         if (got && this.shots.some((s) => s.data.b64 === data.b64)) {
           forget(got);
           this.error = "That image is here already.";
-        } else if (got) this.shots.push({ ...got, data });
+        } else if (got) this.shots.push({ ...got, data, size: imageSize(data) });
         else if (this.shots.length) this.error = "The clipboard holds no image now.";
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -53,6 +55,14 @@ export class FeedbackDialog {
       this.reading = false;
       cx.notify();
     });
+  }
+
+  // Herdr's sizes are zoomed; what's drawn is given in px at zoom 1, as Herdr's What's New sizes its images.
+  measured(size, cx) {
+    const room = size.width / settings().zoom;
+    if (room === this.room) return;
+    this.room = room;
+    cx.notify();
   }
 
   remove(shot, cx) {
@@ -107,8 +117,9 @@ export class FeedbackDialog {
         .child(textArea(t, this.text, this.focused))
         .child(label(t, "Screenshots"))
         .child(this.shots.length
-          ? h_flex().gap(10).items_end().flex_wrap()
-            .children(this.shots.map((s, i) => screenshot(t, `fb-shot-${i + 1}`, s.path, (cx) => this.remove(s, cx))))
+          ? h_flex().id("fb-shots").w_full().gap(10).items_end().flex_wrap()
+            .on_size_change((size, cx) => this.measured(size, cx))
+            .children(this.room ? this.shots.map((s, i) => screenshot(t, `fb-shot-${i + 1}`, s.path, s.size, this.room, (cx) => this.remove(s, cx))) : [])
             .child(button(t, "fb-paste", this.reading ? "Reading…" : "Add from clipboard", (cx) => this.paste(cx), { size: "dialog" }))
           : h_flex().gap(10).items_center()
             .child(words(t, this.reading ? "Reading the clipboard…" : "None: the clipboard held no image. Copy one, then paste it here.", { grow: true, size: "small", tone: "dim" }))

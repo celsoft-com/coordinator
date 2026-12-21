@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSy
 import { join } from "node:path";
 import { MOD, scratch } from "./helpers.js";
 
-const { SCRIPT } = await import(join(MOD, "clipboard.js"));
+const { SCRIPT, imageSize } = await import(join(MOD, "clipboard.js"));
 
 // A bin of stand-ins: uname says `os`; osascript writes $CLIP's bytes (or $CLIP_SIZE of them) to the file it's given
 // (none when unset); sips
@@ -70,4 +70,19 @@ test("on Linux wl-paste gives the clipboard's PNG; images left over an hour go",
   assert.ok(!existsSync(join(folder, "clip-old.png")) && existsSync(join(folder, "clip-new.png")));
   assert.equal(run(home, bin, {}), "none");
   assert.ok(!existsSync(join(folder, "clip-1.png")), "a failed paste leaves nothing to send");
+});
+
+test("an image's size is read from its PNG or JPEG header, past the segments before a JPEG's frame", () => {
+  const png = Buffer.alloc(40);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]).copy(png);
+  png.write("IHDR", 12);
+  png.writeUInt32BE(70000, 16);
+  png.writeUInt32BE(116, 20);
+  assert.deepEqual(imageSize({ type: "png", b64: png.toString("base64") }), { width: 70000, height: 116 });
+  // A progressive JPEG (SOF2) after its JFIF and a long EXIF segment, its Huffman tables (DHT, never the frame) first.
+  const seg = (marker, body) => Buffer.concat([Buffer.from([0xff, marker]), Buffer.from([(body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0, Buffer.alloc(14)), seg(0xe1, Buffer.alloc(3001, 7)), seg(0xc4, Buffer.alloc(30)),
+    seg(0xc2, Buffer.from([8, 0x03, 0x84, 0x06, 0x40, 3])), Buffer.alloc(100)]);
+  assert.deepEqual(imageSize({ type: "jpeg", b64: jpeg.toString("base64") }), { width: 1600, height: 900 });
+  assert.throws(() => imageSize({ type: "jpeg", b64: Buffer.from("not an image").toString("base64") }), /Couldn't read the image's size/);
 });

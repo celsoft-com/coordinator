@@ -96,8 +96,19 @@ test("the Runbook the user's feedback adds to a slot is handed to its agent as i
 test("Feedback in the Slot view: a popup with what it's about and screenshots, the clipboard's image as it opens and each pasted after it, any taken out; Send files it on the hub for the slot", async () => {
   const calls = [];
   const sent = [];
-  // What the clipboard holds now: an image's bytes, or null for none.
+  // What the clipboard holds now: a PNG of its size in pixels, carrying its name, or null for none. Wider than the
+  // dialog, as the user's own screenshot was.
   let clipboard = "shot-1";
+  const sizes = { "shot-1": [1600, 200], "shot-2": [400, 1600] };
+  const png = (name) => {
+    const [w, h] = sizes[name] ?? [784, 116];
+    const head = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]).copy(head);
+    head.write("IHDR", 12);
+    head.writeUInt32BE(w, 16);
+    head.writeUInt32BE(h, 20);
+    return Buffer.concat([head, Buffer.from(name)]);
+  };
   const exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
     calls.push(a);
@@ -106,7 +117,7 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
     if (a.includes("osascript") && !opts?.on) {
       if (!clipboard) return { code: 0, stdout: "none\n", stderr: "" };
       const file = `${args.at(-1)}.png`;
-      execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")"; printf %s "$2" > "$1"; printf %s "$2" | base64 | tr -d '\\n' > "$1.b64"`, "sh", file, clipboard]);
+      execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")"; cat > "$1"; base64 < "$1" | tr -d '\\n' > "$1.b64"`, "sh", file], { input: png(clipboard) });
       return { code: 0, stdout: `png ${file}\n`, stderr: "" };
     }
     if (a.includes("feature feedback")) {
@@ -133,15 +144,30 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   const shown = () => {
     const tree = dialog.render(theme);
     const out = [];
-    for (let i = 1; find(tree, `fb-shot-${i}`); i++) out.push(readFileSync(join(app, find(tree, `fb-shot-${i}`).kids[0].path), "utf8"));
+    for (let i = 1; find(tree, `fb-shot-${i}`); i++) out.push(readFileSync(join(app, find(tree, `fb-shot-${i}`).kids[0].path)).subarray(24).toString());
     return out;
   };
+  // Drawn once Herdr has laid out the row the screenshots go in, which says how wide it is (zoomed, as Herdr's sizes are).
+  assert.ok(!find(dialog.render(theme), "fb-shot-1"), "not drawn before its room is known");
+  const room = (width, zoom = 1) => {
+    fake.zoom = zoom;
+    find(dialog.render(theme), "fb-shots").handlers.on_size_change({ width: width * zoom, height: 160 * zoom }, cx);
+  };
+  room(524);
   const tree = dialog.render(theme);
   assert.ok(textOf(tree).includes("Feedback for demo@t1") && textOf(tree).includes("Filed as an issue of demo"));
   assert.match(find(tree, "fb-shot-1").kids[0].path, /^coordinator\/feedback\/clip-.*\.png$/, "drawn from the app's folder");
-  // Whole inside the dialog's width, however wide: the shot and its image are held to it, the × inside the shot.
-  for (const x of [find(tree, "fb-shot-1"), find(tree, "fb-shot-1").kids[0]]) assert.equal(x.styles.max_w, "100%");
-  assert.ok(find(find(tree, "fb-shot-1"), "fb-shot-1-remove"), "its × is inside the shot, at its top right");
+  // Each screenshot whole in its room, however wide or tall: scaled to its width or the greatest height, whichever is
+  // smaller, its shape kept, never cropped (its image fills its box, drawn contained), its × on its top right corner.
+  const box = (i) => {
+    const shot = find(dialog.render(theme), `fb-shot-${i}`);
+    const x = find(shot, `fb-shot-${i}-remove`);
+    assert.ok(x && x.styles.absolute && x.styles.top === x.styles.right && x.handlers.on_click, "its × inside it, at its top right, clickable");
+    assert.equal(shot.kids[0].styles.size_full, true, "its image fills it");
+    assert.equal(shot.styles.overflow_hidden, true);
+    return [shot.styles.w, shot.styles.h];
+  };
+  assert.deepEqual(box(1), [524, 65], "a wide one fits the dialog's width");
   assert.deepEqual(shown(), ["shot-1"], "the clipboard's image as it opened");
   assert.ok(textOf(tree).includes("Add from clipboard"));
   // Added from the clipboard: another, after the one there, each in a file of its own.
@@ -154,6 +180,13 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   dialog.text._on.paste_other(null, cx);
   await cx.settle();
   assert.deepEqual(shown(), ["shot-1", "shot-2", "shot-3"]);
+  assert.deepEqual([box(1), box(2), box(3)], [[524, 65], [37, 150], [524, 77]], "a tall one fits the greatest height");
+  // In a small window, each fits what's left, its × still on it; at another zoom, the same.
+  room(260);
+  assert.deepEqual([box(1), box(2), box(3)], [[260, 32], [37, 150], [260, 38]]);
+  room(260, 1.5);
+  assert.deepEqual([box(1), box(2), box(3)], [[260, 32], [37, 150], [260, 38]]);
+  fake.zoom = 1;
   const paths = [1, 2, 3].map((i) => find(dialog.render(theme), `fb-shot-${i}`).kids[0].path);
   assert.equal(new Set(paths).size, 3, "one paste never overwrites another's file");
   // The same image again isn't added twice, its file taken out.
@@ -192,7 +225,7 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   await cx.settle();
   assert.equal(sent.length, 1);
   assert.match(sent[0].args, /feature feedback demo@t1 --action send/);
-  const b64 = (s) => Buffer.from(s).toString("base64");
+  const b64 = (s) => png(s).toString("base64");
   assert.deepEqual(sent[0].input, { text: "Save does nothing", images: [{ type: "png", b64: b64("shot-4") }, { type: "png", b64: b64("shot-5") }] });
   assert.equal(fake.closed.at(-1), "ov-fb", "closed once sent");
   assert.ok(!notes().some((n) => /Filed/.test(n.title)), "filed is routine: no notice");

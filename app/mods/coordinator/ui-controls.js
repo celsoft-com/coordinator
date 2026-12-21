@@ -178,12 +178,14 @@ export const pickerOption = (t, id, name, detail, onClick, highlighted = false) 
     .child(div().flex_none().text_color(t.foreground).child(name))
     .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.small).text_color(t.dim ?? t.muted).child(detail)));
 
-// A screenshot in a form, with × taking it out, as Herdr's feedback form shows one.
-// A screenshot, whole inside the width it's given: a wide one is scaled down to fit (an image is drawn contained in
-// its box), so its × at its top right always shows.
-export const screenshot = (t, id, path, onRemove) =>
-  div().id(id).relative().flex_none().h(SHOT.h).max_w("100%").rounded(SHOT.radius).overflow_hidden().border_1().border_color(t.border)
-    .child(image(path).h(SHOT.h).max_w("100%"))
+// A screenshot in a form, with × taking it out, as Herdr's feedback form shows one: scaled, its shape kept, to fit
+// `room` (the width it's given, in px) and SHOT.h, whichever is smaller, drawn whole inside its box (an image is drawn
+// contained), so its × at the image's top right always shows. `size` is the image's, in pixels.
+export function screenshot(t, id, path, size, room, onRemove) {
+  const fit = Math.min(room / size.width, SHOT.h / size.height);
+  return div().id(id).relative().flex_none().w(Math.floor(size.width * fit)).h(Math.floor(size.height * fit)).min_w(SHOT.close + 2 * SHOT.closeAt).min_h(SHOT.close + 2 * SHOT.closeAt)
+    .rounded(SHOT.radius).overflow_hidden().border_1().border_color(t.border)
+    .child(image(path).size_full())
     .child(div().id(`${id}-remove`).absolute().top(SHOT.closeAt).right(SHOT.closeAt).size(SHOT.close).rounded(SHOT.closeRadius).bg(t.raised).text_color(t.foreground)
       .flex().items_center().justify_center().cursor_pointer().tooltip("Remove")
       .on_click(guarded(`click ${id}-remove`, (_e, cx) => {
@@ -191,6 +193,7 @@ export const screenshot = (t, id, path, onRemove) =>
         onRemove(cx);
       }))
       .child(svg("mods/workspace-chrome/x.svg").size(ICON.tiny)));
+}
 
 // An on/off switch.
 export const toggle = (t, id, on, onClick, enabled = true) =>
