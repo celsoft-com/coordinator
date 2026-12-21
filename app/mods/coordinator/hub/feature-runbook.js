@@ -271,7 +271,7 @@ async function run(slot, { address }, { change, bus }) {
       await change("runbook", { ask: address, text: `Run the managed script ${repo}/${name} with \`script\`, giving its arguments (${s.approved.args}): ${x.text}` });
       return { address, asked: `${repo}/${name}` };
     }
-    const r = runFor(slot, s, (x.with?.args ?? []).map(String));
+    const r = await runFor(slot, s, (x.with?.args ?? []).map(String));
     const said = r.said ? `\n${r.said}` : "";
     if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`, r.output ?? "");
     return failed(`the script ${r.script} failed (exit status ${r.status ?? "none"}); ${r.output ? `the end of its output:\n${end(r.output, 20)}` : "it printed nothing"}${said}`);

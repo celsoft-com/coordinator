@@ -90,8 +90,8 @@ function visible(slot, { name, remove = false }) {
 
 // The file at `path` of the slot's worktree, read by the hub itself: { content, hash }, refused unless it's one
 // self-contained file.
-function readOf(slot, path) {
-  const read = stepsOn(readSlot(slot)?.machine).scriptRead({ name: slot, path });
+async function readOf(slot, path) {
+  const read = await stepsOn(readSlot(slot)?.machine).scriptRead({ name: slot, path });
   const kind = kindOf(path, read.content);
   if (!kind.kind) throw new Refusal(kind.why, 2);
   return read;
@@ -102,7 +102,7 @@ async function propose(slot, { name, path, description, args }, { change }) {
   if (!name || !path) throw new Refusal("Name the script and its path in the repo.", 2);
   if (!description?.trim()) throw new Refusal("Say what the script does (description): it's how other repos' agents find it.", 2);
   const repo = parseSlot(slot).repo;
-  const read = readOf(slot, path);
+  const read = await readOf(slot, path);
   const same = pool().find((x) => x.approved?.hash === read.hash);
   if (same?.repo === repo && same.name === name && same.approved.path === path) return { name, path, approved: true, said: `${name} is approved as it is: run it with \`script\`.` };
   if (same) throw new Refusal(`It's the same content as ${idOf(same)}, approved already: run that with \`script\` (name ${idOf(same)}).`, 2);
@@ -125,12 +125,12 @@ export const scriptFor = (slot, ref) => resolve(parseSlot(slot).repo, ref);
 // The approved script `s` run for `slot` as `script` runs it, with its own repo's secrets: { script, ok, status,
 // output }, each secret masked and its output whole, and `missing`, the secret names it uses that the slot's repo
 // lacks. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
-export function runFor(slot, s, args, keep = null) {
+export async function runFor(slot, s, args, keep = null) {
   const repo = parseSlot(slot).repo;
   const have = values(repo);
   const missing = usesOf(s.approved.content, allNames(), s.approved.path).filter((n) => !(n in have));
   const { path, content, hash } = s.approved;
-  const r = stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: have, unset: missing, args, issue: readSlot(slot)?.issue ?? null, keep });
+  const r = await stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: have, unset: missing, args, issue: readSlot(slot)?.issue ?? null, keep });
   return { script: idOf(s), ...r, ...(missing.length ? { missing, said: `${repo} has no value for ${missing.join(", ")}, which it uses: add each with \`secret\`, and the user gives its value.` } : {}) };
 }
 
@@ -148,7 +148,7 @@ async function run(slot, { name, args = [], path = null, description = null }, {
   if (path) {
     const bare = typeof name === "string" && name ? name.split("/").pop() : (path.split("/").pop() ?? "").replace(/\.[^.]*$/, "");
     if (typeof name === "string" && name.includes("/") && name.split("/")[0] !== repo) throw new Refusal(`A path is a file of your own worktree: name it as one of ${repo}'s scripts (a bare name).`, 2);
-    const read = readOf(slot, path);
+    const read = await readOf(slot, path);
     const same = pool().find((x) => x.approved?.hash === read.hash);
     if (same) return runFor(slot, same, args);
     const was = dataOf(repo).items.find((x) => x.name === bare);
@@ -208,7 +208,7 @@ async function finish({ slot, step, ...script }, approved, { change, send }) {
   else if (!args) close = { note: howTo(slot, script) };
   else {
     try {
-      const r = runFor(slot, { repo: script.repo, name: script.name, approved: script.item.approved }, args, MAX);
+      const r = await runFor(slot, { repo: script.repo, name: script.name, approved: script.item.approved }, args, MAX);
       const how = `${r.ok ? "It succeeded." : `It failed (exit status ${r.status ?? "none"}).`}${r.said ? ` ${r.said}` : ""}`;
       close = r.file ? { note: `${how} Its output: ${r.characters} characters, too long for a message, so it's kept whole in ${r.file}: read it there.` } : { note: how, result: r.output || "(no output)" };
     } catch (e) {

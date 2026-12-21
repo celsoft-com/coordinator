@@ -26,12 +26,12 @@ test("a one-off follower whose landing leaves the main checkout behind: the reco
     const told = [];
     const rescued = [];
     const l = new Landings(logStore(), { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null, rescue: (key) => rescued.push(key) });
-    const landed = l.land({ slot: "demo@t1" });
+    const landed = await l.land({ slot: "demo@t1" });
     // The follower closed as its landed Runbook's finish Step closes it.
     (await import(mod + "/hub/work.js")).close("demo@t1", {});
     const stuck = Object.values(hubLog().state().stuck);
     (await import("node:child_process")).execFileSync("git", ["checkout", "-q", "main"], { cwd: ${JSON.stringify(checkout)} });
-    l.watch();
+    await l.watch();
     console.log(JSON.stringify({ landed, stuck, after: hubLog().state().stuck, told, rescued }));`);
   assert.equal(r.landed.checkout, "left as it was: it's on elsewhere, not main; it's retried each minute");
   assert.equal(r.stuck.length, 1);

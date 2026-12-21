@@ -93,7 +93,7 @@ test("every agent of the repo starts with its tenets in its brief, overriding an
   const prompt = node(home, `
     const { prepare, readLaunch } = await import(mod + "/worker/start.js");
     const { launchArgs } = await import(mod + "/worker/launch.js");
-    prepare({ slot: ${JSON.stringify(slot)}, full: "org/demo", on: "hub" });
+    await prepare({ slot: ${JSON.stringify(slot)}, full: "org/demo", on: "hub" });
     const state = process.env.HOME + "/.local/state/coordinator";
     const handed = readLaunch(state, "demo", ${JSON.stringify(basename(tree))});
     const a = launchArgs({ slot: { repo: "demo", group: ${JSON.stringify(basename(tree))} }, cwd: ${JSON.stringify(tree)}, state, handed }).args;

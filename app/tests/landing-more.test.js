@@ -34,7 +34,7 @@ test("a push landing records its Change Summary in the repo's history, newest fi
   const demo = startSlot(home, "demo", "t1");
   sh(home, "git commit -q --allow-empty -m 'Add the thing'", demo);
   const r = withLandings(home, `
-    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "Adds the thing", built: "a thing", challenges: "" });
+    const landed = await l.land({ cwd: ${JSON.stringify(demo)}, summary: "Adds the thing", built: "a thing", challenges: "" });
     console.log(JSON.stringify({ landed, history: history.read("demo") }));`);
   assert.equal(r.landed.change, 1);
   assert.equal(r.history[0].title, "Add the thing");
@@ -51,8 +51,8 @@ test("a PR landing's description is its summary, and its Change Summary is recor
   sh(home, "git commit -q --allow-empty -m work", demo);
   const bin = gh(home, { state: "MERGED", mergeCommit: { oid: "abcdef1234" }, title: "Work" });
   const r = withLandings(home, `
-    l.land({ cwd: ${JSON.stringify(demo)}, title: "Fix it", summary: "Fixes it", built: "the fix", challenges: "none" });
-    l.watch();
+    await l.land({ cwd: ${JSON.stringify(demo)}, title: "Fix it", summary: "Fixes it", built: "the fix", challenges: "none" });
+    await l.watch();
     console.log(JSON.stringify(history.read("demo")));`, bin);
   const log = execFileSync("cat", [join(home, "gh.log")], { encoding: "utf8" });
   assert.match(log, /pr create --base main --head t2 --title Fix it --body Fixes it\n\n\*\*Built:\*\* the fix\n\n\*\*Challenges:\*\* none/);
@@ -67,11 +67,11 @@ test("a main checkout that can't be brought up is kept, handed to a slot on each
   const demo = startSlot(home, "demo", "t3");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const r = withLandings(home, `
-    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const landed = await l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     const stuck = Object.values(store.stuck).map((s) => s.why);
-    l.watch();
+    await l.watch();
     (await import("node:child_process")).execFileSync("git", ["reset", "-q", "--hard"], { cwd: ${JSON.stringify(checkout)} });
-    l.watch();
+    await l.watch();
     console.log(JSON.stringify({ landed, stuck, after: Object.keys(store.stuck), told, rescued }));`);
   assert.deepEqual(r.stuck, ["it has uncommitted changes (dirty.txt)"]);
   assert.equal(r.landed.checkout, "left as it was: it has uncommitted changes (dirty.txt); it's retried each minute", "the land answer says why");
@@ -89,10 +89,10 @@ test("a stuck checkout's reason is kept as it now is on each retry, told to no o
   const demo = startSlot(home, "demo", "t4");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const r = withLandings(home, `
-    l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    await l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     const before = Object.values(store.stuck).map((s) => s.why);
     (await import("node:fs")).writeFileSync(${JSON.stringify(checkout)} + "/.coordinator/settings.json", "{}\\n");
-    l.watch();
+    await l.watch();
     const after = Object.values(store.stuck).map((s) => s.why);
     console.log(JSON.stringify({ before, after, entry: Object.values(store.stuck)[0], told }));`);
   assert.deepEqual(r.before, ["it has uncommitted changes (dirty.txt)"]);
@@ -110,7 +110,7 @@ test("untracked files in the main checkout (Claude Code's own .claude/worktrees/
   const demo = startSlot(home, "demo", "t5");
   sh(home, "echo z > thing.txt && git add thing.txt && git commit -q -m 'Add the thing'", demo);
   const r = withLandings(home, `
-    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const landed = await l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     console.log(JSON.stringify({ landed, stuck: store.stuck, told }));`);
   assert.equal(r.landed.checkout, "fast-forwarded");
   assert.ok(sh(home, "git rev-parse HEAD", checkout).startsWith(r.landed.commit), "the main checkout is at what landed");
@@ -126,10 +126,10 @@ test("an untracked file a landing would overwrite leaves the main checkout as it
   const demo = startSlot(home, "demo", "t6");
   sh(home, "echo theirs > thing.txt && git add thing.txt && git commit -q -m 'Add the thing'", demo);
   const r = withLandings(home, `
-    const landed = l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
+    const landed = await l.land({ cwd: ${JSON.stringify(demo)}, summary: "s" });
     const stuck = Object.values(store.stuck).map((s) => s.why);
     (await import("node:fs")).rmSync(${JSON.stringify(checkout)} + "/thing.txt");
-    l.watch();
+    await l.watch();
     console.log(JSON.stringify({ landed, stuck, after: store.stuck, told }));`);
   assert.match(r.landed.checkout, /^left as it was: git won't fast-forward it to origin\/main: .*thing\.txt[\s\S]*; it's retried each minute$/);
   assert.match(r.stuck[0], /thing\.txt/);
@@ -145,14 +145,14 @@ test("push pushes the slot's own branch, never the default one; a work PR is rec
   sh(home, "git commit -q --allow-empty -m wip", demo);
   const bin = gh(home, {});
   const r = withLandings(home, `
-    const pushed = pushSlot("demo@t4");
-    const pr = workPr("demo@t4", { title: "Preview" });
+    const pushed = await pushSlot("demo@t4");
+    const pr = await workPr("demo@t4", { title: "Preview" });
     const { readSlot } = await import(${JSON.stringify(MOD + "/worker/records.js")});
     console.log(JSON.stringify({ pushed, pr, record: readSlot("demo@t4").workPrs }));`, bin);
   assert.equal(r.pushed.branch, "t4");
   assert.equal(r.pr.url, "https://github.com/o/demo/pull/5");
   assert.deepEqual(r.record.map((p) => [p.title, p.head, p.base]), [["Preview", "t4", "main"]]);
   sh(home, "git checkout -q --ignore-other-worktrees main", demo);
-  const refused = withLandings(home, `let e = null; try { pushSlot("demo@t4"); } catch (x) { e = x.message; } console.log(JSON.stringify(e));`);
+  const refused = withLandings(home, `let e = null; try { await pushSlot("demo@t4"); } catch (x) { e = x.message; } console.log(JSON.stringify(e));`);
   assert.match(refused, /never main/);
 });

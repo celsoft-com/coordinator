@@ -14,7 +14,7 @@ const OLD = new RegExp(`(?<![-\\w])${["tr", "ack"].join("")}s?\\b`, "i");
 // Landed, then settled on its issue as the landed Runbook's settle Step does: { ...the landing, issue: what settle said }.
 const land = (home, cwd) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null });
-    const r = l.land({ cwd: ${JSON.stringify(cwd)} }); console.log(JSON.stringify({ ...r, issue: l.settleIssue(r.slot) }));`);
+    const r = await l.land({ cwd: ${JSON.stringify(cwd)} }); console.log(JSON.stringify({ ...r, issue: l.settleIssue(r.slot) }));`);
 
 test("the user makes and names a group, which holds slots, never repos or a branch: each slot in it placed as any slot is, named for its branch, and one leads", (t) => {
   const home = scratch(t);

@@ -62,7 +62,7 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
   assert.match(told[2][1], /Your message stays kept for its next start\.$/);
   // The next start clears it.
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const { prepare } = await import(mod + "/worker/start.js");
-    prepare({ slot: "demo@t1", full: "org/demo", on: "m" }); console.log(JSON.stringify(hubLog().state().slots["demo@t1"].failed));`);
+    await prepare({ slot: "demo@t1", full: "org/demo", on: "m" }); console.log(JSON.stringify(hubLog().state().slots["demo@t1"].failed));`);
   assert.equal(slotRecord(home, "demo@t1").failed, null);
   assert.equal(JSON.parse(hubRun(home, "issue", "demo#t1", "--json")).slots.find((x) => x.repo === "demo").status, "stopped");
 });

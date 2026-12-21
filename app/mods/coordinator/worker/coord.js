@@ -484,7 +484,7 @@ async function errors(args) {
       if (place.why) fail(`The error watcher doesn't run: ${place.why}.`, 3);
       watcher.ready(place);
       const { openWatcher } = await import("../hub/work.js");
-      const address = openWatcher(place, [process.execPath, live("hub/hub-run.js"), "errors", "watch"]);
+      const address = await openWatcher(place, [process.execPath, live("hub/hub-run.js"), "errors", "watch"]);
       return print(address ? `The error watcher runs in ${place.slot}'s space (${address}).` : `The error watcher runs in ${place.slot}'s space already.`);
     }
     const work = await import("../hub/work.js");
@@ -510,7 +510,7 @@ async function errors(args) {
   const { on } = await import("./steps.js");
   for (const m of agentMachines().filter((m) => !isSelf(m) && (!f.machine || f.machine === m))) {
     try {
-      found.push(...on(m).errors({ since }).map((l) => ({ ...l, machine: m })));
+      found.push(...(await on(m).errors({ since })).map((l) => ({ ...l, machine: m })));
     } catch (e) {
       unread.push({ machine: m, why: String(e.message).trim().split("\n").pop() });
     }
@@ -600,7 +600,7 @@ else if (command === "send") {
     if (!parseSlot(f.rest[1] ?? "")) fail(USAGE, 2);
     let r;
     try {
-      r = landings.update(f.rest[1]);
+      r = await landings.update(f.rest[1]);
     } catch (e) {
       if (e instanceof Exit) throw e;
       failed(e);
@@ -638,7 +638,7 @@ else if (command === "send") {
     if (!slot) fail("A Turn's landing runs as its slot.", 2);
     let said;
     try {
-      const r = landings.landTurn(slot);
+      const r = await landings.landTurn(slot);
       said = r.method === "push" ? `Your Turn came in ${parseSlot(slot).repo}: landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.then ? `\n\n${r.then}` : ""}` : `Your Turn came: opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`;
     } catch (e) {
       if (e instanceof Exit) throw e;
@@ -652,7 +652,7 @@ else if (command === "send") {
     const asked = { ...p, ...(io().as() ? { slot: io().as() } : { cwd: cwd() }), approved: f.words ? { words: f.words } : null };
     let r;
     try {
-      r = landings.land(asked);
+      r = await landings.land(asked);
     } catch (e) {
       if (e instanceof Exit) throw e;
       // A refusal carries what the slot's profiles tell it then.
@@ -685,7 +685,7 @@ else if (command === "send") {
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
     const { hubLog } = await import("./hub-log.js");
     const { landings, told } = await landingsHere({ running: (slot) => slot in (hubLog().state().agents ?? {}) });
-    landings.watch();
+    await landings.watch();
     await Promise.all(told);
   }, async () => {});
 } else if (command === "step") {
@@ -714,7 +714,7 @@ else if (command === "send") {
         const { stepsOn, machineOf } = await import("./steps.js");
         const { mkdtempSync, writeFileSync: write, mkdirSync: mkdir } = await import("node:fs");
         const { tmpdir } = await import("node:os");
-        const tree = stepsOn(machineOf(f["from-slot"])).readTree({ name: f["from-slot"], path: f.rest[0] });
+        const tree = await stepsOn(machineOf(f["from-slot"])).readTree({ name: f["from-slot"], path: f.rest[0] });
         tmp = mkdtempSync(join(tmpdir(), "coord-doc-"));
         path = join(tmp, tree.name);
         for (const x of tree.files) {
@@ -753,7 +753,7 @@ else if (command === "send") {
       const got = docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined);
       const { stepsOn, machineOf, here } = await import("./steps.js");
       const steps = me().slot ? stepsOn(machineOf(me().slot)) : here;
-      print(JSON.stringify(steps === here ? got : docs.filesOn(got, steps), null, 2));
+      print(JSON.stringify(steps === here ? got : await docs.filesOn(got, steps), null, 2));
     }
     else fail(USAGE, 2);
   } catch (e) {
@@ -855,10 +855,10 @@ else if (command === "send") {
   if (!slot) fail(`Name the slot (--slot repo@group), or run coord ${command} in its worktree.`, 2);
   try {
     if (command === "push") {
-      const r = pushSlot(slot);
+      const r = await pushSlot(slot);
       print(`Pushed ${r.branch} at ${r.commit}.`);
     } else {
-      const r = workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head });
+      const r = await workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head });
       print(`${r.url}: a work PR, not a landing; it isn't watched.`);
     }
   } catch (e) {
@@ -921,7 +921,7 @@ else if (command === "send") {
       if (!existsSync(issues.HUB)) fail("This machine isn't the hub.", 6);
       const machines = await import("./machines.js");
       const names = org ? [org] : machines.agentMachines().filter((m) => !machines.isSelf(m));
-      const r = accounts.giveAll(names, machines.coordOn, dev);
+      const r = await accounts.giveAll(names, machines.coordOn, dev);
       print(f.json ? JSON.stringify(r) : Object.entries(r).map(([m, x]) => `${m}: ${x.error ?? Object.entries(x.accounts).map(([l, a]) => `${l} ${a.state}`).join(", ")}`).join("\n") || "No machines to give to.");
     } else if (sub === "given") {
       print(JSON.stringify(accounts.givenOut()));
@@ -1012,12 +1012,12 @@ else if (command === "send") {
     // on that (its slots' spaces closed, its worktrees removed with --remove-worktrees).
     if (sub === "tied") {
       const work = await import("../hub/work.js");
-      print(JSON.stringify(work.tied({ repo: (repos.byName(name) ?? name).split("/").pop() })));
+      print(JSON.stringify(await work.tied({ repo: (repos.byName(name) ?? name).split("/").pop() })));
       throw new Exit(0);
     }
     if (sub === "rm" && f.decided !== undefined) {
       const work = await import("../hub/work.js");
-      print(JSON.stringify(work.removeRepo(repos.byName(name) ?? name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) })));
+      print(JSON.stringify(await work.removeRepo(repos.byName(name) ?? name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) })));
       throw new Exit(0);
     }
     const r = sub === "add" ? repos.add(name, { create: f.create ?? null }) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
@@ -1061,28 +1061,28 @@ else if (command === "send") {
     let r;
     if (sub === "add") {
       if (!name || !target) fail(USAGE, 2);
-      r = machines.add(name, target, io().input());
+      r = await machines.add(name, target, io().input());
       // The hub's GitHub accounts go with it, so its agents can clone, push and open PRs from the start.
       const { giveAll } = await import("./accounts.js");
       const dev = (await import("./hub-settings.js")).hubSettings().development ?? "~/Development";
       try {
-        r = { ...r, github: giveAll([name], machines.coordOn, dev)[name] };
+        r = { ...r, github: (await giveAll([name], machines.coordOn, dev))[name] };
       } catch (e) {
         r = { ...r, github: { error: e.message } };
       }
       // What it lacks, checked there at once.
-      r = { ...r, check: (await import("../hub/work.js")).check(name) };
-    } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
+      r = { ...r, check: await (await import("../hub/work.js")).check(name) };
+    } else if (sub === "update") r = name ? { [name]: await machines.update(name) } : await machines.updateAll();
     // check: what the machine (one agents run on, or the hub's own) lacks, into State; trust: Claude's folder trust
     // written there, then checked again.
-    else if (sub === "check") r = name ? (await import("../hub/work.js")).check(name) : fail(USAGE, 2);
-    else if (sub === "trust") r = name ? (await import("../hub/work.js")).trust(name) : fail(USAGE, 2);
-    else if (sub === "tied") r = name ? (await import("../hub/work.js")).tied({ machine: name }) : fail(USAGE, 2);
+    else if (sub === "check") r = name ? await (await import("../hub/work.js")).check(name) : fail(USAGE, 2);
+    else if (sub === "trust") r = name ? await (await import("../hub/work.js")).trust(name) : fail(USAGE, 2);
+    else if (sub === "tied") r = name ? await (await import("../hub/work.js")).tied({ machine: name }) : fail(USAGE, 2);
     // rm --decided: as the user decided on what tied said (its slots' spaces closed, its worktrees removed with
     // --remove-worktrees, the hub's key taken off it).
-    else if (sub === "rm" && f.decided !== undefined) r = (await import("../hub/work.js")).removeMachine(name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) });
-    else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
-    else r = { machines: machines.list() };
+    else if (sub === "rm" && f.decided !== undefined) r = await (await import("../hub/work.js")).removeMachine(name, JSON.parse(f.decided || "{}"), { remove: Boolean(f["remove-worktrees"]) });
+    else if (sub === "rm") r = name ? await machines.remove(name) : fail(USAGE, 2);
+    else r = { machines: await machines.list() };
     print(JSON.stringify(r, null, f.json ? 2 : 0));
   } catch (e) {
     if (e instanceof Exit) throw e;
@@ -1091,7 +1091,7 @@ else if (command === "send") {
 } else if (command === "worktrees") {
   // On the hub: the worktrees of its repos on each machine agents run on (or the one named), read into State.
   const f = flags(args);
-  if (f.rest[0] === "read") print(JSON.stringify((await import("../hub/work.js")).readWorktrees(f.rest[1] ?? null)));
+  if (f.rest[0] === "read") print(JSON.stringify(await (await import("../hub/work.js")).readWorktrees(f.rest[1] ?? null)));
   else fail(USAGE, 2);
 } else if (command === "worktree") {
   // On the hub: one worktree on machine --on taken on as a slot of group --group (else one named for its branch), deleted (over what --shown said it would lose, its
@@ -1102,10 +1102,10 @@ else if (command === "send") {
   if (f.on === undefined || !path) fail(`coord worktree ${sub ?? "take|delete|state|what"} <path> --on <machine>`, 2);
   try {
     let r;
-    if (sub === "take") r = work.take(f.on, path, f.group ?? null);
-    else if (sub === "delete") r = work.deleteWorktree(f.on, path, f.shown ? JSON.parse(f.shown) : {}, { keepBranch: Boolean(f["keep-branch"]) });
-    else if (sub === "state") r = work.worktreeState(f.on, path);
-    else if (sub === "what") r = work.whatIs(f.on, path);
+    if (sub === "take") r = await work.take(f.on, path, f.group ?? null);
+    else if (sub === "delete") r = await work.deleteWorktree(f.on, path, f.shown ? JSON.parse(f.shown) : {}, { keepBranch: Boolean(f["keep-branch"]) });
+    else if (sub === "state") r = await work.worktreeState(f.on, path);
+    else if (sub === "what") r = await work.whatIs(f.on, path);
     else fail(USAGE, 2);
     print(JSON.stringify(r));
   } catch (e) {
@@ -1236,7 +1236,7 @@ else if (command === "send") {
     else if (sub === "sync-soon") skills.syncSoon();
     else if (sub === "install-here") skills.installHere(JSON.parse(arg));
     else if (sub === "uninstall-here") skills.uninstallHere(JSON.parse(arg));
-    else if (sub === "uninstall-everywhere") skills.uninstallEverywhere(JSON.parse(arg));
+    else if (sub === "uninstall-everywhere") await skills.uninstallEverywhere(JSON.parse(arg));
     else if (sub === "groups") print(JSON.stringify(skills.groups().map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((k) => k.name) })), null, 2));
     else fail(USAGE, 2);
   } catch (e) {
@@ -1311,7 +1311,7 @@ else if (command === "send") {
   if (!slot) fail("A slot finishes itself, from its Runbook's finish Step.", 2);
   const work = await import("../hub/work.js");
   try {
-    print(JSON.stringify(work.close(slot, {})));
+    print(JSON.stringify(await work.close(slot, {})));
   } catch (e) {
     if (e instanceof Exit) throw e;
     failed(e);
@@ -1328,7 +1328,7 @@ else if (command === "send") {
   if (["close", "move"].includes(args[0]) && io().as() && !(args[0] === "close" && f.follower)) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
-    else if (args[0] === "shell") print(JSON.stringify(work.shell(slot)));
+    else if (args[0] === "shell") print(JSON.stringify(await work.shell(slot)));
     // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be.
     else if (args[0] === "wake") {
       try {
@@ -1341,13 +1341,13 @@ else if (command === "send") {
         throw e;
       }
     }
-    else if (args[0] === "lose") print(JSON.stringify(work.lose(slot, f.on || null)));
+    else if (args[0] === "lose") print(JSON.stringify(await work.lose(slot, f.on || null)));
     else if (args[0] === "close" && f.follower) {
       const { landings, told } = await landingsHere();
-      const r = work.closeFollower(slot, io().as() ?? null, landings);
+      const r = await work.closeFollower(slot, io().as() ?? null, landings);
       await Promise.all(told);
       print(JSON.stringify(r));
-    } else if (args[0] === "close") print(JSON.stringify(work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
+    } else if (args[0] === "close") print(JSON.stringify(await work.close(slot, f.shown ? JSON.parse(f.shown) : {}, f.on || null)));
     else if (args[0] === "move") {
       if (!f.to) fail(`coord slot move <repo@group> --to <machine>`, 2);
       const said = await work.move(slot, f.to, { shown: f.shown ? JSON.parse(f.shown) : {}, task: f.task ? io().input().trim() : "", kept: await kept(), admit: async (s) => (await attempt("admit", s)) ?? { held: false } });

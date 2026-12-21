@@ -33,7 +33,7 @@ function twoMachines(t) {
 }
 
 // The slot prepared on its machine as every start prepares it (start.js).
-const prepare = (home, slot, on) => node(home, `const { prepare } = await import(mod + "/worker/start.js"); console.log(JSON.stringify(prepare({ slot: ${JSON.stringify(slot)}, full: "org/demo", on: ${JSON.stringify(on)} })));`);
+const prepare = (home, slot, on) => node(home, `const { prepare } = await import(mod + "/worker/start.js"); console.log(JSON.stringify(await prepare({ slot: ${JSON.stringify(slot)}, full: "org/demo", on: ${JSON.stringify(on)} })));`);
 
 // The hub's coord as the slot's agent sends it on the bus (hub-run.js as its slot): { code, out, err }.
 function asAgent(home, slot, args, input) {

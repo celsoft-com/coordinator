@@ -127,10 +127,10 @@ export function files(ref, name, n) {
 
 // A document's files (files()) kept on another machine through its steps (steps.js writeTree), for an agent there
 // to read: the same, its folder there.
-export function filesOn(got, steps) {
+export async function filesOn(got, steps) {
   const { repo, slug } = parseIssue(got.slug);
   const files = got.files.map((rel) => ({ rel, b64: readFileSync(join(got.folder, rel)).toString("base64") }));
-  return { ...got, folder: steps.writeTree({ rel: `${repo}/${slug}/${got.name}/${got.version}`, files }).folder };
+  return { ...got, folder: (await steps.writeTree({ rel: `${repo}/${slug}/${got.name}/${got.version}`, files })).folder };
 }
 
 // Records a plan on the issue: a document of it (by name) or a link, named for it unless named; a known one renamed

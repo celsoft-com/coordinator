@@ -93,7 +93,7 @@ for (const state of ["OPEN", "MERGED"]) {
     chmodSync(join(bin, "gh"), 0o755);
     const r = node(home, `const { Landings, logStore } = await import(mod + "/hub/land.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
       let added = 0;
-      new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, history: { add: () => ++added } }).watch();
+      await new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, history: { add: () => ++added } }).watch();
       console.log(JSON.stringify({ landings: hubLog().state().landings ?? {}, added }));`, { PATH: `${bin}:${env(home).PATH}` });
     assert.deepEqual(r.landings, {}, "the watch let go");
     assert.equal(r.added, 0, "the push landing isn't recorded again");
@@ -137,14 +137,14 @@ test("a slot closed while its landing PR is open stays in State, on no machine, 
   const r = node(home, `const { writeFileSync } = await import("node:fs");
     const { Landings, logStore } = await import(mod + "/hub/land.js"); const { close } = await import(mod + "/hub/work.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
     const l = new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null });
-    l.land({ slot: "web@p1", summary: "s" });
-    const closed = close("web@p1", { unlanded: 1 });
+    await l.land({ slot: "web@p1", summary: "s" });
+    const closed = await close("web@p1", { unlanded: 1 });
     const slot = () => hubLog().state().slots?.["web@p1"] ?? null;
     const during = slot();
-    l.watch();
+    await l.watch();
     const open = slot();
     writeFileSync(${JSON.stringify(join(home, "pr.json"))}, JSON.stringify({ state: "MERGED", mergeCommit: { oid: "abcdef1234" }, title: "Work" }));
-    l.watch();
+    await l.watch();
     console.log(JSON.stringify({ closed, during, open, after: slot(), landings: hubLog().state().landings ?? {} }));`, { PATH: `${bin}:${env(home).PATH}` });
   assert.equal(r.closed.removed, true);
   assert.equal(r.closed.branch, "kept", "its branch holds what the PR hasn't merged yet");

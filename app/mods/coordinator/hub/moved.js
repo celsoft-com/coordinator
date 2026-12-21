@@ -11,7 +11,7 @@ import { hubLog } from "../worker/hub-log.js";
 import { stepsOn } from "../worker/steps.js";
 
 // { url, moved: false } when nothing moved; else { url, was, moved: { machine: { rewritten } | { error } } }.
-export function checkAddress() {
+export async function checkAddress() {
   const url = reach()?.url ?? null;
   const was = hubSettings().url ?? null;
   if (!url || url === was) return { url, moved: false };
@@ -21,7 +21,7 @@ export function checkAddress() {
   const moved = {};
   for (const m of machines) {
     try {
-      moved[m] = stepsOn(m).launchUrl({ url });
+      moved[m] = await stepsOn(m).launchUrl({ url });
     } catch (e) {
       moved[m] = { error: e.message };
     }

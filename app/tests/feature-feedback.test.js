@@ -48,7 +48,7 @@ test("the user's feedback for a slot: Claude drafts an issue in its repo, the sc
   assert.match(readFileSync(join(files.folder, "index.html"), "utf8"), /the save button does nothing.*<img src="screenshot.png"/s);
   // An agent on another machine gets them kept there (its steps' writeTree, here this machine's own).
   const kept = node(home, `const docs = await import(mod + "/hub/docs.js"); const { here } = await import(mod + "/worker/steps.js");
-    const got = docs.filesOn(docs.files("demo#save-button-dead", "feedback"), here);
+    const got = await docs.filesOn(docs.files("demo#save-button-dead", "feedback"), here);
     let refused = null; try { here.writeTree({ rel: "../../escape", files: [] }); } catch (e) { refused = e.message; }
     console.log(JSON.stringify({ folder: got.folder, refused }));`);
   assert.equal(kept.folder, join(home, ".local/state/coordinator/docs/demo/save-button-dead/feedback/1"));

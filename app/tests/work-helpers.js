@@ -281,7 +281,7 @@ export function landSlot(home, slot, more = false) {
   execFileSync("git", ["commit", "-q", "--allow-empty", "-m", `work in ${slot}`], { cwd: join(home, ".herdr/worktrees", ...slot.split("@")), env: env(home) });
   return node(home, `const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
-    const r = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)}, more: ${more} });
+    const r = await new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ slot: ${JSON.stringify(slot)}, more: ${more} });
     console.log(JSON.stringify({ ...r, told }));`);
 }
 

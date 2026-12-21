@@ -28,7 +28,7 @@ test("the hub lands a slot on another machine: its git work is done there, the r
   sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
   const r = onMini(home, `
     writeSlot("demo@t5", { machine: "mini" });
-    const landed = l.land({ slot: "demo@t5", summary: "Does it" });
+    const landed = await l.land({ slot: "demo@t5", summary: "Does it" });
     console.log(JSON.stringify({ landed, asked, record: readSlot("demo@t5") }));`);
   assert.equal(r.landed.method, "push");
   assert.deepEqual(r.asked.map((a) => [a.machine, a.step]), [["mini", "check"], ["mini", "work"], ["mini", "fastForward"]]);
@@ -52,9 +52,9 @@ test("a landing PR of a slot on another machine is watched from the hub, gh aske
   chmodSync(join(bin, "gh"), 0o755);
   const r = onMini(home, `
     writeSlot("demo@t6", { machine: "mini" });
-    const opened = l.land({ slot: "demo@t6", summary: "s" });
+    const opened = await l.land({ slot: "demo@t6", summary: "s" });
     const kept = store.landings["demo@t6"];
-    l.watch();
+    await l.watch();
     console.log(JSON.stringify({ opened, kept, asked, left: Object.keys(store.landings), record: readSlot("demo@t6") }));`, bin);
   assert.equal(r.opened.url, "https://github.com/o/demo/pull/6");
   assert.equal(r.kept.machine, "mini");

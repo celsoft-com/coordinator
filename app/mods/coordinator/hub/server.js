@@ -26,7 +26,7 @@ import { Refusal } from "../worker/refusal.js";
 import { live, liveVersion, versionOf, versionFile, ROOT } from "../worker/install-code.js";
 import { startSignIn } from "../worker/accounts.js";
 import * as api from "./api.js";
-import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
+import { agentMachines, coordOn, isSelf, selfName } from "../worker/machines.js";
 import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf } from "./watcher.js";
@@ -383,7 +383,7 @@ export function serve(path) {
       // Every machine at once, so one asleep or out of reach delays none of the others.
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
-          const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
+          const r = JSON.parse(await coordOn(m, ["stats"], 30));
           readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, errors: r.errors, home: r.home, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
           delete unread[m];
           relogin(m, r.login);

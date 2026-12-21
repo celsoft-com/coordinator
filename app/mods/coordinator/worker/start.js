@@ -61,7 +61,7 @@ export function givenFor(repo, full) {
 // The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and
 // the launch file written there. `first`: the user's first task and the messages kept for it, given to its agent
 // first; `task`: that task alone. `hub`: how its agent reaches the hub ({ url }).
-export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
+export async function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
   if (!machines.agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
@@ -89,7 +89,7 @@ export function prepare({ slot, full, on, first = "", task = "", hub = null }) {
     // Its stage as the hub keeps it, shown on its terminal again at start.
     stage: keptStage(readSlot(slot)),
   };
-  const { folder } = JSON.parse(machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch)));
+  const { folder } = JSON.parse(await machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch)));
   return { slot, machine: on, folder };
 }
 

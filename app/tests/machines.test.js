@@ -56,7 +56,7 @@ test("a machine is added with its host keys trusted for its host, and gets coord
 
   // The same version there but coord unable to start: copied at once, and the command runs.
   writeFileSync(join(there, "code/worker/refusal.js"), "export class Refusal {;\n");
-  const ran = node(home, `const { coordOn } = await import(mod + "/worker/machines.js"); console.log(coordOn("box", ["stats"]).trim().split("\\n").pop());`);
+  const ran = node(home, `const { coordOn } = await import(mod + "/worker/machines.js"); console.log((await coordOn("box", ["stats"])).trim().split("\\n").pop());`);
   assert.ok(ran.sample.total > 0, "coord ran there");
   assert.equal(readFileSync(join(there, "current/worker/refusal.js"), "utf8"), readFileSync(join(MOD, "worker/refusal.js"), "utf8"));
 });
@@ -70,16 +70,16 @@ function older(there, file) {
 }
 
 
-test("reading a machine for the throttle makes its coord the hub's first, without holding anything up", (t) => {
+test("a machine's coord is made the hub's first, without holding anything up", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const there = join(home, "m/box/.local/share/coordinator");
   older(there, "throttle.js");
   const r = node(home, `
-    const { coordOnAsync } = await import(mod + "/worker/machines.js");
+    const { coordOn } = await import(mod + "/worker/machines.js");
     let ticks = 0;
     const timer = setInterval(() => ticks++, 1);
-    const out = JSON.parse(await coordOnAsync("box", ["stats"], 30));
+    const out = JSON.parse(await coordOn("box", ["stats"], 30));
     clearInterval(timer);
     console.log(JSON.stringify({ total: out.sample.total, ticks }));`);
   assert.ok(r.total > 0, "the current coord's stats");
@@ -92,7 +92,7 @@ test("a refusal on a machine reaches the hub whole, with its code", (t) => {
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
   const r = node(home, `
     const { coordOn } = await import(mod + "/worker/machines.js");
-    try { coordOn("box", ["no-such-command"]); } catch (e) { console.log(JSON.stringify({ message: e.message, code: e.code })); }`);
+    try { await coordOn("box", ["no-such-command"]); } catch (e) { console.log(JSON.stringify({ message: e.message, code: e.code })); }`);
   assert.equal(r.code, 2);
   assert.ok(r.message.split("\n").length > 3, "every line, not the last alone");
 });

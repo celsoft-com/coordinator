@@ -18,8 +18,24 @@ const SSH = () => join(homedir(), ".ssh");
 const KEY = () => join(SSH(), "id_ed25519");
 const COORD_HOME = ".local/share/coordinator";
 
-const run = (args, input) =>
-  execFileSync(HC, args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+// One way to run a program for the machines: never holding up the process that asks, its stdout, or an Error saying
+// what went wrong (its own output whole, herdr-core's refusal by its message), with the program's exit code as `code`.
+const run = (program, args, { input, timeoutSeconds = 600 } = {}) =>
+  new Promise((resolve, reject) => {
+    const child = execFile(program, args, { encoding: "utf8", timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) => {
+      if (!e) return resolve(stdout);
+      const said = String(stderr || stdout || e.message).trim();
+      let message = said;
+      try {
+        message = JSON.parse(said).error?.message ?? message;
+      } catch {}
+      reject(Object.assign(new Error(message), { code: typeof e.code === "number" ? e.code : 1 }));
+    });
+    // A program that doesn't read its input may have ended before it's written.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+const hc = (args, options) => run(HC, args, options);
 
 // The hub's public SSH key, made the first time (ssh's own default, so herdr-core's ssh uses it as it is).
 export function hubKey() {
@@ -44,7 +60,7 @@ export const isSelf = (name) => (settings().self ?? null) === name;
 export const selfName = () => settings().self ?? "";
 
 // The machines in the hub's herdr-core: [{ name, target, via }].
-export const list = () => JSON.parse(run(["machine", "ls", "--json"])).machines ?? [];
+export const list = async () => JSON.parse(await hc(["machine", "ls", "--json"])).machines ?? [];
 
 // How known_hosts names a target's host: host, or [host]:port.
 export function hostOf(target) {
@@ -70,24 +86,24 @@ export function trustHost(target, hostKeys) {
 
 // The machine added to the hub's herdr-core under the name the user's Herdr knows it by (hc there too), then
 // coord made current there. Already there: only coord made current.
-export function add(name, target, hostKeys) {
+export async function add(name, target, hostKeys) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name ?? "")) throw new Refusal(`${name} isn't a machine name.`, 2);
-  const there = list().find((m) => m.name === name);
+  const there = (await list()).find((m) => m.name === name);
   if (!there) {
     trustHost(target, hostKeys);
     try {
-      run(["machine", "add", "--json", "--install", "--name", name, target]);
+      await hc(["machine", "add", "--json", "--install", "--name", name, target]);
     } catch (e) {
-      throw new Refusal(`herdr-core here couldn't add ${name} (${target}): ${String(e.stderr || e.message).trim()}`, 3);
+      throw new Refusal(`herdr-core here couldn't add ${name} (${target}): ${e.message}`, 3);
     }
   }
-  return { name, added: !there, ...update(name) };
+  return { name, added: !there, ...(await update(name)) };
 }
 
 // A machine agents run on removed: forgotten by the hub's herdr-core (its terminals keep running there; the hub's
 // own computer is never in it), and out of the hub's State with everything tied to it (state.js machine.removed).
-export function remove(name) {
-  if (!isSelf(name) && list().some((m) => m.name === name)) run(["machine", "rm", name]);
+export async function remove(name) {
+  if (!isSelf(name) && (await list()).some((m) => m.name === name)) await hc(["machine", "rm", name]);
   hubLog().append({ type: "machine.removed", machine: name });
   return { name, removed: true };
 }
@@ -95,8 +111,8 @@ export function remove(name) {
 // A plain sh script run on a machine, coord or not (the hub's own computer directly): its output. For what must work
 // before coord can run there, such as the setup check finding Node missing.
 export function shellOn(name, script, args = [], timeoutSeconds = 120) {
-  if (isSelf(name)) return execFileSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutSeconds * 1000 });
-  return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", script, "sh", ...args]);
+  if (isSelf(name)) return run("sh", ["-c", script, "sh", ...args], { timeoutSeconds });
+  return hc(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", script, "sh", ...args], { timeoutSeconds: timeoutSeconds + 30 });
 }
 
 // The hub's own coord on a machine, by rsync over the hub's SSH key (every machine under the hub has it): when the
@@ -106,8 +122,8 @@ export function shellOn(name, script, args = [], timeoutSeconds = 120) {
 const SSH_OPTIONS = ["-o", "BatchMode=yes"];
 const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 const remote = (script, args = []) => ["sh", "-c", quote(script), "sh", ...args.map(quote)].join(" ");
-const targetOf = (name) => {
-  const target = list().find((m) => m.name === name)?.target;
+const targetOf = async (name) => {
+  const target = (await list()).find((m) => m.name === name)?.target;
   if (!target) throw new Refusal(`${name} isn't one of the hub's machines.`, 2);
   return target;
 };
@@ -121,130 +137,67 @@ rm -f "$h/bin/coord-secrets"; rm -rf "$HOME/.local/state/coordinator/secrets"`;
 
 // A machine's coord made the hub's, by version: its version.json read there first, and only when it isn't the hub's
 // (or `force`: coord there couldn't start) `shared/` and `worker/` rsynced, then `current` and the launcher set up.
-// Each step a [program, args]; { updated }.
+// { updated }.
 const VERSION = `cat "$HOME/$1/code/shared/version.json" 2>/dev/null; exit 0`;
-function* steps(name, force) {
-  const target = targetOf(name);
+export async function update(name, force = false) {
+  const target = await targetOf(name);
   const root = liveRoot();
-  const ssh = (script, args) => ["ssh", [...SSH_OPTIONS, target, remote(script, args)]];
-  if (!force && (yield ssh(VERSION, [COORD_HOME])).trim() === readFileSync(join(root, "shared/version.json"), "utf8").trim()) return { updated: false };
+  const ssh = (script, args) => run("ssh", [...SSH_OPTIONS, target, remote(script, args)], { timeoutSeconds: 300 });
+  if (!force && (await ssh(VERSION, [COORD_HOME])).trim() === readFileSync(join(root, "shared/version.json"), "utf8").trim()) return { updated: false };
   const code = `${COORD_HOME}/code`;
-  yield ["rsync", ["-a", "-c", "--delete", "--delay-updates", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `--rsync-path=mkdir -p ${code} && rsync`, join(root, "shared"), join(root, "worker"), `${target}:${code}/`]];
-  yield ssh(SETUP, [COORD_HOME, SHIM, PACKAGE]);
+  await run("rsync", ["-a", "-c", "--delete", "--delay-updates", "-e", `ssh ${SSH_OPTIONS.join(" ")}`, `--rsync-path=mkdir -p ${code} && rsync`, join(root, "shared"), join(root, "worker"), `${target}:${code}/`], { timeoutSeconds: 300 });
+  await ssh(SETUP, [COORD_HOME, SHIM, PACKAGE]);
   return { updated: true };
 }
-const failed = (e) => new Error(String(e.stderr || e.message).trim());
 
 // herdr-core's core on a machine restarted from the hub's SSH login, a healthy one: herdr-core gives new terminals the
 // login of whoever restarts it, and retires the old login's holders without ending their programs. (A core started in
 // a desktop login keeps that login after logout, when nothing it starts can look up its user or reach the keychain.)
 const RESTART = `hc=$(command -v hc || echo "$HOME/.local/bin/hc"); exec "$hc" server restart`;
-export function restartCore(name) {
-  try {
-    execFileSync("ssh", [...SSH_OPTIONS, targetOf(name), remote(RESTART)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
-  } catch (e) {
-    throw failed(e);
-  }
-}
-
-// coord there made the hub's version.
-export function update(name, force = false) {
-  const it = steps(name, force);
-  let r = it.next();
-  try {
-    while (!r.done) r = it.next(execFileSync(r.value[0], r.value[1], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300000 }));
-  } catch (e) {
-    throw failed(e);
-  }
-  return r.value;
-}
-
-// The same, never holding up the process that asks (the hub's server).
-async function updateAsync(name, force = false) {
-  const it = steps(name, force);
-  let r = it.next();
-  while (!r.done) {
-    const [program, args] = r.value;
-    r = it.next(await new Promise((resolve, reject) => execFile(program, args, { encoding: "utf8", timeout: 300000 }, (e, out, stderr) => (e ? reject(failed(Object.assign(e, { stderr }))) : resolve(out)))));
-  }
-  return r.value;
-}
-
-// coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first:
-// its output, or an error saying what went wrong, herdr-core's own message when it refused.
-// `input` is given on its stdin (how anything secret reaches a machine: never on a command line).
-// The machines this process has found on its own version (a server restarts on a new one, so it checks again then); one
-// where coord fails to start is copied to at once.
-const checked = new Set();
-const due = (name) => !checked.has(name);
-// A coord there that couldn't start at all (no launcher, or code that doesn't load), as opposed to one that ran and
-// refused.
-const unstartable = (e) => e.status === 127 || e.code === 127 || /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export/.test(String(e.stderr ?? e.message));
-const COORD = 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"';
-
-export function coordOn(name, args, timeoutSeconds = 600, input) {
-  if (isSelf(name)) {
-    try {
-      return execFileSync(process.execPath, [live("worker/coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
-    } catch (e) {
-      throw Object.assign(new Error(String(e.stderr || e.message).trim()), { code: e.status ?? 1 });
-    }
-  }
-  const once = () => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", COORD, "sh", COORD_HOME, ...args], input);
-  try {
-    if (due(name)) {
-      update(name);
-      checked.add(name);
-    }
-    try {
-      return once();
-    } catch (e) {
-      if (!unstartable(e)) throw e;
-      update(name, true);
-      return once();
-    }
-  } catch (e) {
-    // coord's own refusal, whole (a failed script's output is what says why); herdr-core's refusal is JSON.
-    const said = String(e.stderr || e.stdout || e.message).trim();
-    let message = said;
-    try {
-      message = JSON.parse(said).error?.message ?? message;
-    } catch {}
-    throw Object.assign(new Error(message), { code: e.status ?? e.code ?? 1 });
-  }
-}
-
-// coordOn without holding up the hub's server while the machine answers: its stdout.
-const making = new Map();
-const makeCurrentAsync = (name, force = false) => {
-  if (!force && !due(name)) return Promise.resolve();
-  if (!making.has(name)) making.set(name, updateAsync(name, force).then(() => checked.add(name)).finally(() => making.delete(name)));
-  return making.get(name);
+export const restartCore = async (name) => {
+  await run("ssh", [...SSH_OPTIONS, await targetOf(name), remote(RESTART)], { timeoutSeconds: 120 });
 };
 
-export async function coordOnAsync(name, args, timeoutSeconds = 60) {
-  await makeCurrentAsync(name);
-  const once = () =>
-    new Promise((resolve, reject) =>
-      execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", COORD, "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
-        e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { code: e.code ?? 1, stderr })) : resolve(stdout)));
+// The machines this process has found on its own version (a server restarts on a new one, so it checks again then),
+// each made current once at a time however many ask meanwhile; one where coord fails to start is copied to at once.
+const checked = new Set();
+const making = new Map();
+const makeCurrent = (name, force = false) => {
+  if (!force && checked.has(name)) return Promise.resolve();
+  if (!making.has(name)) making.set(name, update(name, force).then(() => checked.add(name)).finally(() => making.delete(name)));
+  return making.get(name);
+};
+// A coord there that couldn't start at all (no launcher, or code that doesn't load), as opposed to one that ran and
+// refused.
+const unstartable = (e) => e.code === 127 || /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|does not provide an export/.test(e.message);
+const COORD = 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"';
+
+// coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first, the
+// hub's own computer's directly: its output, or an error saying what went wrong (coord's own refusal whole, since a
+// failed script's output is what says why; herdr-core's by its message), with its exit code as `code`. `input` is given
+// on its stdin (how anything secret reaches a machine: never on a command line).
+export async function coordOn(name, args, timeoutSeconds = 600, input) {
+  if (isSelf(name)) return run(process.execPath, [live("worker/coord.js"), ...args], { input, timeoutSeconds });
+  const seconds = Math.min(timeoutSeconds, 600);
+  const once = () => hc(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(seconds), "--", "sh", "-c", COORD, "sh", COORD_HOME, ...args], { input, timeoutSeconds: seconds + 30 });
+  await makeCurrent(name);
   try {
     return await once();
   } catch (e) {
     if (!unstartable(e)) throw e;
-    await makeCurrentAsync(name, true);
+    await makeCurrent(name, true);
     return once();
   }
 }
 
 // coord made current on every machine under the hub: { [name]: { updated } | { error } }.
-export function updateAll() {
+export async function updateAll() {
   const out = {};
-  for (const m of list()) {
+  for (const m of await list()) {
     try {
-      out[m.name] = update(m.name);
+      out[m.name] = await update(m.name);
     } catch (e) {
-      out[m.name] = { error: String(e.stderr || e.message).trim().split("\n").pop() };
+      out[m.name] = { error: e.message.split("\n").pop() };
     }
   }
   return out;

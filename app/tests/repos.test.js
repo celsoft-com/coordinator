@@ -36,7 +36,7 @@ const land = (home, cwd) =>
     const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
     let result = null, error = null;
-    try { result = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)} }); } catch (e) { error = e.message; }
+    try { result = await new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)} }); } catch (e) { error = e.message; }
     console.log(JSON.stringify({ result, error, told }));`);
 
 test("a failing before-landing script refuses the landing, with its output, and nothing is pushed", (t) => {
@@ -86,8 +86,8 @@ test("a during-landing script runs while its PR is open, its last run kept", (t)
     const { Landings } = await import(${JSON.stringify(MOD + "/hub/land.js")});
     const store = { landings: {}, save() {} };
     const l = new Landings(store, { hc: () => "", tell: () => {}, addressOf: () => null });
-    l.land({ cwd: ${JSON.stringify(demo)} });
-    l.watch();
+    await l.land({ cwd: ${JSON.stringify(demo)} });
+    await l.watch();
     console.log(JSON.stringify(store.landings["demo@t3"].during));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" });
   const during = JSON.parse(out);
   assert.equal(during.ok, true);

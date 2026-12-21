@@ -56,14 +56,14 @@ const fullOf = (repo) => {
 
 // The slot's worktree on `on`, made when it isn't there on its branch (its record's, else its group's name); its repo
 // cloned there first when it isn't yet. Its folder.
-function worktree(full, slot, on, follow = false) {
+async function worktree(full, slot, on, follow = false) {
   const { group } = parseSlot(slot);
   const branch = readSlot(slot)?.branch || group;
   const steps = stepsOn(on);
-  let w = steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
+  let w = await steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
   if (w.missing) {
-    coordOn(on, ["github", "clone", full, "--dev", devFolder(), "--json"], 300);
-    w = steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
+    await coordOn(on, ["github", "clone", full, "--dev", devFolder(), "--json"], 300);
+    w = await steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
   }
   return w.folder;
 }
@@ -103,7 +103,7 @@ function offSync(slot, repo, on) {
 async function prepare(slot, full, on, task, kept, handoff = "") {
   const waiting = (await kept.peek(slot)) ?? "";
   const first = [handoff, task && `Your first task, from the user:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
-  return { ...start.prepare({ slot, full, on, first, task, hub: kept.hub }), waiting: Boolean(waiting) };
+  return { ...(await start.prepare({ slot, full, on, first, task, hub: kept.hub })), waiting: Boolean(waiting) };
 }
 
 // How long a start watches its agent's terminal for Claude to come up (COORD_START_WAIT_MS: tests shorten it).
@@ -174,7 +174,7 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   // Started again after it was closed while its PR was watched: it stays.
   if (readSlot(slot)?.closed) writeSlot(slot, { closed: null });
   const before = Boolean(readSlot(slot)?.machine);
-  const folder = worktree(full, slot, on);
+  const folder = await worktree(full, slot, on);
   const all = listing();
   if (agentRunning(slot, on, all)) return "running";
   const space = spaceOf(slot, on, all);
@@ -186,7 +186,7 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   const left = replaces ?? slotTerminals(slot, on, all).find((t) => t.labels?.[LABEL.agent] && !isAgentStart(t.argv) && atRest(t))?.address.split("/").pop() ?? null;
   const address = openAgent(slot, on, folder, agentArgv(!anew && !rested && (before || Boolean(space)), null, left));
   if ((readSlot(slot)?.badges ?? []).some((b) => b.name === LOST)) setBadge(slot, { name: LOST, label: "" });
-  readWorktrees(on);
+  await readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
   if (rested) changeFeature(slot, "rest", { given: true });
   if (space) return "resumed";
@@ -222,11 +222,11 @@ export async function newSlot(repo, ref, branch, picked, { kept }) {
 
 // The slot's shell, for the user's click on it: the one it has, else one opened in its worktree on its machine, below its
 // agent when that runs. Starts no agent, and makes no worktree. { slot, machine, shell }, `shell` its address.
-export function shell(slot) {
+export async function shell(slot) {
   const on = readSlot(slot)?.machine;
   if (!on) throw new Refusal(`${slot} hasn't started yet, so it has no terminal: start it from its issue.`, 2);
   if (!agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents now, so ${slot} has no terminal there: switch it on in Settings, Hub, Machines.`, 2);
-  const { path, gone } = stepsOn(on).slotState({ name: slot });
+  const { path, gone } = await stepsOn(on).slotState({ name: slot });
   if (gone) throw new Refusal(`${slot} has no terminal: its worktree is gone from ${on}: Resume makes it again.`, 3);
   const { lower, agent } = openTab(slot, on, path, { lower: !isWatchers(slot) });
   if (!lower && !agent) throw new Refusal("The Error Watcher isn't running: the hub opens it again within a minute.", 3);
@@ -236,14 +236,14 @@ export function shell(slot) {
 // The Error Watcher (hub/watcher.js) in its slot's tab on the hub's computer, running `argv`, below the slot's agent
 // when one runs; its worktree made, the slot recorded there, and a Watcher that ended closed, its tab taken over. Its
 // address, or null when one runs already.
-export function openWatcher({ repo, slot, machine }, argv) {
-  const folder = worktree(fullOf(repo), slot, machine);
+export async function openWatcher({ repo, slot, machine }, argv) {
+  const folder = await worktree(fullOf(repo), slot, machine);
   const mine = listing().filter(onMachine(machine)).filter((t) => t.labels?.[LABEL.watcher]);
   if (mine.some((t) => t.state !== "finished")) return null;
   if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
   const { lower } = openTab(slot, machine, folder, { watcher: argv });
   for (const t of mine) hc("kill", t.address);
-  readWorktrees(machine);
+  await readWorktrees(machine);
   return lower;
 }
 
@@ -269,7 +269,7 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
   const at = readSlot(slot)?.machine ?? (sync && agentMachines().includes(sync) ? sync : machineFor(picked));
-  ready(at);
+  await ready(at);
   if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear${placed}.`;
   const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
@@ -442,7 +442,7 @@ export async function adopt(local, slot, on, { kept, leaving = [] }) {
   const address = addressOn(on, local);
   const old = listing().find((t) => t.address === address);
   if (!old) throw new Refusal(`There's no terminal ${local} on ${on}.`, 2);
-  const { session, folder } = JSON.parse(coordOn(on, ["session", local, "--slot", slot], 60));
+  const { session, folder } = JSON.parse(await coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
   const { waiting } = await prepare(slot, full, on, "", kept);
   const carried = openAgent(slot, on, folder, agentArgv(true, session, local), { near: old, leaving: [address, ...leaving] });
@@ -452,10 +452,10 @@ export async function adopt(local, slot, on, { kept, leaving = [] }) {
 
 // What closing the slot would lose, read on its machine (machineOf): { gone } or { dirty, unpushed, unlanded, main };
 // on no machine, nothing: { machine: null, gone: true }.
-export function lose(slot, on = null) {
+export async function lose(slot, on = null) {
   const machine = machineOf(slot, on);
   if (!machine) return { machine: null, gone: true };
-  return { machine, ...stepsOn(machine).slotState({ name: slot }) };
+  return { machine, ...(await stepsOn(machine).slotState({ name: slot })) };
 }
 
 const COUNTS = ["dirty", "unpushed", "unlanded"];
@@ -466,7 +466,7 @@ const holds = (state) => COUNTS.map((k) => `${state[k] ?? 0} ${k}`).join(", ");
 // nothing on it is unpushed, the remote branch holding its work named in `remote`), and the slot taken out of State
 // (groups.js dropSlot). One on no machine (machineOf finds none) is only taken out; one kept for a watched landing PR
 // says so (`waiting`). Refused when the worktree now holds more than `shown` said, and for the Error Watcher's slot.
-export function close(slot, shown, on = null, { pushed = false } = {}) {
+export async function close(slot, shown, on = null, { pushed = false } = {}) {
   if (hubLog().state().errorWatch?.slot === slot) throw new Refusal(`${slot} is the Error Watcher's: it isn't closed.`, 4);
   const machine = machineOf(slot, on);
   let ended = 0;
@@ -474,15 +474,15 @@ export function close(slot, shown, on = null, { pushed = false } = {}) {
   let branch = null;
   let remote = null;
   if (machine) {
-    const state = lose(slot, machine);
+    const state = await lose(slot, machine);
     if (!state.gone && COUNTS.some((k) => (state[k] ?? 0) > (shown?.[k] ?? 0)))
       throw new Refusal(`${slot}'s worktree holds more than you were shown: ${holds(state)}, and closing loses what isn't pushed. Look again before closing it.`, 3);
     ended = closeSpace(slot, machine);
     remote = !state.gone && state.unlanded ? state.remote ?? null : null;
     branch = !state.gone && (!state.unlanded || (pushed && remote && !state.unpushed)) ? state.branch ?? null : null;
-    if (!state.gone) stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty), branch });
+    if (!state.gone) await stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty), branch });
     removed = !state.gone;
-    readWorktrees(machine);
+    await readWorktrees(machine);
   }
   // A landing PR still watched keeps the slot, on no machine, until it settles (land.js settle drops it then).
   const waiting = hubLog().state().landings?.[slot]?.url ?? null;
@@ -506,7 +506,7 @@ function machineOf(slot, on = null) {
 // user's Close loses. Work pushed but not landed stays on its remote branch (named in the answer's `remote`), its
 // worktree and local branch removed. Its landing is taken out of the Landing Queue first (`landings`, land.js
 // withdraw), refused while it's landing now.
-export function closeFollower(slot, lead, landings) {
+export async function closeFollower(slot, lead, landings) {
   const state = hubLog().state();
   const p = parseSlot(slot ?? "");
   const listed = p && (state.groups?.[p.group]?.repos ?? []).includes(p.repo);
@@ -515,12 +515,12 @@ export function closeFollower(slot, lead, landings) {
   const machine = machineOf(slot);
   let held = { gone: true };
   if (machine) {
-    held = lose(slot, machine);
+    held = await lose(slot, machine);
     if (!held.gone && (held.dirty || held.unpushed))
       throw new Refusal(`${slot}'s worktree holds work on no remote branch (${held.dirty ?? 0} uncommitted files, ${held.unpushed ?? 0} commits not pushed): have it commit and push (push) or land, or tell the user, whose Close alone loses it.`, 3);
   }
   const withdrawn = landings.withdraw(p.repo, slot);
-  const closed = close(slot, { unlanded: held.gone ? 0 : held.unlanded }, machine, { pushed: true });
+  const closed = await close(slot, { unlanded: held.gone ? 0 : held.unlanded }, machine, { pushed: true });
   return { ...closed, ...(withdrawn ? { withdrawn } : {}) };
 }
 
@@ -541,19 +541,19 @@ export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
     if (!state.gone && (state.dirty ?? 0) > (shown.dirty ?? 0))
       throw new Refusal(`${slot}'s worktree on ${from} has ${state.dirty} uncommitted files, and moving loses them: have its agent commit them, or send again with dirty ${state.dirty} once the user agrees to lose them.`, 3);
   };
-  uncommitted(lose(slot));
-  ready(to);
+  uncommitted(await lose(slot));
+  await ready(to);
   closeSpace(slot, from);
   // Read again with its agent ended, which may have changed it since.
-  const state = lose(slot);
+  const state = await lose(slot);
   uncommitted(state);
   if (!state.gone) {
     // Its worktree on `to` on the branch it's on now (its agent may have switched).
-    const { branch } = stepsOn(from).push({ name: slot });
+    const { branch } = await stepsOn(from).push({ name: slot });
     if (branch && branch !== readSlot(slot)?.branch) writeSlot(slot, { branch });
-    worktree(full, slot, to, true);
-    stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
-    readWorktrees(from);
+    await worktree(full, slot, to, true);
+    await stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
+    await readWorktrees(from);
   }
   // On no machine, so its start on `to` is a fresh agent's, not its old conversation carried on.
   writeSlot(slot, { machine: null });
@@ -575,12 +575,12 @@ const reaches = (machine) => Boolean(machine) && (agentMachines().includes(machi
 
 // The worktrees of the hub's repos on each machine agents run on (or `only` that one), read there and kept in State
 // when they changed; a machine that can't be read keeps what it had. { [machine]: how many | { error } }.
-export function readWorktrees(only = null) {
+export async function readWorktrees(only = null) {
   const out = {};
   const listed = new Set(repoList.list());
   for (const m of only ? [only] : agentMachines()) {
     try {
-      const worktrees = stepsOn(m).worktrees({ development: devFolder() }).filter((w) => listed.has(w.repo));
+      const worktrees = (await stepsOn(m).worktrees({ development: devFolder() })).filter((w) => listed.has(w.repo));
       if (JSON.stringify(hubLog().state().worktrees?.[m] ?? null) !== JSON.stringify(worktrees)) hubLog().append({ type: "worktrees.read", machine: m, worktrees });
       out[m] = worktrees.length;
     } catch (e) {
@@ -592,7 +592,7 @@ export function readWorktrees(only = null) {
 
 // What a folder on a machine is ({ repo, path, branch, main }), or null when it isn't in a git repo or the hub
 // doesn't reach that machine.
-export const whatIs = (machine, folder) => (reaches(machine) ? stepsOn(machine).whatIs({ folder }) : null);
+export const whatIs = async (machine, folder) => (reaches(machine) ? stepsOn(machine).whatIs({ folder }) : null);
 
 // The machine's steps, when the hub reaches it.
 function stepsThere(machine) {
@@ -601,7 +601,7 @@ function stepsThere(machine) {
 }
 
 // What deleting a worktree would lose: { gone } or { path, dirty, unpushed, main }.
-export const worktreeState = (machine, path) => stepsThere(machine).worktreeState({ path });
+export const worktreeState = async (machine, path) => stepsThere(machine).worktreeState({ path });
 
 // The terminals on `machine` working in a folder (started there, or in a space one of them is in).
 function terminalsIn(machine, path, all = listing()) {
@@ -622,8 +622,8 @@ function takeOnRefusal(w, group) {
 // when none is named): any shell in its space ended, moved into the slot layout, the slot recorded on that machine,
 // and its space opened there with a shell, no agent until Resume. Refused while a program runs in it; a space
 // herdr-core refuses is a failed start, the slot kept for Resume. Its slot.
-export function take(machine, path, group = null) {
-  const w = whatIs(machine, path);
+export async function take(machine, path, group = null) {
+  const w = await whatIs(machine, path);
   if (!w) throw new Refusal(`${path} isn't in a git repo on ${machine}: only a worktree of one of the hub's repos can be a slot.`, 2);
   if (w.main) throw new Refusal(`${w.path} is ${short(w.repo)}'s main checkout: a slot has a worktree of its own. Start an agent on ${short(w.repo)} from Repos instead.`, 2);
   if (!repoList.list().includes(w.repo)) throw new Refusal(`${w.repo} isn't on the hub's list of repos: add it in Repos first.`, 2);
@@ -637,11 +637,11 @@ export function take(machine, path, group = null) {
   const into = groups.idOf(group) ?? groups.create({ name: group }).id;
   const id = groups.placeId(hubLog().state(), name, w.branch);
   for (const t of inIt) hc("kill", t.address);
-  const { folder } = stepsThere(machine).moveWorktree({ path: w.path, repo: name, group: id });
+  const { folder } = await stepsThere(machine).moveWorktree({ path: w.path, repo: name, group: id });
   const slot = groups.place(name, w.branch, id);
   if (into !== DEFAULT_GROUP) groups.moveSlot(slot, into);
   writeSlot(slot, { machine, ...(readSlot(slot)?.failed ? { failed: null } : {}) });
-  readWorktrees(machine);
+  await readWorktrees(machine);
   try {
     openTab(slot, machine, folder);
   } catch (e) {
@@ -653,15 +653,15 @@ export function take(machine, path, group = null) {
 
 // A worktree with no space open deleted, forced over what the user was shown would be lost and refused when it holds
 // more now, its branch deleted with it unless `keepBranch`.
-export function deleteWorktree(machine, path, shown, { keepBranch = false } = {}) {
-  const state = worktreeState(machine, path);
+export async function deleteWorktree(machine, path, shown, { keepBranch = false } = {}) {
+  const state = await worktreeState(machine, path);
   if (state.gone) return { removed: false };
   if (terminalsIn(machine, state.path).length) throw new Refusal(`${path} is open in a space: close it first.`, 3);
   if ((state.dirty ?? 0) > (shown?.dirty ?? 0) || (state.unpushed ?? 0) > (shown?.unpushed ?? 0))
     throw new Refusal(`${path} changed since you looked: it holds ${state.dirty} uncommitted, ${state.unpushed} unpushed now. Look again before deleting it.`, 3);
-  const branch = keepBranch ? null : whatIs(machine, state.path)?.branch ?? null;
-  stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: true, branch });
-  readWorktrees(machine);
+  const branch = keepBranch ? null : (await whatIs(machine, state.path))?.branch ?? null;
+  await stepsOn(machine).removeWorktree({ main: state.main, path: state.path, force: true, branch });
+  await readWorktrees(machine);
   return { removed: true };
 }
 
@@ -677,60 +677,68 @@ const startedIn = (scope) => Object.entries(hubLog().state().slots ?? {}).filter
 // { live: [slot], unreachable: [machine], slots: [{ slot, machine, path, state }], worktrees: [{ machine, repo, path,
 // branch, state }] }: its slots whose agents run, else each of its started slots' worktrees and its other worktrees on
 // the machines it reaches, with what removing each would lose (a machine out of reach: none read there).
-export function tied(scope) {
+export async function tied(scope) {
   const all = listing();
   const live = startedIn(scope).filter(([k, r]) => busy(slotTerminals(k, r.machine, all))).map(([k]) => k);
   if (live.length) return { live, unreachable: [], slots: [], worktrees: [] };
   const machines = "machine" in scope ? [scope.machine] : agentMachines();
-  const read = Object.fromEntries(machines.map((m) => {
+  const read = Object.fromEntries(await Promise.all(machines.map(async (m) => {
     try {
-      return [m, stepsOn(m).worktrees({ development: devFolder() })];
+      return [m, await stepsOn(m).worktrees({ development: devFolder() })];
     } catch {
       return [m, null];
     }
-  }));
+  })));
   const unreachable = machines.filter((m) => !read[m]);
-  const slots = startedIn(scope).filter(([, r]) => !unreachable.includes(r.machine)).map(([slot, r]) => {
+  const slots = [];
+  for (const [slot, r] of startedIn(scope).filter(([, r]) => !unreachable.includes(r.machine))) {
     const [repo, group] = slot.split("@");
     const path = `~/${WORKTREE(repo, group)}`;
-    return { slot, machine: r.machine, path, state: worktreeState(r.machine, path) };
-  }).filter((s) => !s.state.gone);
+    const state = await worktreeState(r.machine, path);
+    if (!state.gone) slots.push({ slot, machine: r.machine, path, state });
+  }
   const taken = new Set(slots.map((s) => `${s.machine}|${s.state.path}`));
-  const worktrees = machines.flatMap((m) => (read[m] ?? []).map((w) => ({ machine: m, ...w })))
-    .filter((w) => within(scope).worktree(w) && !taken.has(`${w.machine}|${w.path}`))
-    .map((w) => ({ ...w, state: worktreeState(w.machine, w.path) })).filter((w) => !w.state.gone);
+  const worktrees = [];
+  for (const w of machines.flatMap((m) => (read[m] ?? []).map((w) => ({ machine: m, ...w }))).filter((w) => within(scope).worktree(w) && !taken.has(`${w.machine}|${w.path}`))) {
+    const state = await worktreeState(w.machine, w.path);
+    if (!state.gone) worktrees.push({ ...w, state });
+  }
   return { live, unreachable, slots, worktrees };
 }
 
 // Its slots' spaces closed and, when `remove`, the worktrees the user was shown (`shown`, as tied said) removed,
 // branches kept: refused while an agent runs, or when one holds more than it showed, before anything changes.
-function clear(scope, shown, remove) {
+async function clear(scope, shown, remove) {
   const all = listing();
   const live = startedIn(scope).filter(([k, r]) => busy(slotTerminals(k, r.machine, all))).map(([k]) => k);
   if (live.length) throw new Refusal(`Agents are still running: ${live.join(", ")}. Stop them first.`, 3);
-  const going = remove ? [...(shown?.slots ?? []), ...(shown?.worktrees ?? [])].map((w) => ({ w, now: worktreeState(w.machine, w.path) })).filter(({ now }) => !now.gone) : [];
+  const going = [];
+  for (const w of remove ? [...(shown?.slots ?? []), ...(shown?.worktrees ?? [])] : []) {
+    const now = await worktreeState(w.machine, w.path);
+    if (!now.gone) going.push({ w, now });
+  }
   const more = going.find(({ w, now }) => now.dirty > (w.state?.dirty ?? 0) || now.unpushed > (w.state?.unpushed ?? 0));
   if (more) throw new Refusal(`${more.w.path} on ${more.w.machine} changed since you looked. Look again before removing it.`, 3);
   for (const [slot, r] of startedIn(scope)) closeSpace(slot, r.machine);
-  for (const { w, now } of going) stepsOn(w.machine).removeWorktree({ main: now.main, path: now.path, force: true });
+  for (const { w, now } of going) await stepsOn(w.machine).removeWorktree({ main: now.main, path: now.path, force: true });
 }
 
 // A machine agents run on removed, as decided on what `shown` (tied) said: its slots' spaces closed, its worktrees
 // removed when `remove`, the hub's key taken off it (never the hub's own
 // computer), and then forgotten by the hub.
-export function removeMachine(machine, shown, { remove = false } = {}) {
-  clear({ machine }, shown, remove);
+export async function removeMachine(machine, shown, { remove = false } = {}) {
+  await clear({ machine }, shown, remove);
   if (!isSelf(machine)) {
     try {
-      stepsOn(machine).unauthorize({ key: hubKey() });
+      await stepsOn(machine).unauthorize({ key: hubKey() });
     } catch {}
   }
   return forgetMachine(machine);
 }
 
 // A repo (org/repo) taken off the hub's list, as decided on what `shown` said.
-export function removeRepo(full, shown, { remove = false } = {}) {
-  clear({ repo: short(full) }, shown, remove);
+export async function removeRepo(full, shown, { remove = false } = {}) {
+  await clear({ repo: short(full) }, shown, remove);
   return repoList.remove(full);
 }
 
@@ -744,13 +752,13 @@ ${CHECK}`;
 
 // A machine checked (one agents run on, or the hub's own computer): what it lacks kept in State (`checks`, by
 // machine), and answered: { problems, github, at }. One out of reach is said so.
-export function check(machine) {
+export async function check(machine) {
   let problems;
   try {
     if (!reaches(machine)) throw new Error(`${machine || "that computer"} doesn't run agents`);
-    problems = problemsOf(valuesOf(shellOn(machine, CHECK_HERE, [devFolder(), TRUSTED])));
+    problems = problemsOf(valuesOf(await shellOn(machine, CHECK_HERE, [devFolder(), TRUSTED])));
   } catch (e) {
-    problems = [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${String(e.stderr || e.message).trim().split("\n").pop()}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
+    problems = [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${e.message.split("\n").pop()}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
   }
   const kept = checkOf(problems, Date.now());
   hubLog().append({ type: "checks.read", machine, check: kept });
@@ -759,18 +767,18 @@ export function check(machine) {
 
 // Herdr's worktrees folder trusted in Claude's settings on the machine (the user's click is the answer), then checked
 // again.
-export function trust(machine) {
-  stepsThere(machine).trust();
+export async function trust(machine) {
+  await stepsThere(machine).trust();
   return check(machine);
 }
 
 // The machine checked, refused with what it lacks when that stops agents working there.
-export function ready(machine) {
-  let errors = check(machine).problems.filter((p) => p.level === "error");
+export async function ready(machine) {
+  let errors = (await check(machine)).problems.filter((p) => p.level === "error");
   if (errors.some((p) => p.id === "login") && !isSelf(machine)) {
-    const carry = restartLogin(machine);
+    const carry = await restartLogin(machine);
     if (carry.length) spawn(process.execPath, [live("hub/hub-run.js"), "machine", "relogin", machine, "--carry", carry.join(",")], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
-    errors = check(machine).problems.filter((p) => p.level === "error");
+    errors = (await check(machine)).problems.filter((p) => p.level === "error");
   }
   if (errors.length) throw new Refusal(`${machine} isn't ready: ${errors.map((p) => p.say).join(" ")}`, 3);
 }
@@ -778,11 +786,11 @@ export function ready(machine) {
 // A machine whose herdr-core runs in a macOS login that has ended (a core started in a desktop login outlives its
 // logout, and nothing it starts can look up its user or reach the keychain): its core restarted from the hub's SSH
 // login and the login read again there. The terminals it had, each still in the old login: their addresses.
-export function restartLogin(machine) {
+export async function restartLogin(machine) {
   if (isSelf(machine)) throw new Refusal(`${machine} is the hub's own computer: Herdr gives its herdr-core your new login when you log in there.`, 2);
   const before = listing().filter(onMachine(machine)).map((t) => t.address);
-  restartCore(machine);
-  if (!JSON.parse(coordOn(machine, ["stats"], 60)).login)
+  await restartCore(machine);
+  if (!JSON.parse(await coordOn(machine, ["stats"], 60)).login)
     throw new Refusal(`herdr-core on ${machine} was restarted from the hub's SSH login, but what it starts still can't look up your user there.`, 3);
   return before;
 }
@@ -803,7 +811,7 @@ async function idle(address) {
 // in its tab, the old terminal ended), each once it isn't working. { machine, agents, missed, shells }:
 // what became of each agent, those of them not carried on, and the other terminals left in the old login.
 export async function relogin(machine, { kept, carry = null }) {
-  const old = carry ?? restartLogin(machine);
+  const old = carry ?? (await restartLogin(machine));
   const all = listing().filter((t) => old.includes(t.address));
   const agents = all.filter((t) => t.status && agentSlotOf(t));
   // A slot's shell nothing runs in is only a prompt in the old login: ended once a new one is in its place.

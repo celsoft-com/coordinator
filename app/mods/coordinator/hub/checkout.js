@@ -33,7 +33,7 @@ export async function rescue(key, { kept, admit, say }) {
   const where = machine ? ` on ${machine}` : "";
   const slug = `main-checkout-${stamp(new Date())}`;
   const steps = stepsOn(machine || null);
-  const r = steps.rescue({ checkout: s.checkout, base: s.base, branch: slug, quiet: quiet() });
+  const r = await steps.rescue({ checkout: s.checkout, base: s.base, branch: slug, quiet: quiet() });
   if (r.recent) return { recent: true };
   if (r.changed) return { changed: r.changed };
   const moved = r.moved ?? [];
@@ -52,7 +52,7 @@ export async function rescue(key, { kept, admit, say }) {
     return made;
   });
   if (!id) return null;
-  if (moved.length && !steps.fastForward({ checkout: s.checkout, base: s.base })) hubLog().append({ type: "watch.put", kind: "stuck", key, value: null });
+  if (moved.length && !(await steps.fastForward({ checkout: s.checkout, base: s.base }))) hubLog().append({ type: "watch.put", kind: "stuck", key, value: null });
   const group = s.group && hubLog().state().groups?.[s.group]?.lead ? s.group : null;
   const lead = group ? hubLog().state().groups[group].lead : null;
   const slot = placeSlot(repo, group ?? DEFAULT_GROUP, slug);

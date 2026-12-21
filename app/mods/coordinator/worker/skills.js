@@ -222,7 +222,7 @@ export async function sync(asked = Date.now()) {
         const began = Date.now();
         setStatus(install.source, m, { state: "installing" });
         try {
-          machines.coordOn(m, ["skills", "install-here", JSON.stringify(install)]);
+          await machines.coordOn(m, ["skills", "install-here", JSON.stringify(install)]);
           setStatus(install.source, m, { state: "ok" });
         } catch (e) {
           setStatus(install.source, m, { state: "failed", error: String(e?.message ?? e), began });
@@ -235,10 +235,10 @@ export async function sync(asked = Date.now()) {
 }
 
 // The install taken off every machine.
-export function uninstallEverywhere(install) {
+export async function uninstallEverywhere(install) {
   for (const m of everywhere()) {
     try {
-      machines.coordOn(m, ["skills", "uninstall-here", JSON.stringify(install)]);
+      await machines.coordOn(m, ["skills", "uninstall-here", JSON.stringify(install)]);
     } catch {}
   }
 }

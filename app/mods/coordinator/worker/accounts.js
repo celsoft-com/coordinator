@@ -385,8 +385,8 @@ export function receiveOrgs(text, development) {
 // On the hub: one machine given the hub's accounts (each sent only when its fingerprint there differs), signed out
 // of those the hub no longer has, and told which account acts for each org (no SSH: git there signs in through
 // coord over HTTPS). `ask(args, input)` runs coord there. Says how each account went.
-export function give(ask, development) {
-  const there = JSON.parse(ask(["github", "accounts", "--json"]));
+export async function give(ask, development) {
+  const there = JSON.parse(await ask(["github", "accounts", "--json"]));
   const fps = new Map((there.accounts ?? []).map((a) => [a.login, a.fp]));
   const mine = status().map((a) => a.login);
   const accounts = {};
@@ -398,25 +398,25 @@ export function give(ask, development) {
       continue;
     }
     try {
-      ask(["github", "receive", login, "--json", "--dev", development], token);
+      await ask(["github", "receive", login, "--json", "--dev", development], token);
       accounts[login] = { state: "ok" };
     } catch (e) {
       accounts[login] = { state: "failed", error: String(e?.message ?? e) };
     }
   }
-  for (const login of (there.received ?? []).filter((l) => !mine.includes(l))) ask(["github", "forget", login, "--json"]);
+  for (const login of (there.received ?? []).filter((l) => !mine.includes(l))) await ask(["github", "forget", login, "--json"]);
   const orgMap = Object.fromEntries(Object.entries(orgs(development)).filter(([, o]) => o.login).map(([org, o]) => [org, { login: o.login, name: o.name, email: o.email }]));
-  ask(["github", "orgs-receive", "--json", "--dev", development], JSON.stringify(orgMap));
+  await ask(["github", "orgs-receive", "--json", "--dev", development], JSON.stringify(orgMap));
   return { at: new Date().toISOString(), error: null, accounts };
 }
 
 // On the hub: every machine agents run on (but the hub's own computer, whose gh is the hub's) given the hub's
 // accounts; how each went kept for Settings. `coordOn(name, args, seconds, input)` runs coord there.
-export function giveAll(machines, coordOn, development) {
+export async function giveAll(machines, coordOn, development) {
   const out = {};
   for (const name of machines) {
     try {
-      out[name] = give((args, input) => coordOn(name, args, 120, input), development);
+      out[name] = await give((args, input) => coordOn(name, args, 120, input), development);
     } catch (e) {
       out[name] = { at: new Date().toISOString(), error: String(e?.message ?? e).trim().split("\n").pop(), accounts: {} };
     }

@@ -11,7 +11,7 @@ import { scratch, makeHub, makeRepo, startSlot, placeOn, coord, json, node, sh, 
 // Landed, then settled on its issue as the landed Runbook's settle Step does: { ...the landing, issue: what settle said }.
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/hub/land.js"); const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null });
-    const r = l.land({ cwd: ${JSON.stringify(cwd)}, more: ${more} }); console.log(JSON.stringify({ ...r, issue: l.settleIssue(r.slot) }));`);
+    const r = await l.land({ cwd: ${JSON.stringify(cwd)}, more: ${more} }); console.log(JSON.stringify({ ...r, issue: l.settleIssue(r.slot) }));`);
 
 test("a machine that isn't a hub refuses issues", (t) => {
   const home = scratch(t);
@@ -210,8 +210,8 @@ test("a merged PR lands its slot, and settled closes its issue, even when the ag
   const bin = fakeGh(home);
   writeFileSync(`${home}/pr.json`, JSON.stringify({ state: "MERGED" }));
   const r = landings(home, bin, `
-    const opened = l.land({ cwd: ${JSON.stringify(demo)} });
-    l.watch();
+    const opened = await l.land({ cwd: ${JSON.stringify(demo)} });
+    await l.watch();
     l.settleIssue("demo@t8");
     console.log(JSON.stringify({ opened, left: Object.keys(store.landings), calls, told }));`);
   assert.equal(r.opened.url, "https://github.com/org/demo/pull/7");
@@ -230,7 +230,7 @@ test("a push that fails takes the slot's stage off Landing", (t) => {
   sh(home, `git commit -q --allow-empty -m work && git remote set-url --push origin "${home}/nowhere.git"`, demo);
   const r = landings(home, fakeGh(home), `
     let error = null;
-    try { l.land({ cwd: ${JSON.stringify(demo)} }); } catch (e) { error = e.message; }
+    try { await l.land({ cwd: ${JSON.stringify(demo)} }); } catch (e) { error = e.message; }
     console.log(JSON.stringify({ error, calls }));`);
   assert.match(r.error, /push failed/);
   assert.deepEqual(r.calls.filter((c) => c.startsWith("label")), ["label t99 coord.stage=landing", "label t99 coord.stage="]);
@@ -301,7 +301,7 @@ test("a landing PR's comment reaches its slot once across watches on the hub's l
     const { hubLog } = await import(${JSON.stringify(MOD + "/worker/hub-log.js")});
     const mail = messages({ log: hubLog(), agents: () => [], hc: () => "" });
     const l = new Landings(logStore(), { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
-    ${step === "land" ? `l.land({ cwd: ${JSON.stringify(demo)} });` : "l.watch();"}
+    ${step === "land" ? `await l.land({ cwd: ${JSON.stringify(demo)} });` : "await l.watch();"}
     console.log(JSON.stringify(hubLog().state().messages.filter((m) => m.to === "demo@t12").map((m) => m.message)));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
   comment("<!-- platform-preview -->\nPreview: https://pr-7.example.com\n\nCommit 6a58278");
   run("land");
@@ -335,8 +335,8 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
     const { messages } = await import(${JSON.stringify(MOD + "/hub/messages.js")});
     const mail = messages({ log: (await import(${JSON.stringify(MOD + "/worker/hub-log.js")})).hubLog(), agents: () => [], hc: () => "" });
     const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
-    l.land({ cwd: ${JSON.stringify(demo)} });
-    l.watch();
+    await l.land({ cwd: ${JSON.stringify(demo)} });
+    await l.watch();
     console.log(JSON.stringify(mail.take({ slot: "demo@t11" })));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" });
   assert.match(JSON.parse(out), /From coordinator: https:\/\/github.com\/org\/demo\/pull\/7 merged/);
 });
@@ -559,7 +559,7 @@ test("when the last thing an issue waited on lands and settles, the user is told
     const { Landings } = await import(mod + "/hub/land.js");
     const told = [];
     const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null });
-    l.land({ cwd: ${JSON.stringify(demo)} });
+    await l.land({ cwd: ${JSON.stringify(demo)} });
     const landed = told.splice(0);
     l.settleIssue("demo@first");
     console.log(JSON.stringify({ landed, settled: told }));`);

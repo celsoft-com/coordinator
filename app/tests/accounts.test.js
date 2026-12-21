@@ -131,7 +131,7 @@ test("an account lacking workflow is granted it: signed in again for that login,
     const { hubLog } = await import(mod + "/worker/hub-log.js");
     const sent = [];
     const ask = (args, input) => { sent.push(args.slice(1, 3).join(" ")); return execFileSync("node", [mod + "/worker/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
-    give(ask, "~/Development");
+    await give(ask, "~/Development");
     recordGithub("~/Development");
     console.log(JSON.stringify({ sent: sent.filter((x) => x.startsWith("receive")), missing: githubMissing(hubLog().state()), scopes: hubLog().state().github.accounts.map((a) => [a.login, a.scopes]) }));`);
   const before = give();
@@ -200,7 +200,7 @@ test("the hub gives its accounts to a machine: tokens on stdin, only what differ
     const { give } = await import(mod + "/worker/accounts.js");
     const sent = [];
     const ask = (args, input) => { sent.push({ args, input: input === undefined ? null : input.startsWith("tok-") ? "a token" : "orgs" }); return execFileSync("node", [mod + "/worker/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
-    const r = give(ask, "~/Development");
+    const r = await give(ask, "~/Development");
     console.log(JSON.stringify({ r, sent }));`);
   const first = give();
   assert.deepEqual(first.r.accounts, { alice: { state: "ok" }, "alice-work": { state: "ok" } });
@@ -229,12 +229,12 @@ test("how giving accounts to machines went is recorded only when it went differe
     const count = () => hubLog().after(0).filter((e) => e.type === "github.given").length;
     let why = "unreachable";
     const coordOn = () => { throw new Error(why); };
-    giveAll(["box"], coordOn, "~/Development");
+    await giveAll(["box"], coordOn, "~/Development");
     const first = count();
-    giveAll(["box"], coordOn, "~/Development");
+    await giveAll(["box"], coordOn, "~/Development");
     const again = count();
     why = "gh isn't signed in";
-    giveAll(["box"], coordOn, "~/Development");
+    await giveAll(["box"], coordOn, "~/Development");
     console.log(JSON.stringify({ first, again, changed: count(), error: hubLog().state().given.box.error }));`);
   assert.deepEqual([r.first, r.again, r.changed, r.error], [1, 1, 2, "gh isn't signed in"]);
 });

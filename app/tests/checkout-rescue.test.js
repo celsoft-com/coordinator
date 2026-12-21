@@ -35,7 +35,7 @@ async function landed(t, { group = null, dirty }) {
   const r = node(home, `const { Landings, logStore } = await import(mod + "/hub/land.js");
     const { hubLog } = await import(mod + "/worker/hub-log.js");
     const rescued = [];
-    const landed = new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, rescue: (key) => rescued.push(key) }).land({ slot: "demo@w1" });
+    const landed = await new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, rescue: (key) => rescued.push(key) }).land({ slot: "demo@w1" });
     // A one-off follower closed as its landed Runbook's finish Step closes it.
     if (${JSON.stringify(Boolean(group))}) (await import(mod + "/hub/work.js")).close("demo@w1", {});
     console.log(JSON.stringify({ landed, rescued, stuck: hubLog().state().stuck }));`);
@@ -133,7 +133,7 @@ test("a main checkout on another branch: an issue and a slot, nothing moved, and
   assert.equal(rescueRun(home, key).out, null, "never a second issue or slot");
   const node2 = node(home, `const { Landings, logStore } = await import(mod + "/hub/land.js");
     const rescued = [];
-    new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, rescue: (key) => rescued.push(key) }).watch();
+    await new Landings(logStore(), { hc: () => "", tell: () => {}, addressOf: () => null, rescue: (key) => rescued.push(key) }).watch();
     console.log(JSON.stringify({ rescued }));`);
   assert.deepEqual(node2.rescued, [], "the minute's retry hands off no more once it has its issue");
 });

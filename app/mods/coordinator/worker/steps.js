@@ -456,13 +456,13 @@ export const here = {
   },
 };
 
-// The same steps, asked of `machine` by the hub. A refusal there is a refusal here.
+// The same steps, asked of `machine` by the hub, each answered as a promise. A refusal there is a refusal here.
 export const on = (machine) =>
-  Object.fromEntries(Object.keys(here).map((step) => [step, (p) => {
+  Object.fromEntries(Object.keys(here).map((step) => [step, async (p) => {
     try {
-      return JSON.parse(coordOn(machine, ["step", step], 600, JSON.stringify(p)));
+      return JSON.parse(await coordOn(machine, ["step", step], 600, JSON.stringify(p)));
     } catch (e) {
-      throw new Refusal(`On ${machine}: ${e.message}`, typeof e.code === "number" ? e.code : 1);
+      throw new Refusal(`On ${machine}: ${e.message}`, e.code);
     }
   }]));
 
