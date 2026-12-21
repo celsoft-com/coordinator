@@ -193,7 +193,7 @@ export class Landings {
     });
     this.stage(name, "rebase");
     this.record(name, { method: "push", state: "rebase", more });
-    const then = `rebase onto it and check your work again, then land again${approved ? ": your landing is approved and stays approved" : ""} (your Runbook's land Step lands again as you close the Step it gives you for this).`;
+    const then = `rebase onto it now, once, and rerun the tests for what you changed (the whole suite only when the rebase had conflicts), then close the Step it gives you for this: your Runbook's land Step lands again${approved ? ", and your landing is approved and stays approved" : ""}.`;
     return new Refusal(`origin/${base} has moved on: ${then} You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
   }
 

@@ -305,6 +305,7 @@ test("a Wait on a document's approval: the document its Step names (an earlier S
   const asked = r.results[2].stdout;
   assert.match(asked, /Nothing in your Runbook is yours to do now/, "the agent waits");
   assert.match(asked, /- plan\/approve \(.*\) waits for the user to approve the document store-design\./, "and what on");
+  assert.match(asked, /If the user approves it in your own session, in words, record it with `approved` \(the document, the version they read, their words\)/, "and how to record an approval given in its session");
   assert.ok(!toSlot(r).some((m) => /is approved/.test(m)), "told only its next Step, by the Runbook, never what an approval means");
   const other = drive(t, SHIPPED, [use("plan"), ["agent", { close: true, result: "nope" }]]);
   assert.match(stateOf(other, "plan/approve").failed?.[0]?.why ?? "", /No document nope on demo#t1/, "a document that isn't there fails the Wait, a fix Step for the agent");
@@ -388,14 +389,24 @@ test("a document republished after its approval, its next version, loses it, so 
   assert.equal(stateOf(inSession, "plan/approve").state, "done");
 });
 
-test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says it again", async () => {
+test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says how", async () => {
   const { brief } = await import("../mods/coordinator/shared/shared.js");
   const { AFTER_DONE } = await import("../mods/coordinator/shared/feature-runbook.js");
   const said = brief("demo", "t1");
   assert.match(said, /Never ask the user in chat whether to do something, or to choose: what you'd ask goes in your Runbook/);
-  assert.match(said, /landing is the land Runbook \(`step` with change \{ use: "land" \}\)/);
-  assert.match(said, /a Wait for the user \(`step` with change \{ add: \{ kind: "wait"/);
+  assert.match(said, /landing is the land Runbook, `step` with change \{ use: "land" \}; any other decision a Wait for the user/);
   assert.match(AFTER_DONE, /^Anything left goes in your Runbook, never a question in chat/);
+  assert.match(AFTER_DONE, /a Wait for them \(`step` with change \{ add: \{ kind: "wait"/);
+});
+
+test("the brief keeps who an agent is and the bus, and leaves how to plan, approve, land and rebase to its Runbook's Steps", async () => {
+  const { brief } = await import("../mods/coordinator/shared/shared.js");
+  const said = brief("demo", "t1");
+  assert.match(said, /Landing: your Runbook lands your work, never you; its Steps say what to do\./);
+  assert.match(said, /git push and gh's writes are refused you/, "how its work reaches GitHub stays");
+  assert.ok(!/`approved`/.test(said), "recording an approval in words is the document Wait's to say");
+  assert.ok(!/rebase only when told/.test(said), "rebasing is the landing's fix Step's to say");
+  assert.ok(!/Landing Queue/.test(said) && !/To land again/.test(said), "how landing works is the land Runbook's");
 });
 
 test("a slot's issue is the Goal its agent's running Work Step is in, never another Goal's running Wait: doc publishes there", (t) => {

@@ -707,7 +707,7 @@ else if (command === "send") {
       // Published by a slot: its agent's current Step made it, so that Step opens it.
       if (me().slot) (await import("./records.js")).changeFeature(me().slot, "runbook", { published: r.name }, null);
       const url = await docLink(r.slug, r.name);
-      print(f.json ? JSON.stringify({ ...r, url }, null, 2) : `Published ${r.name} on ${r.slug}, version ${r.version}${url ? `: ${url}. Give the user this link, or they open it` : ". The user opens it"} from the slot's Documents.`);
+      print(f.json ? JSON.stringify({ ...r, url }, null, 2) : `Published ${r.name} on ${r.slug}, version ${r.version}${url ? `: ${url}. Give the user this link, or they open it` : ". The user opens it"} from the Step you're on in the Slot view, or the issue's popup.`);
     } else if (sub === "ls") {
       const all = await Promise.all(docs.list(slug).map(async (d) => ({ ...d, url: await docLink(slug, d.name) })));
       if (f.json) print(JSON.stringify(all, null, 2));

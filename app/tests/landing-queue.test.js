@@ -85,7 +85,7 @@ function approvedBehind(t, approve) {
   assert.match(first.out[0].out, /^Landed demo@v-a/);
   const refused = first.out.at(-1);
   assert.notEqual(refused.code, 0);
-  assert.match(refused.err, /origin\/main has moved on: rebase onto it and check your work again, then land again: your landing is approved and stays approved \(your Runbook's land Step lands again as you close the Step it gives you for this\)\./);
+  assert.match(refused.err, /origin\/main has moved on: rebase onto it now, once, and rerun the tests for what you changed \(the whole suite only when the rebase had conflicts\), then close the Step it gives you for this: your Runbook's land Step lands again, and your landing is approved and stays approved\. You hold demo's Turn/);
   const q = stateOf(home).queues.demo;
   assert.deepEqual([q.turn.slot, q.turn.step], ["demo@v-b", "rebase"]);
   return { home, b, first };
