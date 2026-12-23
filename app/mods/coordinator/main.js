@@ -29,6 +29,11 @@ const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, "slot-opening": SlotOpeningDialog, ...featureDialogs() };
 const VIEWS = { slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
+// The cx a copy is made with: what it spawns as it's made starts a moment later, from a timer of its own. Herdr runs the
+// promise jobs a copy's init leaves under whichever copy runs next, and what they ask Herdr for is then that one's: under
+// a popup closing as this one opens, it's never answered (a timer's own jobs are run under the copy that set it).
+const making = (cx) => ({ ...cx, spawn: (fn) => cx.timer.after(0, (cx) => cx.spawn(fn)) });
+
 export default class Coordinator extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -36,7 +41,7 @@ export default class Coordinator extends View {
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
     this.what = p.dialog ? `${p.dialog} dialog` : p.view ? `${p.view} view` : "panel";
     try {
-      this.shown = marked(`${this.what}: open`, () => new Shown(this, cx));
+      this.shown = marked(`${this.what}: open`, () => new Shown(this, making(cx)));
     } catch (e) {
       reportError(`${this.what}: open`, e);
       throw e;

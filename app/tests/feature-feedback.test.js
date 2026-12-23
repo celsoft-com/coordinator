@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fake } from "herdr";
 import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, makeRepo, json, node, env, MOD, fakeClaude, placeOn } from "./helpers.js";
-import { slotView } from "./feature-helpers.js";
+import { slotView, openedAsAnotherCloses } from "./feature-helpers.js";
 
 const { NOTICES } = await import(join(MOD, "notices.js"));
 // Coordinator's Runbooks put in the hub's State, as its server does as it starts.
@@ -294,4 +294,35 @@ test("an issue sent on to another repo is opened there with its text, documents 
   assert.deepEqual(goals, [], "its Goal taken out of the slot that worked on it");
   assert.deepEqual(r.sent.map((m) => [m.to, m.message.split("\n")[0]]), [["demo@t1", "The user sent demo#group-name on to other#group-name, closing it: its Goal is out of your Runbook, and its work isn't yours."]]);
   assert.match(forward({ issue: "demo#group-name", to: "other" }).out.stderr, /demo#group-name is closed\./, "once");
+});
+
+test("Feedback opened from the Issues popup, which closes in the same moment, reads the clipboard's image, and a paste after adds another", async () => {
+  // A 100 by 50 PNG carrying its name, as the clipboard holds it.
+  const png = (name) => {
+    const head = Buffer.alloc(24);
+    head.writeUInt32BE(100, 16);
+    head.writeUInt32BE(50, 20);
+    return Buffer.concat([head, Buffer.from(name)]);
+  };
+  let clipboard = "shot-1";
+  const exec = async (_cmd, args) => {
+    if (args.join(" ").includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (!args.join(" ").includes("osascript")) return { code: 1, stdout: "", stderr: "not in this test" };
+    const file = `${args.at(-1)}.png`;
+    execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")"; cat > "$1"; base64 < "$1" | tr -d '\\n' > "$1.b64"`, "sh", file], { input: png(clipboard) });
+    return { code: 0, stdout: `png ${file}\n`, stderr: "" };
+  };
+  await slotView({}, { exec });
+  // The user's PATH asked before, as in an app open a while: the read's first wait is then on no host call.
+  await (await import(join(MOD, "machine.js"))).userShell(null);
+  const { popup, cx, settle, lost } = await openedAsAnotherCloses({ dialog: "feedback", slot: "demo@t1", repo: "demo" }, exec);
+  const held = () => popup.shown.shots.map((s) => Buffer.from(s.data.b64, "base64").subarray(24).toString());
+  assert.ok(!textOf(popup.render(cx)).includes("Reading"), "never left reading");
+  assert.deepEqual(held(), ["shot-1"], "the clipboard's image as it opened");
+  assert.deepEqual(lost, [], "nothing it asked for went with the popup closing");
+  clipboard = "shot-2";
+  popup.shown.text._on.paste_other(null, cx);
+  await settle();
+  assert.deepEqual(held(), ["shot-1", "shot-2"]);
+  assert.ok(textOf(popup.render(cx)).includes("Add from clipboard"));
 });

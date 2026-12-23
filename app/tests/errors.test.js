@@ -135,7 +135,7 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   const { guarded } = await import(join(MOD, "errors.js"));
   const { post } = await import(join(MOD, "notices.js"));
   const view = new Coordinator();
-  view.init({}, { timer: { every() {} }, spawn() {} });
+  view.init({}, { timer: { every() {}, after() {} }, spawn() {} });
   view.shown = { render: () => null.repos };
   for (let i = 0; i < 3; i++) assert.throws(() => view.render({}), TypeError, "Herdr still sees it throw");
   const click = guarded("click gd-create", async () => { throw new ReferenceError("making is not defined"); });
@@ -198,7 +198,7 @@ test("a draw Herdr interrupts, which nothing catches, is reported by the next ti
   t.after(() => { fake.bin = null; });
   const { default: Coordinator } = await import(join(MOD, "main.js"));
   const view = new Coordinator();
-  view.init({}, { timer: { every() {} }, spawn() {} });
+  view.init({}, { timer: { every() {}, after() {} }, spawn() {} });
   // A draw that never ends, stopped as Herdr stops one: termination, which runs no catch or finally.
   view.shown = { render: () => { for (;;); } };
   assert.throws(() => runInNewContext("draw()", { draw: () => view.render({}) }, { timeout: 100 }), /timed out/);
