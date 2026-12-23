@@ -68,19 +68,54 @@ function whenFree(id, seconds = 20) {
   for (let n = 0; n < seconds * 4 && running().some((r) => r.sessionId === id); n++) Atomics.wait(wait, 0, 0, 250);
 }
 
+// gh's writes: the commands refused whole, and the ones refused of a command whose reads an agent keeps, by every name
+// gh has for each.
+const GH_WHOLE = ["api", "release", "secret", "variable", "label", "gist", "ruleset", "auth", "ext", "alias", "codespace", "cs "];
+const GH_WRITES = {
+  pr: ["create", "new", "merge", "close", "reopen", "edit", "review", "comment", "ready", "lock", "unlock", "update-branch", "revert"],
+  issue: ["create", "new", "close", "reopen", "edit", "comment", "delete", "transfer", "pin", "unpin", "lock", "unlock", "develop", "artifact create", "artifact edit", "artifact delete"],
+  run: ["rerun", "cancel", "delete"],
+  workflow: ["run", "enable", "disable"],
+  repo: ["create", "new", "delete", "edit", "fork", "rename", "archive", "unarchive", "sync", "deploy-key", "autolink create", "autolink delete"],
+  discussion: ["create", "edit", "comment"],
+  project: ["close", "copy", "create", "delete", "edit", "field-create", "field-delete", "item-add", "item-archive", "item-create", "item-delete", "item-edit", "link", "unlink", "mark-template"],
+  cache: ["delete"],
+  config: ["set"],
+  "ssh-key": ["add", "delete"],
+  "gpg-key": ["add", "delete"],
+  "agent-task": ["create"],
+  "agent-tasks": ["create"],
+  agent: ["create"],
+  agents: ["create"],
+  skill: ["publish"],
+  skills: ["publish"],
+  stack: ["push", "submit", "sync", "link", "merge"],
+};
+
+// The rules refusing them. Claude Code matches a rule against the command as written, and a last " *" takes the bare
+// command (`gh pr merge`, which merges the branch's PR) only as the rule's one wildcard, so each ends in "*" with no
+// space. Flags before the last word (`gh -R org/repo pr merge`) hide the rest from those, so they're refused whatever
+// follows, reads too, which take their flags last; `gh --help` and `gh pr --help`, one flag alone, are left.
+const GH_DENIES = [
+  ...GH_WHOLE.map((c) => `Bash(*gh ${c}*)`),
+  ...Object.entries(GH_WRITES).flatMap(([c, writes]) => [`Bash(gh ${c} -* *)`, ...writes.map((w) => `Bash(*gh ${c} ${w}*)`)]),
+  "Bash(gh -* *)",
+];
+
 // Claude's arguments for an agent in `slot` (from cwd), resuming (true: its last conversation here; a session id:
 // that one) or not, with `first` as its first prompt.
 // An agent sees only what Coordinator gives it, as the old coordinator's did: no user-level settings, skills or
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
-// file, or the hub's store of Repo Secrets, is never read or written with its own tools (only a managed script the user
-// approved runs with them, `script`). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
-// outright. A plan is only ever a document of its issue, so Claude's own ways to plan are off: its plan mode, and its
-// built-in plan sidebar, whose note on a message naming a plan sends the plan to a file under ~/.claude/plans. Claude's
-// docs don't say a built-in plugin can be turned off here; it's known only from real sessions (2.1.357). A question for the
-// user is only ever a task of its Runbook, so Claude's own question prompt is off too: while one is open the hub's
-// messages can't reach the agent, and its answer is lost with it.
+// file (anywhere, "//": a pattern without it covers only the agent's worktree), or the hub's store of Repo Secrets, is
+// never read or written with its own tools (only a managed script the user approved runs with them, `script`). A deny
+// stops honest mistakes, not a determined agent. Every send on the bus is allowed outright. A plan is only ever a
+// document of its issue, so Claude's own ways to plan are off: its plan mode, and its built-in plan sidebar, whose note
+// on a message naming a plan sends the plan to a file under ~/.claude/plans. Claude's docs don't say a built-in plugin
+// can be turned off here; it's known only from real sessions (2.1.357). A question for the user is only ever a task of
+// its Runbook, so Claude's own question prompt is off too: while one is open the hub's messages can't reach the agent,
+// and its answer is lost with it.
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
   enabledPlugins: { "cc-plugin-plan@builtin": false },
@@ -89,72 +124,9 @@ const SETTINGS = {
     deny: [
       "EnterPlanMode",
       "AskUserQuestion",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(**/*.secrets)",
-      "Edit(**/.env)",
-      "Edit(**/.env.*)",
-      "Edit(**/*.secrets)",
-      "Read(~/.local/state/coordinator/hub/secrets/**)",
-      "Edit(~/.local/state/coordinator/hub/secrets/**)",
-      "Bash(git push *)",
-      "Bash(git * push *)",
-      "Bash(*gh api *)",
-      "Bash(*gh pr create *)",
-      "Bash(*gh pr merge *)",
-      "Bash(*gh pr close *)",
-      "Bash(*gh pr reopen *)",
-      "Bash(*gh pr edit *)",
-      "Bash(*gh pr review *)",
-      "Bash(*gh pr comment *)",
-      "Bash(*gh pr ready *)",
-      "Bash(*gh pr lock *)",
-      "Bash(*gh pr unlock *)",
-      "Bash(*gh pr update-branch *)",
-      "Bash(*gh pr revert *)",
-      "Bash(*gh issue create *)",
-      "Bash(*gh issue close *)",
-      "Bash(*gh issue reopen *)",
-      "Bash(*gh issue edit *)",
-      "Bash(*gh issue comment *)",
-      "Bash(*gh issue delete *)",
-      "Bash(*gh issue transfer *)",
-      "Bash(*gh issue pin *)",
-      "Bash(*gh issue unpin *)",
-      "Bash(*gh issue lock *)",
-      "Bash(*gh issue unlock *)",
-      "Bash(*gh issue develop *)",
-      "Bash(*gh run rerun *)",
-      "Bash(*gh run cancel *)",
-      "Bash(*gh run delete *)",
-      "Bash(*gh workflow run *)",
-      "Bash(*gh workflow enable *)",
-      "Bash(*gh workflow disable *)",
-      "Bash(*gh repo create *)",
-      "Bash(*gh repo delete *)",
-      "Bash(*gh repo edit *)",
-      "Bash(*gh repo fork *)",
-      "Bash(*gh repo rename *)",
-      "Bash(*gh repo archive *)",
-      "Bash(*gh repo unarchive *)",
-      "Bash(*gh repo sync *)",
-      "Bash(*gh repo deploy-key *)",
-      "Bash(*gh release *)",
-      "Bash(*gh secret *)",
-      "Bash(*gh variable *)",
-      "Bash(*gh label *)",
-      "Bash(*gh gist *)",
-      "Bash(*gh ruleset *)",
-      "Bash(*gh cache delete *)",
-      "Bash(*gh auth *)",
-      "Bash(*gh extension *)",
-      "Bash(*gh alias *)",
-      "Bash(*gh config set *)",
-      "Bash(*gh stack push*)",
-      "Bash(*gh stack submit*)",
-      "Bash(*gh stack sync*)",
-      "Bash(*gh stack link*)",
-      "Bash(*gh stack merge*)",
+      ...["Read", "Edit"].flatMap((tool) => ["//**/.env", "//**/.env.*", "//**/*.secrets", "~/.local/state/coordinator/hub/secrets/**"].map((path) => `${tool}(${path})`)),
+      ...["git push *", "git -* push*", "git subtree push*", "git lfs push*", "git submodule * push*"].map((c) => `Bash(${c})`),
+      ...GH_DENIES,
     ],
   },
 };

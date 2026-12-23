@@ -23,6 +23,16 @@ function profile(home, name, p) {
   keepProfile(home, name, p);
 }
 
+// The commands a Bash rule matches, as Claude Code does (its permissions docs, Wildcard patterns; checked against 2.1.357):
+// * is any text, and a last " *" takes the bare command too only when it's the rule's one wildcard. Null for another tool's rule.
+function bashRule(rule) {
+  const pattern = /^Bash\((.*)\)$/s.exec(rule)?.[1];
+  if (pattern === undefined) return null;
+  const any = (text) => text.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  const bare = pattern.endsWith(" *") && pattern.indexOf("*") === pattern.length - 1;
+  return new RegExp(bare ? `^${any(pattern.slice(0, -2))}( .*)?$` : `^${any(pattern)}$`, "s");
+}
+
 test("profiles on for a repo: the repo's own first, then the user's on for it; combined, skills add up and the later setup wins", (t) => {
   const home = scratch(t);
   makeHub(home);
@@ -75,8 +85,21 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   const settings = JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8"));
   assert.deepEqual(settings.attribution, { commit: "", pr: "" });
   // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
-  for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", ...["push", "submit", "sync", "link", "merge"].map((c) => `Bash(*gh stack ${c}*)`), "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
-  assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks|gh stack (view|status)/.test(r)), "gh's reads are its own");
+  const { deny } = settings.permissions;
+  const refused = (command) => deny.some((r) => bashRule(r)?.test(command));
+  for (const command of [
+    "git push", "git push origin main", "git -C ../demo push", "git -c push.default=current push origin main", "git subtree push --prefix a origin b", "git lfs push origin main", "git submodule foreach git push",
+    "gh pr merge", "gh pr merge 5 --squash", "gh pr ready", "gh pr create", "gh pr new --fill", "gh repo sync", "gh issue create", "gh release", "gh api", "gh api /user",
+    "gh -R org/demo pr merge", "gh --repo=org/demo pr merge 5", "gh pr -R org/demo merge", "gh issue --repo org/demo close 5", "/opt/homebrew/bin/gh pr merge",
+    "gh stack push", "gh ext install a/b", "gh discussion comment 5 --body hi", "gh project item-add 1", "gh ssh-key add", "gh agent create",
+  ]) assert.ok(refused(command), `refused: ${command}`);
+  for (const command of [
+    "git status", "git -C ../demo log --oneline", "git stash push -u -m wip", "git commit -m 'feat: push notices'",
+    "gh pr view", "gh pr view 5 -R org/demo --json title", "gh pr checks", "gh pr list", "gh pr diff 5", "gh pr --help", "gh --version", "gh issue view 5", "gh issue list --label bug",
+    "gh run view 5 --log", "gh run list --workflow release", "gh run watch 5", "gh stack view", "gh stack status", "gh repo view", "gh project item-list 1", "gh search prs release",
+  ]) assert.ok(!refused(command), `left to it: ${command}`);
+  // A secrets file is refused wherever it is, not only in the agent's worktree (a pattern with no // is the worktree's alone).
+  for (const tool of ["Read", "Edit"]) for (const path of ["//**/.env", "//**/.env.*", "//**/*.secrets", "~/.local/state/coordinator/hub/secrets/**"]) assert.ok(deny.includes(`${tool}(${path})`), `${tool}(${path})`);
   // A plan is only ever a document of its issue: Claude's own plan sidebar, whose note sends a plan to a file, and its plan mode are off.
   assert.deepEqual(settings.enabledPlugins, { "cc-plugin-plan@builtin": false }, "Claude's plan sidebar is off");
   assert.ok(settings.permissions.deny.includes("EnterPlanMode"), "Claude's plan mode is refused");

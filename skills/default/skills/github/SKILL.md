@@ -41,7 +41,7 @@ To change another repo rather than read it, that's its own slot: as lead, ask wi
 | An issue for work that isn't yours now | `open` (the hub's issues, not GitHub's) |
 | A secret your work needs | `secret` |
 
-git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`, `gh auth`, `gh extension`, `gh secret` and `gh release` are refused you. gh's reads are yours: `gh pr view`, `gh pr checks`, `gh run list`, `gh run view --log-failed`, `gh issue view`. Accounts, sign-ins, scopes, SSH keys and git identity are the hub's (the user's Settings, GitHub): when one fails, `message` the user; never run `gh auth login` or this skill's `gh-org` setup.
+git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`, `gh auth`, `gh extension`, `gh secret` and `gh release` are refused you. gh's reads are yours: `gh pr view`, `gh pr checks`, `gh run list`, `gh run view --log-failed`, `gh issue view`. Give their flags last (`gh pr view 5 -R org/repo`): flags before the subcommand are refused, whatever follows. Accounts, sign-ins, scopes, SSH keys and git identity are the hub's (the user's Settings, GitHub): when one fails, `message` the user; never run `gh auth login` or this skill's `gh-org` setup.
 
 ### Other skills that send you to gh
 
