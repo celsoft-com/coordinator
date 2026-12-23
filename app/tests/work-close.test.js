@@ -268,7 +268,11 @@ test("removing a repo or a machine: the hub reads what's tied to it, refuses whi
   kept.terminals[0].status = "working";
   writeFileSync(file, JSON.stringify(kept));
   assert.deepEqual((await removal.whatsTied({ repo: "demo" })).live, ["demo@t1"]);
+  // A Claude started by hand in its worktree, no agent of the hub's: refused the same.
   kept.terminals[0].status = null;
+  const byHand = { address: "t70", cwd: join(home, ".herdr/worktrees/demo/t1"), argv: ["claude"], labels: {}, status: "idle", state: "live" };
+  writeFileSync(file, JSON.stringify({ ...kept, terminals: [...kept.terminals, byHand] }));
+  assert.deepEqual((await removal.whatsTied({ repo: "demo" })).live, ["demo@t1"]);
   writeFileSync(file, JSON.stringify(kept));
   const found = await removal.whatsTied({ repo: "demo" });
   assert.deepEqual(found.slots.map((s) => [s.slot, s.machine, s.state.dirty]), [["demo@t1", "m", 1]]);

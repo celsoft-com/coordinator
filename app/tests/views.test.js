@@ -1529,6 +1529,11 @@ test("the Slot view says when its space has a Claude the hub doesn't count as it
   await stepHub();
   text = textOf(view.render(theme));
   assert.ok(!text.includes("doesn't count it") && !text.includes("Not the hub's") && text.includes("Working"));
+  // Its machine out of the hub's reach: said, never as no agent.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "unreachable" } } };
+  await stepHub();
+  text = textOf(view.render(theme));
+  assert.ok(text.includes("Out of reach") && !text.includes("No agent") && !text.includes("Working"));
   // No Claude in its space either: just no agent.
   fake.agents = [];
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };

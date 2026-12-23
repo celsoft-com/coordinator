@@ -1,15 +1,16 @@
 // What Coordinator relies on from herdr-core, checked against the real one (`mise run herdr-core-check`): each hc
 // call Coordinator makes, run the way it runs it, and what comes back held to the fields and behavior its code
 // reads. Tests answer with stand-ins of what we believe herdr-core does; this is where that belief meets the real
-// thing. `--layout` checks the layout's calls alone, recording nothing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
+// thing. `--layout` checks the layout's calls alone, `--link` a machine's link dropping alone (between two cores of its
+// own in a scratch folder), each recording nothing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
 // ends and removes every one, whatever happens; and, as the hub does for a machine whose login has ended, it restarts
 // each connected machine's core from an SSH login, which keeps every terminal running. On a full pass it records hc's version (herdr-core-checked.json),
 // which app-check holds the installed hc to (`--stale`).
 
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -182,6 +183,7 @@ async function here() {
     if (!mine) return [`${t} isn't in terminals`];
     return [
       ...shape(all, { terminals: "array", machines: "array" }),
+      ...(all.machines ?? []).flatMap((m, i) => shape(m, { name: "string", state: "string" }, `machines[${i}]`)),
       ...shape(mine, { ...TERMINAL, pid: "number" }),
       ...(mine.labels?.["coord.check"] === ID && mine.labels?.k === "v" ? [] : ["its labels aren't the ones it was started with"]),
     ];
@@ -419,7 +421,62 @@ async function on(machine, target) {
   });
 }
 
-const layoutAlone = process.argv[2] === "--layout";
+// A machine whose link drops: its terminals leave the listing and what names them is refused as unavailable, then they're
+// back at the same addresses. Between two cores of this check's own, each with a home and session in a scratch folder.
+async function link() {
+  const dir = mkdtempSync(join(tmpdir(), "hcl-"));
+  const core = (name) => {
+    const home = join(dir, name);
+    mkdirSync(join(home, "r"), { recursive: true });
+    const { HC_TERMINAL_ID: _t, HC_SOCKET: _s, ...rest } = process.env;
+    const env = { ...rest, HOME: home, HC_SESSION: name, XDG_RUNTIME_DIR: join(home, "r"), XDG_STATE_HOME: join(home, "s"), XDG_DATA_HOME: join(home, "d"), XDG_CONFIG_HOME: join(home, "c"), XDG_CACHE_HOME: join(home, "k") };
+    const run = (...args) => spawnSync(HC, args, { encoding: "utf8", env, timeout: 30_000 });
+    return { home, env, run, list: () => JSON.parse(run("--json").stdout) };
+  };
+  const [near, far] = [core("a"), core("b")];
+  const [via, down, pids] = ["via", "down", "pids"].map((f) => join(dir, f));
+  const set = Object.entries(far.env).filter(([k]) => /^(HOME|HC_SESSION|XDG_\w+)$/.test(k)).map(([k, v]) => `${k}='${v}'`).join(" ");
+  writeFileSync(via, `#!/bin/sh\n[ -e '${down}' ] && exit 255\necho $$ >> '${pids}'\nunset HC_TERMINAL_ID HC_SOCKET\nexport ${set}\nexec sh -c "$1"\n`);
+  chmodSync(via, 0o755);
+  try {
+    await check("hc (no command), send: a machine whose link drops and returns", "server.js awayAgents, messages.js", async () => {
+      const t = JSON.parse(far.run("run", "--json", "--bg", "--keep", "--", ...REPORTER).stdout).address;
+      const added = near.run("machine", "add", "--via", via, "--name", "far", "--install");
+      if (added.status !== 0) return [`machine add exited ${added.status}: ${added.stderr.trim()}`];
+      const address = `far/${t}`;
+      const now = () => {
+        const l = near.list();
+        return { state: l.machines.find((m) => m.name === "far")?.state, listed: l.terminals.some((x) => x.address === address) };
+      };
+      const until = async (state) => {
+        for (let i = 0; i < 60 && now().state !== state; i++) await pause(500);
+        return now();
+      };
+      const is = (at, got, state, listed) => (got.state === state && got.listed === listed ? [] : [`${at}: ${JSON.stringify(got)}, not ${JSON.stringify({ state, listed })}`]);
+      const out = is("linked", await until("connected"), "connected", true);
+      writeFileSync(down, "");
+      for (const pid of readFileSync(pids, "utf8").split("\n").filter(Boolean)) {
+        try {
+          process.kill(Number(pid));
+        } catch {}
+      }
+      out.push(...is("dropped", await until("unreachable"), "unreachable", false));
+      const kind = JSON.parse(near.run("send", address, "hello").stderr || "{}").error?.kind;
+      if (kind !== "unavailable") out.push(`send while dropped: ${kind}, not unavailable`);
+      rmSync(down);
+      return [...out, ...is("back", await until("connected"), "connected", true)];
+    });
+  } finally {
+    near.run("machine", "rm", "far");
+    for (const c of [near, far]) {
+      for (const x of c.list().terminals.filter((x) => !x.address.includes("/"))) c.run("kill", x.address);
+      c.run("server", "stop");
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+const only = ["--layout", "--link"].find((x) => x === process.argv[2]) ?? null;
 const hcVersion = version();
 if (!hcVersion) {
   console.error(`herdr-core isn't installed here (no hc at ${HC}).`);
@@ -433,10 +490,11 @@ try {
     return [...shape(r, { machines: "array" }), ...machines.flatMap((m, i) => shape(m, { name: "string", state: "string", target: "string" }, `machines[${i}]`))];
   });
   const connected = machines.filter((m) => m.state === "connected");
-  for (const m of [null, ...connected.map((m) => m.name)]) await layout(m);
-  if (!layoutAlone) await here();
+  if (only !== "--link") for (const m of [null, ...connected.map((m) => m.name)]) await layout(m);
+  if (only !== "--layout") await link();
+  if (!only) await here();
   if (!connected.length) results.push({ call: "hc exec --on, run --on", readBy: "machines.js, work.js", skip: "no other machine is connected" });
-  if (!layoutAlone) for (const m of connected) await on(m.name, m.target);
+  if (!only) for (const m of connected) await on(m.name, m.target);
 } finally {
   cleanUp();
 }
@@ -455,6 +513,6 @@ if (failed) {
   console.log(`\nherdr-core ${hcVersion}: ${failed} call${failed > 1 ? "s" : ""} differ from what Coordinator relies on.`);
   process.exit(1);
 }
-if (layoutAlone) process.exit(0);
+if (only) process.exit(0);
 writeFileSync(CHECKED, `${JSON.stringify({ hc: hcVersion }, null, 2)}\n`);
 console.log(`\nherdr-core ${hcVersion}: everything Coordinator relies on holds; recorded in ${CHECKED}.`);
