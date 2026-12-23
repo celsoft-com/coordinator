@@ -20,7 +20,7 @@ import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf, issueFor } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
-import { askOf, asksUser } from "./shared/waits.js";
+import { askOf, asksUser, waitOf } from "./shared/waits.js";
 import { docButtons, waitUi } from "./features.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
