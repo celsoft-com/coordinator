@@ -1,6 +1,6 @@
 // Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,11 +15,12 @@ const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME:
 
 // A home of its own in the system's temp folder, removed after its test (`t`), else when the run ends. What the test
 // set going there (a hub's detached `github give`, a server's restart, a skills sync) can outlive the test and write
-// into the home as it's removed, so every process running with it as HOME is ended first.
+// into the home as it's removed, so every process running with it as HOME is ended first. Its real path (the system's
+// temp folder is behind a link on macOS), so what a test starts has the very HOME those processes are found by.
 const unowned = [];
 process.on("exit", () => unowned.forEach((home) => rmSync(home, { recursive: true, force: true })));
 export function scratch(t) {
-  const home = mkdtempSync(join(tmpdir(), "coord-test-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "coord-test-")));
   if (t?.after) t.after(() => endHome(home));
   else unowned.push(home);
   return home;

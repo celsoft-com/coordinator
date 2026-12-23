@@ -2,11 +2,11 @@
 // refuses a folder inside the real home under test. Checked on a folder that's never made, never on the live log.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOD } from "./helpers.js";
+import { MOD, env, scratch } from "./helpers.js";
 
 const REAL = process.env.COORD_TEST_REAL_HOME;
 
@@ -30,4 +30,17 @@ test("the hub's log, opened as the hub opens it, is in the scratch home", async 
   const { hubLog } = await import(MOD + "/worker/hub-log.js");
   hubLog();
   assert.ok(existsSync(join(homedir(), ".local/state/coordinator/log/events.jsonl")));
+});
+
+test("what a test left running in its scratch home, started with the home's real path, is ended before the home is removed", async (t) => {
+  const ends = [];
+  const home = scratch({ after: (fn) => ends.push(fn) });
+  const real = realpathSync(home);
+  const left = spawn(process.execPath, ["-e", "console.log('up'); setInterval(() => {}, 1000)"], { detached: true, stdio: ["ignore", "pipe", "ignore"], env: env(real) });
+  t.after(() => left.kill("SIGKILL"));
+  const ended = new Promise((resolve) => left.on("exit", (_code, signal) => resolve(signal)));
+  await new Promise((resolve) => left.stdout.once("data", resolve));
+  for (const end of ends) await end();
+  assert.equal(await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 2000, "still running"))]), "SIGKILL");
+  assert.equal(existsSync(home), false);
 });

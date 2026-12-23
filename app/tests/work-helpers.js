@@ -1,7 +1,7 @@
 // What the hub's machine work tests share (work-*.test.js): a hub on machine m reached by the mod through its API,
 // what herdr-core runs in an agent's tab, and the hub's commands, bus types and server parts run as the hub runs them.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake } from "herdr";
@@ -24,8 +24,7 @@ export const { SHIM } = await import(join(MOD, "shared/shared.js"));
 // A hub on machine "m" (agents run there too), reached by the mod through its API, with the stand-in herdr-core
 // and gh on its PATH, and repo demo on its list.
 export function workHub(t, { machines = ["m"] } = {}) {
-  // Its real path, as git reports it (the system's temp folder is behind a link on macOS).
-  const home = realpathSync(scratch(t));
+  const home = scratch(t);
   fake.homes = { m: home };
   makeRepo(home, "demo");
   makeHub(home);
