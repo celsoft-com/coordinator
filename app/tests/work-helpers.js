@@ -156,9 +156,9 @@ export const stateOf = (home) => node(home, `const { hubLog } = await import(mod
 // Each slot's agent, as the hub's server keeps it in State from herdr-core's terminals: { slot: { machine, address,
 // status } }, appended only when it changed.
 export const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
-  const { readFileSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process"); const { HC } = await import(mod + "/worker/hc.js");
   const before = hubLog().state().seq;
-  const keeper = agentKeeper(hubLog(), (done) => done(readFileSync(process.env.HOME + "/.fake-hc.json", "utf8")));
+  const keeper = agentKeeper(hubLog(), (done) => done(execFileSync(HC, [], { encoding: "utf8" })));
   keeper.read();
   console.log(JSON.stringify({ agents: hubLog().state().agents ?? null, appended: hubLog().state().seq - before }));`);
 
@@ -192,8 +192,9 @@ export const onHub = (home, code, more) => node(home, `
       rmdirSync(lock);
     }
   };
-  const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(listed()).terminals), hc, deliver });
-  const keep = () => agentKeeper(hubLog(), (done) => done(listed()), [() => mail.release()]).read();
+  const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(hc()).terminals), hc, deliver });
+  const hooks = [() => mail.release()];
+  const keep = () => agentKeeper(hubLog(), (done) => done(hc()), hooks).read();
   const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
   const until = async (ok) => {
     for (let i = 0; i < 600; i++) if (ok()) return; else await new Promise((d) => setTimeout(d, 50));

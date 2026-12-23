@@ -3,7 +3,7 @@
 // Every change is an Event on the hub's log (log.js), and what's read is the hub's State (state.js). Messages to
 // the user are unread on their sender's slot until the user has seen that slot. Run by Node, never loaded by the mod.
 
-import { parseSlot, sender, LABEL } from "../shared/shared.js";
+import { parseSlot, sender, LABEL, UNREACHABLE } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import { exists } from "../shared/schema.js";
 import { messagesOf, waitingOf, inboxOf, groupIdOf } from "../shared/derive.js";
@@ -60,12 +60,15 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       log.append({ type: "message.sent", message: m });
       tryHc("label", "coordinator", `${LABEL.inbox}=${Date.now()}`);
     } else {
-      const found = agents().filter((a) => a.slot === to);
+      const live = agents().filter((a) => a.slot === to);
+      // One State has and herdr-core doesn't list (its machine out of reach): held for it, as release says.
+      const away = live.length ? null : state().agents?.[to];
+      const found = away ? [away] : live;
       if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
       if (found.length === 1) {
         m.address = found[0].address;
         // Behind a message already held for this agent, it waits its turn.
-        if (held().some((h) => h.to === to && h.address === m.address)) {
+        if (away || held().some((h) => h.to === to && h.address === m.address)) {
           m.state = "held";
           log.append({ type: "message.sent", message: m });
           release();
@@ -106,7 +109,7 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   // Held messages, oldest first.
   const held = () => state().messages.filter((m) => m.state === "held");
 
-  // Types in each agent's oldest held message once State shows it isn't blocked (the next follows once it's in); one
+  // Types in each agent's oldest held message once State shows it isn't blocked or out of reach (the next follows once it's in); one
   // whose agent is gone is kept for the slot's next agent. Run as the hub reads its agents (agents.read).
   const releasing = new Set();
   function release() {
@@ -119,7 +122,7 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       const key = `${m.to}\n${m.address}`;
       if (first.has(key)) continue;
       first.add(key);
-      if (releasing.has(key) || state().agents[m.to].status === "blocked") continue;
+      if (releasing.has(key) || ["blocked", UNREACHABLE].includes(state().agents[m.to].status)) continue;
       releasing.add(key);
       deliver(m.address, signed(m), () => {
         releasing.delete(key);

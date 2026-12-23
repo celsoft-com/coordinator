@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, linkChip } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { guarded } from "./errors.js";
+import { UNREACHABLE } from "./shared/shared.js";
 import { ROW, DOT, CROWN_OUT, COUNT_OUT, BUTTONS_GAP, INDENT, BAR_W } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -126,6 +127,7 @@ export function agentStatus(t, status) {
 export function agentGlyph(t, status) {
   if (status === "working") return div().mx(1).child(spinner(t));
   if (status === "blocked") return div().mx(3).child(dot(t, "blocked"));
+  if (status === UNREACHABLE) return div().mx(3).child(dot(t, "dim"));
   if (status === "idle") return div().mx(3).child(dot(t, t.idle ? "idle" : "dim", { ring: true }));
   return div().mx(3).child(dot(t, "done"));
 }

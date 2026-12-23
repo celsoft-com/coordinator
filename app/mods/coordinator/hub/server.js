@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, isAgentStart } from "../shared/shared.js";
+import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, UNREACHABLE, isAgentStart } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "../worker/repo-settings.js";
@@ -141,8 +141,8 @@ export const ownTerminal = (t) => !String(t.address ?? "").includes("/");
 const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
 
 // The agents in slots among herdr-core's terminals, as hc with no command lists them (with their labels, which
-// ls --json leaves out): each terminal whose program reports a status and whose slot its own start labelled, or
-// that started in a slot's worktree, but its shell (whatever the user runs there).
+// ls --json leaves out): each terminal whose program reports a status and whose slot its own start labelled, but its
+// shell (whatever the user runs there).
 export const inSlots = (terminals) =>
   terminals.filter((t) => t.status && agentSlotOf(t)).map((t) => {
     const s = agentSlotOf(t);
@@ -158,6 +158,14 @@ export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMac
     out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status };
   }
   return out;
+}
+
+// The agents State has (`before`) on machines herdr-core lists but can't reach now: it leaves their terminals out of its
+// listing until they're back, at the same addresses, so each is kept as it was, its status unknown, never taken as ended
+// and then as a new agent.
+export function awayAgents(before, machines) {
+  const away = new Set((machines ?? []).filter((m) => m.state !== "connected").map((m) => m.name));
+  return Object.fromEntries(Object.entries(before ?? {}).filter(([, a]) => away.has(a.machine)).map(([slot, a]) => [slot, { ...a, status: UNREACHABLE }]));
 }
 
 // This machine's own agents, and on the hub, those on every machine agents run on.
@@ -214,8 +222,9 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
     list((out) => {
       try {
         if (out) {
-          const terminals = (JSON.parse(out).terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
-          const now = slotAgents(terminals, () => true);
+          const listed = JSON.parse(out);
+          const terminals = (listed.terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
+          const now = { ...awayAgents(log.state().agents, listed.machines), ...slotAgents(terminals, () => true) };
           for (const address of unlabelled(terminals)) label(address);
           const gone = lostAgents(log.state().agents, terminals, now);
           if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });

@@ -25,7 +25,7 @@ import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive
 import { followGoal, handOver } from "./feature-runbook.js";
 import { stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
-import { SPACE, agentIn, atRest, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
+import { SPACE, agentIn, atRest, busy, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
 // A terminal's address as the hub's herdr-core names it on `machine` (the hub's own computer's are bare).
 export const addressOn = (machine, local) => (isSelf(machine) ? local : `${machine}/${local}`);
@@ -33,7 +33,7 @@ export const addressOn = (machine, local) => (isSelf(machine) ? local : `${machi
 // The id of the slot's space there, as the Herdr app labelled its terminals (local to that machine), or null.
 export const spaceOf = (slot, machine, all = listing()) => slotTerminals(slot, machine, all).map((t) => t.labels?.[SPACE]).find(Boolean) ?? null;
 
-// Whether the slot's agent runs on `machine`: a terminal of its, its shell aside, whose program reports a status.
+// Whether the slot's agent runs on `machine`.
 export const agentRunning = (slot, machine, all = listing()) => Boolean(agentIn(slotTerminals(slot, machine, all)));
 
 // The slot's space on `machine` closed: every terminal in it ended (the app closes each pane, and the space with its
@@ -678,7 +678,7 @@ const startedIn = (scope) => Object.entries(hubLog().state().slots ?? {}).filter
 // the machines it reaches, with what removing each would lose (a machine out of reach: none read there).
 export function tied(scope) {
   const all = listing();
-  const live = startedIn(scope).filter(([k, r]) => agentRunning(k, r.machine, all)).map(([k]) => k);
+  const live = startedIn(scope).filter(([k, r]) => busy(slotTerminals(k, r.machine, all))).map(([k]) => k);
   if (live.length) return { live, unreachable: [], slots: [], worktrees: [] };
   const machines = "machine" in scope ? [scope.machine] : agentMachines();
   const read = Object.fromEntries(machines.map((m) => {
@@ -705,7 +705,7 @@ export function tied(scope) {
 // branches kept: refused while an agent runs, or when one holds more than it showed, before anything changes.
 function clear(scope, shown, remove) {
   const all = listing();
-  const live = startedIn(scope).filter(([k, r]) => agentRunning(k, r.machine, all)).map(([k]) => k);
+  const live = startedIn(scope).filter(([k, r]) => busy(slotTerminals(k, r.machine, all))).map(([k]) => k);
   if (live.length) throw new Refusal(`Agents are still running: ${live.join(", ")}. Stop them first.`, 3);
   const going = remove ? [...(shown?.slots ?? []), ...(shown?.worktrees ?? [])].map((w) => ({ w, now: worktreeState(w.machine, w.path) })).filter(({ now }) => !now.gone) : [];
   const more = going.find(({ w, now }) => now.dirty > (w.state?.dirty ?? 0) || now.unpushed > (w.state?.unpushed ?? 0));

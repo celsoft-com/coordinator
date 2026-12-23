@@ -192,19 +192,20 @@ test("a message to lead:<group> on the bus is answered naming the slot it went t
   assert.equal(r.out.stdout.trim(), "Sent to web@fix (t7).");
 });
 
-test("the hub knows a terminal's slot by the label its agent's start gave it, else by the worktree it started in", async () => {
+test("the hub knows a terminal's slot by the label its agent's start gave it alone, never by the worktree it started in", async () => {
   const { inSlots } = await import(join(MOD, "hub/server.js"));
   // As hc with no command lists them: cwd is where a terminal started, status an object.
   const terminals = [
     { address: "t51", cwd: "/Users/u", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: "working" }, status_ms: 5, turn: 19 },
-    { address: "box/t37", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: {}, status: { app: "claude-code", state: "done" }, turn: 6 },
+    { address: "box/t37", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: { "coord.slot": "dotfiles@setup" }, status: { app: "claude-code", state: "done" }, turn: 6 },
+    { address: "box/t38", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: {}, status: { state: "working" }, turn: 1 },
     { address: "t4y", cwd: "/Users/u", labels: {}, status: { app: "claude-code", state: "idle" } },
     { address: "t4t", cwd: "/Users/u/.herdr/worktrees/api/fix", labels: {}, status: null },
   ];
   assert.deepEqual(inSlots(terminals), [
     { repo: "coordinator", group: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5, turn: 19 },
     { repo: "dotfiles", group: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null, turn: 6 },
-  ], "a Claude at home with no label is no slot's; a terminal with no agent is none");
+  ], "a program with no label is no slot's agent, in its worktree or not; a terminal with no agent is none");
 });
 
 test("a request on the bus reaches its slot's agent's terminal: its stage and messages label it", async () => {

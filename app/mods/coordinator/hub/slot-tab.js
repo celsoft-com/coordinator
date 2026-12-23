@@ -16,7 +16,7 @@ import { report } from "../worker/errors.js";
 import { lockedSync } from "../worker/lock.js";
 import { isSelf } from "../worker/machines.js";
 import { Refusal } from "../worker/refusal.js";
-import { LABEL, isAgentStart, slotName, slotOfTerminal } from "../shared/shared.js";
+import { LABEL, agentSlotOf, isAgentStart, slotName, slotOfTerminal } from "../shared/shared.js";
 
 export const SPACE = "herdr.space";
 export const TAB = "herdr.tab";
@@ -51,8 +51,10 @@ const isLower = (t) => isWatcher(t) || Boolean(t.labels?.[LABEL.shell]);
 export const atRest = (t) => live(t) && !t.status && t.foreground?.pid === t.pid;
 const isShell = (t) => live(t) && !t.status && !isAgentStart(t.argv) && !t.labels?.[LABEL.agent] && /^-?(sh|bash|zsh|fish|dash|ksh|nu|pwsh)$/.test(basename(String(t.argv?.[0] ?? "sh")));
 
-// The slot's agent: a terminal of its, above its lower pane, whose program reports a status.
-export const agentIn = (mine) => mine.find((t) => live(t) && t.status && !isLower(t)) ?? null;
+// The slot's agent: a terminal of its that its own start labelled, above its lower pane, whose program reports a status.
+export const agentIn = (mine) => mine.find((t) => live(t) && t.status && agentSlotOf(t) && !isLower(t)) ?? null;
+// Whether anything of the slot's but its lower pane reports a status: its agent, or a Claude started by hand there.
+export const busy = (mine) => mine.some((t) => live(t) && t.status && !isLower(t));
 
 // A terminal started in `folder` on `machine`, its address; refused with herdr-core's own reason when it can't be.
 function run(machine, folder, argv, labels) {

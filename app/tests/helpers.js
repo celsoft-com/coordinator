@@ -322,7 +322,12 @@ fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
 // Terminals: listed whole with their labels and process ids by hc with no command, and by ls --json with only the
 // fields the real one gives (no labels, no pid); started, labelled and ended.
-if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ terminals: state.terminals })); process.exit(0); }
+// As herdr-core: a machine whose link dropped (a test's state: "unreachable") is still listed, its terminals aren't, and
+// one named is refused until it's back.
+const away = (address) => state.machines.find((m) => m.state && m.state !== "connected" && String(address).startsWith(m.name + "/"));
+if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map((m) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => !away(t.address)) })); process.exit(0); }
+const lost = ["send", "label", "get", "read", "kill"].includes(a[0]) && away(a[0] === "send" && a[1] === "--if" ? a[3] : a[1]);
+if (lost) { console.error(JSON.stringify({ error: { hint: "hc machine ls shows when it comes back", kind: "unavailable", message: lost.name + " is unreachable" } })); process.exit(5); }
 if (a[0] === "ls") { console.log(JSON.stringify({ terminals: state.terminals.map(({ address, cwd, state, status, turn }) => ({ address, cwd, state, status, turn })) })); process.exit(0); }
 if (a[0] === "run") {
   if (a.includes("--name") && a[a.indexOf("--name") + 1] === "coordinator") { console.error("no server in tests"); process.exit(1); }

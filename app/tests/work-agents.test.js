@@ -106,6 +106,87 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
   assert.match(r.ended.peek, /From the user, about t1: Your plan "Last" \(document last, version 1\) on t1 is approved/);
 });
 
+// A slot on mini whose agent (idle, terminal 0) waits on the user's approval of a plan, with the Runbook watcher run
+// after each read as the server runs it, the changes it asks for in `asked`.
+const PARKED = `
+  const { watcher } = await import(mod + "/hub/feature-runbook.js");
+  const asked = [];
+  const watch = watcher((slot, change) => asked.push([slot, change]));
+  hooks.push(() => watch({ state: hubLog().state(), now: Date.now() }));
+  const agent = () => hubLog().state().agents["demo@t1"] ?? null;
+  const link = (state) => { hcEdit((k) => { k.machines.find((m) => m.name === "mini").state = state; }); keep(); };
+  hcEdit((k) => { k.terminals[0].status = "idle"; }); keep();`;
+async function parked(t) {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  node(home, `const { shipFeatures } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js"); shipFeatures(hubLog());`);
+  hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
+  writeFileSync(join(home, "plan.html"), "<p>plan</p>");
+  hubRun(home, "doc", "publish", join(home, "plan.html"), "--name", "plan", "--issue", "t1");
+  hubRun(home, "feature", "runbook", "demo@t1", "--change", JSON.stringify({ add: { id: "approve", kind: "wait", text: "Approve the plan.", with: { for: "document", document: "plan" } }, after: null }));
+  return home;
+}
+
+test("a slot parked on a plan's approval keeps its agent while its machine is out of reach: no orient as the link drops and returns, and a message sent meanwhile is typed in once it's back", async (t) => {
+  const home = await parked(t);
+  const r = onHub(home, `${PARKED}
+    const out = { before: agent() };
+    for (let i = 0; i < 3; i++) keep();
+    link("unreachable");
+    out.away = agent();
+    const seq = hubLog().state().seq;
+    keep();
+    out.quiet = hubLog().state().seq - seq;
+    mail.send({ from: { name: "the user" }, to: "demo@t1", message: "while away" });
+    out.wake = (await import(mod + "/hub/work.js")).wakeFor("demo@t1");
+    keep();
+    out.held = { sent: sent("demo@t1").at(-1), typed: typed().length };
+    link("connected");
+    await until(() => typed().length === 1);
+    out.back = { agent: agent(), typed: typed() };
+    for (let i = 0; i < 3; i++) { link("unreachable"); link("connected"); }
+    out.asked = asked.splice(0);
+    // Its agent ended while out of reach: gone once the machine is back. A resume is a new agent.
+    link("unreachable");
+    hcEdit((k) => { k.terminals[0].status = null; });
+    link("connected");
+    out.ended = agent();
+    hcEdit((k) => { k.terminals.push({ ...k.terminals[0], address: "mini/t90", status: "working" }); }); keep();
+    out.resumed = { address: agent().address, asked: asked.splice(0) };
+    console.log(JSON.stringify(out));`);
+  assert.equal(r.before.status, "idle");
+  assert.deepEqual(r.away, { ...r.before, status: "unreachable" }, "still its agent, its status unknown");
+  assert.equal(r.quiet, 0, "nothing written while it stays out of reach");
+  assert.equal(r.wake, null, "no second agent started for the message");
+  assert.deepEqual(r.held, { sent: ["while away", "held"], typed: 0 });
+  assert.deepEqual(r.back, { agent: r.before, typed: ["From the user: while away"] });
+  assert.deepEqual(r.asked, [], "the same agent all along");
+  assert.equal(r.ended, null);
+  assert.deepEqual(r.resumed, { address: "mini/t90", asked: [["demo@t1", { use: "orient", next: true }]] });
+});
+
+test("a program reporting a status in a slot's worktree, not started as its agent, is never taken for it: no orient, and messages reach the agent alone", async (t) => {
+  const home = await parked(t);
+  const r = onHub(home, `${PARKED}
+    const out = { before: agent() };
+    const cwd = JSON.parse(listed()).terminals[0].cwd;
+    const scratch = (on) => { hcEdit((k) => { k.terminals = k.terminals.filter((x) => x.address !== "mini/t80"); if (on) k.terminals.push({ address: "mini/t80", cwd, argv: ["sh"], labels: {}, status: "working", state: "live" }); }); keep(); };
+    scratch(true);
+    out.during = agent();
+    mail.send({ from: { name: "the user" }, to: "demo@t1", message: "to the agent" });
+    await until(() => typed().length === 1);
+    out.typed = JSON.parse(listed()).terminals.filter((x) => x.typed).map((x) => [x.address, x.typed]);
+    scratch(false); scratch(true);
+    out.asked = asked.splice(0);
+    hcEdit((k) => { k.terminals[0].status = null; }); keep();
+    out.alone = agent();
+    console.log(JSON.stringify(out));`);
+  assert.deepEqual(r.during, r.before);
+  assert.deepEqual(r.typed, [[r.before.address, ["From the user: to the agent"]]]);
+  assert.deepEqual(r.asked, []);
+  assert.equal(r.alone, null, "no agent once its own ended");
+});
+
 test("a message held for an agent whose slot was closed since is dropped as the hub next reads its agents, never kept for a slot that's gone", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");

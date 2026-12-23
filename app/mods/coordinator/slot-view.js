@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { focused, terminals } from "herdr";
-import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
+import { LABEL, UNREACHABLE, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected, agentInSpace } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -209,7 +209,7 @@ export class SlotView {
     const running = hubState()?.agents?.[c.name] ?? null;
     // A Claude in its space the hub doesn't count as its agent: messages to the slot wait, and nothing is typed in.
     const uncounted = Boolean(a) && !running;
-    const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[running.status] ?? running.status;
+    const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle", [UNREACHABLE]: "Out of reach" }[running.status] ?? running.status;
     const r = this.record ?? { badges: [] };
     // Started, with no agent running: Resume starts one on its machine. The Error Watcher's slot is the hub's, never
     // closed from here.

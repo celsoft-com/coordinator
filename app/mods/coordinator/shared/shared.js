@@ -126,12 +126,16 @@ export function slotOf(path) {
   return m ? { repo: m[1], group: m[2] } : null;
 }
 
-// The slot a terminal's agent drives: the slot its own start labelled it with (coord agent), else the worktree it
+// The slot a terminal belongs to: the slot its own start labelled it with (coord agent), else the worktree it
 // started in (herdr-core's cwd is the folder a terminal started in).
 export const slotOfTerminal = (t) => parseSlot(t?.labels?.[LABEL.slot] ?? "") ?? slotOf(t?.cwd);
-// The slot whose agent a terminal can be: never its shell's (hub/slot-tab.js), whatever the user runs in it, a Claude
-// included.
-export const agentSlotOf = (t) => (t?.labels?.[LABEL.shell] ? null : slotOfTerminal(t));
+// The slot whose agent a terminal can be: only the one its own start labelled it with, since any program run in a slot's
+// worktree may report a status (a Claude started by hand there is taken on, never counted); never the slot's shell
+// (hub/slot-tab.js), whatever the user runs in it, a Claude included.
+export const agentSlotOf = (t) => (t?.labels?.[LABEL.shell] ? null : parseSlot(t?.labels?.[LABEL.slot] ?? ""));
+// The status State keeps for a slot's agent while its machine is out of herdr-core's reach: nothing known of it but that
+// it ran as the link dropped (hub/server.js awayAgents).
+export const UNREACHABLE = "unreachable";
 
 // The group a slot works in: the one the user moved it to (its record's `group`), else the one in its address, the
 // default group for a loose one. Its address, branch and worktree never change with it.
