@@ -15,9 +15,9 @@ That's all of it: no files, tests, steps, background or list of what's touched. 
 
 ## Which plan
 
-- **Nothing to decide:** no plan. A small change the issue already settles, such as wording, another icon or color, or a fix with one obvious way, just gets built. Say why it needs none in a line, and go on: on the bus, that line is your why as you skip your Runbook's Wait for the plan's approval.
+- **Nothing to decide:** no plan. A small change the issue already settles, such as wording, another icon or color, or a fix with one obvious way, just gets built. Say why in a line and go on: on the bus, that's your why as you skip your Runbook's Wait for the plan's approval.
 - **One thing to decide:** only the choice. When all you're unsure of is, say, which icon, the plan is the icons side by side with your pick, and none of the three parts.
-- **A new design:** the three parts, with mockups. A screen, or a part of one, that isn't there yet is a new design. Changing text, an icon, a color or a control that already exists isn't a new design.
+- **A new design:** the three parts, with mockups. That's a screen, or a part of one, that isn't there yet, never a change to text, an icon, a color or a control that is.
 - **Anything else:** the three parts.
 
 ## What goes in
@@ -52,6 +52,6 @@ Anything else is refused. If the format lacks what the plan needs, `draft` and `
 
 ## Publishing
 
-- **On the bus:** send `doc` with the folder as `path`, a name such as `keep-sessions`, and the title. Close your Step with that name as its result. Your Runbook asks for approval, never you.
+- **On the bus:** send `doc` with the folder as `path`, a name such as `keep-sessions`, and the title. Close your Step with that name as its result. Your Runbook asks the user to approve it, so never ask as a prompt (AskUserQuestion).
 - **Comments:** each reaches you as it's made. Revise `plan.json` and publish under the same name, with `handled` naming those it answers: only they're cleared.
 - **Off the bus:** publish the folder's files as a Claude artifact, or write the same parts in an uncommitted `PLAN.md`. Change nothing else until it's approved.
