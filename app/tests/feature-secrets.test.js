@@ -44,18 +44,82 @@ test("the Slot view's Secrets opens a popup with its repo's names and states, an
   assert.ok(!calls.some((c) => c.includes("s3cret") || c.includes(Buffer.from('{"API_KEY":"s3cret"}').toString("base64"))), "never in any argument");
   assert.ok(textOf(dialog.render(theme)).includes("Saved API_KEY."));
 
-  // A name removed and one added, in one Save.
-  find(dialog.render(theme), "slot-secrets-remove-OLD").handlers.on_click(null, cx);
-  assert.ok(textOf(dialog.render(theme)).includes("Removing"));
+  // A name added.
   dialog.secrets.newName.set_value("NEW_ONE");
   dialog.secrets.newValue.set_value("v2");
   find(dialog.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
   await cx.settle();
-  assert.deepEqual(JSON.parse(inputs.filter((x) => / secrets set demo( |$)/.test(x.a)).at(-1).input), { NEW_ONE: "v2", OLD: null });
+  assert.deepEqual(JSON.parse(inputs.filter((x) => / secrets set demo( |$)/.test(x.a)).at(-1).input), { NEW_ONE: "v2" });
 
   // Esc closes it.
   dialog.render(theme).handlers.on_key_down({ key: "escape" }, { stop_propagation() {} });
   assert.deepEqual(fake.closed, ["ov-secrets"]);
+});
+
+test("a secret's trash asks first, then removes it through the hub without Save, keeping what's typed in the other rows", async () => {
+  const sent = [];
+  let keys = [{ name: "API_KEY", declared: true, state: "filled" }, { name: "OLD", declared: false, state: "filled" }, { name: "OTHER", declared: false, state: "filled" }];
+  let refuse = null;
+  const exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (/ secrets set demo( |$)/.test(a)) {
+      const values = JSON.parse(opts.input);
+      sent.push(values);
+      if (refuse) return { code: 1, stdout: "", stderr: refuse };
+      keys = keys.flatMap((k) => (values[k.name] !== null ? [k] : k.declared ? [{ ...k, state: "missing" }] : []));
+      return { code: 0, stdout: JSON.stringify({ repo: "demo", keys }), stderr: "" };
+    }
+    if (/ secrets demo( |$)/.test(a)) return { code: 0, stdout: JSON.stringify({ repo: "demo", keys }), stderr: "" };
+    return { code: 1, stdout: "", stderr: "not in this test" };
+  };
+  const { cx, fake, theme } = await slotView({}, { exec });
+  fake.props = { dialog: "secrets", repo: "demo", overlay: "ov-secrets" };
+  const Secrets = (await import(join(MOD, "features.js"))).featureDialogs().secrets;
+  const dialog = new Secrets(null, cx);
+  await cx.settle();
+  const click = async (id) => {
+    const el = find(dialog.render(theme), id);
+    assert.ok(el, id);
+    el.handlers.on_click(null, cx);
+    await cx.settle();
+  };
+  dialog.secrets.inputs.OTHER.set_value("typed");
+  dialog.secrets.newName.set_value("NEW_ONE");
+  dialog.secrets.newValue.set_value("v2");
+
+  await click("slot-secrets-remove-OLD");
+  assert.ok(textOf(find(dialog.render(theme), "slot-secrets-removal")).includes("Remove OLD from demo?"), "it asks first, naming the secret");
+  assert.deepEqual(sent, [], "nothing sent before it's confirmed");
+  await click("slot-secrets-removal-no");
+  assert.ok(!find(dialog.render(theme), "slot-secrets-removal") && find(dialog.render(theme), "slot-secrets-remove-OLD"), "cancelled, its row stays");
+  assert.deepEqual(sent, [], "cancelling sends nothing");
+
+  refuse = "The hub's store is locked.";
+  await click("slot-secrets-remove-OLD");
+  await click("slot-secrets-removal-yes");
+  assert.ok(textOf(find(dialog.render(theme), "slot-secrets-removal")).includes("The hub's store is locked."), "a refusal shows where it was clicked");
+  assert.ok(find(dialog.render(theme), "slot-secrets-remove-OLD"), "its row still there");
+
+  refuse = null;
+  sent.length = 0;
+  await click("slot-secrets-removal-yes");
+  assert.deepEqual(sent, [{ OLD: null }], "only that name, without Save, nothing typed elsewhere sent");
+  const tree = dialog.render(theme);
+  assert.ok(!find(tree, "slot-secrets-removal") && !find(tree, "slot-secrets-remove-OLD"), "its row is gone");
+  assert.ok(textOf(tree).includes("Removed OLD."), textOf(tree));
+
+  // A name the repo declares stays listed, as Missing.
+  await click("slot-secrets-remove-API_KEY");
+  assert.ok(textOf(find(dialog.render(theme), "slot-secrets-removal")).includes("stays listed as Missing"));
+  await click("slot-secrets-removal-yes");
+  assert.deepEqual(sent.at(-1), { API_KEY: null });
+  assert.ok(textOf(dialog.render(theme)).includes("Missing") && !find(dialog.render(theme), "slot-secrets-remove-API_KEY"));
+
+  // What was typed elsewhere is still there, for Save.
+  assert.equal(dialog.secrets.inputs.OTHER.value(), "typed");
+  await click("slot-secrets-save");
+  assert.deepEqual(sent.at(-1), { OTHER: "typed", NEW_ONE: "v2" });
 });
 
 test("the Secrets popup says how many managed scripts its repo has, never one only waiting for review, linking to Scripts", async () => {
