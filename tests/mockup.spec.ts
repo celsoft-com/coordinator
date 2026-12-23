@@ -61,7 +61,7 @@ test('the mockup is the real page on mock state, navigating with no server behin
 });
 
 test('the plan page frames a mockup at phone and desktop widths, opens it full size, and closes it', async ({ page, dir }) => {
-	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
+	copyFileSync('app/tests/fixtures/plan-page-276.html', join(dir, 'index.html'));
 	const plan = {
 		title: 'A plan',
 		sections: [{ title: 'The change', summary: 'One mockup.', lines: [{ label: 'Try it', text: 'Click through it.', mockups: [{ src: 'mockups/page.html', caption: 'The page' }] }] }]
@@ -90,7 +90,7 @@ test('the plan page frames a mockup at phone and desktop widths, opens it full s
 });
 
 test('the plan page draws a diagram with labelled arrows, bold terms, and italic modifiers', async ({ page, dir }) => {
-	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
+	copyFileSync('app/tests/fixtures/plan-page-276.html', join(dir, 'index.html'));
 	const diagram = {
 		nodes: [{ id: 'p', label: 'Profile' }, { id: 'a', label: 'Action', note: '*inside its* **Profile**' }, { id: 'r', label: 'Repo' }],
 		edges: [{ from: 'p', to: 'a', label: 'holds many' }, { from: 'p', to: 'r', label: 'on for many', exception: true }]
@@ -116,7 +116,7 @@ test('the plan page draws a diagram with labelled arrows, bold terms, and italic
 });
 
 test('several mockups on one line show settings-style, switching screens, keeping the width picked, and at full size as a set', async ({ page, dir }) => {
-	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
+	copyFileSync('app/tests/fixtures/plan-page-276.html', join(dir, 'index.html'));
 	const mockups = [
 		{ src: 'mockups/page.html', label: 'Overview', text: 'The start.' },
 		{ src: 'mockups/page.html#i=' + encodeURIComponent('acme/api#fix-login'), label: 'An issue', text: 'Open one.' }

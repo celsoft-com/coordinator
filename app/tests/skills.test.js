@@ -26,21 +26,8 @@ test("every machine has the shipped Default and Extra skills, unpacked from coor
   const v = view(home);
   assert.deepEqual(v.shipped.map((g) => g.title), ["Default", "Extra"]);
   assert.ok(v.shipped[0].skills.includes("git-workflow"));
-  assert.ok(["plan", "plan-page"].every((k) => v.shipped[0].skills.includes(k)), "planning and its page, given to every agent");
+  assert.ok(v.shipped[0].skills.includes("plan"), "planning, given to every agent (plans.test.js)");
   assert.ok(existsSync(join(home, ".local/state/coordinator/skills-shipped/default/git-workflow/SKILL.md")));
-});
-
-test("the shipped plan and plan-page skills make a plan high level by default: the problem, the solution, its pros and cons, and what it affects, with detail only where the user asks", (t) => {
-  const home = hubHome(t);
-  view(home);
-  const read = (name) => readFileSync(join(home, `.local/state/coordinator/skills-shipped/default/${name}/SKILL.md`), "utf8");
-  for (const name of ["plan", "plan-page"]) {
-    const skill = read(name);
-    for (const part of ["the problem", "the solution", "pros and cons", "what it affects"]) assert.match(skill, new RegExp(part, "i"), `${name} names ${part}`);
-    assert.match(skill, /only (where|when) the user asks/i, `${name} adds detail only where the user asks`);
-  }
-  const page = read("plan-page");
-  for (const gone of ["## The data model", "## Terms", "## Journey"]) assert.ok(!page.includes(gone), `plan-page has no ${gone} section of rules`);
 });
 
 test("the shipped github skill tells an agent to read other repos from git and do GitHub work on the bus, never gh", (t) => {

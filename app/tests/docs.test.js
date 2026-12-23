@@ -447,15 +447,9 @@ test("a plan's page for a version a later one replaced says so instead of approv
 
 test("a plan's page renders its plan.json in real Chrome and only then offers Approve; one that fails shows why, with no Approve", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
   const home = hubWithIssue(t);
-  const renderer = readFileSync(new URL("../../skills/default/skills/plan-page/assets/index.html", import.meta.url), "utf8");
-  // fix-login's plan is in the shipped skill's form: the problem, the solution, its pros and cons, what it affects.
-  const highLevel = { title: "Sign in again", gist: "Sessions survive a restart.", sections: [
-    { title: "The problem", summary: "Users are signed out on every restart.", lines: [{ text: "Sessions live in memory." }] },
-    { title: "The solution", summary: "Keep sessions on disk.", lines: [{ text: "A file per session." }] },
-    { title: "Pros and cons", summary: "Fewer sign-ins, one more file.", lines: [{ label: "Pro", text: "No sign-in after a restart." }, { label: "Con", text: "A file to clean up." }] },
-    { title: "What it affects", summary: "The session store alone.", lines: [{ text: "Sign-in and sign-out." }] },
-  ] };
-  const plans = { "fix-login": JSON.stringify(highLevel), "fix-twin": "not json{", "fix-quiet": null };
+  const renderer = readFileSync(new URL("../../skills/default/skills/plan/assets/index.html", import.meta.url), "utf8");
+  const threeParts = { title: "Sign in again", problem: "Users are signed out on every restart.", solution: "Keep sessions on disk.", pros: ["No sign-in after a restart."], cons: ["A file to clean up."] };
+  const plans = { "fix-login": JSON.stringify(threeParts), "fix-twin": "not json{", "fix-quiet": null };
   for (const [slug, planJson] of Object.entries(plans)) {
     if (slug !== "fix-login") coord(home, ["issue", "new", slug, "Fix login too", "--repos", "demo"]);
     const dir = join(home, slug);

@@ -1,0 +1,269 @@
+<title>Plan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* One screen, top down: the choices, the problem, the solution (its mockups under it), pros beside cons, then only what
+   the user asked for. */
+:root { --bg: #0f1216; --panel: #171c23; --raised: #1f262f; --line: #2a313b; --fg: #e8ebef; --soft: #b9c1cc; --muted: #8b95a3; --pick: #6aa8ff; --pick-bg: rgba(106, 168, 255, .13); --pro: #5cc28a; --con: #e0b453; --on-pick: #0b1a30; --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f7f8fa; --panel: #fff; --raised: #e9edf2; --line: #dde1e7; --fg: #1a1f26; --soft: #3d4652; --muted: #5d6673; --pick: #2059b8; --pick-bg: rgba(37, 99, 201, .09); --pro: #1a7a48; --con: #8a5f00; --on-pick: #fff; color-scheme: light; } }
+:root[data-theme="light"] { --bg: #f7f8fa; --panel: #fff; --raised: #e9edf2; --line: #dde1e7; --fg: #1a1f26; --soft: #3d4652; --muted: #5d6673; --pick: #2059b8; --pick-bg: rgba(37, 99, 201, .09); --pro: #1a7a48; --con: #8a5f00; --on-pick: #fff; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 var(--sans); overflow-wrap: anywhere; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 36px 24px 48px; display: grid; gap: 28px; }
+main { display: grid; gap: 28px; min-width: 0; }
+section { min-width: 0; }
+h1 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+p { margin: 0; text-wrap: pretty; }
+p + p { margin-top: 8px; }
+code { font: .9em "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+button { font: 500 13px/1 var(--sans); color: var(--soft); background: none; border: 0; cursor: pointer; }
+#notice { border: 1px solid var(--con); color: var(--con); border-radius: 6px; padding: 10px 14px; font-size: 15px; }
+
+.choices { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px 6px; }
+.choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 11px 0; }
+.choice + .choice { border-top: 1px solid var(--line); }
+.choice > div:first-child { flex: 1 1 300px; min-width: 0; }
+.why { font-size: 15px; color: var(--muted); }
+.options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 15px; color: var(--muted); }
+.options .option:not(.pick)::before { content: "or "; }
+.pick { padding: 3px 10px; border-radius: 6px; background: var(--pick-bg); color: var(--fg); font-weight: 500; }
+.pick .label::before { content: "✓"; color: var(--pick); margin-right: 7px; }
+.options.drawn { flex: 1 1 100%; gap: 10px; align-items: stretch; }
+.options.drawn .option { display: grid; justify-items: center; align-content: space-between; gap: 8px; min-width: 104px; padding: 14px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.options.drawn .option::before { content: none; }
+.options.drawn .pick { border-color: var(--pick); }
+.picture { display: grid; place-items: center; min-height: 40px; color: var(--fg); }
+.picture svg { width: 36px; height: 36px; }
+.picture img { max-width: 220px; max-height: 160px; }
+
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; border-top: 1px solid var(--line); padding-top: 24px; }
+.sides ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; color: var(--soft); }
+.sides li { padding-left: 24px; position: relative; }
+.sides li::before { position: absolute; left: 0; font-weight: 600; }
+.pros h2, .pros li::before { color: var(--pro); } .pros li::before { content: "+"; }
+.cons h2, .cons li::before { color: var(--con); } .cons li::before { content: "−"; }
+.more { border-top: 1px solid var(--line); padding-top: 24px; }
+
+/* Mockups: the real UI in a frame at a phone's or a desktop's width, scaled to fit; a set lists its screens beside the
+   one shown. Full size fills the window with the same. */
+.mockups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 14px; align-items: start; }
+.mockups.set { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); }
+.screens { display: grid; gap: 2px; align-content: start; }
+.screens button { text-align: left; padding: 7px 10px; border-left: 2px solid transparent; border-radius: 0 4px 4px 0; display: grid; gap: 4px; line-height: 1.3; }
+.screens button.on { border-left-color: var(--pick); background: var(--raised); color: var(--fg); }
+.screens span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.mockup { min-width: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: grid; gap: 6px; }
+.bar { display: flex; align-items: center; gap: 8px; }
+.bar b { flex: 1; min-width: 0; padding-left: 4px; font-size: 14px; font-weight: 500; color: var(--soft); }
+.widths { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.widths button, .bar > button { padding: 6px 10px; }
+.widths button.on { background: var(--raised); color: var(--fg); }
+.bar > button { border: 1px solid var(--line); border-radius: 6px; }
+.stage { position: relative; overflow: hidden; border-radius: 4px; margin-inline: auto; background: var(--raised); }
+.stage iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--bg); }
+.mockup img, .full img { display: block; max-width: 100%; margin-inline: auto; border-radius: 4px; }
+dialog.full { border: 0; padding: 12px 16px 16px; margin: 0; width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; background: var(--bg); color: var(--fg); display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+dialog.full:focus { outline: none; }
+.full .bar > button { color: var(--on-pick); background: var(--pick); border-color: var(--pick); padding: 9px 14px; }
+.full .mockups { margin: 0; align-items: stretch; min-height: 0; }
+.full .view { min-height: 0; display: flex; justify-content: center; overflow: auto; }
+.full iframe { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.full iframe.phone { width: 390px; }
+
+@media (max-width: 560px) {
+  .wrap { padding: 24px 16px 40px; }
+  h1 { font-size: 25px; }
+  .sides { grid-template-columns: 1fr; gap: 20px; }
+  .mockups.set { grid-template-columns: minmax(0, 1fr); }
+  .full .mockups.set { grid-template-rows: auto minmax(0, 1fr); }
+  .screens { display: flex; flex-wrap: wrap; }
+}
+</style>
+<div class="wrap">
+<h1 id="title"></h1>
+<div id="notice" hidden></div>
+<main id="main"></main>
+</div>
+<script>
+const el = (tag, cls, ...inside) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...inside.filter((x) => x != null)); return e; };
+const list = (x) => (x == null ? [] : [].concat(x));
+// Plain text, a `name` in it drawn as code.
+const text = (e, s) => { String(s).split(/`([^`]+)`/).forEach((part, i) => part && e.append(i % 2 ? el("code", null, part) : part)); return e; };
+const paragraphs = (x) => list(x).map((s) => text(el("p"), s));
+const heading = (s) => text(el("h2"), s);
+
+// A picture of an option: an .svg is drawn inside the page, in its text color, anything else as an image.
+function picture(src) {
+  const box = el("span", "picture");
+  box.dataset.src = src;
+  const failed = () => (box.textContent = `${src} didn't load`);
+  if (!/\.svg$/i.test(src)) {
+    const img = el("img");
+    img.alt = "";
+    img.onerror = failed;
+    img.src = src;
+    box.append(img);
+    return box;
+  }
+  fetch(src).then(async (r) => {
+    const svg = r.ok && new DOMParser().parseFromString(await r.text(), "image/svg+xml").documentElement;
+    if (!svg || svg.nodeName !== "svg") throw new Error("not an svg");
+    box.append(document.importNode(svg, true));
+  }).catch(failed);
+  return box;
+}
+
+function choices(all) {
+  const box = el("section", "choices", heading(all.length > 1 ? "Your choices. Approving takes my picks (✓); Request changes for another." : "Your choice. Approving takes my pick (✓); Request changes for another."));
+  for (const c of all) {
+    const options = list(c.options).map((o) => (typeof o === "object" ? o : { label: o }));
+    const pick = options.find((o) => o.label === c.pick);
+    if (!pick) throw new Error(`"${c.question}" has the pick ${JSON.stringify(c.pick ?? null)}, which isn't one of its options`);
+    const drawn = options.some((o) => o.src);
+    const row = el("div", drawn ? "options drawn" : "options");
+    // In words the pick comes first ("this, or that"); pictures keep their order.
+    for (const o of drawn ? options : [pick, ...options.filter((x) => x !== pick)])
+      row.append(el("span", o === pick ? "option pick" : "option", o.src ? picture(o.src) : null, text(el("span", "label"), o.label)));
+    box.append(el("div", "choice", el("div", null, text(el("div"), c.question), c.why ? text(el("div", "why"), c.why) : null), row));
+  }
+  return box;
+}
+
+const side = (cls, title, lines) => el("section", cls, heading(title), el("ul", null, ...list(lines).map((s) => text(el("li"), s))));
+
+const WIDTHS = { phone: [390, 760], desktop: [1280, 800] };
+const isPage = (m) => /\.html?$/i.test(m.src);
+const nameOf = (m) => m.label ?? m.src;
+function draw(m) {
+  const e = el(isPage(m) ? "iframe" : "img");
+  e.src = m.src;
+  e[isPage(m) ? "title" : "alt"] = nameOf(m);
+  return e;
+}
+function button(label, act) {
+  const b = el("button", null, label);
+  b.type = "button";
+  b.onclick = act;
+  return b;
+}
+function widthButtons(now, set) {
+  const row = el("div", "widths");
+  for (const w of Object.keys(WIDTHS)) {
+    const b = button(w === "phone" ? "Phone" : "Desktop", () => set(w));
+    if (w === now) b.className = "on";
+    row.append(b);
+  }
+  return row;
+}
+
+// The screens' list beside whatever `show(i)` draws of the one chosen; `width` kept as the screens change.
+function screens(all, at, show) {
+  const view = el("div", "view");
+  if (all.length === 1) {
+    view.append(show(0));
+    return el("div", "mockups", view);
+  }
+  const nav = el("div", "screens");
+  const go = (i) => {
+    [...nav.children].forEach((b, j) => b.classList.toggle("on", j === i));
+    view.replaceChildren(show(i));
+  };
+  all.forEach((m, i) => nav.append(button(el("div", null, nameOf(m), m.text ? el("div", null, el("span", null, m.text)) : null), () => go(i))));
+  go(at);
+  return el("div", "mockups set", nav, view);
+}
+
+function mockups(all) {
+  let width = null;
+  return screens(all, 0, (i) => {
+    const m = all[i];
+    const box = el("figure", "mockup");
+    box.style.margin = 0;
+    const shown = draw(m);
+    const paint = () => {
+      const w = width ?? (m.width === "phone" ? "phone" : "desktop");
+      const bar = el("div", "bar", el("b", null, nameOf(m)), isPage(m) ? widthButtons(w, (next) => { width = next; paint(); }) : null, button("Full size", () => full(all, i, w)));
+      if (box.firstChild) box.firstChild.replaceWith(bar);
+      else box.append(bar, isPage(m) ? el("div", "stage", shown) : shown);
+      if (!isPage(m)) return;
+      const [wide, high] = WIDTHS[w];
+      const k = Math.min(1, (box.clientWidth - 12) / wide);
+      Object.assign(shown.style, { width: `${wide}px`, height: `${high}px`, transform: `scale(${k})` });
+      Object.assign(shown.parentNode.style, { width: `${wide * k}px`, height: `${high * k}px` });
+    };
+    paint();
+    let last = 0;
+    new ResizeObserver(() => { if (box.clientWidth !== last) { last = box.clientWidth; paint(); } }).observe(box);
+    return box;
+  });
+}
+
+// The same screens filling the window: a desktop as wide as it allows, a phone at its own width.
+function full(all, at, width) {
+  const d = el("dialog", "full");
+  const show = (i) => {
+    const m = all[i];
+    const shown = draw(m);
+    const paint = () => {
+      shown.className = width;
+      d.querySelector(".bar")?.remove();
+      d.prepend(el("div", "bar", el("b", null, nameOf(m)), isPage(m) ? widthButtons(width, (next) => { width = next; paint(); }) : null, button("Close", () => d.close())));
+    };
+    paint();
+    return shown;
+  };
+  // A single screen, or the set opened on the one shown.
+  d.append(screens(all, at, show));
+  d.onclose = () => d.remove();
+  document.body.append(d);
+  // The dialog takes focus itself, so no button wears a focus ring until the keyboard moves to one.
+  d.tabIndex = -1;
+  d.showModal();
+  d.focus();
+}
+
+const PARTS = ["title", "choices", "problem", "solution", "mockups", "pros", "cons", "more"];
+function show(plan) {
+  const other = Object.keys(plan).filter((k) => !PARTS.includes(k));
+  if (other.length) throw new Error(`plan.json has ${other.join(", ")}, which this page doesn't draw; it draws ${PARTS.join(", ")}`);
+  const main = document.getElementById("main");
+  const has = (x) => list(x).length > 0;
+  const parts = [];
+  if (has(plan.choices)) parts.push(choices(list(plan.choices)));
+  if (has(plan.problem)) parts.push(el("section", null, heading("The problem"), ...paragraphs(plan.problem)));
+  if (has(plan.solution) || has(plan.mockups)) parts.push(el("section", null, heading("The solution"), ...paragraphs(plan.solution), has(plan.mockups) ? mockups(list(plan.mockups)) : null));
+  if (has(plan.pros) || has(plan.cons)) parts.push(el("div", "sides", has(plan.pros) ? side("pros", "Pros", plan.pros) : null, has(plan.cons) ? side("cons", "Cons", plan.cons) : null));
+  for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text), has(m.mockups) ? mockups(list(m.mockups)) : null));
+  if (!parts.length) throw new Error("plan.json is empty");
+  if (plan.title) document.title = document.getElementById("title").textContent = plan.title;
+  main.append(...parts);
+}
+
+// The hub's page around this one holds its Approve button back until it hears the plan rendered.
+const tellAround = (word, error) => { if (parent !== window) parent.postMessage({ "coord-plan-page": word, error }, "*"); };
+function failed(why) {
+  const n = document.getElementById("notice");
+  n.textContent = why;
+  n.hidden = false;
+  tellAround("failed", why);
+}
+
+(async () => {
+  let plan;
+  try {
+    const answer = await fetch("plan.json", { cache: "no-cache" });
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+    plan = await answer.json();
+  } catch (error) {
+    return failed(`Could not read plan.json: ${error.message}`);
+  }
+  try {
+    show(plan);
+  } catch (error) {
+    return failed(`Could not show the plan: ${error.message}`);
+  }
+  tellAround("rendered");
+})();
+</script>

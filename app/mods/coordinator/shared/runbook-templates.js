@@ -59,7 +59,7 @@ export const SHIPPED = {
   },
   plan: {
     items: [
-      { id: "write", kind: "work", text: "Plan the change as your plan skill says, and publish its plan page with `doc`. Close this Step with the document's name as its result." },
+      { id: "write", kind: "work", text: "Plan the change as your plan skill says, no more than it needs, and publish the plan's page with `doc`; close this Step with the document's name as its result. When the change needs no plan, publish none: on a gated issue first skip the Wait for its approval (`step` with change { skip: this Step's address with approve for write, why }, why a line saying why it needs none), then close this Step with that line as its note." },
       { id: "approve", kind: "wait", text: "Waits for the user to approve the plan, {write.result}.", with: { for: "document", document: "{write.result}" }, if: "{leash}=gated" },
     ],
   },

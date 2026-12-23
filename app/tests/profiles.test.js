@@ -94,11 +94,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
   assert.ok(existsSync(join(plugins[0], "skills/git-workflow/SKILL.md")), "the shipped Default skills, for every repo");
   const planSkill = readFileSync(join(plugins[0], "skills/plan/SKILL.md"), "utf8");
-  assert.match(planSkill, /Never ask for approval as a prompt \(AskUserQuestion or any other\s+dialog\)/, "never a prompt");
-  assert.ok(!planSkill.includes("through AskUserQuestion"));
-  // Approval, and what follows it, is the Runbook's, never the skill's or the leash's.
-  assert.match(planSkill, /\*\*Approval is the Runbook's:\*\* on the bus, a Wait Step on the document's approval holds your\s+Runbook until the user approves it/);
-  assert.match(planSkill, /^description: .*On the bus, whether the user approves it and what comes next is your Runbook's/m, "the description Claude reads first says so");
+  assert.match(planSkill, /Your Runbook asks the user to approve it, so never ask as a prompt \(AskUserQuestion\)/, "approval is the Runbook's, never a prompt");
   assert.ok(!/leash/.test(planSkill), "no leash rules in the skill");
   assert.ok(!prompt.includes("- Tests: while building"), "how to work is the Runbook's, not the brief's");
   assert.equal(readlinkSync(join(plugins[1], "skills/review")), join(home, ".claude/skills/review"));
@@ -181,7 +177,7 @@ test("an agent's start has no hook of Coordinator's, and coord remind, still run
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", group: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
   assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
   const shipped = r.args.find((a) => /plugins\/default$/.test(a));
-  assert.ok(shipped && ["plan", "plan-page"].every((k) => existsSync(join(shipped, "skills", k, "SKILL.md"))), "every agent gets the plan skill and its page's, in Default");
+  assert.ok(shipped && ["SKILL.md", "assets/index.html", "scripts/stage"].every((f) => existsSync(join(shipped, "skills/plan", f))), "every agent gets the plan skill with its page, in Default");
   // An agent started before then still runs coord remind from its hook as each prompt is sent: it must succeed
   // quietly, since a hook failing with 2 refuses the prompt.
   assert.deepEqual(coord(home, ["remind"], demo), { code: 0, out: "", err: "" });

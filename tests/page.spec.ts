@@ -1252,7 +1252,7 @@ test('a republished document reloads in its open frame, on the issue view and in
 test('a republished plan reloads where its reader left it', async ({ signed, server, tmp }) => {
 	const dir = join(tmp, 'plan-page');
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, 'index.html'), readFileSync('skills/default/skills/plan-page/assets/index.html'));
+	writeFileSync(join(dir, 'index.html'), readFileSync('app/tests/fixtures/plan-page-276.html'));
 	const plan = (title: string) => ({
 		title,
 		gist: 'A long plan.',

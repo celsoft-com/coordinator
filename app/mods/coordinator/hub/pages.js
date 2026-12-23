@@ -122,7 +122,7 @@ export function docPage(path) {
   return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar, key: `${slug}/${name}` }) };
 }
 
-// Whether a version's page tells the page around it once it rendered (the plan-page renderer does), so its Approve
+// Whether a version's page tells the page around it once it rendered (the plan skill's page does), so its Approve
 // waits for that; a page that doesn't can't say, and is approved as it is.
 function reports(slug, name, n) {
   try {

@@ -1,6 +1,6 @@
 ---
 name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan the user approves before it is built, published as a document of its issue (or a Claude artifact off the bus), recorded on the issue the work is tracked by, and approved by the user before anything changes. How the page itself is made is a separate skill the user may change (plan-page by default)."
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan the user approves before it is built, published as a document of its issue (or a Claude artifact off the bus), recorded on the issue the work is tracked by, and approved by the user before anything changes. How the page itself is made is a separate skill the user may change (the `plan` skill among the Default Skills by default)."
 ---
 
 # Plan
@@ -79,7 +79,8 @@ Ask only to resolve a specific issue that came up on a path the user already cho
 
 ## How the page is made
 
-Follow the skill the user gives you for making plan pages, `plan-page` unless they chose another.
+Follow the skill the user gives you for making plan pages, the `plan` skill among the Default Skills
+unless they chose another.
 With none, make the page your own way, in the order above: the approach, what is not working,
 the data model and mockups, and only what they leave unclear.
 
