@@ -1,8 +1,9 @@
 // A repo's Repo Secrets edited from a view (a repo's Configure, the Slot view of any of its slots): each name with its
-// state, a field for a new value (never the old one) and a remove, and a row to add a name; Save sends what was typed
-// and removed. Values go only to the hub, never back; reading and writing is hub-secrets.js's. Then how many managed
-// scripts it owns (shared/feature-scripts.js, from State) and how many wait, with a link to their review in the
-// Scripts popup (feature-scripts.js).
+// state, a field for a new value (never the old one) and a remove, and a row to add a name. Save sends what was typed;
+// the trash removes its one name once the user confirms it under the row, leaving what's typed in the others. Values go
+// only to the hub, never back; reading and writing is hub-secrets.js's. Then how many managed scripts it owns
+// (shared/feature-scripts.js, from State) and how many wait, with a link to their review in the Scripts popup
+// (feature-scripts.js).
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -11,7 +12,7 @@ import { secretsOf, setSecrets } from "./hub-secrets.js";
 import { hubState } from "./hub-state.js";
 import { openScripts } from "./feature-scripts.js";
 import { words, button, field, badge, iconButton, link } from "./ui-controls.js";
-import { sectionHeading, progress, note } from "./ui.js";
+import { sectionHeading, progress, note, decision } from "./ui.js";
 
 const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"] };
 
@@ -21,7 +22,8 @@ export class SecretsEditor {
     this.target = null;
     this.view = null;
     this.inputs = {};
-    this.removing = new Set();
+    // The name the user is asked to confirm removing: { name, declared, busy, done }, or null.
+    this.removing = null;
     this.focused = null;
     this.busy = null;
     this.done = null;
@@ -32,6 +34,10 @@ export class SecretsEditor {
     s.on("focus", (_e, cx) => { this.focused = key; cx.notify(); });
     s.on("blur", (_e, cx) => { if (this.focused === key) this.focused = null; cx.notify(); });
     return s;
+  }
+
+  valueInput({ name, state }) {
+    return this.input(name, state === "filled" ? "New value (kept as it is when blank)" : "Value");
   }
 
   // Reads a repo's names afresh, with an empty field for each.
@@ -52,33 +58,30 @@ export class SecretsEditor {
 
   show(view) {
     this.view = view;
-    this.removing = new Set();
-    this.inputs = Object.fromEntries(view.keys.map((k) => [k.name, this.input(k.name, k.state === "filled" ? "New value (kept as it is when blank)" : "Value")]));
+    this.removing = null;
+    this.inputs = Object.fromEntries(view.keys.map((k) => [k.name, this.valueInput(k)]));
     this.newName = this.input("+name", "NEW_NAME", false);
     this.newValue = this.input("+value", "Its value");
   }
 
   changes() {
-    const out = Object.fromEntries(Object.entries(this.inputs).map(([n, s]) => [n, s.value()]).filter(([n, v]) => v !== "" && !this.removing.has(n)));
+    const out = Object.fromEntries(Object.entries(this.inputs).map(([n, s]) => [n, s.value()]).filter(([, v]) => v !== ""));
     const name = this.newName?.value().trim();
     if (name) out[name] = this.newValue.value();
-    for (const n of this.removing) out[n] = null;
     return out;
   }
 
   save(cx) {
     const values = this.changes();
     const names = Object.keys(values);
-    if (!names.length || this.busy) return;
+    if (!names.length || this.busy || this.removing?.busy) return;
     this.busy = "Saving…";
     this.done = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         this.show(await setSecrets(this.target, values));
-        const set = names.filter((n) => values[n] !== null);
-        const removed = names.filter((n) => values[n] === null);
-        this.done = { ok: true, message: [set.length ? `Saved ${set.join(", ")}.` : "", removed.length ? `Removed ${removed.join(", ")}.` : ""].filter(Boolean).join(" ") };
+        this.done = { ok: true, message: `Saved ${names.join(", ")}.` };
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };
       }
@@ -97,10 +100,49 @@ export class SecretsEditor {
       .child(h_flex().px(8).child(link(t, `${this.id}-scripts`, "Open Scripts", () => openScripts())));
   }
 
-  toggleRemove(cx, name) {
-    if (this.removing.has(name)) this.removing.delete(name);
-    else this.removing.add(name);
+  askRemove(cx, { name, declared }) {
+    if (this.busy || this.removing?.busy) return;
+    this.removing = { name, declared, busy: null, done: null };
+    this.done = null;
     cx.notify();
+  }
+
+  // Removes the name asked about: only its row changes, so what's typed in the others stays.
+  remove(cx) {
+    const asked = this.removing;
+    if (!asked || asked.busy || this.busy) return;
+    const { name } = asked;
+    asked.busy = `Removing ${name}…`;
+    asked.done = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        this.view = await setSecrets(this.target, { [name]: null });
+        this.inputs = Object.fromEntries(this.view.keys.map((k) => [k.name, (k.name !== name && this.inputs[k.name]) || this.valueInput(k)]));
+        this.removing = null;
+        this.done = { ok: true, message: `Removed ${name}.` };
+      } catch (e) {
+        asked.busy = null;
+        asked.done = { ok: false, message: String(e?.message ?? e) };
+      }
+      cx.notify();
+    });
+  }
+
+  confirmation(t) {
+    const { name, declared, busy, done } = this.removing;
+    const said = progress(t, busy, done);
+    return decision(t, `${this.id}-removal`, {
+      title: `Remove ${name} from ${this.target}?`,
+      about: `Its value is deleted from the hub and can't be brought back.${declared ? " The repo declares this name, so it stays listed as Missing." : ""}`,
+      buttons: busy ? [] : [
+        button(t, `${this.id}-removal-yes`, "Remove", (cx) => this.remove(cx), { kind: "secondary" }),
+        button(t, `${this.id}-removal-no`, "Cancel", (cx) => {
+          this.removing = null;
+          cx.notify();
+        }, { kind: "quiet" }),
+      ],
+    }).when(Boolean(said), (el) => el.child(said));
   }
 
   render(t, { heading = true } = {}) {
@@ -109,11 +151,12 @@ export class SecretsEditor {
     if (!v) return body.child(note(t, "Reading…"));
     return body
       .child(note(t, `${this.target}'s, kept by the hub: no agent is ever given a value, and only the managed scripts below run with them.`))
-      .children(v.keys.map((k) => h_flex().w_full().py(4).gap(10).items_center()
+      .children(v.keys.flatMap((k) => [h_flex().w_full().py(4).gap(10).items_center()
         .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
-        .child(div().w(70).flex_none().child(this.removing.has(k.name) ? badge(t, "Removing", "danger") : badge(t, ...STATE[k.state])))
+        .child(div().w(70).flex_none().child(badge(t, ...STATE[k.state])))
         .child(field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())
-        .child(k.state === "missing" ? div().w(24).flex_none() : iconButton(t, `${this.id}-remove-${k.name}`, "mods/coordinator/trash.svg", this.removing.has(k.name) ? "Keep it" : `Remove ${k.name}`, (cx) => this.toggleRemove(cx, k.name)))))
+        .child(k.state === "missing" ? div().w(24).flex_none() : iconButton(t, `${this.id}-remove-${k.name}`, "mods/coordinator/trash.svg", `Remove ${k.name}`, (cx) => this.askRemove(cx, k))),
+        ...(this.removing?.name === k.name ? [this.confirmation(t)] : [])]))
       .child(h_flex().w_full().py(4).gap(10).items_center()
         .child(div().w(170).flex_none().child(field(t, Input.new(this.newName), this.focused === "+name")))
         .child(div().w(70).flex_none())
