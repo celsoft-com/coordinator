@@ -17,6 +17,7 @@ import { showSlot } from "./layout.js";
 import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface, info } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey, callout } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
+import { waitOf, waitOver } from "./shared/waits.js";
 import { treeOf } from "./shared/feature-runbook.js";
 import Templates, { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, ALWAYS, SCOPES, WHEN } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
@@ -70,6 +71,7 @@ const uses = (tree, name) => tree.template === name || (tree.items ?? tree.lanes
 // A task's kind by name, with what it waits on, runs or does, in words.
 export function detailOf(x) {
   if (x.kind === "wait" && x.with?.for === "document" && x.with.document) return `Wait for your approval of ${x.with.document}`;
+  if (waitOf(x)) return `Wait for you to ${waitOf(x).says(x)}`;
   if (x.kind === "wait") return `Wait for ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
   if (x.kind === "script") return `Script: ${x.with?.script ?? "none named"}`;
   if (x.kind === "action" && x.waiting?.landing) return `Action: ${x.with?.action}, waiting for the landing`;
@@ -904,7 +906,7 @@ const uncovered = (state) => ALWAYS.filter((ev) => !bound(libraryOf(state), ev).
 const waitingKept = new WeakMap();
 function waitingCount(state) {
   if (!state) return 0;
-  if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && x.with?.for === "user")).length);
+  if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([slot, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && (x.with?.for === "user" || (waitOf(x) && !waitOver(state, slot, x))))).length);
   return waitingKept.get(state);
 }
 

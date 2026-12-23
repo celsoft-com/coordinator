@@ -4,7 +4,8 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, bound, STEP_FORM } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
+import { waitOf } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
@@ -100,7 +101,9 @@ export function goalIssueOf(state, slot) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
   if (!onRunbook(runbook)) return null;
   const tree = treeOf(runbook, state, slot);
-  const { running, ready } = next(tree);
+  const { ready, ...now } = next(tree);
+  // What waits beside its work is never what it's on.
+  const running = now.running.filter((x) => !x.beside);
   const x = running.find(agentsStep) ?? running.reduce((a, b) => ((b.at ?? "") > (a?.at ?? "") ? b : a), null) ?? ready[0];
   const at = x ? (issueOf(tree, x) ?? (runbook.template ? runbook.for ?? null : null)) : null;
   if (!at) return null;
@@ -157,17 +160,20 @@ export function stepText(runbook, state, slot, { last = true } = {}) {
 }
 
 // The tasks finished between two of a slot's Runbooks by anything but its agent's own close (a Wait the user closed, a
-// Step Coordinator ran), each with how it finished, in the order they finished; empty when none.
+// Step Coordinator ran), each with how it finished, in the order they finished; empty when none. What a Feature's kind
+// of Wait was closed with is told whole, its answer being what the agent asked for; one of a quiet kind isn't told.
 export function finishedText(before, after, state, slot) {
   if (!onRunbook(after)) return "";
   const was = before?.states ?? {};
   const tree = treeOf(after, state, slot);
   const lines = Object.entries(after.states ?? {})
+    .filter(([a]) => !waitOf(itemAt(tree, a))?.quiet)
     .filter(([a, s]) => ["done", "skipped"].includes(s.state) && !["done", "skipped"].includes(was[a]?.state) && s.by !== slot)
     .sort((a, b) => String(a[1].at).localeCompare(String(b[1].at)))
     .map(([a, s]) => {
       const x = itemAt(tree, a);
-      const how = s.state === "skipped" ? "skipped" : s.note ?? (s.result != null ? String(s.result).split("\n")[0].slice(0, 200) : x?.kind !== "wait" ? "done" : (x.with?.for ?? "user") === "user" ? "the user closed it" : "its wait is over");
+      const answer = waitOf(x) && s.state === "done" ? [s.note, s.result].filter((v) => v != null && v !== "").join("\n") : "";
+      const how = answer ? answer : s.state === "skipped" ? "skipped" : s.note ?? (s.result != null ? String(s.result).split("\n")[0].slice(0, 200) : x?.kind !== "wait" ? "done" : (x.with?.for ?? "user") === "user" ? "the user closed it" : "its wait is over");
       return `- ${a}${x?.text ? ` (${x.text})` : ""} finished: ${how}`;
     });
   return lines.length ? `Finished since your last Step:\n${lines.join("\n")}\n` : "";
@@ -191,6 +197,7 @@ function standing(x) {
   if (x.kind === "section") return `${at} runs in a slot of its own.`;
   if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
   if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;
+  if (waitOf(x)) return `${at} waits for the user to ${waitOf(x).says(x)}.`;
   if (w.for === "user") return `${at} waits for the user to press ${w.label || "Approve"}.`;
   if (w.for === "document") return `${at} waits for the user to approve the document ${w.document}.${IN_WORDS}`;
   if (w.for === "plan") return `${at} waits for the user to approve your issue's plan.${IN_WORDS}`;
@@ -291,13 +298,24 @@ export default {
       runbook = { ...FRESH, ...(runbook.for ? { for: runbook.for } : {}) };
     }
     const close = c.close === true ? (currentOf(runbook, state, slot)?.address ?? refuse("You have no Step running to close.")) : c.close;
-    return change(runbook, { ...c, ...(close ? { close } : {}) }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict });
+    // How a Feature's kind of Wait may be closed is its Feature's to say, whoever closes it.
+    if (strict && close) {
+      const x = itemAt(treeOf(runbook, state, slot), close);
+      const why = waitOf(x)?.refuses?.(state, slot, x, { note: c.note ?? null, result: c.result ?? null });
+      if (why) refuse(why);
+    }
+    // What the agent asks from its Step goes beside that Step, unless it says where.
+    const on = c.now && by && !("after" in c) ? currentOf(runbook, state, slot) : null;
+    return change(runbook, { ...c, ...(close ? { close } : {}), ...(on ? { after: on.address } : {}) }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict });
   },
   writers: "own",
   answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
   bus: {
     type: "step",
-    about: `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user or on a document you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${STEP_FORM}`,
+    // Read as the catalog is made, once every Feature has declared its kind of Wait.
+    get about() {
+      return `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user, on a document or of a Feature's kind you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${stepForm()}`;
+    },
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },

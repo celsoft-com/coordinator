@@ -8,17 +8,20 @@
 // Pure: loaded by Node on the hub and machines, and by the mod.
 //
 // A Template: { from?, hold?, on?, items? (a base), overrides? (inheriting) }. An item is one of:
-// - a Step: { id, kind, text, options?, skills?, with? }, `kind` one of KINDS, its `with` the form WITH gives (STEP_FORM
+// - a Step: { id, kind, text, options?, skills?, with? }, `kind` one of KINDS, its `with` the form WITH gives (stepForm
 //   tells agents; checked only as the hub appends a change) (a Replace Step's text says what's
 //   wanted, its agent putting something fitting in its place, there and in the Runbook it came from); `options` by name, each
 //   { choices, default?, owner? ("user" or "agent") }; `{name}` in its text or `with` is that Option's value.
 // - an Include: { id, include: [template names], owner? }, a Section made from the first, or the one its `template`
 //   Option picks.
 // - Lanes: { id, lanes: [Includes] }, Sections run side by side, done once all are.
+// A Step added with `beside` (only a Feature's kind of Wait, put in already running) holds up nothing after it, though
+// its Runbook is done only once it is.
 // An Override is one of { add, after?, into? }, { remove }, { move, after? }, { edit, step }, { choose, option, value,
 // why? }, each with `by` and `at`; one whose item or anchor is gone is set aside, never placed by guesswork.
 
 import { refusal } from "./refusal.js";
+import { waitOf, waitForms } from "./waits.js";
 
 export const KINDS = ["work", "wait", "script", "action", "replace"];
 // The kinds an agent does, one at a time: Work, and Replace (instructions to put something fitting in its place).
@@ -31,7 +34,9 @@ const WITH = {
   action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
   wait: 'A Wait Step\'s with is { for: "user", label?, document? } (the default; label is the word on the user\'s button, Approve when none, such as Land; document a document of the issue they read before deciding, opened beside the button; its text, or that document, says everything they decide, never what\'s only in chat), { for: "document", document, title? } or { for: "step", slot, step }.',
 };
-export const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), the one way a document is put before the user, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash} {role} (lead, follower, kept or alone) (and {source}, feedback or new, in a Runbook an issue's created event added), an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
+const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), the one way a document is put before the user, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash} {role} (lead, follower, kept or alone) (and {source}, feedback or new, in a Runbook an issue's created event added), an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
+// The whole Step form, with the Features' kinds of Wait there are now.
+export const stepForm = () => STEP_FORM + waitForms();
 const VERBS = ["add", "remove", "move", "edit", "choose"];
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const FINISHED = new Set(["done", "skipped"]);
@@ -269,9 +274,16 @@ export function next(tree) {
 function nextOf(tree) {
   const ready = [];
   const running = [];
+  // One beside the rest is passed by, only keeping its Runbook from being done.
+  let open = false;
   const walk = (items) => {
     for (const x of items) {
       if (FINISHED.has(x.state)) continue;
+      if (x.beside) {
+        open = true;
+        if (x.state !== "running") ready.push(x);
+        continue;
+      }
       // A Section handed to another slot is one Step here, run by Coordinator.
       if (x.kind === "section" && !x.to) {
         if (!walk(x.items)) return false;
@@ -293,7 +305,7 @@ function nextOf(tree) {
       else if (!x.to) find(x.kind === "section" ? x.items : (x.lanes ?? []));
     }
   };
-  const done = walk(tree.items);
+  const done = walk(tree.items) && !open;
   find(tree.items);
   return { done, running, ready: tree.held ? [] : ready };
 }
@@ -351,9 +363,11 @@ const reference = (v) => typeof v === "string" && /^\{[^{}]+\}$/.test(v);
 const named = (v) => typeof v === "string" && v.trim() !== "";
 const only = (w, keys) => Object.keys(w).every((k) => keys.includes(k));
 
-// Refuses a Script, Action or Wait Step whose with isn't its kind's form (WITH), naming that form.
+// Refuses a Script, Action or Wait Step whose with isn't its kind's form (WITH, or its Feature's), naming that form.
 function checkWith(x) {
   const w = x.with ?? {};
+  const kind = waitOf(x);
+  if (kind) return kind.check(w) || refuse(`Step ${x.id}: this Wait's with is ${kind.form}.`);
   const ok = (() => {
     if (typeof w !== "object" || Array.isArray(w)) return false;
     if (x.kind === "script") return named(w.script) && (w.args === undefined || Array.isArray(w.args) || reference(w.args)) && only(w, ["script", "args"]);
@@ -365,7 +379,7 @@ function checkWith(x) {
     if (f === "step") return named(w.slot) && named(w.step) && only(w, ["for", "slot", "step"]);
     return false;
   })();
-  if (!ok) refuse(`Step ${x.id}: ${WITH[x.kind]}`);
+  if (!ok) refuse(`Step ${x.id}: ${WITH[x.kind]}${x.kind === "wait" ? waitForms() : ""}`);
 }
 
 // Refuses an item that isn't a well-formed Step, Include or Lanes; `strict` (a change the hub appends now): its with
@@ -417,6 +431,20 @@ export function checkTemplate(name, t, { strict = false } = {}) {
   }
 }
 
+// Whether two values are the same, whatever the order of their keys.
+const same = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+};
+// `name`, numbered when the Section at `path` has one of that name already.
+function freshId(tree, path, name) {
+  let id = name;
+  for (let n = 2; itemAt(tree, path ? `${path}/${id}` : id); n++) id = `${name}-${n}`;
+  return id;
+}
+
 // The issue an item is for: a task added by hand, the one its slot worked on as it was added; else its Goal's (the
 // issue a Runbook was added for); null when neither says, for the slot's own issue.
 export function issueOf(tree, x) {
@@ -426,9 +454,9 @@ export function issueOf(tree, x) {
 
 // The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
 // touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
-// and moves any Step that hasn't started (and skips a running Wait for the user or on a document it added itself), removes or re-applies
-// a whole Runbook, holds and releases, and chooses any
-// Option but one the user owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
+// and moves any Step that hasn't started (and skips a running Wait for the user, on a document or of a Feature's kind
+// it added itself), removes or re-applies a whole Runbook, holds and releases, and chooses any Option but one the user
+// owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
 export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts = null, strict = false }) {
   const tree = resolve(runbook, lib, { facts, issueFacts });
@@ -463,14 +491,15 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
   } else if (c.skip) {
     const x = find(c.skip);
-    // An ask of the user's word, or of their approval of a document, the agent added itself, not answered yet, it may
-    // take back (badly put, or stale, say); an ask of a document's approval too in a Goal it added itself.
+    // An ask of the user (their word, their approval of a document, a Feature's kind) the agent added itself, not
+    // answered yet, it may take back (badly put, or stale, say); an ask of a document's approval too in a Goal it added
+    // itself.
     const mine = (at) => at.added && at.addedBy === by;
     const goalMine = () => {
       for (let at = x.section ? itemAt(tree, x.section) : null; at; at = at.section ? itemAt(tree, at.section) : null) if (mine(at)) return true;
       return false;
     };
-    const takeBack = by && x.state === "running" && x.kind === "wait" && ["user", "document"].includes(x.with?.for ?? "user") && (mine(x) || (x.with?.for === "document" && goalMine()));
+    const takeBack = by && x.state === "running" && x.kind === "wait" && !["step", "plan"].includes(x.with?.for) && (mine(x) || (x.with?.for === "document" && goalMine()));
     if (!takeBack) unstarted(x, "skipped");
     state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
   } else if (c.ask) {
@@ -523,17 +552,22 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
       else delete out.sections[path];
     }
   } else if (c.add) {
-    const item = { ...c.add, id: c.add.id ?? `s${out.next}`, ...(by ? { by } : {}) };
-    checkItem(item, strict);
-    out.next += 1;
+    if (strict && c.now && !waitOf(c.add)) refuse("Only a Feature's kind of Wait is added with now, starting beside what runs; any other task takes its place in the order.");
+    // One asking the same already running isn't asked twice.
+    if (c.now && next(tree).running.some((x) => x.beside && x.item?.text === c.add.text && same(x.item?.with, c.add.with))) return runbook;
     const anchor = c.after ? find(c.after) : null;
     const lanes = c.into ? find(c.into) : null;
     if (lanes && lanes.kind !== "lanes") refuse(`${c.into} isn't Lanes.`);
     const path = (anchor ?? lanes)?.section ?? c.section ?? "";
+    const { beside: _beside, ...asked } = c.add;
+    const item = { ...asked, id: c.add.id ?? (c.now ? freshId(tree, path, c.add.with.for) : `s${out.next}`), ...(by ? { by } : {}), ...(c.now ? { beside: true } : {}) };
+    checkItem(item, strict);
+    out.next += 1;
     if (itemAt(tree, path ? `${path}/${item.id}` : item.id)) refuse(`There's already a ${item.id} there.`);
     // With no after, after the rest of its Section; after null, first.
     const last = "after" in c || lanes ? null : (path ? find(path).items : tree.items).at(-1);
-    override(path, { add: item, after: anchor?.id ?? last?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include ? { issue: facts.issue } : {}) });
+    override(path, { add: item, after: anchor?.id ?? last?.id ?? null, ...(lanes ? { into: lanes.id } : {}), ...(facts.issue && !item.include && !(c.now && path && issueOf(tree, find(path))) ? { issue: facts.issue } : {}) });
+    if (c.now) state(path ? `${path}/${item.id}` : item.id, { state: "running" });
   } else if (c.remove) {
     const x = find(c.remove);
     // A Goal removed goes whole, started or not, its progress with it.

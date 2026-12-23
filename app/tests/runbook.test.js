@@ -2,7 +2,7 @@
 // from them with its Overrides and progress, what runs next, and who may change what.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { library, bound, resolve, next, due, make, change, itemAt, adding, checkTemplate, STEP_FORM } from "../mods/coordinator/shared/runbook.js";
+import { library, bound, resolve, next, due, make, change, itemAt, adding, checkTemplate, stepForm } from "../mods/coordinator/shared/runbook.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const AT = "2026-12-19T00:00:00.000Z";
@@ -388,8 +388,8 @@ test("a slot's added or edited Step is checked as strictly as a Runbook's", () =
   assert.doesNotThrow(() => add(false));
 });
 
-test("STEP_FORM says each kind's with and the facts a Step names", () => {
-  for (const s of ['{ script: "repo/name"', "{ action: a bus type", '{ for: "step", slot, step }', "{issue_title}", "{id.result}", "replace"]) assert.ok(STEP_FORM.includes(s), s);
+test("stepForm says each kind's with and the facts a Step names", () => {
+  for (const s of ['{ script: "repo/name"', "{ action: a bus type", '{ for: "step", slot, step }', "{issue_title}", "{id.result}", "replace"]) assert.ok(stepForm().includes(s), s);
 });
 
 test("one Work Step runs at a time wherever Steps sit: an add with no after goes after the rest, one put ahead of a running Step waits, and Steps already running are handed out in turn", () => {

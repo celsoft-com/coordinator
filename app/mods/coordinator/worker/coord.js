@@ -1372,7 +1372,7 @@ else if (command === "send") {
     const told = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
     if (told) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: told });
     const heard = (await import("../hub/features.js")).changedOf(feature);
-    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }) });
+    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }), message: (to, message) => sendWaking({ from: by ? me() : { name: "the user" }, to, message }) });
     // As it is once its hub side has run, which may have changed it again.
     return hubLog().state()[STORE[records]]?.[key]?.plugins?.[feature] ?? after;
   };

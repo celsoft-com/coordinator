@@ -20,7 +20,8 @@ import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf, issueFor } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
-import { docButtons } from "./features.js";
+import { waitOf, waitOver } from "./shared/waits.js";
+import { docButtons, waitUi } from "./features.js";
 
 const STATE = { running: "now", done: "done", skipped: "skipped" };
 const FINISHED = ["done", "skipped"];
@@ -38,6 +39,35 @@ const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
 const finished = (x) => (x.kind === "section" ? (x.to ? x.state === "done" : x.items.every(finished)) : x.kind === "lanes" ? x.lanes.every(finished) : FINISHED.includes(x.state));
 const anyFinished = (items) => items.some((x) => finished(x) || (x.kind === "section" && !x.to && anyFinished(x.items)) || (x.kind === "lanes" && anyFinished(x.lanes)));
 
+// Whether a running Step waits for the user on a Feature's own kind of Wait, not over yet.
+const asksOwn = (state, slot, x) => Boolean(waitOf(x)) && x.state === "running" && !waitOver(state, slot, x);
+
+// The buttons of a Feature's own kind of Wait on a Step that waits, drawn by `host` (a view keeping `asking`, the one
+// whose work is on, as its id): each says its busy word while its `run` is on, and what refuses it goes to `fail`.
+function waitButtons(t, host, slot, x, id, fail) {
+  if (!asksOwn(hubState(), slot, x)) return [];
+  return (waitUi(x)?.buttons(t, { slot, step: x }) ?? []).map((b) => {
+    const at = `${id}-${b.id}`;
+    const busy = host.asking === at;
+    return button(t, at, busy ? b.busy ?? b.label : b.label, (cx) => {
+      if (host.asking) return;
+      const work = b.run(cx);
+      if (typeof work?.then !== "function") return;
+      host.asking = at;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        try {
+          await work;
+        } catch (e) {
+          fail(e);
+        }
+        host.asking = null;
+        cx.notify();
+      });
+    }, { kind: b.primary ? "primary" : "quiet", disabled: Boolean(host.asking), tooltip: b.tooltip ?? null, stop: true });
+  });
+}
+
 // Whether finished tasks are shown: this computer's, the same for every slot, kept in the module as long as the mod runs.
 let showDone = false;
 
@@ -53,6 +83,7 @@ class RunbookSection {
     // What waits for the user's word before it's done (adding a Runbook, removing or re-applying): { slot, title,
     // lines, about, label, change }.
     this.confirming = null;
+    this.asking = null;
   }
 
   // Asks the user first: `change` is made only once they say so.
@@ -206,7 +237,8 @@ class RunbookSection {
       right: [
         ...(issue ? docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `${id}-${key}`, name, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { on, tooltip })) : []),
         ...reviewButtons(t, id, slot, issue, review),
-        open && !review ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
+        ...waitButtons(t, this, slot, x, id, (e) => this.host.fail(e)),
+        open && !review && !waitOf(x) ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
       ],
     });
@@ -306,6 +338,7 @@ class TaskDialog {
     this.address = p.address ?? null;
     this.after = p.after ?? null;
     this.error = null;
+    this.asking = null;
     const x = this.item();
     this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
     this.text.set_value(tokenized(x?.item?.text ?? "", refLabel));
@@ -362,6 +395,9 @@ class TaskDialog {
 
   render(t) {
     const x = this.item();
+    const own = x ? waitButtons(t, this, this.slot, x, "slot-task", (e) => {
+      this.error = e.message;
+    }) : [];
     const open = !x || !FINISHED.includes(x.state);
     const facts = x ? [kindTip(x.kind), [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ")].filter(Boolean) : ["A task of this slot's own, handed to its agent in turn."];
     return dialogFrame(v_flex().id("slot-task").size_full().min_h(0).p(18).gap(12), t)
@@ -380,10 +416,14 @@ class TaskDialog {
       .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
       .child(actionRow().pt(4)
         .children(this.documents(t, x))
-        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: this.documents(t, x).length ? "secondary" : "primary" })))
+        .children(own)
+        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: own.length || this.documents(t, x).length ? "secondary" : "primary" })))
         .child(button(t, "slot-task-cancel", open ? "Cancel" : "Close", () => this.close(), { kind: "quiet" })));
   }
 }
+
+// What opens a Feature's own kind of Wait: the overlay its Feature names, else its task's popup.
+const askOverlay = (slot, x) => waitUi(x)?.overlay?.(slot, x) ?? taskOverlay(slot, x.address, null);
 
 // A notice for each Step that waits for the user, once per time it began.
 function notices(state) {
@@ -398,6 +438,8 @@ function notices(state) {
         // A document to review: its task's popup, which opens it, where the user approves it.
         ...waits.filter((x) => x.with?.for === "document" && x.with.document)
           .map((x) => ({ key: `runbook-doc:${slot}:${x.address}:${x.at}`, title: `${slot}: ${x.with.document} waits for your review`, body: `${x.text}. Open it to read it, and approve it on its page.`, action: { overlay: taskOverlay(slot, x.address, null) } })),
+        ...waits.filter((x) => asksOwn(state, slot, x))
+          .map((x) => ({ key: `runbook-ask:${slot}:${x.address}:${x.at}`, title: `${slot} asks you to ${waitOf(x).says(x)}`, body: x.text, action: { overlay: askOverlay(slot, x) } })),
       ];
     } catch {
       return [];
@@ -405,7 +447,8 @@ function notices(state) {
   });
 }
 
-// What each slot's Runbooks wait for the user on: held for approval, a Wait for the user, or a document to approve.
+// What each slot's Runbooks wait for the user on: held for approval, a Wait for the user, or a document to approve, or
+// what a Feature's own kind of Wait asks.
 function waiting(state) {
   const out = {};
   for (const [slot, r] of Object.entries(state?.slots ?? {})) {
@@ -419,7 +462,7 @@ function waiting(state) {
     }
     const what = [
       ...(runbook.held ? ["its Runbooks wait for your approval"] : []),
-      ...next(tree).running.filter((x) => x.kind === "wait").flatMap((x) => x.with?.for === "user" || !x.with?.for ? [`${x.text}: ${approval(x)}`] : x.with.for === "document" ? [`approve the document ${x.with.document}`] : []),
+      ...next(tree).running.filter((x) => x.kind === "wait").flatMap((x) => x.with?.for === "user" || !x.with?.for ? [`${x.text}: ${approval(x)}`] : x.with.for === "document" ? [`approve the document ${x.with.document}`] : asksOwn(state, slot, x) ? [{ what: waitOf(x).says(x), overlay: askOverlay(slot, x) }] : []),
     ];
     if (what.length) out[slot] = what;
   }

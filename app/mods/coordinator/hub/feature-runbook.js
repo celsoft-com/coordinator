@@ -6,7 +6,8 @@
 // (or launched) twice.
 //
 // A Wait Step waits on what `with.for` names: the user, who closes it; its issue's plan approved after it began
-// ("plan"); or another slot's Step finished ("step": `with.slot`, `with.step`). A Step `run` marked waiting waits on
+// ("plan"); another slot's Step finished ("step": `with.slot`, `with.step`); or a Feature's own kind
+// (shared/waits.js), over as that kind says. A Step `run` marked waiting waits on
 // what it names: a script's review ("review"), run again once the user decided, or a slot its Lane was handed to
 // (`{ slot }`), closed once that slot's Runbook is done. All are watched with the agents (`watchAgents`), from State in
 // memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
@@ -20,6 +21,7 @@ import { recordPlan } from "./docs.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseIssue, parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
+import { waitOf, waitOver } from "../shared/waits.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf, finishedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
@@ -129,6 +131,7 @@ export function over(state, slot, x, tree) {
     return onRunbook(other) && next(treeOf(other, state, x.waiting.slot)).done;
   }
   if (x.waiting?.landing) return landingOf(state, slot, x.at) === "landed";
+  if (waitOf(x)) return Boolean(waitOver(state, slot, x));
   const w = x.with ?? {};
   if (w.for === "document") {
     const [repo, slug] = (issueFor(state, slot, tree, x) ?? "").split("#");
@@ -158,8 +161,8 @@ export function waitingOn(state, slot, name) {
   }
 }
 
-// Each slot's running Steps whose wait is over, as [slot, address, how]: "run" again for a script reviewed, else
-// "close".
+// Each slot's running Steps whose wait is over, as [slot, address, how, with]: "run" again for a script reviewed, else
+// "close", with what a Feature's kind of Wait closes with ({ note, result? }).
 export function waitsOver(state) {
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
@@ -173,7 +176,7 @@ export function waitsOver(state) {
       // A landing that stopped short fails its Step, so its fix Step has the agent land again.
       const stopped = running.filter((x) => x.waiting?.landing).map((x) => [x, landingOf(state, slot, x.at)]).filter(([, l]) => l && l !== "landed");
       return [
-        ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close"]),
+        ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close", ...(waitOf(x) ? [waitOver(state, slot, x)] : [])]),
         ...clearing.map((x) => [slot, x.address, "run"]),
         ...stopped.map(([x, why]) => [slot, x.address, "fail", why]),
       ];
@@ -206,13 +209,13 @@ export function watcher(run = ask) {
   const asked = new Map();
   let agents = null;
   return ({ state, now }) => {
-    for (const [slot, address, how, why] of waitsOver(state)) {
+    for (const [slot, address, how, said] of waitsOver(state)) {
       const key = `${slot} ${address}`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
       asked.set(key, now);
       if (how === "run") launch(slot, address);
-      else if (how === "fail") run(slot, { fail: address, why });
-      else run(slot, { close: address });
+      else if (how === "fail") run(slot, { fail: address, why: said });
+      else run(slot, { close: address, ...said });
     }
     const on = (event, slot) => bound(libraryOf(state, slot), event);
     // A new agent: every Runbook bound to agent, and to replaced when another agent was there before it, put next
@@ -313,11 +316,25 @@ async function run(slot, { address }, { change, bus }) {
   throw new Refusal(`${address} is the agent's or the user's, not Coordinator's to run.`, 2);
 }
 
+// Whether the user's own decision finished a Wait between two of a slot's Runbooks (their word, a document approved, a
+// Feature's kind decided), so its agent is started for it when none runs: for a Feature's kind (but a quiet one), whose
+// answer the agent asked for, always; for the rest once it's handed its next Step (`handed`).
+function answered(before, after, state, slot, handed) {
+  const tree = treeOf(after, state, slot);
+  return Object.entries(after.states ?? {}).some(([a, s]) => {
+    if (s.state !== "done" || s.by || before?.states?.[a]?.state === "done") return false;
+    const x = itemAt(tree, a);
+    if (x?.kind !== "wait") return false;
+    const kind = waitOf(x);
+    return kind ? !kind.quiet || handed : handed && ["user", "document"].includes(x.with?.for ?? "user");
+  });
+}
+
 export default {
   name: "runbook",
   actions: { run: { writers: "user", run } },
   watchAgents: () => watcher(),
-  changed: async (slot, _change, before, _after, { state, by, send }) => {
+  changed: async (slot, _change, before, _after, { state, by, send, message }) => {
     followGoal(slot);
     const handed = begin(slot);
     if (by === slot) return;
@@ -325,7 +342,7 @@ export default {
     // Every task finished by what Coordinator ran (a landing) or by the user is told to its agent, with where its
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);
-    if (handed || finished) return send(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
+    if (handed || finished) return (answered(before, runbookOf(now, slot), now, slot, handed) ? message : send)(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
     const was = currentOf(before, state, slot);
     const is = currentOf(runbookOf(now, slot), now, slot);
     if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);
