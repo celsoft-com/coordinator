@@ -40,10 +40,11 @@ const finished = (x) => (x.kind === "section" ? (x.to ? x.state === "done" : x.i
 const anyFinished = (items) => items.some((x) => finished(x) || (x.kind === "section" && !x.to && anyFinished(x.items)) || (x.kind === "lanes" && anyFinished(x.lanes)));
 
 // The buttons of a Feature's own kind of Wait on a Step that waits, drawn by `host` (a view keeping `asking`, the one
-// whose work is on, as its id): each says its busy word while its `run` is on, and what refuses it goes to `fail`.
-function waitButtons(t, host, slot, x, id, fail) {
+// whose work is on, as its id): each says its busy word while its `run` is on, and what refuses it goes to `fail`. `popup`,
+// in the task's popup alone, what they're given of it (features.js `wait`).
+function waitButtons(t, host, slot, x, id, fail, popup = null) {
   if (!asksUser(hubState(), slot, x)) return [];
-  return (waitUi(x)?.buttons(t, { slot, step: x }) ?? []).map((b) => {
+  return (waitUi(x)?.buttons(t, { slot, step: x, popup }) ?? []).map((b) => {
     const at = `${id}-${b.id}`;
     const busy = host.asking === at;
     return button(t, at, busy ? b.busy ?? b.label : b.label, (cx) => {
@@ -215,7 +216,7 @@ class RunbookSection {
     // A Wait on a document is approved on the document's own page, opened from here.
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
     // A Wait for the user's word names what they read before deciding.
-    const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && open && x.with?.document;
+    const reads = x.kind === "wait" && ((x.with?.for ?? "user") === "user" || waitOf(x)) && open && x.with?.document;
     // A finished Wait still names the document it was about, opened from its row.
     const named = x.kind === "wait" && !review && !reads && x.with?.document;
     const issue = issueFor(hubState(), slot, this.tree, x);
@@ -339,7 +340,10 @@ class TaskDialog {
     const x = this.item();
     this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
     this.text.set_value(tokenized(x?.item?.text ?? "", refLabel));
-    this.text.focus();
+    // What a Feature's own kind of Wait has the user fill in, made once for this popup, though the task may begin later.
+    const Fields = x && !FINISHED.includes(x.state) ? waitUi(x)?.fields : null;
+    this.fields = Fields ? new Fields({ slot: this.slot, step: x }) : null;
+    if (!this.fields || !asksUser(hubState(), this.slot, x)) this.text.focus();
     cx.notify();
   }
 
@@ -366,7 +370,7 @@ class TaskDialog {
     const issue = x && this.tree ? issueFor(hubState(), this.slot, this.tree, x) : null;
     if (!x || !issue) return [];
     const review = x.kind === "wait" && x.with?.for === "document" && x.state === "running" && x.with.document;
-    const reads = x.kind === "wait" && (x.with?.for ?? "user") === "user" && x.state === "running" && x.with?.document;
+    const reads = x.kind === "wait" && ((x.with?.for ?? "user") === "user" || waitOf(x)) && x.state === "running" && x.with?.document;
     const named = x.kind === "wait" && !review && !reads && x.with?.document;
     const fail = (e) => {
       this.error = e.message;
@@ -392,10 +396,13 @@ class TaskDialog {
 
   render(t) {
     const x = this.item();
-    const own = x ? waitButtons(t, this, this.slot, x, "slot-task", (e) => {
+    // One waiting on a Feature's own kind is read and decided here, never edited.
+    const asks = Boolean(x) && asksUser(hubState(), this.slot, x);
+    const own = asks ? waitButtons(t, this, this.slot, x, "slot-task", (e) => {
       this.error = e.message;
-    }) : [];
+    }, { fields: this.fields, close: () => this.close() }) : [];
     const open = !x || !FINISHED.includes(x.state);
+    const edits = open && !asks;
     const facts = x ? [kindTip(x.kind), [STATE[x.state], detailOf(x), x.added ? "added here" : null].filter(Boolean).join(" · ")].filter(Boolean) : ["A task of this slot's own, handed to its agent in turn."];
     return dialogFrame(v_flex().id("slot-task").size_full().min_h(0).p(18).gap(12), t)
       .on_key_down((e, cx) => {
@@ -405,16 +412,17 @@ class TaskDialog {
       })
       .child(dialogHeader(t, x ? `${this.slot}: ${x.address}` : `New task for ${this.slot}`, () => this.close()))
       .children(facts.map((f) => words(t, f, { size: "small", tone: "dim" })))
-      .child(open
+      .child(edits
         ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: true }), "Type { for a reference; it's filled in as the task is handed to the agent.")
-        : formRow(t, "What it said", words(t, x.text)))
+        : formRow(t, asks ? "What it asks" : "What it said", words(t, x.text)))
+      .when(asks && Boolean(this.fields), (el) => el.child(this.fields.render(t, { slot: this.slot, step: x })))
       .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))
       .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
       .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
-      .child(actionRow().pt(4)
+      .child(actionRow().pt(4).flex_wrap()
         .children(this.documents(t, x))
         .children(own)
-        .when(open, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: own.length || this.documents(t, x).length ? "secondary" : "primary" })))
+        .when(edits, (el) => el.child(button(t, "slot-task-save", x ? "Save" : "Add", (cx) => this.save(cx, x), { kind: this.documents(t, x).length ? "secondary" : "primary" })))
         .child(button(t, "slot-task-cancel", open ? "Cancel" : "Close", () => this.close(), { kind: "quiet" })));
   }
 }

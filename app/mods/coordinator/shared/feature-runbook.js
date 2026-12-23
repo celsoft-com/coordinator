@@ -180,7 +180,7 @@ export function finishedText(before, after, state, slot) {
 }
 
 // What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
-export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; a decision of the user's is a Wait for them (`step` with change { add: { kind: \"wait\", text: what they decide, with: { for: \"user\", label: its button's word, document: the document of your issue (`doc`) that says it all } } }), whose text or document says everything they decide, never what's only in chat. With nothing left, end your turn.";
+export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat. With nothing left, end your turn.";
 
 // How an agent records an approval the user gives in its own session, told while a Wait waits on one.
 const IN_WORDS = " If the user approves it in your own session, in words, record it with `approved` (the document, the version they read, their words), asking first when their reply is ambiguous; never build on what the hub hasn't recorded approved.";

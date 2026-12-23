@@ -21,8 +21,10 @@
 //   user to review (a Wait on it), in its row and its task popup: `id` the prefix of their ids, `version` its newest.
 // - `wait`: the buttons of its own kind of Wait (its data side's `wait`, shared/features.js), which the Runbook Feature
 //   draws in the task's row and its popup while it waits (and those of a Step of another kind waiting on it), never once
-//   it's over: { for, buttons(t, { slot, step }),
-//   overlay? }. `buttons` gives [{ id, label, busy?, primary?, tooltip?, run(cx) }], each drawn with `busy` while the
+//   it's over: { for, buttons(t, { slot, step, popup }), fields?, overlay? }. `fields` is a class of what the user fills in, made once per popup of the task (`new fields({
+//   slot, step })`, keeping its own fieldStates), whose `render(t, { slot, step })` is drawn there under what the task
+//   asks; `popup`, given to the buttons drawn there alone, is { fields: that one or null, close() } (null in the row).
+//   `buttons` gives [{ id, label, busy?, primary?, tooltip?, run(cx) }], each drawn with `busy` while the
 //   promise its `run` answers is on, a refusal shown where it was clicked; `overlay(slot, step)` is what the notice and
 //   the slot's waiting dot open, the task's own popup when it's missing.
 // - `waiting(state)`: the slots with something of this Feature waiting for the user, { [slot]: [what] }, each what in
@@ -42,12 +44,13 @@ import secrets from "./feature-secrets.js";
 import scripts from "./feature-scripts.js";
 import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
+import questions from "./feature-questions.js";
 import templates from "./feature-templates.js";
 import prUpdate from "./feature-pr-update.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, planFeedback, secrets, tenets, templates, scripts, runbook, properties, wake, prUpdate];
+export const features = () => [close, repoIssues, issue, lead, feedback, planFeedback, secrets, tenets, templates, scripts, runbook, questions, properties, wake, prUpdate];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);

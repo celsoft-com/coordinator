@@ -53,7 +53,7 @@ export const SHIPPED = {
     items: [
       { id: "tell-lead", kind: "action", text: "Tell {lead} the main checkout was left behind.", if: "{role}=follower", with: { action: "message", to: "{lead}", text: "{issue_title}: {slot} sorts it out in {issue}, which says what was moved." } },
       { id: "tell-user", kind: "action", text: "Tell the user the main checkout was left behind.", if: "{role}=alone", with: { action: "message", to: "user", text: "{issue_title}: {slot} sorts it out in {issue}, which says what was moved." } },
-      { id: "sort", kind: "work", text: "Read {issue} (`issue`): the hub couldn't bring a main checkout up to date, and it says what was moved onto your branch. Decide what to do with what's there: land what's worth keeping, hand it to the issue it belongs to, or drop it; put what only the user can decide in a Wait for the user. Close this Step once it's sorted." },
+      { id: "sort", kind: "work", text: "Read {issue} (`issue`): the hub couldn't bring a main checkout up to date, and it says what was moved onto your branch. Decide what to do with what's there: land what's worth keeping, hand it to the issue it belongs to, or drop it; ask the user what only they can decide as a question in your Runbook. Close this Step once it's sorted." },
       { id: "land", include: ["land"] },
     ],
   },
