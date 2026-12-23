@@ -6,7 +6,7 @@
 // each connected machine's core from an SSH login, which keeps every terminal running. On a full pass it records hc's version (herdr-core-checked.json),
 // which app-check holds the installed hc to (`--stale`).
 
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -259,12 +259,27 @@ async function here() {
   await check("hc wait --timeout: back once the program stops working", "work.js idle (relogin)", async () => {
     hc(["send", t, "state=working"]);
     await pause(500);
-    const began = Date.now();
-    const waiting = new Promise((resolve) => spawn(HC, ["wait", t, "--timeout", "30"], { stdio: "ignore" }).on("exit", () => resolve(Date.now() - began)));
+    // A message typed into the terminal this check runs in ends the wait too (reason message), so it waits again, as idle does.
+    const waited = async () => {
+      for (;;) {
+        const said = await new Promise((resolve) => execFile(HC, ["wait", t, "--json", "--timeout", "30"], (e, out, err) => resolve(out.trim() || err.trim() || String(e))));
+        const state = listed(t)?.status?.state;
+        let reason = said;
+        try {
+          reason = JSON.parse(said).reason;
+        } catch {}
+        if (reason !== "message") return { reason, state };
+      }
+    };
+    const waiting = waited();
     await pause(1000);
     hc(["send", t, "state=done"]);
-    const took = await Promise.race([waiting, pause(15_000).then(() => null)]);
-    return [...(took === null ? ["it didn't come back as the program stopped working"] : took < 1000 ? ["it came back while the program still worked"] : []), ...(listed(t)?.status?.state === "done" ? [] : [`status is ${JSON.stringify(listed(t)?.status)}, not done`])];
+    const ended = await Promise.race([waiting, pause(15_000).then(() => null)]);
+    if (!ended) return ["it didn't come back as the program stopped working"];
+    return [
+      ...(ended.state === "working" ? [`it came back while the program still worked, its reason ${ended.reason}`] : []),
+      ...(listed(t)?.status?.state === "done" ? [] : [`status is ${JSON.stringify(listed(t)?.status)}, not done`]),
+    ];
   });
 
   await check("hc read --json", "work.js whyEnded", () => {
