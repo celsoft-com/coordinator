@@ -22,9 +22,10 @@ const list = (description) => ({ type: ["string", "array"], items: { type: "stri
 // `issue`: the issue it works on now, or ""). A file the command needs is written here first (`file`).
 // The group the slot works in (its record's, else its address's; the default group for a loose one).
 const groupOf = (me) => slotGroupOf(hubState(), me ?? "");
+const MESSAGE = "A message to another slot (repo@group), to whoever leads a group now (lead:<group>, the group by its id or name; refused when it has no lead; the answer names the slot), or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator. `group` shows any group's lead.";
 export const TYPES = {
   message: {
-    about: "A message to another slot (repo@group), to whoever leads a group now (lead:<group>, the group by its id or name; refused when it has no lead; the answer names the slot), or to the user. A slot with no agent keeps it for its next one; the user sees it in Coordinator. `group` shows any group's lead.",
+    about: `${MESSAGE} A message to the user only tells them something: a question for them is a task in your Runbook (\`step\`, a Wait with for: "answer").`,
     body: { to: str("repo@group, lead:<group>, or user"), text: str("what to say"), about: str("the issue it's about (optional)") },
     required: ["to", "text"],
     args: (b) => ["send", b.to, b.text, ...(b.about ? ["--about", b.about] : [])],
@@ -347,7 +348,7 @@ export const OFF_BUS = {
 // any slot's messages, or the latest of all.
 const asUser = (name, required = []) => ({ ...TYPES[name], required: [...new Set([...(TYPES[name].required ?? []), ...required])] });
 export const USER_TYPES = {
-  message: TYPES.message,
+  message: { ...TYPES.message, about: MESSAGE },
   read: {
     about: "The latest messages: a slot's (to or from it), or all of them.",
     body: { slot: str("repo@group (optional)"), limit: int("how many (default 20)") },

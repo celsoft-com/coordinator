@@ -245,7 +245,7 @@ export function leadBrief(id, repo) {
   if (g.lead === me)
     return [
       `You lead the group ${g.name}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you.${g.id === DEFAULT_GROUP ? "" : ` To bring another repo into the group with no issue yet, send \`follower\`: a slot of it is placed on your branch at once, following you; give it work with \`start\`, naming it as the slot.`} Your lead Runbook (in your Runbooks) says how you hand out the group's work. Every lead follows the same three guidelines:`,
-      `- Leaders decide: make the calls your followers would otherwise wait on, and ask the user only what only the user can decide.`,
+      `- Leaders decide: make the calls your followers would otherwise wait on, and ask the user, in your Runbook, only what only the user can decide.`,
       `- Leaders move their followers forward, proactively: you keep the group's work as tasks and hand it out; never build, fix or plan a task yourself.`,
       `- Leaders keep things clean: a finished follower's slot goes completely, a repo never has more than one follower sitting idle, and a problem you find gets an issue (\`open\`).`,
       `A one-off follower tells you as it lands for good and is closed. Read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`,

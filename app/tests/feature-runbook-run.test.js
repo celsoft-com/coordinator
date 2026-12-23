@@ -467,12 +467,12 @@ test("a document name a slot could mean on two issues (a Wait on it for one, the
   assert.equal(stateOf(r, "plan/approve").state, "done", "approved on t2, the issue its Wait is for");
 });
 
-test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a Wait for the user), and a Runbook done says how", async () => {
+test("an agent never asks the user in chat: its brief says what it would ask goes in its Runbook (the land Runbook, or a question), and a Runbook done says how", async () => {
   const { brief } = await import("../mods/coordinator/shared/shared.js");
   const { AFTER_DONE } = await import("../mods/coordinator/shared/feature-runbook.js");
   const said = brief("demo", "t1");
   assert.match(said, /Never ask the user in chat whether to do something, or to choose: what you'd ask goes in your Runbook/);
-  assert.match(said, /landing is the land Runbook, `step` with change \{ use: "land" \}; any other decision a Wait for the user/);
+  assert.match(said, /landing is the land Runbook, `step` with change \{ use: "land" \}; anything else a question/);
   assert.match(AFTER_DONE, /^Anything left goes in your Runbook, never a question in chat/);
   assert.match(AFTER_DONE, /a Wait for them \(`step` with change \{ add: \{ kind: "wait"/);
 });

@@ -1,6 +1,6 @@
 ---
 name: questions
-description: "MUST READ whenever you and the user are working toward a decision about one specific topic and there are many things to consider: several questions, concerns, findings, options or tradeoffs you would otherwise list in chat. A single question stays in chat. Not for planning. Publishes the items to a Claude artifact where the user weighs each one's pros and cons, then approves or comments, reads the answers back, and removes each item once it is settled and recorded."
+description: "MUST READ whenever you and the user are working toward a decision about one specific topic and there are many things to consider: several questions, concerns, findings, options or tradeoffs you would otherwise list in chat. A single question stays in chat (in your Runbook, on Coordinator's bus). Not for planning. Publishes the items to a Claude artifact where the user weighs each one's pros and cons, then approves or comments, reads the answers back, and removes each item once it is settled and recorded."
 verified: 2026-10-28
 ---
 
@@ -11,7 +11,10 @@ user to consider, put them on a page instead of listing them in chat:
 
 - **Use it for:** several questions, concerns, findings, options or tradeoffs that each need the
   user's call, including the ones you turn up while answering something else.
-- **Not for one question:** a single question stays in chat.
+- **Not for one question:** a single question stays in chat. For an agent Coordinator started it is a
+  question in your Runbook (`step`, a Wait with `for: "answer"`), never chat, and a page of many is
+  put to the user the same way: one question whose text gives the page's link and asks them to
+  answer there and say when they're done.
 - **Not for planning:** plans follow their own process.
 
 Each item is a panel with its proposal, a Pros and a Cons section, an Approve checkbox, and a

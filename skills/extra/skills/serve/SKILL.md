@@ -83,7 +83,9 @@ It prints one line per target (`local: 127.0.0.1 localhost`, `lan: <ip> <ip>`,
 `tailscale: <ip> <magicdns-name>`) or `UNAVAILABLE` for one that cannot be resolved
 (no default route, Tailscale not installed or logged out).
 
-**Ask with `AskUserQuestion`, not in prose**, offering only the available targets:
+**Ask with `AskUserQuestion`, not in prose**, offering only the available targets (an agent
+Coordinator started asks as a question in your Runbook instead: `step`, a Wait with
+`for: "answer"`, the targets its choices):
 
 - **Local (recommended):** `127.0.0.1`, this machine only.
 - **LAN:** reachable from other devices on the same network, e.g. a phone on the same wifi.

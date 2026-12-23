@@ -75,7 +75,7 @@ leaves the machine.
    short SHA and subject on the first line and the body bullets below it. Do not summarize
    or drop any.
 
-3. **Get approval** with one `AskUserQuestion`:
+3. **Get approval** with one question (see [Asking](#asking)):
    - Header: "Push"
    - Question: "Push these N commits to `<target>`?"
    - Options: "Push (Recommended)", "Don't push"
@@ -103,6 +103,12 @@ branch.
 5. **Push:** `git push origin <main>`. The worktree branch itself is not pushed.
 6. **Report** that `<main>` on origin now points at the worktree's `HEAD`.
 
+## Asking
+
+Where this skill asks the user something, ask with `AskUserQuestion`. An agent Coordinator
+started has no such prompt: it asks as a question in your Runbook (`step`, a Wait with
+`for: "answer"`, its options the choices).
+
 ## Git identity (per-repo, never global)
 
 Every repo carries its own `user.name` / `user.email`; there is no global identity. A repo can then never silently commit under the wrong account: it fails loudly instead.
@@ -120,12 +126,12 @@ In a repo Coordinator keeps, the check always finds the identity set: Coordinato
 
 When `apply` fails:
 
-1. **`IDENTITY: NONE`:** the account has no cached identity. Ask with `AskUserQuestion` which name and email to use for account `<account>`, offering any other cached addresses (`gh-org doctor`) plus "Other". Then cache it and retry:
+1. **`IDENTITY: NONE`:** the account has no cached identity. Ask (see [Asking](#asking)) which name and email to use for account `<account>`, offering any other cached addresses (`gh-org doctor`) plus "Other". Then cache it and retry:
    ```bash
    <github-skill>/scripts/gh-org set-identity <account> "Full Name" you@example.com
    <github-skill>/scripts/gh-org apply
    ```
-2. **No `origin` remote** (fresh `git init`, local-only repo): there is no org to resolve, so ask the user directly and set `--local` values by hand. Nothing is cached; there is no account to key it on.
+2. **No `origin` remote** (fresh `git init`, local-only repo): there is no org to resolve, so ask the user which name and email to use and set `--local` values by hand. Nothing is cached; there is no account to key it on.
 3. **No account has access to the org:** that is an auth problem, not an identity one. See the `github` skill.
 4. **Never guess silently.** A wrong address is baked into every commit that follows.
 
@@ -263,7 +269,7 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
    - HTTPS: `https://github.com/<org>/<repo>` or `https://github.com/<org>/<repo>.git`
    - SSH: `git@github.com:<org>/<repo>.git`
 
-2. **Confirm the destination.** Ask with `AskUserQuestion`:
+2. **Confirm the destination.** Ask (see [Asking](#asking)):
    - Header: "Clone path"
    - Question: "Where should `<repo>` be cloned?"
    - Default option: the standard layout path, `$DEVELOPMENT_ROOT/repos/<org>/<repo>`

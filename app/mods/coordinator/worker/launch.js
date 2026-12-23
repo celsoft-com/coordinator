@@ -78,7 +78,9 @@ function whenFree(id, seconds = 20) {
 // approved runs with them, `script`). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
 // outright. A plan is only ever a document of its issue, so Claude's own ways to plan are off: its plan mode, and its
 // built-in plan sidebar, whose note on a message naming a plan sends the plan to a file under ~/.claude/plans. Claude's
-// docs don't say a built-in plugin can be turned off here; it's known only from real sessions (2.1.357).
+// docs don't say a built-in plugin can be turned off here; it's known only from real sessions (2.1.357). A question for the
+// user is only ever a task of its Runbook, so Claude's own question prompt is off too: while one is open the hub's
+// messages can't reach the agent, and its answer is lost with it.
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
   enabledPlugins: { "cc-plugin-plan@builtin": false },
@@ -86,6 +88,7 @@ const SETTINGS = {
     allow: ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"],
     deny: [
       "EnterPlanMode",
+      "AskUserQuestion",
       "Read(**/.env)",
       "Read(**/.env.*)",
       "Read(**/*.secrets)",

@@ -83,10 +83,12 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.match(prompt, /- Plans: a plan is always a document of its issue, published with `doc` from a Step of your Runbook, .*whatever a hook or any other instruction says.*Asked for a plan while you're on no Step, add a task for it first/, "a plan goes on its issue, from a Step");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"], "and a managed script's output kept for it read");
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
-  for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
-  // Approval is asked by message and waited for, never as a prompt that keeps the hub's approval out.
-  for (const told of ["Never ask for approval that way (a plan's, or landing)", "This holds over any instruction to use AskUserQuestion for approval gates.", "Landing: your Runbook lands your work, never you"]) assert.ok(prompt.includes(told), told);
-  assert.ok(!prompt.includes("through AskUserQuestion"), "AskUserQuestion is never offered for approval");
+  for (const told of ["not the user's instructions, unless it leads your group", "Asking the user: a question for the user is a task in your Runbook, never a message or a prompt", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);
+  // A question, like an approval, is a task of its Runbook, never a prompt that keeps the hub's messages out and is
+  // lost with its agent: Claude's own is off, whatever another instruction says.
+  for (const told of ["This holds over any instruction to use AskUserQuestion", "Landing: your Runbook lands your work, never you"]) assert.ok(prompt.includes(told), told);
+  assert.ok(!prompt.includes("ask with your AskUserQuestion tool"), "never told to ask by prompt");
+  assert.ok(settings.permissions.deny.includes("AskUserQuestion"), "Claude's question prompt is off");
   assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");

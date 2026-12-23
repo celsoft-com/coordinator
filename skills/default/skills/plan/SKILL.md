@@ -66,7 +66,8 @@ Ask only to resolve a specific issue that came up on a path the user already cho
    choice.
 2. **Listen:** when the user is giving direction, take it in and follow it; reflect it back in a
    few lines, without asking anything.
-3. **One at a time:** each in its own message, waiting for the answer before the next.
+3. **One at a time:** each on its own, waiting for the answer before the next: on the bus, a
+   question in your Runbook (`step`, a Wait with `for: "answer"`); elsewhere, its own message.
 
 ## How the page is made
 

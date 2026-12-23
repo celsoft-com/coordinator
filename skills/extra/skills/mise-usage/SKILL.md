@@ -152,4 +152,4 @@ When a skill drives a mise task that would otherwise trigger a Bash permission p
 allowed-tools: Bash(mise run my:task:*)
 ```
 
-The grant is active only while the skill runs and lapses when it finishes. The `AskUserQuestion` in the skill becomes the single decision point. Never blanket-allow mise in `settings.json` (`Bash(mise run:*)`): that silences prompts for tasks that have no approval gate.
+The grant is active only while the skill runs and lapses when it finishes. The `AskUserQuestion` in the skill becomes the single decision point (for an agent Coordinator started, a question in your Runbook: `step`, a Wait with `for: "answer"`). Never blanket-allow mise in `settings.json` (`Bash(mise run:*)`): that silences prompts for tasks that have no approval gate.
