@@ -134,8 +134,27 @@ function docFile(req, res) {
   res.end(readFileSync(f.file));
 }
 
+// Where a plan stands, to its open page in a paired browser (pages.js planNow): at once when it isn't as the page last
+// heard (`seen`, the tag of that answer), else once it changes, or the same again after 25 seconds. It waits on the
+// hub's Events, so nothing asks again and again.
+async function now(req, res) {
+  const reply = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+  if (!pages.paired(req.headers.cookie)) return reply(401, { error: "Pair this browser with the hub first." });
+  const seen = new URL(req.url, "http://hub").searchParams.get("seen");
+  for (const end = Date.now() + 25_000; ; ) {
+    const { seq } = hubLog().state();
+    const plan = pages.planNow(req.url);
+    if (!plan) return reply(404, { error: "No such plan." });
+    if (plan.tag !== seen || Date.now() >= end || res.destroyed) return reply(200, plan);
+    await hubLog().wait(seq, end - Date.now());
+  }
+}
+
 // A POST from a plan's page: a paired browser, from the hub's own page (its Origin; a document's sandboxed frame sends
-// none of its own), sending JSON (at most 4KB) with the version on screen and when it was published; `run(seen, plan,
+// none of its own), sending JSON (at most 64KB) with the version on screen and when it was published; `run(seen, plan,
 // reply)` answers it, `plan` the one its path names (pages.js planOf).
 function fromPage(req, res, run) {
   const reply = (status, body) => {
@@ -147,10 +166,10 @@ function fromPage(req, res, run) {
   if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return reply(415, { error: "Send JSON." });
   let body = "";
   req.on("data", (c) => {
-    body += c;
-    if (body.length > 4096) req.destroy();
+    if (body.length <= 65536) body += c;
   });
   req.on("end", async () => {
+    if (body.length > 65536) return reply(413, { error: "That's too much to send at once: remove some of it." });
     let seen;
     try {
       seen = JSON.parse(body);
@@ -174,14 +193,15 @@ const approveFromPage = (req, res, methods) =>
     reply(500, { error: r.stderr.trim() || "The hub couldn't approve it." });
   });
 
-// Request changes from a plan's page (fromPage, its `text` the user's words): Plan feedback's send run as the user,
-// answering who it was told to; refused (409, with where the plan stands) once that version was replaced.
+// Request changes from a plan's page (fromPage: its `text` the user's words, about the plan's `part` and its
+// `quote` or the whole; with `comment`, one of theirs still open reworded, or with `remove` taken back): Plan feedback's send
+// or change run as the user, answering who it was told to; refused (409, with where the plan stands) once that version was replaced.
 const feedbackFromPage = (req, res, methods) =>
   fromPage(req, res, async (seen, p, reply) => {
-    if (typeof seen.text !== "string" || !seen.text.trim()) return reply(400, { error: "Say what to change." });
     const { id, repo } = pages.issueOfPlan(p.slug);
-    const input = JSON.stringify({ issue: id, document: p.name, version: seen.version, at: seen.at, text: seen.text });
-    const r = await answer(["feature", "plan-feedback", repo, "--action", "send"], input, null, methods);
+    const { version, at, text, part, quote, comment, remove } = seen;
+    const input = JSON.stringify({ issue: id, document: p.name, ...(comment ? { comment, text, remove } : { version, at, text, part, quote }) });
+    const r = await answer(["feature", "plan-feedback", repo, "--action", comment ? "change" : "send"], input, null, methods);
     if (r.code === 0) return reply(200, JSON.parse(r.stdout));
     if (r.code === 4) return reply(409, { error: r.stderr.trim(), ...pages.standing(p.slug, p.name) });
     reply(r.code === 2 || r.code === 3 ? 400 : 500, { error: r.stderr.trim() || "The hub couldn't send it." });
@@ -236,6 +256,10 @@ export async function listen(log = () => {}, current = () => true, methods = () 
       return true;
     };
     // The user's browser: documents for a paired one, the pairing page for any other.
+    if (req.method === "GET" && /^\/docs\/[^/]+\/[^/]+\/now\?/.test(req.url)) {
+      if (stale()) return;
+      return now(req, res);
+    }
     if (req.method === "GET" && req.url.startsWith("/docs/")) return page(req, res);
     if (req.method === "GET" && req.url.startsWith("/doc-files/")) return docFile(req, res);
     if (req.method === "POST" && /^\/docs\/[^/]+\/[^/]+\/approve$/.test(req.url)) {

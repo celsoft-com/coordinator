@@ -57,9 +57,43 @@ test("the user's request for changes to the version of a document a slot waits o
   assert.equal(r.plugins.runbook.states["plan/approve"].state, "running", "the Wait stays open on the new version");
   const comments = JSON.parse(issue.stdout).comments;
   assert.deepEqual(comments.map((c) => [c.by, c.text, c.doc]), [
-    ["the user", "Split the store in two.", { name: "store-design", version: 1 }],
-    ["the user", "Name the halves.", { name: "store-design", version: 2 }],
+    ["the user", "Split the store in two.", { name: "store-design", version: 1, open: true }],
+    ["the user", "Name the halves.", { name: "store-design", version: 2, open: true }],
   ], "recorded on the issue, each naming its document and version");
+});
+
+test("a comment on a plan's part is told at once, quoting it, and stays open until the agent's next version names it; one reworded or taken back is told too, and none once it's handled", (t) => {
+  const at = scratch(t);
+  const about = { issue: "demo#x", document: "store-design" };
+  const change = (input) => ["here", ["feature", "plan-feedback", "demo", "--action", "change"], JSON.stringify({ ...about, ...input })];
+  const r = hubCalls(t, [
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#x" }), "--json"]],
+    ["bus", "doc", { path: planIn(join(at, "one"), "The store."), name: "store-design" }],
+    ["bus", "step", { close: true, result: "store-design" }],
+    send({ ...about, version: 1, part: "the con", text: "Why?" }),
+    send({ ...about, version: 1, part: "the con", quote: "It takes a day.", text: " Why? " }),
+    change({ comment: "2000-01-01T00:00:00.000Z", text: "x" }),
+    ["bus", "doc", { path: planIn(join(at, "two"), "The store, in two."), name: "store-design", handled: ["2000-01-01T00:00:00.000Z"] }],
+    ["bus", "doc", { path: planIn(join(at, "two"), "The store, in two."), name: "store-design" }],
+    // About words of a version replaced meanwhile: it quotes them, so it's taken.
+    send({ ...about, version: 1, part: "the problem", quote: "The store.", text: "Which one?" }),
+    ["bus", "issue", {}],
+  ], { setup: ISSUE, mail: true });
+  const [, , , noQuote, made, unknown, wrong, second, late, issue] = r.results;
+  assert.match(noQuote.stderr ?? noQuote.error ?? "", /needs its part and its quote/);
+  assert.equal(made.code, 0, made.stderr ?? made.error);
+  const told = r.sent.filter((m) => /Changes requested/.test(m.message));
+  assert.equal(told.length, 2);
+  assert.ok(told[0].message.includes('On the con, "It takes a day.":\nWhy?'), told[0].message);
+  assert.ok(told[0].message.includes(`handled "${JSON.parse(made.stdout).comment}"`), "how the agent clears it");
+  assert.match(unknown.stderr ?? unknown.error ?? "", /handled already/);
+  assert.match(wrong.stderr, /No open comment on store-design was made at 2000/);
+  assert.match(second.stdout, /version 2[\s\S]*Still open on it: .*Why\?/, "nothing published by the refused one, and what's left is said");
+  assert.equal(late.code, 0, late.stderr ?? late.error);
+  assert.deepEqual(JSON.parse(issue.stdout).comments.map((c) => [c.text, c.doc]), [
+    ["Why?", { name: "store-design", version: 1, part: "the con", quote: "It takes a day.", open: true }],
+    ["Which one?", { name: "store-design", version: 1, part: "the problem", quote: "The store.", open: true }],
+  ]);
 });
 
 test("a plan's page offers Request changes beside Approve while it waits, sending the user's words for the version on screen, from a paired browser on the hub's own page alone", async (t) => {
@@ -124,7 +158,7 @@ test("a plan's page offers Request changes beside Approve while it waits, sendin
   assert.match(r.told[0], /Changes requested on plan, version 1, of demo#fix-login.*Cover the sign out too\./s);
   assert.equal(r.replaced.status, 409, "a version replaced since isn't the one on screen");
   assert.equal(r.replaced.body.newest, 2);
-  assert.deepEqual(r.issue.comments.map((c) => [c.text, c.doc]), [["Cover the sign out too.", { name: "plan", version: 1 }]]);
+  assert.deepEqual(r.issue.comments.map((c) => [c.text, c.doc]), [["Cover the sign out too.", { name: "plan", version: 1, open: true }]]);
   assert.ok(!r.approved.includes('id="changes"'), "an approved plan's page has no Request changes");
 });
 

@@ -50,14 +50,15 @@ async function drive(url) {
   return { ws, send, evaluate, until };
 }
 
-// A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), tab(url), close() }.
+// A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), tab(url),
+// frame(path), close() }. frame(path) drives the sandboxed frame shown now whose URL has the path (a target of its own).
 // tab(url) opens a new tab on the url, as a link opened from another app does (nothing before it in its history), and
 // gives it driven as the first page is, with open(): whether the tab is still there.
 // `spki`: the base64 SHA-256 of a certificate's public key it trusts, as the hub's would be by a public authority.
 export async function chrome({ spki } = {}) {
   const since = Date.now();
   const profile = mkdtempSync(join(tmpdir(), "coord-chrome-"));
-  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
+  const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((d) => setTimeout(d, 50));
   const port = readFileSync(portFile, "utf8").split("\n")[0];
@@ -70,6 +71,16 @@ export async function chrome({ spki } = {}) {
     tabs.push(page);
     return { ...page, open: async () => (await pages()).some((t) => t.id === target.id) };
   };
+  const frame = async (path) => {
+    for (const end = Date.now() + 5000; Date.now() < end; await new Promise((d) => setTimeout(d, 50))) {
+      const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "iframe" && t.url.endsWith(path));
+      if (!target) continue;
+      const page = await drive(target.webSocketDebuggerUrl);
+      tabs.push(page);
+      return page;
+    }
+    throw new Error(`no frame at ${path}`);
+  };
   const close = async () => {
     for (const page of tabs) page.ws.close();
     if (proc.exitCode === null) {
@@ -80,5 +91,5 @@ export async function chrome({ spki } = {}) {
     sweep(since, profile);
     rmSync(profile, { recursive: true, force: true });
   };
-  return { send: first.send, evaluate: first.evaluate, until: first.until, tab, close };
+  return { send: first.send, evaluate: first.evaluate, until: first.until, tab, frame, close };
 }

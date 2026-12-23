@@ -81,9 +81,53 @@ dialog.full:focus { outline: none; }
 .full iframe { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .full iframe.phone { width: 390px; }
 
+/* Comments, once the hub's page around this one takes them: each part lights up as it's pointed at, its comment under
+   it. */
+.hint { display: none; margin-top: -20px; font-size: 14px; color: var(--muted); }
+.open .hint { display: block; }
+.caption { padding: 2px 4px; font-size: 14px; color: var(--muted); }
+.mark, .comment { display: none; }
+.open .comment { display: block; }
+.place { position: relative; isolation: isolate; }
+.open .place { cursor: pointer; }
+.open .place::after { content: ""; position: absolute; z-index: -1; inset: -5px -10px; border-radius: 8px; pointer-events: none; }
+.open tr.place::after, .open .choice.place::after { inset: 0 -10px; }
+.open .sides li.place::after { inset: -3px -6px; }
+.open .mark { display: block; position: absolute; right: -40px; top: 0; width: 24px; height: 24px; padding: 3px; border-radius: 4px; color: var(--pick); opacity: 0; }
+.open .choice > .mark { right: -52px; top: 14px; }
+.open .sides li { padding-right: 26px; }
+.open .sides .mark { right: 0; }
+.mark svg { display: block; width: 18px; height: 18px; }
+.mark:focus-visible { opacity: 1; outline: 2px solid var(--pick); }
+.open .writing::after { background: var(--pick-bg); }
+@media (hover: hover) { .open .place:hover::after { background: var(--pick-bg); } .open .place:hover .mark { opacity: 1; } }
+.said em, .write em { font-style: normal; font-size: 13px; color: var(--muted); }
+.said .why, .write .why { color: var(--con); }
+.screens .noted::after { content: "Commented"; font-size: 12px; font-weight: 400; color: var(--pick); }
+.said, .write { cursor: default; border-left: 2px solid var(--pick); padding: 2px 0 2px 12px; font-size: 15px; font-weight: 400; color: var(--fg); }
+p + .said, p + .write { margin: 10px 0 14px; }
+li > .said, li > .write { margin: 6px 0 4px; }
+.choice > .said, .choice > .write { flex: 1 1 100%; }
+tr.under td { width: auto; border-top: 0; padding: 0 0 12px; }
+.said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.said span { flex: 1 1 200px; white-space: pre-wrap; }
+.said button { padding: 4px 0; color: var(--muted); }
+.write { display: grid; gap: 8px; }
+.write textarea { font: inherit; color: inherit; width: 100%; min-height: 64px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--pick); border-radius: 6px; resize: vertical; outline: 0; }
+.write div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+.write button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.write button:first-child { background: var(--pick); border-color: var(--pick); color: var(--on-pick); }
+.others { display: grid; gap: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
+.others h2 { margin: 0 0 4px; }
+.others q { display: block; margin-bottom: 6px; color: var(--soft); }
+/* No margin to hold the icon: the part itself is what's tapped, the icon there for the keyboard alone. */
+@media (max-width: 860px) { .open .mark, .open .choice > .mark { right: 0; pointer-events: none; } .open .place:hover .mark:not(:focus-visible) { opacity: 0; } .open .sides li { padding-right: 0; } }
+
 @media (max-width: 560px) {
   .wrap { padding: 24px 16px 40px; }
   h1 { font-size: 25px; }
+  .mockup .bar { flex-wrap: wrap; }
+  .mockup .bar b, .said span { flex: 1 1 100%; }
   .sides { grid-template-columns: 1fr; gap: 20px; }
   td, td:first-child { display: block; width: auto; padding-right: 0; }
   td + td, tr:first-child td + td { border-top: 0; padding-top: 0; }
@@ -94,6 +138,7 @@ dialog.full:focus { outline: none; }
 </style>
 <div class="wrap">
 <h1 id="title"></h1>
+<p class="hint"></p>
 <div id="notice" hidden></div>
 <main id="main"></main>
 </div>
@@ -102,8 +147,230 @@ const el = (tag, cls, ...inside) => { const e = document.createElement(tag); if 
 const list = (x) => (x == null ? [] : [].concat(x));
 // Plain text, a `name` in it drawn as code.
 const text = (e, s) => { String(s).split(/`([^`]+)`/).forEach((part, i) => part && e.append(i % 2 ? el("code", null, part) : part)); return e; };
-const paragraphs = (x) => list(x).map((s) => text(el("p"), s));
+// The paragraphs of a part of the plan, each taking a comment.
+const paragraphs = (x, part) => list(x).map((s) => takes(text(el("p"), s), part, s));
 const heading = (s) => text(el("h2"), s);
+
+// Comments. Each thing the plan says or asks is a place for one, made as it's drawn, never what only labels it:
+// { part (what it's part of, in words), quote (its own words), others (a choice's options not picked), e (its element
+// now), sent (the user's comment its agent has: { id, text }), draft (what they're writing, null when nothing), busy
+// (what's on its way, in a word, `saying` its words), why (what went wrong), version (of the plan that has the words, when not this one) }.
+// The hub's page around this one sends each comment and tells what's still open; this frame has no storage or network
+// of its own. Alone, as an artifact, nothing takes one. `others` holds those on no part shown: on the whole plan, or on
+// words this version no longer has, never put on others by guesswork.
+let places = [], others = [], version = null, files = "", flights = 0;
+const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+const plain = (s) => String(s).replace(/`([^`]+)`/g, "$1");
+const blank = (part, quote) => ({ part, quote, others: [], e: null, box: null, sent: null, draft: null, busy: null, why: null });
+function place(part, quote, instead = []) {
+  const p = { ...blank(part, plain(quote)), others: instead };
+  places.push(p);
+  return p;
+}
+// Puts a place on the element drawn for it, with what's said of it.
+function put(p, e) {
+  p.e = e;
+  e.classList.add("place");
+  e.addEventListener("click", (event) => {
+    if (version !== null && !event.target.closest("button, .said, .write") && !String(getSelection())) write(p);
+  });
+  if (!e.matches("figure")) {
+    const mark = button("", () => write(p));
+    mark.className = "mark";
+    mark.innerHTML = ICON;
+    mark.setAttribute("aria-label", `Comment on: ${p.quote}`);
+    (e.matches("tr") ? e.lastChild : e).append(mark);
+  }
+  paint(p);
+  return e;
+}
+const takes = (e, part, quote, instead) => put(place(part, quote, instead), e);
+
+// Draws what's said of a place under its words: the box being written in, else the comment its agent has.
+function paint(p) {
+  p.screen?.classList.toggle("noted", p.sent !== null || p.draft !== null);
+  if (!p.e) return;
+  const writing = p.draft !== null && !p.busy;
+  p.e.classList.toggle("writing", writing);
+  p.box?.remove();
+  p.box = writing ? writer(p) : p.sent || p.busy ? card(p) : null;
+  if (!p.box) return;
+  if (p.e.matches("tr")) {
+    const cell = el("td", null, p.box);
+    cell.colSpan = 2;
+    p.box = el("tr", "under", cell);
+  }
+  if (p.e.matches("p, tr")) p.e.after(p.box);
+  else p.e.append(p.box);
+}
+function card(p) {
+  const words = el("span", null, p.busy ? p.saying : p.sent.text);
+  if (p.busy) return el("div", "said", words, el("em", null, p.busy));
+  return el("div", "said", words, el("em", p.why ? "why" : null, p.why ?? "Sent"), button("Edit", () => write(p)), button("Remove", () => ask(p, "Removing…", { comment: p.sent.id, remove: true })));
+}
+function writer(p) {
+  const area = (p.area ??= el("textarea"));
+  area.placeholder = "What should change here?";
+  area.setAttribute("aria-label", `Your comment on: ${p.quote ?? "the whole plan"}`);
+  area.value = p.draft;
+  area.oninput = () => { p.draft = area.value; tellDrafts(); };
+  const send = () => {
+    if (!p.draft.trim()) return area.focus();
+    ask(p, "Sending…", { text: p.draft.trim(), ...(p.sent ? { comment: p.sent.id } : { part: p.part, quote: p.quote }) });
+  };
+  const instead = p.others.map((o) => button(`${o} instead`, () => {
+    area.value = `${o} instead.${area.value ? ` ${area.value}` : ""}`;
+    area.oninput();
+    area.focus();
+  }));
+  return el("div", "write", area, el("div", null, button("Comment", send), button("Cancel", () => { stop(p); paint(p); tidy(); }), ...(instead.length ? ["or", ...instead] : []), p.why ? el("em", "why", p.why) : null));
+}
+function stop(p) {
+  p.draft = p.area = p.why = null;
+  tellDrafts();
+}
+function write(p) {
+  if (p.busy) return;
+  if (p.draft === null) {
+    p.draft = p.sent?.text ?? "";
+    p.why = null;
+    paint(p);
+  }
+  p.area.focus({ preventScroll: true });
+  p.box.scrollIntoView({ block: "nearest" });
+}
+// Asks the hub's page to send, reword or take back a comment; its answer comes back by its flight.
+function ask(p, busy, what) {
+  // Its words are kept while it's on its way: the hub may say what's open before it answers.
+  Object.assign(p, { busy, why: null, flight: ++flights, removing: Boolean(what.remove), saying: p.draft ?? p.sent.text });
+  paint(p);
+  parent.postMessage({ "coord-plan-comment": { flight: p.flight, version: p.version ?? version, ...what } }, "*");
+}
+function answered({ flight, id, error }) {
+  const p = [...others, ...places].find((x) => x.flight === flight);
+  if (!p) return;
+  const text = p.saying.trim();
+  p.busy = p.flight = null;
+  p.why = error ?? null;
+  if (!error) {
+    p.sent = p.removing ? null : { id, text };
+    stop(p);
+  }
+  paint(p);
+  tidy();
+}
+// What's being written, for the hub's page to keep through a reload.
+const tellDrafts = () => parent.postMessage({ "coord-plan-notes": [...others, ...places].filter((p) => p.draft?.trim()).map((p) => ({ part: p.part, quote: p.quote, version: p.version ?? version, text: p.draft, id: p.sent?.id ?? null })) }, "*");
+
+// Those on no part shown, above the plan, each with what it's about; one with nothing said any more goes.
+function other(part, quote, of) {
+  const p = { ...blank(part, quote), version: of };
+  p.e = el("div", null, el("h2", null, quote === null ? "On the whole plan" : `On ${part} of version ${of}`), quote === null ? null : el("q", null, quote));
+  others.push(p);
+  return p;
+}
+function tidy() {
+  others.filter((p) => !p.sent && p.draft === null && !p.busy).forEach((p) => p.e.remove());
+  others = others.filter((p) => p.sent || p.draft !== null || p.busy);
+  let box = document.querySelector(".others");
+  if (!others.length) return box?.remove();
+  if (!box) document.getElementById("main").prepend((box = el("section", "others")));
+  for (const p of others) if (p.e.parentNode !== box) box.append(p.e);
+}
+const about = (part, quote) => (p) => p.part === part && p.quote === quote;
+
+// The comments its agent has now: each on its words, one it handled gone, and only what changed drawn again.
+function takeComments(comments) {
+  const left = new Set([...others, ...places]);
+  for (const c of comments) {
+    const on = (test) => [...left].find((p) => !p.version && test(p));
+    const p = [...left].find((x) => x.sent?.id === c.id) ?? on(about(c.part, c.quote)) ?? other(c.part, c.quote, c.version);
+    left.delete(p);
+    if (p.sent?.id === c.id && p.sent.text === c.text && p.box) continue;
+    p.sent = { id: c.id, text: c.text };
+    if (p.draft === null) paint(p);
+  }
+  for (const p of left) {
+    if (!p.sent) continue;
+    p.sent = null;
+    if (p.draft === null) paint(p);
+  }
+  tidy();
+}
+// What was being written before a reload or a new version, back on its words with the same box.
+function takeDrafts(drafts) {
+  for (const d of drafts) {
+    const p = [...others, ...places].find((x) => d.id && x.sent?.id === d.id) ?? places.find((x) => x.draft === null && about(d.part, d.quote)(x)) ?? other(d.part, d.quote, d.version);
+    Object.assign(p, { draft: d.text, area: d.area ?? null, busy: d.busy ?? null, flight: d.flight ?? null, removing: d.removing ?? false, saying: d.saying ?? null, why: d.why ?? null });
+    paint(p);
+  }
+  tidy();
+}
+
+// A new version drawn in place: what's being written keeps its box and cursor, and what the user is looking at (the
+// box they're in, else the first part in view that's still there) stays where it is on the screen.
+async function redraw(next) {
+  const answer = await fetch(new URL("plan.json", next.files), { cache: "no-cache" });
+  if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+  const plan = await answer.json();
+  const all = [...others, ...places];
+  const typing = document.activeElement?.closest(".write") ? document.activeElement : null;
+  const cursor = typing && typing.matches("textarea") && [typing.selectionStart, typing.selectionEnd];
+  const looked = all.filter((p) => p.e?.isConnected).map((p) => ({ p, typed: p.area === typing && typing, top: p.e.getBoundingClientRect().top, bottom: p.e.getBoundingClientRect().bottom }))
+    .filter((x) => x.typed || x.bottom > 0).sort((a, b) => Boolean(b.typed) - Boolean(a.typed) || a.top - b.top);
+  const drafts = all.filter((p) => p.draft !== null || p.busy).map((p) => ({ ...p, version: p.version ?? version, text: p.draft, id: p.sent?.id ?? null }));
+  const at = scrollY;
+  version = next.version;
+  files = next.files;
+  places = [];
+  others = [];
+  document.documentElement.style.overflowAnchor = "none";
+  document.getElementById("main").replaceChildren();
+  show(plan);
+  takeComments(next.comments);
+  takeDrafts(drafts);
+  if (typing?.isConnected) {
+    typing.focus({ preventScroll: true });
+    if (cursor) typing.setSelectionRange(...cursor);
+  }
+  scrollTo(0, at);
+  for (const { p, top } of looked) {
+    const same = [...places, ...others].find((x) => x.e?.isConnected && about(p.part, p.quote)(x));
+    if (!same) continue;
+    scrollBy(0, same.e.getBoundingClientRect().top - top);
+    break;
+  }
+  requestAnimationFrame(() => (document.documentElement.style.overflowAnchor = ""));
+  tellDrafts();
+}
+
+// The hub's page around this one: where the plan stands (null once it's approved), and what became of a comment.
+let turn = Promise.resolve();
+async function stand(now) {
+  if (!now) version = null;
+  else if (version !== null && now.version !== version) {
+    try {
+      await redraw({ ...now, files: new URL(now.files, location.href).href });
+      document.getElementById("notice").hidden = true;
+      tellAround("rendered");
+    } catch (error) {
+      failed(`Could not show version ${now.version}: ${error.message}`);
+    }
+  } else {
+    version = now.version;
+    takeComments(now.comments);
+    if (now.notes) takeDrafts(now.notes);
+  }
+  document.body.classList.toggle("open", version !== null);
+  document.querySelector(".hint").textContent = `${matchMedia("(hover: hover)").matches ? "Click" : "Tap"} any part to comment on it.`;
+  document.querySelectorAll(".another").forEach((e) => (e.textContent = version === null ? "Request changes for another" : "comment on it for another"));
+}
+addEventListener("message", (e) => {
+  if (e.source !== parent || parent === window || !e.data) return;
+  if ("coord-plan" in e.data) turn = turn.then(() => stand(e.data["coord-plan"]));
+  if (e.data["coord-plan-answer"]) turn = turn.then(() => answered(e.data["coord-plan-answer"]));
+  turn = turn.catch((error) => failed(`This page stopped following the plan (${error.message}): reload it.`));
+});
 
 // A picture of an option: an .svg is drawn inside the page, in its text color, anything else as an image.
 function picture(src) {
@@ -114,20 +381,25 @@ function picture(src) {
     const img = el("img");
     img.alt = "";
     img.onerror = failed;
-    img.src = src;
+    img.src = files + src;
     box.append(img);
     return box;
   }
-  fetch(src).then(async (r) => {
+  fetch(files + src).then(async (r) => {
     const svg = r.ok && new DOMParser().parseFromString(await r.text(), "image/svg+xml").documentElement;
     if (!svg || svg.nodeName !== "svg") throw new Error("not an svg");
+    // Only what it draws comes in: nothing of it runs in this page, whose word the hub's page takes for the user's.
+    for (const e of [svg, ...svg.querySelectorAll("*")]) {
+      if (/^(script|foreignobject)$/i.test(e.localName)) e.remove();
+      for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttribute(a.name);
+    }
     box.append(document.importNode(svg, true));
   }).catch(failed);
   return box;
 }
 
 function choices(all) {
-  const box = el("section", "choices", heading(all.length > 1 ? "Your choices. Approving takes my picks (✓); Request changes for another." : "Your choice. Approving takes my pick (✓); Request changes for another."));
+  const box = el("section", "choices", el("h2", null, all.length > 1 ? "Your choices. Approving takes my picks (✓); " : "Your choice. Approving takes my pick (✓); ", el("span", "another", "Request changes for another"), "."));
   for (const c of all) {
     const options = list(c.options).map((o) => (typeof o === "object" ? o : { label: o }));
     const pick = options.find((o) => o.label === c.pick);
@@ -137,22 +409,25 @@ function choices(all) {
     // In words the pick comes first ("this, or that"); pictures keep their order.
     for (const o of drawn ? options : [pick, ...options.filter((x) => x !== pick)])
       row.append(el("span", o === pick ? "option pick" : "option", o.src ? picture(o.src) : null, text(el("span", "label"), o.label)));
-    box.append(el("div", "choice", el("div", null, text(el("div"), c.question), c.why ? text(el("div", "why"), c.why) : null), row));
+    const others = options.filter((o) => o !== pick).map((o) => plain(o.label));
+    box.append(takes(el("div", "choice", el("div", null, text(el("div"), c.question), c.why ? text(el("div", "why"), c.why) : null), row), "the choice", `${c.question} ${pick.label} (your pick) or ${others.join(" or ")}`, others));
   }
   return box;
 }
 
-const side = (cls, title, lines) => el("section", cls, heading(title), el("ul", null, ...list(lines).map((s) => text(el("li"), s))));
+// A list, each line taking a comment.
+const lines = (x, part) => el("ul", null, ...list(x).map((s) => takes(text(el("li"), s), part, s)));
+const side = (cls, title, part, x) => el("section", cls, heading(title), lines(x, part));
 
 // A table's rows: a name with its small label under it, and what it says.
-const table = (rows) => el("table", null, el("tbody", null, ...rows.map((r) => el("tr", null, el("td", null, text(el("div"), r.name), r.label ? text(el("span", "tag"), r.label) : null), text(el("td"), r.text)))));
+const table = (rows, part) => el("table", null, el("tbody", null, ...rows.map((r) => takes(el("tr", null, el("td", null, text(el("div"), r.name), r.label ? text(el("span", "tag"), r.label) : null), text(el("td"), r.text)), part, `${r.name}${r.label ? ` (${r.label})` : ""}: ${r.text}`))));
 
 const WIDTHS = { phone: [390, 760], desktop: [1280, 800] };
 const isPage = (m) => /\.html?$/i.test(m.src);
 const nameOf = (m) => m.label ?? m.src;
 function draw(m) {
   const e = el(isPage(m) ? "iframe" : "img");
-  e.src = m.src;
+  e.src = files + m.src;
   e[isPage(m) ? "title" : "alt"] = nameOf(m);
   return e;
 }
@@ -189,16 +464,25 @@ function screens(all, at, show) {
   return el("div", "mockups set", nav, view);
 }
 
-function mockups(all) {
-  let width = null;
-  return screens(all, 0, (i) => {
+// The screen chosen of each set and the width it's shown at, kept as a new version is drawn.
+const chosen = {};
+// Sizes each mockup drawn, once it's on the page: before that it has no width to fit, and would push what's under it
+// down only after the page was put back where the user was.
+let fits = [];
+function mockups(all, of) {
+  const look = (chosen[of] ??= { label: null, width: null });
+  const at = all.map((m) => place("the mockup", m.text ? `${m.label}: ${m.text}` : nameOf(m)));
+  const set = screens(all, Math.max(0, all.findIndex((m) => m.label === look.label)), (i) => {
     const m = all[i];
+    look.label = m.label;
     const box = el("figure", "mockup");
     box.style.margin = 0;
     const shown = draw(m);
+    const comment = button("Comment", () => write(at[i]));
+    comment.className = "comment";
     const paint = () => {
-      const w = width ?? (m.width === "phone" ? "phone" : "desktop");
-      const bar = el("div", "bar", el("b", null, nameOf(m)), isPage(m) ? widthButtons(w, (next) => { width = next; paint(); }) : null, button("Full size", () => full(all, i, w)));
+      const w = look.width ?? (m.width === "phone" ? "phone" : "desktop");
+      const bar = el("div", "bar", el("b", null, nameOf(m)), isPage(m) ? widthButtons(w, (next) => { look.width = next; paint(); }) : null, comment, button("Full size", () => full(all, i, w)));
       if (box.firstChild) box.firstChild.replaceWith(bar);
       else box.append(bar, isPage(m) ? el("div", "stage", shown) : shown);
       if (!isPage(m)) return;
@@ -208,10 +492,15 @@ function mockups(all) {
       Object.assign(shown.parentNode.style, { width: `${wide * k}px`, height: `${high * k}px` });
     };
     paint();
+    fits.push(paint);
     let last = 0;
     new ResizeObserver(() => { if (box.clientWidth !== last) { last = box.clientWidth; paint(); } }).observe(box);
-    return box;
+    // A set says each screen's text in its list.
+    if (all.length === 1 && m.text) box.append(text(el("p", "caption"), m.text));
+    return put(at[i], box);
   });
+  set.querySelectorAll(".screens button").forEach((b, i) => (at[i].screen = b));
+  return set;
 }
 
 // The same screens filling the window: a desktop as wide as it allows, a phone at its own width.
@@ -246,17 +535,18 @@ function show(plan) {
   const has = (x) => list(x).length > 0;
   const parts = [];
   if (has(plan.choices)) parts.push(choices(list(plan.choices)));
-  if (has(plan.problem)) parts.push(el("section", null, heading("The problem"), ...paragraphs(plan.problem)));
-  if (has(plan.solution) || has(plan.mockups)) parts.push(el("section", null, heading("The solution"), ...paragraphs(plan.solution), has(plan.mockups) ? mockups(list(plan.mockups)) : null));
-  if (has(plan.pros) || has(plan.cons)) parts.push(el("div", "sides", has(plan.pros) ? side("pros", "Pros", plan.pros) : null, has(plan.cons) ? side("cons", "Cons", plan.cons) : null));
-  for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text), has(m.list) ? el("ul", null, ...list(m.list).map((s) => text(el("li"), s))) : null, has(m.table) ? table(list(m.table)) : null, has(m.mockups) ? mockups(list(m.mockups)) : null));
+  if (has(plan.problem)) parts.push(el("section", null, heading("The problem"), ...paragraphs(plan.problem, "the problem")));
+  if (has(plan.solution) || has(plan.mockups)) parts.push(el("section", null, heading("The solution"), ...paragraphs(plan.solution, "the solution"), has(plan.mockups) ? mockups(list(plan.mockups), "") : null));
+  if (has(plan.pros) || has(plan.cons)) parts.push(el("div", "sides", has(plan.pros) ? side("pros", "Pros", "the pro", plan.pros) : null, has(plan.cons) ? side("cons", "Cons", "the con", plan.cons) : null));
+  for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text, `“${plain(m.title)}”`), has(m.list) ? lines(m.list, `“${plain(m.title)}”`) : null, has(m.table) ? table(list(m.table), `“${plain(m.title)}”`) : null, has(m.mockups) ? mockups(list(m.mockups), m.title) : null));
   if (!parts.length) throw new Error("plan.json is empty");
   if (plan.title) document.title = document.getElementById("title").textContent = plan.title;
   main.append(...parts);
+  fits.splice(0).forEach((fit) => fit());
 }
 
 // The hub's page around this one holds its Approve button back until it hears the plan rendered.
-const tellAround = (word, error) => { if (parent !== window) parent.postMessage({ "coord-plan-page": word, error }, "*"); };
+const tellAround = (word, error) => { if (parent !== window) parent.postMessage({ "coord-plan-page": word, error, comments: true }, "*"); };
 function failed(why) {
   const n = document.getElementById("notice");
   n.textContent = why;

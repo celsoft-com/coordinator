@@ -111,6 +111,10 @@ export function parseSlot(text) {
 export const issueId = (repo, slug) => `${repo}#${slug}`;
 // A document's page on the hub at base (its newest version, or the one given), as a paired browser opens it.
 export const docUrl = (base, issue, name, version) => `${base}/docs/${encodeURIComponent(issue)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
+// What a comment is about, for one on a part of a plan (hub/feature-plan-feedback.js: its doc's part and quote), else
+// nothing; and the comment read whole.
+export const commentOn = (doc) => (doc?.quote ? `On ${doc.part}, "${doc.quote}":\n` : "");
+export const commentText = (c) => commentOn(c.doc) + c.text;
 // { repo, slug } of an issue's id, or null.
 export function parseIssue(id) {
   const m = (id ?? "").match(/^([^#@\s]+)#([^#@\s]+)$/);

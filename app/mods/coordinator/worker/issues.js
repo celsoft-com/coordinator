@@ -216,6 +216,20 @@ function comment_(ref, { text, by, at, remove = false, doc = null }) {
 }
 export const comment = atomic(comment_);
 
+// The user's comments on a plan still with its agent (hub/feature-plan-feedback.js), the document `name` of an issue.
+export const openComments = (issue, name) => (issue.comments ?? []).filter((c) => c.doc?.open && c.doc.name === name);
+// Those of them made at `ats`, handled in `version` of it: no longer open.
+function handleComments_(ref, name, ats, version) {
+  const issue = show(ref);
+  const done = new Set(openComments(issue, name).filter((c) => ats.includes(c.at)));
+  return save({ ...issue, comments: (issue.comments ?? []).map((c) => {
+    if (!done.has(c)) return c;
+    const { open: _open, ...doc } = c.doc;
+    return { ...c, doc: { ...doc, handled: version } };
+  }) });
+}
+export const handleComments = atomic(handleComments_);
+
 const landed = (i) => i?.state === "closed" && i.closed?.how === "landed";
 
 // What an issue waits on: its dependencies not landed yet.

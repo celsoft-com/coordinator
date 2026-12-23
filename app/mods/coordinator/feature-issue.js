@@ -19,7 +19,7 @@ import { reopenIssue, setLeash, openDoc, addLink, removeLink, addComment, editCo
 import { runAction } from "./hub-profiles.js";
 import { openClose } from "./feature-close.js";
 import { words, icon, iconButton, button, link, field, segmented, badge } from "./ui-controls.js";
-import { PRIORITIES, parseIssue, issueId } from "./shared/shared.js";
+import { PRIORITIES, parseIssue, issueId, commentText } from "./shared/shared.js";
 import { dialogFrame, dialogHeader, note, warning, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 import { reportError } from "./errors.js";
 
@@ -264,7 +264,7 @@ class IssuePopup {
             else if (this.hoveredComment === id) this.hoveredComment = null;
             cx.notify();
           })
-          .child(messageRow(t, c.by === "the user" ? "You" : c.by, c.edited ? `${when(c.at)} · edited` : when(c.at), c.text, {
+          .child(messageRow(t, c.by === "the user" ? "You" : c.by, c.edited ? `${when(c.at)} · edited` : when(c.at), commentText(c), {
             extra: this.hoveredComment === id && !editing ? h_flex().gap(8).items_center()
               .child(link(t, `${id}-edit`, "Edit", (_e, cx) => this.startEdit(cx, c)))
               .child(link(t, `${id}-remove`, "Remove", (_e, cx) => this.act(cx, "comment-remove", () => removeComment(i.id, c.at)))) : null,

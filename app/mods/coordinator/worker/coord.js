@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal, docUrl } from "../shared/shared.js";
+import { parseSlot, slotName, slotOf, slotGroupOf, sender, LABEL, PRIORITIES, PRIORITY, ordinal, docUrl, commentText } from "../shared/shared.js";
 import { homeOf, live, liveRoot, liveVersion, ROOT, versionFile } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
@@ -297,7 +297,7 @@ function printIssue(i, json) {
   print(`${i.id}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${PRIORITIES[i.priority] ?? i.priority} · ${i.leash ?? "gated"}`);
   if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
   for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
-  for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}: ${c.text}`);
+  for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}${c.edited ? ` (edited ${c.edited})` : ""}${c.doc?.open ? ` (open on ${c.doc.name})` : ""}: ${commentText(c)}`);
   for (const d of i.docs ?? []) print(`  document ${d.name} (version ${d.version}): ${d.url}`);
   for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.session ? " in the session" : ""}${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) print(`  ${s.slot ?? s.repo}: ${s.status}${s.group ? `, in the group ${s.group}` : ""}${s.machine ? ` on ${s.machine}` : ""}${s.branch ? `, branch ${s.branch}` : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
@@ -736,14 +736,14 @@ else if (command === "send") {
           approval = forApproval(state, me().slot, name, slug);
         }
         if (!slug) throw new Refusal("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
-        r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user", approval });
+        r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user", approval, handled: (f.handled ?? "").split(",").map((x) => x.trim()).filter(Boolean) });
       } finally {
         if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
       }
       // Published by a slot: its agent's current Step made it, so that Step opens it.
       if (me().slot) (await import("./records.js")).changeFeature(me().slot, "runbook", { published: r.name }, null);
       const url = await docLink(r.slug, r.name);
-      print(f.json ? JSON.stringify({ ...r, url }, null, 2) : `Published ${r.name} on ${r.slug}, version ${r.version}${url ? `: ${url}. Give the user this link, or they open it` : ". The user opens it"} from the Step you're on in the Slot view, or the issue's popup.`);
+      print(f.json ? JSON.stringify({ ...r, url }, null, 2) : `Published ${r.name} on ${r.slug}, version ${r.version}${url ? `: ${url}. Give the user this link, or they open it` : ". The user opens it"} from the Step you're on in the Slot view, or the issue's popup.` + (r.open.length ? `\n${docs.stillOpen(r.open)}` : ""));
     } else if (sub === "ls") {
       const all = await Promise.all(docs.list(slug).map(async (d) => ({ ...d, url: await docLink(slug, d.name) })));
       if (f.json) print(JSON.stringify(all, null, 2));

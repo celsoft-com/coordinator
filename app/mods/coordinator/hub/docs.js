@@ -6,8 +6,8 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { HUB, show, setPlans } from "../worker/issues.js";
-import { parseIssue } from "../shared/shared.js";
+import { HUB, show, setPlans, openComments, handleComments } from "../worker/issues.js";
+import { parseIssue, commentText } from "../shared/shared.js";
 import { planProblems, notAPlan } from "../shared/plan-format.js";
 import { unpack } from "../worker/skills.js";
 import { Refusal } from "../worker/refusal.js";
@@ -57,12 +57,16 @@ function outsideFormat(path, isDir) {
   return [...own, ...planProblems(plan, filesIn(path))];
 }
 
+// The user's comments on a document still open, in words, or nothing.
+export const stillOpen = (open) => (open.length ? `Still open on it: ${open.map((c) => `${c.at} (${commentText(c).replace(/\s+/g, " ")})`).join("; ")}.` : "");
+
 // Publishes path (an .html file, a folder with index.html, or a plan: a folder with plan.json) as the issue's document
 // `name`; says its version, which notes whether it's in the plan format, and one that is gets the hub's own page. One
-// that's for the user's approval (`approval`, or the issue's plan already) is refused outside the format.
+// that's for the user's approval (`approval`, or the issue's plan already) is refused outside the format. `handled`: the
+// user's comments on it this version answers, each by when it was made, cleared from the page they read it on.
 // Its record is read and saved holding the log's lock, so two publishes never take the same version.
 export const publish = (args) => hubLog().locked(() => publish_(args));
-function publish_({ slug: ref, name, path, title, by, approval = false }) {
+function publish_({ slug: ref, name, path, title, by, approval = false, handled = [] }) {
   const issue = show(ref);
   const slug = issue.id;
   if (!NAME.test(name ?? "")) throw new Refusal("A document's name is lowercase letters, digits and single dashes, like plan or design-notes.", 2);
@@ -74,6 +78,9 @@ function publish_({ slug: ref, name, path, title, by, approval = false }) {
   if (meant && outside.length) throw new Refusal(notAPlan(name, outside), 2);
   const plan = !outside.length;
   if (!plan && !paged) throw new Refusal("Publish an .html file, or a folder with an index.html.", 2);
+  const open = openComments(issue, name);
+  const unknown = handled.filter((at) => !open.some((c) => c.at === at));
+  if (unknown.length) throw new Refusal(`No open comment on ${name} was made at ${unknown.join(", ")}. ${stillOpen(open) || "None is open."}`, 2);
   if (size(path) > MAX_BYTES) throw new Refusal("A document is at most 64MB.", 2);
   const doc = readDoc(slug, name) ?? { title: title ?? name, publisher: by, versions: [] };
   const n = (doc.versions.at(-1)?.n ?? 0) + 1;
@@ -93,8 +100,9 @@ function publish_({ slug: ref, name, path, title, by, approval = false }) {
   // A plan's approval is of what was there: published again, it waits for the user's word on what's there now.
   const plans = issue.plans ?? [];
   if (plans.some((p) => p.target === name && p.approved)) setPlans(slug, plans.map((p) => (p.target === name ? { ...p, approved: null } : p)));
+  if (handled.length) handleComments(slug, name, handled, n);
   announce();
-  return { slug, name, title: doc.title, version: n, folder: into };
+  return { slug, name, title: doc.title, version: n, folder: into, open: open.filter((c) => !handled.includes(c.at)) };
 }
 
 // The issue's documents, each with its versions and the folder of its newest.
