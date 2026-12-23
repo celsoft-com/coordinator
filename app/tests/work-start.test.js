@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fake, realExec } from "herdr";
-import { makeRepo, env, MOD, slotRecord, setHub, keepProfile, fakeTerminals, node, placeOn } from "./helpers.js";
+import { makeRepo, env, MOD, slotRecord, setHub, keepProfile, agentTerminals, node, placeOn } from "./helpers.js";
 import { resetFake, slots, hubRun, AGENT, workHub, wakeWhileHerdrRuns } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -85,7 +85,7 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   assert.ok(!readFileSync(launchFile, "utf8").includes("tok-s3cret"), "the launch file holds no secret");
   assert.equal(existsSync(join(home, ".local/state/coordinator/secrets")), false, "no secrets given to the slot's machine");
   assert.ok(![...sent, readFileSync(join(home, "hc.log"), "utf8")].some((r) => r.includes(launch.token)), "the token is never on a command line");
-  const [term] = fakeTerminals(home);
+  const [term] = agentTerminals(home);
   assert.equal(term.cwd, worktree);
   assert.equal(term.argv.join(" "), AGENT);
   assert.match(term.labels["herdr.space"], /^sp[0-9a-f]{32}$/);
@@ -93,19 +93,19 @@ test("starting an issue: the hub makes the slot's worktree, prepares it, and ope
   assert.equal(term.labels["coord.slot"], "demo@t1");
   assert.deepEqual(fake.runs, [], "the mod opens no space");
   assert.deepEqual(slotRecord(home, "demo@t1").reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }]);
-  // Its agent gone but its space still open: started again, a tab in that same space, carrying its conversation on.
+  // Its agent gone but its space still open: started again in that same tab, carrying its conversation on.
   assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: resumed");
-  const again = fakeTerminals(home)[1];
+  const again = agentTerminals(home)[1];
   assert.equal(again.labels["herdr.space"], term.labels["herdr.space"]);
-  assert.notEqual(again.labels["herdr.tab"], term.labels["herdr.tab"]);
+  assert.equal(again.labels["herdr.tab"], term.labels["herdr.tab"]);
   assert.equal(again.argv.at(-1), "--resume");
   // Its agent running: nothing more.
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
-  kept.terminals[1].status = "working";
+  kept.terminals.find((x) => x.address === again.address).status = "working";
   writeFileSync(file, JSON.stringify(kept));
   assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), "demo@t1: running");
-  assert.equal(fakeTerminals(home).length, 2);
+  assert.equal(agentTerminals(home).length, 2);
 });
 
 test("localhost alone: the hub's own computer the only machine agents run on (as when localhost is the hub) starts a slot reached directly, lands it, and keeps it through a new name for that computer", async (t) => {
@@ -152,7 +152,7 @@ test("an issue started on another machine: the hub clones its repo there, makes 
   assert.ok(existsSync(join(mini, "Development/repos/org/demo/.git")), "cloned on mini");
   assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim(), originMain);
   assert.ok(existsSync(join(mini, ".local/state/coordinator/launch/demo/t2/launch.json")), "its launch file is on mini");
-  const [term] = fakeTerminals(home);
+  const [term] = agentTerminals(home);
   assert.equal(term.address, "mini/t1");
   assert.equal(term.cwd, worktree);
   assert.equal(slotRecord(home, "demo@t2").machine, "mini");
@@ -179,7 +179,7 @@ test("the default group: an issue started with no group named goes into it on a 
   }
   assert.deepEqual(group("default").slots.map((x) => [x.slot, x.branch]), [["demo@t2", "t2"], ["demo@fix-login", "fix/login"], ["demo@spike", "spike"]]);
   assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: join(home, ".herdr/worktrees/demo/fix-login"), encoding: "utf8" }).trim(), "fix/login", "its worktree on the branch named");
-  assert.ok(fakeTerminals(home).some((x) => x.cwd === join(home, ".herdr/worktrees/demo/spike")), "its agent started in it");
+  assert.ok(agentTerminals(home).some((x) => x.cwd === join(home, ".herdr/worktrees/demo/spike")), "its agent started in it");
   // A group the user made: a slot of web placed as every slot is, its address and worktree named for its branch,
   // never for the group; a second of web there likewise, both in Web team.
   hubRun(home, "group", "new", "Web team");
@@ -230,7 +230,7 @@ test("an issue names no group: two slots in two groups start it and both run, ea
   assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "alpha" }), "demo@t1: started on m, a new slot in the group alpha");
   assert.equal(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m", group: "beta" }), "demo@t1-2: started on m, a new slot in the group beta");
   // Both run, each in a worktree of its own on a branch of its own.
-  assert.deepEqual(fakeTerminals(home).map((x) => x.labels["coord.slot"]).sort(), ["demo@t1", "demo@t1-2"]);
+  assert.deepEqual(agentTerminals(home).map((x) => x.labels["coord.slot"]).sort(), ["demo@t1", "demo@t1-2"]);
   assert.deepEqual([slotRecord(home, "demo@t1").branch, slotRecord(home, "demo@t1-2").branch], ["t1", "t1-2"]);
   const issue = () => JSON.parse(hubRun(home, "issue", "demo#t1", "--json"));
   let i = issue();

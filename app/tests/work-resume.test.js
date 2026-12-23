@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fake } from "herdr";
-import { makeRepo, slotRecord, setHub, fakeTerminals, putTerminal, node, placeOn } from "./helpers.js";
+import { makeRepo, slotRecord, setHub, agentTerminals, fakeTerminals, putTerminal, node, placeOn } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, runTab, herdrRuns, handStarted } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -106,7 +106,7 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
   assert.deepEqual(fakeTerminals(home), []);
 });
 
-test("resuming a slot opens its agent in its space's new tab, in the slot's worktree, where its start runs", async (t) => {
+test("resuming a slot opens its agent above the shell in its space, in the slot's worktree, where its start runs", async (t) => {
   const home = workHub(t);
   hubRun(home, "issue", "new", "t6", "Fix it", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t6", repos: ["demo"] }, { on: "m" });
@@ -118,8 +118,9 @@ test("resuming a slot opens its agent in its space's new tab, in the slot's work
   writeFileSync(file, JSON.stringify(kept));
   putTerminal(home, { address: "t10", cwd: join(home, ".herdr/worktrees/demo/t6"), argv: ["zsh"], labels: { "herdr.space": space, "herdr.tab": "tby" } });
   await slots.resume({ id: `m/${space}`, machine: "m" }, { repo: "demo", group: "t6" });
-  const term = fakeTerminals(home).at(-1);
-  assert.equal(term.labels["herdr.space"], space);
+  const term = agentTerminals(home).at(-1);
+  assert.deepEqual([term.labels["herdr.space"], term.labels["herdr.tab"]], [space, "tby"]);
+  assert.equal(fakeTerminals(home).find((x) => x.labels["coord.shell"]).address, "t10", "the user's own shell is its shell");
   assert.equal(term.cwd, join(home, ".herdr/worktrees/demo/t6"));
   assert.equal(term.argv.at(-1), "--resume");
   const tab = await runTab(t, home, term);
@@ -138,7 +139,7 @@ test("resuming a slot whose worktree is gone makes it again on its branch and op
   assert.ok(!existsSync(worktree));
   assert.deepEqual(await slots.resume(null, { repo: "demo", group: "t7" }), { said: "resumed on m" });
   assert.equal(execFileSync("git", ["-C", worktree, "branch", "--show-current"], { encoding: "utf8" }).trim(), "t7");
-  const term = fakeTerminals(home).at(-1);
+  const term = agentTerminals(home).at(-1);
   assert.equal(term.cwd, worktree);
   assert.equal(term.argv.at(-1), "--resume");
   const tab = await runTab(t, home, term);
@@ -159,14 +160,14 @@ test("a terminal herdr-core refuses to open is a failed start: Resume says herdr
   assert.match(slot.failed.why, /Permission denied/);
 });
 
-test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in a new tab of its space, whose start ends the old terminal", async (t) => {
+test("Take it on: the hub carries a hand-started Claude's session on as the slot's agent in its tab, whose start ends the old terminal", async (t) => {
   const home = workHub(t);
   const { worktree, old } = handStarted(t, home);
   await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", group: "t5" }, { address: "m/t7", tab: "m/tb1" });
-  const terms = fakeTerminals(home);
+  const terms = agentTerminals(home);
   assert.deepEqual(terms.map((x) => x.address), ["t7", "t1"], "the old terminal runs until the new start can");
   const term = terms[1];
-  assert.equal(term.labels["herdr.space"], "sp1", "a tab of the same space");
+  assert.deepEqual([term.labels["herdr.space"], term.labels["herdr.tab"]], ["sp1", "tb1"], "the same tab");
   assert.equal(term.cwd, worktree, "in the slot's worktree, not the space's folder");
   assert.deepEqual(term.argv.slice(-4), ["--session", "abc-123", "--replaces", "t7"]);
   assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t5/launch.json"), "utf8")).token.length, 64, "prepared as any start");
@@ -177,7 +178,7 @@ test("Take it on: the hub carries a hand-started Claude's session on as the slot
   const began = Date.now();
   const tab = await runTab(t, home, term);
   assert.equal(tab.code, 0);
-  assert.deepEqual(fakeTerminals(home).map((x) => x.address), ["t1"], "the old terminal ended");
+  assert.deepEqual(agentTerminals(home).map((x) => x.address), ["t1"], "the old terminal ended");
   assert.ok(Date.now() - began >= 500, "waited for the old Claude to end");
   assert.match(tab.args, /^--resume abc-123 .*--mcp-config /);
 });
@@ -186,12 +187,12 @@ test("Take it on: a new agent that can't start leaves the old one running", asyn
   const home = workHub(t);
   handStarted(t, home);
   await slots.adopt({ id: "m/sp1", machine: "m" }, { repo: "demo", group: "t5" }, { address: "m/t7", tab: "m/tb1" });
-  const term = fakeTerminals(home).find((x) => x.address === "t1");
+  const term = agentTerminals(home).find((x) => x.address === "t1");
   // Herdr runs the tab where claude isn't on the user's PATH; herdr-core's hc is where it is on a machine.
   mkdirSync(join(home, ".local/bin"), { recursive: true });
   copyFileSync(join(home, ".test-bin/hc"), join(home, ".local/bin/hc"));
   const tab = await herdrRuns(t, home, term, []);
   assert.equal(tab.code, 127);
   assert.match(tab.out, /Couldn't run claude: it isn't on PATH here\./);
-  assert.ok(fakeTerminals(home).some((x) => x.address === "t7" && x.state === "live"), "the old terminal still runs");
+  assert.ok(agentTerminals(home).some((x) => x.address === "t7" && x.state === "live"), "the old terminal still runs");
 });

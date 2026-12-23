@@ -1,7 +1,7 @@
 // What Coordinator relies on from herdr-core, checked against the real one (`mise run herdr-core-check`): each hc
 // call Coordinator makes, run the way it runs it, and what comes back held to the fields and behavior its code
 // reads. Tests answer with stand-ins of what we believe herdr-core does; this is where that belief meets the real
-// thing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
+// thing. `--layout` checks the layout's calls alone, recording nothing. It acts only on terminals it starts itself (labelled coord.check), here and on each connected machine, and
 // ends and removes every one, whatever happens; and, as the hub does for a machine whose login has ended, it restarts
 // each connected machine's core from an SSH login, which keeps every terminal running. On a full pass it records hc's version (herdr-core-checked.json),
 // which app-check holds the installed hc to (`--stale`).
@@ -13,7 +13,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { HC } from "../mods/coordinator/worker/hc.js";
+import { HC, api } from "../mods/coordinator/worker/hc.js";
+import { arranged } from "../mods/coordinator/hub/slot-tab.js";
 
 const CHECKED = join(dirname(fileURLToPath(import.meta.url)), "herdr-core-checked.json");
 const version = () => {
@@ -120,16 +121,52 @@ function cleanUp() {
 }
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => (cleanUp(), process.exit(130)));
 
+// The layout's calls (hub/slot-tab.js), on `machine` (null here): writes only a document of this check's own, deleted
+// after; the app's own is only read.
+async function layout(machine) {
+  const where = machine ? ` on ${machine}` : "";
+  const name = `coord-${ID}`;
+  const refused = (f) => {
+    try {
+      f();
+      return null;
+    } catch (e) {
+      return e.kind ?? e.message;
+    }
+  };
+  await check(`hc connect: doc.get, doc.set${where}, a stale version refused as a conflict`, "slot-tab.js arrange", () => {
+    const out = [];
+    const get = () => api("doc.get", { name, on: machine });
+    try {
+      const none = get();
+      out.push(...shape(none, { value: "null", version: "number" }));
+      out.push(...shape(api("doc.set", { name, on: machine, version: none.version, value: { a: [1] } }), { version: "number" }));
+      const now = get();
+      if (JSON.stringify(now.value) !== '{"a":[1]}' || now.version <= none.version) out.push(`read back ${JSON.stringify(now)}`);
+      const kind = refused(() => api("doc.set", { name, on: machine, version: none.version, value: { a: [2] } }));
+      if (kind !== "conflict") out.push(`a stale write gave ${JSON.stringify(kind)}, not conflict`);
+      if (JSON.stringify(get().value) !== '{"a":[1]}') out.push("a stale write was kept");
+    } finally {
+      api("doc.set", { name, on: machine, version: get().version, value: null });
+    }
+    return out;
+  });
+  await check(`the Herdr app's layout${where}: herdr-app, in the shape slot-tab.js arranges`, "slot-tab.js arranged", () => {
+    const { value } = api("doc.get", { name: "herdr-app", on: machine });
+    return arranged(value, { space: "sp", tab: "tb", folder: "/", upper: "t-a", lower: "t-b", running: new Set() }) ? [] : ["it's in another shape"];
+  });
+}
+
 async function here() {
   let t;
-  await check("hc run --json --bg --keep --no-parent --cwd --label", "work.js open", () => {
+  await check("hc run --json --bg --keep --no-parent --cwd --label", "slot-tab.js run", () => {
     const r = startScratch(null, REPORTER, ["--label", "k=v"]);
     t = r.address;
     return [...shape(r, { address: "string" }), ...(/^t\w+$/.test(t ?? "") ? [] : [`address ${t} isn't this machine's (t…)`])];
   });
   if (!t) return;
 
-  await check("hc run --json (refused): its reason, JSON on stderr", "work.js open", () => {
+  await check("hc run --json (refused): its reason, JSON on stderr", "slot-tab.js run", () => {
     const r = hc(["run", "--json", "--bg", "--no-parent", "--cwd", `/nonexistent-${ID}`, "--", "true"]);
     if (r.code === 0) {
       const a = JSON.parse(r.out).address;
@@ -139,7 +176,7 @@ async function here() {
     return shape(JSON.parse(r.err), { error: { message: "string" } });
   });
 
-  await check("hc (no command)", "server.js agentKeeper and inSlots, work.js listing, coord stats", () => {
+  await check("hc (no command)", "server.js agentKeeper and inSlots, slot-tab.js listing, coord stats", () => {
     const all = json([]);
     const mine = all.terminals?.find((x) => x.address === t);
     if (!mine) return [`${t} isn't in terminals`];
@@ -328,13 +365,13 @@ async function on(machine, target) {
   });
 
   let t;
-  await check(`hc run --on ${machine}`, "work.js open, addressOn", () => {
+  await check(`hc run --on ${machine}`, "slot-tab.js run, work.js addressOn", () => {
     t = startScratch(machine).address;
     return t?.startsWith(`${machine}/`) ? [] : [`address ${t}, not ${machine}/…`];
   });
   if (!t?.startsWith(`${machine}/`)) return;
 
-  await check(`hc (no command): ${machine}'s terminals`, "server.js onAgentMachine, work.js onMachine", () => {
+  await check(`hc (no command): ${machine}'s terminals`, "server.js onAgentMachine, slot-tab.js onMachine", () => {
     const mine = listed(t);
     return mine ? [...shape(mine, { ...TERMINAL, pid: "number" }), ...(mine.labels?.["coord.check"] === ID ? [] : ["its labels are missing"])] : [`${t} isn't in terminals`];
   });
@@ -367,6 +404,7 @@ async function on(machine, target) {
   });
 }
 
+const layoutAlone = process.argv[2] === "--layout";
 const hcVersion = version();
 if (!hcVersion) {
   console.error(`herdr-core isn't installed here (no hc at ${HC}).`);
@@ -379,10 +417,11 @@ try {
     machines = r.machines ?? [];
     return [...shape(r, { machines: "array" }), ...machines.flatMap((m, i) => shape(m, { name: "string", state: "string", target: "string" }, `machines[${i}]`))];
   });
-  await here();
   const connected = machines.filter((m) => m.state === "connected");
+  for (const m of [null, ...connected.map((m) => m.name)]) await layout(m);
+  if (!layoutAlone) await here();
   if (!connected.length) results.push({ call: "hc exec --on, run --on", readBy: "machines.js, work.js", skip: "no other machine is connected" });
-  for (const m of connected) await on(m.name, m.target);
+  if (!layoutAlone) for (const m of connected) await on(m.name, m.target);
 } finally {
   cleanUp();
 }
@@ -401,5 +440,6 @@ if (failed) {
   console.log(`\nherdr-core ${hcVersion}: ${failed} call${failed > 1 ? "s" : ""} differ from what Coordinator relies on.`);
   process.exit(1);
 }
+if (layoutAlone) process.exit(0);
 writeFileSync(CHECKED, `${JSON.stringify({ hc: hcVersion }, null, 2)}\n`);
 console.log(`\nherdr-core ${hcVersion}: everything Coordinator relies on holds; recorded in ${CHECKED}.`);

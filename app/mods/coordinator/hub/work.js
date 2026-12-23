@@ -4,19 +4,19 @@
 // making them when it doesn't know the id, on any machine it's connected to; and a space closes once its terminals
 // end. So the mod never opens or closes an agent's space. Run by Node on the hub, never loaded by the mod.
 
-import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
-import { parseIssue, parseSlot, slotOfTerminal, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
+import { LABEL, isAgentStart, parseIssue, parseSlot, agentSlotOf, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
 import { hubSettings, setHubSettings } from "../worker/hub-settings.js";
 import { readSlot, writeSlot, setBadge, changeFeature } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
+import { report } from "../worker/errors.js";
 import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
@@ -25,53 +25,16 @@ import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive
 import { followGoal, handOver } from "./feature-runbook.js";
 import { stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
-
-const SPACE = "herdr.space";
-const TAB = "herdr.tab";
-const fresh = (prefix) => `${prefix}${randomBytes(16).toString("hex")}`;
-
-// Every terminal herdr-core lists, with its labels.
-const listing = () => JSON.parse(hc()).terminals ?? [];
+import { SPACE, agentIn, atRest, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
 // A terminal's address as the hub's herdr-core names it on `machine` (the hub's own computer's are bare).
 export const addressOn = (machine, local) => (isSelf(machine) ? local : `${machine}/${local}`);
-const onMachine = (machine) => (t) => {
-  const at = String(t.address ?? "");
-  return isSelf(machine) ? !at.includes("/") : at.startsWith(`${machine}/`);
-};
-
-// The slot's terminals on its machine: those its agent's start labelled, and those started in its worktree.
-export const slotTerminals = (slot, machine, all = listing()) =>
-  all.filter(onMachine(machine)).filter((t) => {
-    const s = slotOfTerminal(t);
-    return s && slotName(s.repo, s.group) === slot;
-  });
 
 // The id of the slot's space there, as the Herdr app labelled its terminals (local to that machine), or null.
 export const spaceOf = (slot, machine, all = listing()) => slotTerminals(slot, machine, all).map((t) => t.labels?.[SPACE]).find(Boolean) ?? null;
 
-// Whether the slot's agent runs on `machine`: a terminal of its whose program reports a status.
-export const agentRunning = (slot, machine, all = listing()) => slotTerminals(slot, machine, all).some((t) => t.status);
-
-// A terminal started in `folder` on `machine`, in the slot's space there (a new one when `space` is null), as a tab
-// of its own, or in tab `tab` of that space as a pane below what it holds; the Herdr app shows it. Its address;
-// refused with herdr-core's own reason when it can't start it.
-export function open(slot, machine, folder, argv, space = null, labels = {}, tab = null) {
-  let out;
-  try {
-    out = hc("run", "--json", "--bg", "--keep", "--no-parent", ...(isSelf(machine) ? [] : ["--on", machine]), "--cwd", folder,
-      "--label", `${SPACE}=${space ?? fresh("sp")}`, "--label", `${TAB}=${tab ?? fresh("tb")}`, "--label", `coord.slot=${slot}`, "--label", "herdr.seen=0",
-      ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]), ...(argv.length ? ["--", ...argv] : []));
-  } catch (e) {
-    let why = null;
-    try {
-      why = JSON.parse(e.stderr).error?.message;
-    } catch {}
-    throw new Refusal(`herdr-core couldn't start a terminal in ${folder}: ${why || String(e.stderr ?? "").trim() || `exit ${e.status}`}`, 3);
-  }
-  const r = JSON.parse(out);
-  return r.address ?? r.terminal ?? null;
-}
+// Whether the slot's agent runs on `machine`: a terminal of its, its shell aside, whose program reports a status.
+export const agentRunning = (slot, machine, all = listing()) => Boolean(agentIn(slotTerminals(slot, machine, all)));
 
 // The slot's space on `machine` closed: every terminal in it ended (the app closes each pane, and the space with its
 // last tab), and any of the slot's own terminals outside it. Says how many ended.
@@ -180,15 +143,18 @@ function failStart(slot, on, why) {
   throw new Refusal(`${slot} didn't start on ${on}: ${why}`, 3);
 }
 
-// The slot's agent's terminal opened (open); one herdr-core refuses is a failed start.
-function openAgent(slot, on, folder, argv, space) {
+// The slot's agent's terminal opened in its tab, above its shell (slot-tab.js openTab, `more` its `near` and `leaving`),
+// its address; one herdr-core refuses is a failed start.
+function openAgent(slot, on, folder, argv, more = {}) {
   try {
-    return open(slot, on, folder, argv, space);
+    return openTab(slot, on, folder, { argv, lower: !isWatchers(slot), ...more }).agent;
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     return failStart(slot, on, e.message);
   }
 }
+// The Error Watcher's slot has its Watcher below its agent, never a shell.
+const isWatchers = (slot) => hubLog().state().errorWatch?.slot === slot;
 
 // A start seen through: the kept messages taken once its agent is up; a terminal that ends first is a failed start.
 async function settle(slot, on, address, kept, waiting) {
@@ -197,8 +163,8 @@ async function settle(slot, on, address, kept, waiting) {
   if (waiting) await kept.take(slot);
 }
 
-// An agent in the slot of `repo` in `group`, on machine `on`: its space opened, or a tab added to it when it has
-// no agent; nothing when it already has one. A slot started before carries its last conversation on, unless `anew`
+// An agent in the slot of `repo` in `group`, on machine `on`: put in the slot's tab above its shell, its space opened
+// when there's none; nothing when it already has one. A slot started before carries its last conversation on, unless `anew`
 // (the Error Watcher's agent, given each error with nothing before it) or the slot rested (hub/feature-rest.js): its
 // agent then opens with its handoff and its current Step, which are cleared once it's up. Says which. `replaces`: a
 // terminal there (its own address) the new agent's start ends once it can run. A start clears the slot's `lost` badge.
@@ -216,7 +182,9 @@ export async function startSlot(repo, group, on, { task = "", kept, anew = false
   const rested = state.slots?.[slot]?.plugins?.rest?.rested ? state.slots[slot].plugins.rest : null;
   const handoff = rested ? handoffText(rested.handoff, stepText(state.slots[slot].plugins?.runbook, state, slot)) : "";
   const { waiting } = await prepare(slot, full, on, task, kept, handoff);
-  const address = openAgent(slot, on, folder, agentArgv(!anew && !rested && (before || Boolean(space)), null, replaces), space);
+  // What herdr-core left where an agent was lost, ended once this one can run.
+  const left = replaces ?? slotTerminals(slot, on, all).find((t) => t.labels?.[LABEL.agent] && !isAgentStart(t.argv) && atRest(t))?.address.split("/").pop() ?? null;
+  const address = openAgent(slot, on, folder, agentArgv(!anew && !rested && (before || Boolean(space)), null, left));
   if ((readSlot(slot)?.badges ?? []).some((b) => b.name === LOST)) setBadge(slot, { name: LOST, label: "" });
   readWorktrees(on);
   await settle(slot, on, address, kept, waiting);
@@ -252,36 +220,31 @@ export async function newSlot(repo, ref, branch, picked, { kept }) {
   return { slot, said: `${slot}: ${said}${offSync(slot, repo, on)}` };
 }
 
-// The Error Watcher (hub/watcher.js) in its slot's space on the hub's computer, running `argv`, its terminal labelled
-// `label`: in the tab of the slot's agent when one runs, a pane below Claude, else a tab of its own; its worktree made,
-// the slot recorded there, and a Watcher that ended (its output kept in its pane) closed first. Its address, or null
-// when one runs already.
-export function openWatcher({ repo, slot, machine }, argv, label) {
-  const folder = worktree(fullOf(repo), slot, machine);
-  const all = listing().filter(onMachine(machine));
-  const mine = all.filter((t) => t.labels?.[label]);
-  for (const t of mine.filter((t) => t.state === "finished")) hc("kill", t.address);
-  if (mine.some((t) => t.state !== "finished")) return null;
-  if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
-  const agent = slotTerminals(slot, machine, all).find((t) => t.status && !t.labels?.[label] && t.labels?.[TAB]);
-  const address = agent
-    ? open(slot, machine, folder, argv, agent.labels[SPACE], { [label]: slot }, agent.labels[TAB])
-    : open(slot, machine, folder, argv, spaceOf(slot, machine, all), { [label]: slot });
-  readWorktrees(machine);
-  return address;
+// The slot's shell, for the user's click on it: the one it has, else one opened in its worktree on its machine, below its
+// agent when that runs. Starts no agent, and makes no worktree. { slot, machine, shell }, `shell` its address.
+export function shell(slot) {
+  const on = readSlot(slot)?.machine;
+  if (!on) throw new Refusal(`${slot} hasn't started yet, so it has no terminal: start it from its issue.`, 2);
+  if (!agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents now, so ${slot} has no terminal there: switch it on in Settings, Hub, Machines.`, 2);
+  const { path, gone } = stepsOn(on).slotState({ name: slot });
+  if (gone) throw new Refusal(`${slot} has no terminal: its worktree is gone from ${on}: Resume makes it again.`, 3);
+  const { lower, agent } = openTab(slot, on, path, { lower: !isWatchers(slot) });
+  if (!lower && !agent) throw new Refusal("The Error Watcher isn't running: the hub opens it again within a minute.", 3);
+  return { slot, machine: on, shell: lower };
 }
 
-// The running Error Watcher (its terminal labelled `label`) moved into the tab of its slot's agent, the terminal at
-// `agent` (as the hub's herdr-core lists it, State's agents) on `machine`: the Herdr app moves it there as a pane below Claude. Whether it moved (not when it's there
-// already, or either terminal is missing).
-export function joinWatcher({ machine }, agent, label) {
-  const all = listing().filter(onMachine(machine));
-  const into = all.find((t) => t.address === agent)?.labels ?? {};
-  const watcher = all.find((t) => t.labels?.[label] && t.state !== "finished");
-  if (!watcher || !into[SPACE] || !into[TAB]) return false;
-  if (watcher.labels[SPACE] === into[SPACE] && watcher.labels[TAB] === into[TAB]) return false;
-  hc("label", watcher.address, `${SPACE}=${into[SPACE]}`, `${TAB}=${into[TAB]}`);
-  return true;
+// The Error Watcher (hub/watcher.js) in its slot's tab on the hub's computer, running `argv`, below the slot's agent
+// when one runs; its worktree made, the slot recorded there, and a Watcher that ended closed, its tab taken over. Its
+// address, or null when one runs already.
+export function openWatcher({ repo, slot, machine }, argv) {
+  const folder = worktree(fullOf(repo), slot, machine);
+  const mine = listing().filter(onMachine(machine)).filter((t) => t.labels?.[LABEL.watcher]);
+  if (mine.some((t) => t.state !== "finished")) return null;
+  if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
+  const { lower } = openTab(slot, machine, folder, { watcher: argv });
+  for (const t of mine) hc("kill", t.address);
+  readWorktrees(machine);
+  return lower;
 }
 
 // An issue started in a slot of its repo, working on it from now: the slot named, else one already on it (onIssueIn),
@@ -427,7 +390,7 @@ export async function bring(slot, { kept, admit }) {
 }
 
 // The slot's agent brought back on its own machine as Start brings it (startSlot): its worktree made again when it's
-// gone, a new tab in its space (or a new space), its conversation carried on.
+// gone, above its shell, its conversation carried on.
 export async function resume(slot, { kept }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
@@ -459,7 +422,7 @@ export async function recover(slot, shell, { kept, admit, say }) {
   if (agentRunning(slot, on, all)) return { slot, said: "running" };
   if ((await admit({ slot, issue: issue.id, on })).held) return { slot, said: `held until memory clears on ${on}` };
   const t = all.find((x) => x.address === shell);
-  const idle = t && t.state === "live" && !t.status && t.foreground?.pid === t.pid;
+  const idle = t && atRest(t);
   await say(slot, LOST_TOLD);
   try {
     return { slot, said: await startSlot(s.repo, s.group, on, { kept, replaces: idle ? String(shell).split("/").pop() : null }) };
@@ -470,9 +433,10 @@ export async function recover(slot, shell, { kept, admit, say }) {
 }
 
 // A Claude started in a slot's space outside Coordinator (terminal `local` on machine `on`), taken on: the hub
-// prepares the slot there as for any start, then the same conversation carries on as the slot's agent in a new tab
-// of that space, whose start ends the old terminal once it can run (a start that can't leaves it running).
-export async function adopt(local, slot, on, { kept }) {
+// prepares the slot there as for any start, then the same conversation carries on as the slot's agent in the tab it's
+// in, above the slot's shell (a new one when it ran in that), whose start ends the old terminal once it can run (a start
+// that can't leaves it running). `leaving`: other terminals about to end.
+export async function adopt(local, slot, on, { kept, leaving = [] }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
   const address = addressOn(on, local);
@@ -481,7 +445,7 @@ export async function adopt(local, slot, on, { kept }) {
   const { session, folder } = JSON.parse(coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
   const { waiting } = await prepare(slot, full, on, "", kept);
-  const carried = openAgent(slot, on, folder, agentArgv(true, session, local), old.labels?.[SPACE] || null);
+  const carried = openAgent(slot, on, folder, agentArgv(true, session, local), { near: old, leaving: [address, ...leaving] });
   await settle(slot, on, carried, kept, waiting);
   return { slot, machine: on, session, folder };
 }
@@ -678,7 +642,7 @@ export function take(machine, path, group = null) {
   writeSlot(slot, { machine, ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   readWorktrees(machine);
   try {
-    open(slot, machine, folder, []);
+    openTab(slot, machine, folder);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     failStart(slot, machine, e.message);
@@ -835,22 +799,35 @@ async function idle(address) {
 
 // The machine's login restarted (restartLogin, unless `carry` names the terminals it already left behind), then each
 // slot's agent among those terminals carried onto the new login as Take it on carries one (adopt: its conversation on
-// in a new tab of its space, the old terminal ended), each once it isn't working. { machine, agents, missed, shells }:
+// in its tab, the old terminal ended), each once it isn't working. { machine, agents, missed, shells }:
 // what became of each agent, those of them not carried on, and the other terminals left in the old login.
 export async function relogin(machine, { kept, carry = null }) {
   const old = carry ?? restartLogin(machine);
   const all = listing().filter((t) => old.includes(t.address));
-  const agents = all.filter((t) => t.status && slotOfTerminal(t));
+  const agents = all.filter((t) => t.status && agentSlotOf(t));
+  // A slot's shell nothing runs in is only a prompt in the old login: ended once a new one is in its place.
+  const shells = all.filter((t) => t.labels?.[LABEL.shell] && atRest(t));
+  const leaving = shells.map((t) => t.address);
   const done = await Promise.all(agents.map(async (t) => {
-    const s = slotOfTerminal(t);
+    const s = agentSlotOf(t);
     const slot = slotName(s.repo, s.group);
     try {
       if (!(await idle(t.address))) return { said: `${slot}: ended before it could be restarted` };
-      await adopt(t.address.slice(t.address.indexOf("/") + 1), slot, machine, { kept });
+      await adopt(t.address.slice(t.address.indexOf("/") + 1), slot, machine, { kept, leaving });
       return { said: `${slot}: restarted, its conversation carried on`, carried: true };
     } catch (e) {
       return { said: `${slot}: not restarted (${e.message})` };
     }
   }));
-  return { machine, agents: done.map((d) => d.said), missed: done.filter((d) => !d.carried).map((d) => d.said), shells: all.filter((t) => !agents.includes(t)).map((t) => t.address) };
+  const stuck = [];
+  for (const t of shells) {
+    try {
+      openTab(t.labels[LABEL.shell], machine, t.cwd, { leaving });
+      hc("kill", t.address);
+    } catch (e) {
+      report(`${t.labels[LABEL.shell]}'s shell`, e);
+      stuck.push(t);
+    }
+  }
+  return { machine, agents: done.map((d) => d.said), missed: done.filter((d) => !d.carried).map((d) => d.said), shells: all.filter((t) => !agents.includes(t) && (!shells.includes(t) || stuck.includes(t))).map((t) => t.address) };
 }

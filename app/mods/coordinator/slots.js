@@ -3,9 +3,9 @@
 // launch file) and opens or closes its space in the user's Herdr itself; the mod only asks, and reads Herdr's spaces
 // to draw them.
 
-import { panes, spaces, agents, focused, shared, setShared } from "herdr";
+import { panes, spaces, agents, terminals, focused, shared, setShared } from "herdr";
 import { modSyncMachine } from "./shared/derive.js";
-import { slotOf } from "./shared/shared.js";
+import { LABEL, slotOf } from "./shared/shared.js";
 import { coordJson } from "./install.js";
 import { hubState } from "./hub-state.js";
 import { machineLabel } from "./machine.js";
@@ -32,6 +32,15 @@ export function herdrNow() {
   const slots = new Map();
   for (const { s, slot } of ss) if (slot && !slots.has(slot)) slots.set(slot, { space: s, agent: as.find((a) => a.space === s.id) ?? null });
   return { spaces: ss, agents: as, slots };
+}
+
+// The agent in a slot's space: the one above its shell, whatever runs in that (a Claude of the user's own too), else that
+// Claude, else null.
+export function agentInSpace(space) {
+  const here = agents().filter((a) => a.space === space.id);
+  if (here.length < 2) return here[0] ?? null;
+  const shells = new Set(terminals().filter((t) => t.labels?.[LABEL.shell]).map((t) => t.address));
+  return here.find((a) => !shells.has(a.address)) ?? here[0];
 }
 
 // The sidebar's selection, the slot the Slot view shows: the slot whose row was last clicked while it had no space in
@@ -90,7 +99,7 @@ const slotKey = (slot) => `${slot.repo}@${slot.group}`;
 export const resume = (_space, slot) => coordJson(["slot", "resume", slotKey(slot)], { timeout: 300000 });
 
 // A Claude started in a slot's space outside Coordinator (`agent`, as Herdr lists it), taken on by the hub: the same
-// conversation carries on in a new tab of that space as the slot's agent, and its old tab closes.
+// conversation carries on as the slot's agent, above its shell, and the old terminal ends.
 export const adopt = (space, slot, agent) =>
   coordJson(["adopt", agent.address.split("/").pop(), "--slot", slotKey(slot), "--on", space.machine ?? ""], { timeout: 300000 });
 

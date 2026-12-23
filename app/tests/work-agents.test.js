@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { makeRepo, setHub, fakeTerminals, node, placeOn } from "./helpers.js";
+import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -23,7 +23,7 @@ test("the hub keeps each slot's agent in its State as herdr-core reports it: sta
     kept.terminals[0].status = s;
     writeFileSync(file, JSON.stringify(kept));
   };
-  const address = fakeTerminals(home)[0].address;
+  const address = agentTerminals(home)[0].address;
   assert.match(address, /^mini\//);
   // A terminal with no agent reporting yet: nothing kept.
   assert.deepEqual(keepAgents(home), { agents: null, appended: 0 });
@@ -148,7 +148,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /demo@t1: started on m/);
   assert.ok(!r.seen.flat().some((a) => a.includes("SSO")), "the task never on a command line");
-  const [term] = fakeTerminals(home);
+  const [term] = agentTerminals(home);
   assert.equal(term.labels["coord.slot"], "demo@t1");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
   assert.equal(launch.first, "Your first task, from the user:\n\nMake login work with SSO.");
@@ -160,7 +160,7 @@ test("the console starts an issue's slot through the hub, its agent opening with
   assert.equal(again.code, 0, again.stderr);
   assert.match(again.stdout, /demo@t1: running, given the task as a message/);
   assert.deepEqual(again.sent.map((m) => [m.to, m.message, m.from.name]), [["demo@t1", "Also fix logout.", "the user"]]);
-  assert.equal(fakeTerminals(home).length, 1);
+  assert.equal(agentTerminals(home).length, 1);
 });
 
 test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
@@ -189,8 +189,8 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
     console.log(JSON.stringify(out));`);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message; you're told if it fails to start.");
-  for (let i = 0; i < 100 && !fakeTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
-  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
+  for (let i = 0; i < 100 && !agentTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
   setHub(home, { machines: ["m", "mini"] });
   // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).
   const woke = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
@@ -244,7 +244,7 @@ test("a slot the throttle closed comes back by the hub once memory clears, with 
   assert.equal(r.out.length, 1, "brought once, however often the server ticks while it's coming back");
   assert.equal(r.out[0].code, 0, r.out[0].stderr);
   assert.match(JSON.parse(r.out[0].stdout).said, /resumed on m/);
-  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "its agent opened by the hub");
+  assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "its agent opened by the hub");
   assert.deepEqual([r.ready, r.away, r.told], [[], [], []], "recorded done");
 });
 
@@ -263,7 +263,7 @@ test("a start the throttle held is kept in State and runs by the hub once memory
   assert.deepEqual(r.kept.map((x) => [x.slot, x.why, x.start.issue]), [["demo@t3", "held", "demo#t3"]], "the held start stays in State");
   assert.equal(r.out[0].code, 0, r.out[0].stderr);
   assert.match(JSON.parse(r.out[0].stdout).said, /demo@t3: started on m/);
-  assert.equal(fakeTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
+  assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
   assert.deepEqual([r.ready, r.away], [[], []]);
 });
 

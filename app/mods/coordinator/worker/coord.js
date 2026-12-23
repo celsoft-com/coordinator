@@ -484,7 +484,7 @@ async function errors(args) {
       if (place.why) fail(`The error watcher doesn't run: ${place.why}.`, 3);
       watcher.ready(place);
       const { openWatcher } = await import("../hub/work.js");
-      const address = openWatcher(place, [process.execPath, live("hub/hub-run.js"), "errors", "watch"], watcher.LABEL);
+      const address = openWatcher(place, [process.execPath, live("hub/hub-run.js"), "errors", "watch"]);
       return print(address ? `The error watcher runs in ${place.slot}'s space (${address}).` : `The error watcher runs in ${place.slot}'s space already.`);
     }
     const work = await import("../hub/work.js");
@@ -1163,8 +1163,8 @@ else if (command === "send") {
   }
 } else if (command === "adopt") {
   // On the hub: a Claude started in a slot's space outside Coordinator (terminal <address> on machine --on), taken
-  // on: the hub prepares the slot there as for any start, opens the same conversation as its agent in a new tab of
-  // that space, and ends the old terminal.
+  // on: the hub prepares the slot there as for any start, opens the same conversation as its agent in the slot's
+  // tab, and ends the old terminal.
   const f = flags(args);
   const address = f.rest[0];
   if (!address || !f.slot || !f.on) fail("coord adopt <address> --slot <repo@group> --on <machine>", 2);
@@ -1315,8 +1315,8 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     failed(e);
   }
-} else if (command === "slot" && ["resume", "lose", "close", "wake", "move"].includes(args[0])) {
-  // On the hub: a slot's agent resumed on its machine; what closing it would lose; the slot closed completely (its
+} else if (command === "slot" && ["resume", "shell", "lose", "close", "wake", "move"].includes(args[0])) {
+  // On the hub: a slot's agent resumed on its machine; its shell there, opened when it has none; what closing it would lose; the slot closed completely (its
   // space's terminals ended, its worktree removed, its branch deleted when landed, the slot out of State), --shown: what the user was shown it would lose (JSON);
   // or moved to machine --to, its new agent's task on stdin (--task). Closing and moving are the user's alone.
   const work = await import("../hub/work.js");
@@ -1327,6 +1327,7 @@ else if (command === "send") {
   if (["close", "move"].includes(args[0]) && io().as() && !(args[0] === "close" && f.follower)) fail(`Only the user ${args[0] === "close" ? "closes" : "moves"} a slot.`, 2);
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: await kept() }) }));
+    else if (args[0] === "shell") print(JSON.stringify(work.shell(slot)));
     // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be.
     else if (args[0] === "wake") {
       try {

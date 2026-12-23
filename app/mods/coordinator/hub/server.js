@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOfTerminal, sender, LABEL, isAgentStart } from "../shared/shared.js";
+import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, isAgentStart } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "../worker/repo-settings.js";
@@ -29,7 +29,7 @@ import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "../worker/machines.js";
 import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
-import { placeOf, LABEL as WATCHER } from "./watcher.js";
+import { placeOf } from "./watcher.js";
 import { HUB_FEATURES } from "./features.js";
 import { FEATURES } from "../shared/features.js";
 import { createInterface } from "node:readline";
@@ -142,10 +142,10 @@ const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String
 
 // The agents in slots among herdr-core's terminals, as hc with no command lists them (with their labels, which
 // ls --json leaves out): each terminal whose program reports a status and whose slot its own start labelled, or
-// that started in a slot's worktree.
+// that started in a slot's worktree, but its shell (whatever the user runs there).
 export const inSlots = (terminals) =>
-  terminals.filter((t) => t.status && slotOfTerminal(t)).map((t) => {
-    const s = slotOfTerminal(t);
+  terminals.filter((t) => t.status && agentSlotOf(t)).map((t) => {
+    const s = agentSlotOf(t);
     return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
   });
 
@@ -383,7 +383,7 @@ export function serve(path) {
           unread[m] = String(e.message ?? e).trim().split("\n").pop() || "out of reach";
         }
       }));
-      keepWatcher(terminals.some((t) => ownTerminal(t) && t.labels?.[WATCHER] && t.state !== "finished"), !placeOf(hubLog.state()).why);
+      keepWatcher(terminals.some((t) => ownTerminal(t) && t.labels?.[LABEL.watcher] && t.state !== "finished"), !placeOf(hubLog.state()).why);
       throttle.tick();
       bringBack(throttle.status().ready);
       recordStats(hubLog, agentMachines(), readings, unread);

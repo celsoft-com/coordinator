@@ -1,6 +1,6 @@
 // The Error Watcher: a standing slot, <repo>@error-watch, on the hub's computer, in the repo Mod sync syncs from. Its
 // space has one tab of two panes: the slot's Claude agent on top and the Watcher below it (this loop, `coord errors
-// watch`, in a terminal of its own, so the user sees both at once). The Watcher reads each machine's errors.log once its stats say it changed, opens one
+// watch`, in a terminal of its own labelled coord.watcher, so the user sees both at once; slot-tab.js puts them so). The Watcher reads each machine's errors.log once its stats say it changed, opens one
 // issue per new error (by its key; or comments on the open issue already naming it), and adds the Runbooks bound to
 // `error` (Coordinator's error Runbook) to its slot for each issue it opens: the slot's Goals are its queue, handed to
 // its agent one at a time, its conversation cleared between them by the Runbook's own Step. What it handled is State's
@@ -22,8 +22,6 @@ import { currentOf } from "../shared/feature-runbook.js";
 import { followGoal } from "./feature-runbook.js";
 
 export const GROUP = "error-watch";
-// The label on the Watcher's terminal: its slot.
-export const LABEL = "coord.watcher";
 // How long the loop waits for State to change before it looks again (the hub's own log has no stats of its own when
 // nothing in State changes).
 const PERIOD_MS = 60_000;
@@ -163,22 +161,11 @@ export async function handOn({ slot }, { hand, start }) {
   return said === "running" ? [] : [`${step.address} handed to ${slot}: ${said}`];
 }
 
-// The Watcher kept in its slot's agent's tab, a pane below Claude: once for each agent terminal State names (an agent
-// started after the Watcher opens in a tab of its own), so a pane the user moves afterwards stays where they put it.
-// `joined`: the agent terminal last joined (in memory, the loop's).
-export async function keepBelow({ slot, machine }, joined, join = async (...a) => (await import("./work.js")).joinWatcher(...a)) {
-  const agent = state().agents?.[slot]?.address ?? null;
-  if (!agent || joined.agent === agent) return;
-  joined.agent = agent;
-  await join({ slot, machine }, agent, LABEL);
-}
-
 // The machines' new lines read and triaged, then the agent handed what's next (handOn). `seen`: when each machine's log was
 // last read (in memory, the loop's), so a log is read only after it changed; a machine never read before starts at its
 // newest line, since what it logged before the Watcher came isn't new, and one with no log yet from its first line.
-// The Watcher moved below the agent first (keepBelow). Says what it did.
-export async function pass(place, { seen = {}, joined = {}, hand, start, read } = {}) {
-  await keepBelow(place, joined);
+// Says what it did.
+export async function pass(place, { seen = {}, hand, start, read } = {}) {
   const said = [];
   const s = state();
   const machines = [...new Set([place.machine, ...agentMachines()])];
@@ -222,7 +209,6 @@ export function ready(place) {
 // again on that code (server.js watcherKeeper).
 export async function watch({ once = false, print, hand, start, report, fresh = () => liveVersion() === versionOf() }) {
   const seen = {};
-  const joined = {};
   let last = null;
   // What the last pass said, so a line that still holds (the agent still at work) isn't printed again.
   let shown = new Set();
@@ -239,7 +225,7 @@ export async function watch({ once = false, print, hand, start, report, fresh = 
         last = "watching";
         try {
           ready(place);
-          const said = await pass(place, { seen, joined, hand, start });
+          const said = await pass(place, { seen, hand, start });
           for (const line of said) if (!shown.has(line)) print(line);
           shown = new Set(said);
         } catch (e) {

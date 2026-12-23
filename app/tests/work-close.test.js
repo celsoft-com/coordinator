@@ -9,7 +9,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fake } from "herdr";
-import { env, MOD, slotRecord, setHub, fakeTerminals, putTerminal, node, placeOn } from "./helpers.js";
+import { env, MOD, slotRecord, setHub, agentTerminals, fakeTerminals, putTerminal, node, placeOn } from "./helpers.js";
 import { resetFake, slots, close, hubRun, AGENT, workHub, slotsOf, branches, asConsole, stateOf } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -19,7 +19,7 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   hubRun(home, "issue", "new", "t8", "Fix it", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t8", repos: ["demo"] }, { on: "m" });
   const path = join(home, ".herdr/worktrees/demo/t8");
-  const space = fakeTerminals(home)[0].labels["herdr.space"];
+  const space = agentTerminals(home)[0].labels["herdr.space"];
   // A shell the user opened in its space, at home, ends with it; another space's terminal doesn't.
   putTerminal(home, { address: "t20", cwd: home, argv: ["zsh"], labels: { "herdr.space": space, "herdr.tab": "tbz" } });
   putTerminal(home, { address: "t21", cwd: home, argv: ["zsh"], labels: { "herdr.space": "spother", "herdr.tab": "tbo" } });
@@ -40,7 +40,7 @@ test("closing a slot: the hub says what would be lost, ends its space's terminal
   const shown = await slots.slotState("demo@t8", "m");
   const closed = await close.closeTicked({ slots: [{ name: "demo@t8", machine: "m" }], issue: null }, new Set(["demo@t8"]), { "demo@t8": shown });
   assert.deepEqual(closed, ["demo@t8"]);
-  assert.deepEqual(fakeTerminals(home).map((x) => x.address), ["t21"], "its space's terminals ended, its running agent's too, no other");
+  assert.deepEqual(agentTerminals(home).map((x) => x.address), ["t21"], "its space's terminals ended, its running agent's too, no other");
   assert.ok(!existsSync(path));
   assert.match(execFileSync("git", ["-C", shown.main, "branch", "--list", "t8"], { encoding: "utf8" }), /t8/);
   assert.deepEqual(await slots.slotState("demo@t8", "m"), { machine: "m", gone: true });
@@ -72,7 +72,7 @@ test("the console closes a slot on the user's word: refused naming what its work
   assert.equal(refused.code, 3);
   assert.match(refused.stderr, /1 dirty, 1 unpushed, 1 unlanded/);
   assert.ok(existsSync(path), "nothing removed");
-  assert.equal(fakeTerminals(home).length, 1, "nothing ended");
+  assert.equal(agentTerminals(home).length, 1, "nothing ended");
   const closed = asConsole(home, "close_slot", { slot: "demo@t8", dirty: 1, unpushed: 1, unlanded: 1 });
   assert.equal(closed.code, 0, closed.stderr);
   assert.deepEqual(fakeTerminals(home), [], "its agent and space ended");
@@ -106,7 +106,7 @@ test("the console moves a slot on the user's word: ended on its machine, its bra
   const refused = asConsole(home, "move_slot", { slot: "demo@t3", to: "mini" });
   assert.equal(refused.code, 3);
   assert.match(refused.stderr, /1 uncommitted files, and moving loses them/);
-  assert.equal(fakeTerminals(home).length, 1, "its agent still runs");
+  assert.equal(agentTerminals(home).length, 1, "its agent still runs");
   // To its own machine, or one that doesn't run agents: refused.
   assert.match(asConsole(home, "move_slot", { slot: "demo@t3", to: "m", dirty: 1 }).stderr, /is on m already/);
   assert.match(asConsole(home, "move_slot", { slot: "demo@t3", to: "elsewhere", dirty: 1 }).stderr, /elsewhere doesn't run agents/);
@@ -117,8 +117,8 @@ test("the console moves a slot on the user's word: ended on its machine, its bra
   assert.ok(!moved.seen.flat().some((a) => a.includes("Carry on")), "the task never on a command line");
   const mini = join(home, "m/mini");
   const there = join(mini, ".herdr/worktrees/demo/t3");
-  const [term] = fakeTerminals(home);
-  assert.equal(fakeTerminals(home).length, 1, "its agent on m ended");
+  const [term] = agentTerminals(home);
+  assert.equal(agentTerminals(home).length, 1, "its agent on m ended");
   assert.match(term.address, /^mini\//);
   assert.equal(term.cwd, there);
   assert.ok(!existsSync(path), "its worktree on m removed");
@@ -195,7 +195,7 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   assert.ok(existsSync(join(moved, ".git")) && !existsSync(spike.path), "moved into the slot's place");
   const terms = fakeTerminals(home);
   assert.ok(!terms.some((x) => x.address === "t30"), "the shell in its old space ended");
-  assert.deepEqual([terms.at(-1).cwd, terms.at(-1).argv, terms.at(-1).labels["coord.slot"]], [moved, [], "demo@spike"], "its space, a shell with no agent");
+  assert.deepEqual([terms.at(-1).cwd, terms.at(-1).argv, terms.at(-1).labels["coord.shell"]], [moved, [], "demo@spike"], "its space, its shell with no agent");
   const group = JSON.parse(hubRun(home, "group", "spike", "--json"));
   assert.deepEqual(group.repos, ["demo"], "its group, made for its branch");
   assert.deepEqual([group.slots[0].status, group.slots[0].machine, group.slots[0].branch], ["stopped", "m", "spike"], "a slot recorded on its machine, on its branch, stopped, never left not started");
@@ -203,7 +203,7 @@ test("worktrees with no space: read by the hub into State, taken on as a slot (m
   // Resume starts its agent in that space.
   const space = terms.at(-1).labels["herdr.space"];
   assert.deepEqual(await slots.resume(null, { repo: "demo", group: "spike" }), { said: "resumed on m" });
-  const agent = fakeTerminals(home).at(-1);
+  const agent = agentTerminals(home).at(-1);
   assert.deepEqual([agent.cwd, agent.labels["herdr.space"], agent.argv.join(" ")], [moved, space, `${AGENT} --resume`], "its agent, in the space take-on opened");
   // Deleted over what it would lose: more than shown is refused; then gone with its branch.
   const bad = loose.find((w) => w.branch === "Bad_Name");

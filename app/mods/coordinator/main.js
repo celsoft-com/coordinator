@@ -20,12 +20,13 @@ import { StartDialog } from "./start-dialog.js";
 import { GroupDialog } from "./group-dialog.js";
 import { NoticesDialog } from "./notices-dialog.js";
 import { MoveGroupDialog } from "./move-group-dialog.js";
+import { SlotOpeningDialog } from "./slot-opening.js";
 import { reportError, marked, interrupted } from "./errors.js";
 import { featureDialogs } from "./features.js";
 import { forgetDrafts } from "./drafts.js";
 
 const SYNC_MS = 2000;
-const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, ...featureDialogs() };
+const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog, group: GroupDialog, notices: NoticesDialog, "move-group": MoveGroupDialog, "slot-opening": SlotOpeningDialog, ...featureDialogs() };
 const VIEWS = { slot: SlotView, repos: ReposView, machines: MachinesView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {

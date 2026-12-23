@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { hubHome, node, putTerminal, fakeTerminals, MOD, env } from "./helpers.js";
+import { hubHome, node, putTerminal, agentTerminals, MOD, env } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub } from "./work-helpers.js";
 import { hubCalls } from "./feature-helpers.js";
 
@@ -134,7 +134,7 @@ test("a rested slot starts fresh, opening with its handoff and its current Step,
   k.terminals = [];
   writeFileSync(file, JSON.stringify(k));
   assert.match(await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" }), /^demo@t1: resumed/);
-  const fresh = fakeTerminals(home).at(-1);
+  const fresh = agentTerminals(home).at(-1);
   assert.ok(!fresh.argv.includes("--resume"), "fresh: its old conversation isn't sent again");
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
   assert.match(launch.first, /^Your handoff, from before you rested:\n\nDone: the tests\. Next: the build\.\n\nYour current Step, change\/read:/);
@@ -143,6 +143,6 @@ test("a rested slot starts fresh, opening with its handoff and its current Step,
   k2.terminals = [];
   writeFileSync(file, JSON.stringify(k2));
   await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "m" });
-  assert.equal(fakeTerminals(home).at(-1).argv.at(-1), "--resume", "the next start carries its conversation on");
+  assert.equal(agentTerminals(home).at(-1).argv.at(-1), "--resume", "the next start carries its conversation on");
   assert.ok(!JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8")).first.includes("handoff"), "and no handoff again");
 });

@@ -223,7 +223,8 @@ esac
   assert.equal(launch.token.length, 64, "prepared as any start, with a token of its own");
   assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@group> --on <machine>/);
   const log = readFileSync(join(home, "hc.log"), "utf8");
-  assert.match(log, /^run .*--label herdr\.space=sp1 .*-- sh -c .*--session abc-123 --replaces t7$/m, "a new tab in its space, carrying the session on, its start to end the old terminal");
+  assert.match(log, /^run .*-- sh -c .*--session abc-123 --replaces t7$/m, "carrying the session on, its start to end the old terminal");
+  assert.match(log, /^label t9 herdr\.space=sp1 herdr\.tab=/m, "in its space");
   assert.doesNotMatch(log, /^kill /m, "the hub leaves the old terminal to the new start");
   // coord agent carries that session on, with everything an agent gets.
   const args = node(home, `

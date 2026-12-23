@@ -76,7 +76,7 @@ export const quick = (args) =>
   !(args[0] === "issue" && ["draft", "start"].includes(args[1])) &&
   !(args[0] === "feature" && (args.includes("--action") ? !quickOf(args[1], args[args.indexOf("--action") + 1]) : slowOf(args[1]))) &&
   !(args[0] === "doc" && args.includes("--from-slot")) &&
-  !(args[0] === "slot" && ["receive", "resume", "lose", "close", "wake", "move", "new"].includes(args[1])) &&
+  !(args[0] === "slot" && ["receive", "resume", "shell", "lose", "close", "wake", "move", "new"].includes(args[1])) &&
   !(args[0] === "repo" && args[1] === "set") &&
   !(args[0] === "throttle" && args[1] === "bring") &&
   !(args[0] === "repos" && ["add", "tied"].includes(args[1])) &&

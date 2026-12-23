@@ -7,16 +7,16 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { MOD, slotRecord, setHub, fakeTerminals, putTerminal, node, loseProgram } from "./helpers.js";
+import { MOD, slotRecord, setHub, agentTerminals, fakeTerminals, putTerminal, node, loseProgram } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, runTab, stateOf, loginLost, hcLog, keeperRead, recoverRun, runningAgent } from "./work-helpers.js";
 
 beforeEach(resetFake);
 
 // Two slots' agents on mini (demo@t2's idle, demo@t3's working), each Claude's session there, a plain shell too when
-// `shell`, and mini's login ended; relogin run there, answering what it did and what it sent.
+// `shell`, demo@t4 with only its shell, and mini's login ended; relogin run there, answering what it did and what it sent.
 async function relogged(t, { shell }) {
   const home = workHub(t, { machines: ["m", "mini"] });
-  for (const [slug, title] of [["t2", "Speed up"], ["t3", "Slow down"]]) {
+  for (const [slug, title] of [["t2", "Speed up"], ["t3", "Slow down"], ["t4", "Stop"]]) {
     hubRun(home, "issue", "new", slug, title, "--repos", "demo");
     await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "mini" });
   }
@@ -24,15 +24,16 @@ async function relogged(t, { shell }) {
   const file = join(home, ".fake-hc.json");
   const kept = JSON.parse(readFileSync(file, "utf8"));
   kept.terminals.find((x) => x.address === "mini/t1").status = { app: "claude-code", state: "done" };
-  kept.terminals.find((x) => x.address === "mini/t2").status = { app: "claude-code", state: "working" };
+  kept.terminals.find((x) => x.address === "mini/t3").status = { app: "claude-code", state: "working" };
+  kept.terminals = kept.terminals.filter((x) => x.address !== "mini/t5");
   writeFileSync(file, JSON.stringify(kept));
-  if (shell) putTerminal(home, { address: "mini/t3", cwd: join(home, "m/mini") });
+  if (shell) putTerminal(home, { address: "mini/t9", cwd: join(home, "m/mini") });
   const old = spawn("sleep", ["30"]);
   t.after(() => old.kill());
   const mini = join(home, "m/mini");
   mkdirSync(join(mini, ".claude/sessions"), { recursive: true });
   writeFileSync(join(mini, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));
-  writeFileSync(join(mini, ".fake-hc.json"), JSON.stringify({ machines: [], terminals: ["t1", "t2"].map((address) => ({ address, pid: process.pid, labels: {}, state: "live" })) }));
+  writeFileSync(join(mini, ".fake-hc.json"), JSON.stringify({ machines: [], terminals: ["t1", "t3"].map((address) => ({ address, pid: process.pid, labels: {}, state: "live" })) }));
   loginLost(home, "mini");
   assert.match(hubRun(home, "machine", "check", "mini"), /"id":"login"/, "the setup check shows it");
 
@@ -48,15 +49,18 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
   assert.deepEqual(hcLog(mini).filter((a) => a[0] === "server"), [["server", "restart"]], "herdr-core restarted there, over the hub's SSH");
   assert.ok(!existsSync(join(mini, ".login-lost")), "what it starts has a login again");
   const calls = hcLog(home);
-  assert.ok(calls.some((a) => a[0] === "wait" && a[1] === "mini/t2"), "the working agent waited for");
+  assert.ok(calls.some((a) => a[0] === "wait" && a[1] === "mini/t3"), "the working agent waited for");
   assert.ok(!calls.some((a) => a[0] === "wait" && a[1] === "mini/t1"), "the idle one not");
-  const carried = fakeTerminals(home).filter((x) => x.argv?.includes("--replaces"));
-  assert.deepEqual(carried.map((x) => [x.labels["coord.slot"], x.argv.slice(-4).join(" ")]).sort(), [["demo@t2", "--session abc-123 --replaces t1"], ["demo@t3", "--session abc-123 --replaces t2"]]);
+  const carried = agentTerminals(home).filter((x) => x.argv?.includes("--replaces"));
+  assert.deepEqual(carried.map((x) => [x.labels["coord.slot"], x.argv.slice(-4).join(" ")]).sort(), [["demo@t2", "--session abc-123 --replaces t1"], ["demo@t3", "--session abc-123 --replaces t3"]]);
+  const shells = fakeTerminals(home).filter((x) => x.labels["coord.shell"]);
+  assert.deepEqual(shells.map((x) => x.labels["coord.shell"]).sort(), ["demo@t2", "demo@t3", "demo@t4"], "each slot's shell a new one");
+  assert.ok(!shells.some((x) => ["mini/t2", "mini/t4", "mini/t6"].includes(x.address)), "those in the old login ended");
   assert.equal(r.sent.length, 1, "the user told once");
   assert.equal(r.sent[0].to, "user");
   assert.match(r.sent[0].message, /^herdr-core on mini was running in a macOS login that had ended/);
   assert.ok(!r.sent[0].message.includes("Not carried"), "every agent carried on, so none named");
-  assert.match(r.sent[0].message, /still run in the old login: mini\/t3/);
+  assert.match(r.sent[0].message, /still run in the old login: mini\/t9\b/);
   assert.ok(!JSON.parse(hubRun(home, "machine", "check", "mini")).problems.some((p) => p.id === "login"), "checked healthy");
 
   // The hub's own computer is never restarted from SSH: the user is told why.
@@ -69,7 +73,7 @@ test("a machine whose herdr-core runs in a login that has ended: the hub restart
 
 test("a machine's login restarted with every agent carried on and nothing left in the old login tells the user nothing", async (t) => {
   const { home, r } = await relogged(t, { shell: false });
-  assert.equal(fakeTerminals(home).filter((x) => x.argv?.includes("--replaces")).length, 2, "both agents carried on");
+  assert.equal(agentTerminals(home).filter((x) => x.argv?.includes("--replaces")).length, 2, "both agents carried on");
   assert.deepEqual(r.sent, [], "routine: no message to the user");
 });
 
@@ -102,7 +106,7 @@ test("a Lost Agent (herdr-core lost its program and left a shell in its terminal
   const { LOST_TOLD } = await import(join(MOD, "hub/work.js"));
   assert.deepEqual(calls.find(([k]) => k === "send")[1], { from: { name: "coordinator" }, to: "demo@t20", message: LOST_TOLD }, "told first, from the coordinator");
   assert.ok(calls.some(([k, p]) => k === "admit" && p.slot === "demo@t20" && p.on === "m"), "through the throttle like any start");
-  const fresh = fakeTerminals(home).at(-1);
+  const fresh = agentTerminals(home).at(-1);
   assert.notEqual(fresh.address, term.address);
   assert.equal(fresh.labels["herdr.space"], term.labels["herdr.space"], "a tab of its own space");
   assert.deepEqual(fresh.argv.slice(-3), ["--resume", "--replaces", term.address], "its conversation carried on, the shell ended once it can run");
@@ -112,7 +116,7 @@ test("a Lost Agent (herdr-core lost its program and left a shell in its terminal
   // Its tab's own start ends the shell herdr-core left.
   const tab = await runTab(t, home, fresh);
   assert.equal(tab.code, 0);
-  assert.ok(!fakeTerminals(home).some((x) => x.address === term.address), "the shell ended");
+  assert.ok(!agentTerminals(home).some((x) => x.address === term.address), "the shell ended");
 });
 
 test("only a Lost Agent is recovered: an agent that exited, one the user ended, and a Claude the user quit in a shell of their own aren't", async (t) => {
@@ -135,7 +139,7 @@ test("only a Lost Agent is recovered: an agent that exited, one the user ended, 
   // A Claude the user started in a shell of theirs in the slot's worktree, then quit: the shell stays, unlabelled.
   putTerminal(home, { address: "t40", cwd: join(home, ".herdr/worktrees/demo/t21"), argv: ["/bin/zsh", "-l"], keep: true, status: "working", pid: 40, labels: { "coord.slot": "demo@t21" } });
   assert.deepEqual(Object.keys(keeperRead(home).agents), ["demo@t21"]);
-  assert.equal(fakeTerminals(home).find((x) => x.address === "t40").labels["coord.agent"], undefined, "not coord's start: never labelled");
+  assert.equal(agentTerminals(home).find((x) => x.address === "t40").labels["coord.agent"], undefined, "not coord's start: never labelled");
   set((ts) => ts.map((x) => (x.address === "t40" ? { ...x, status: null } : x)));
   assert.deepEqual(keeperRead(home).lost, []);
 });
@@ -171,8 +175,8 @@ test("a Lost Agent on a machine short of memory is held by the throttle, not sta
   const term = await runningAgent(t, home, "t24");
   loseProgram(home, term.address);
   keeperRead(home);
-  const before = fakeTerminals(home).length;
+  const before = agentTerminals(home).length;
   const { recovered } = recoverRun(home, [`demo@t24=${term.address}`], { held: true });
   assert.equal(recovered[0].said, "held until memory clears on m");
-  assert.equal(fakeTerminals(home).length, before, "nothing opened");
+  assert.equal(agentTerminals(home).length, before, "nothing opened");
 });

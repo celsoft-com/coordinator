@@ -334,7 +334,7 @@ if (a[0] === "run") {
   if (process.env.HC_RUN_REFUSE) { console.error(JSON.stringify({ error: { kind: "spawn_failed", message: process.env.HC_RUN_REFUSE } })); process.exit(1); }
   if (cwd && !fs.existsSync(cwd)) { console.error(JSON.stringify({ error: { hint: "check the program name and cwd", kind: "spawn_failed", message: "cannot start " + JSON.stringify(argv[0] ?? "shell") + ": No such file or directory (os error 2)" } })); process.exit(1); }
   state.next = (state.next ?? 0) + 1;
-  const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live", keep: opts.includes("--keep"), pid: 1000 + state.next };
+  const t = { address: (on ? on + "/" : "") + "t" + state.next, cwd: opts[opts.indexOf("--cwd") + 1] ?? null, argv, labels, status: null, state: "live", keep: opts.includes("--keep"), pid: 1000 + state.next, foreground: { argv, pid: 1000 + state.next } };
   state.terminals.push(t);
   save();
   console.log(JSON.stringify({ address: t.address }));
@@ -363,6 +363,28 @@ if (a[0] === "server" && a[1] === "restart") { fs.rmSync(path.join(process.env.H
 if (a[0] === "wait") { const t = state.terminals.find((t) => t.address === a[1]); if (t?.status?.state === "working") t.status = { ...t.status, state: "done" }; save(); process.exit(0); }
 if (a[0] === "kill") { state.terminals = state.terminals.filter((t) => t.address !== a[1]); save(); process.exit(0); }
 if (a[0] === "label") { const t = state.terminals.find((t) => t.address === a[1]); for (const kv of a.slice(2)) { const [k, ...v] = kv.split("="); if (t) t.labels[k] = v.join("="); } save(); process.exit(0); }
+// As herdr-core: its API, a JSON-RPC request a line on stdin, its answer a line on stdout. Its documents (doc.get,
+// doc.set; one set per machine, "on" another's) are refused when the version sent isn't the one kept. A test's
+// docRace is someone else's write (the app's), landing just before the first doc.set.
+if (a[0] === "connect") {
+  state.docs ??= {};
+  for (const line of fs.readFileSync(0, "utf8").split("\\n").filter(Boolean)) {
+    const { id, method, params } = JSON.parse(line);
+    const refuse = (kind) => console.log(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: kind, data: { kind } } }));
+    const on = params.on ?? "";
+    if (on && !state.machines.some((m) => m.name === on)) { refuse("machine_unknown"); continue; }
+    const docs = (state.docs[on] ??= {});
+    const doc = docs[params.name] ?? { value: null, version: 0 };
+    if (method === "doc.get") { console.log(JSON.stringify({ jsonrpc: "2.0", id, result: doc })); continue; }
+    if (method !== "doc.set") { refuse("unknown_method"); continue; }
+    if (state.docRace) { doc.value = state.docRace; doc.version += 1; docs[params.name] = doc; delete state.docRace; }
+    if (params.version !== doc.version) { save(); refuse("conflict"); continue; }
+    docs[params.name] = { value: params.value, version: doc.version + 1 };
+    save();
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { version: doc.version + 1 } }));
+  }
+  process.exit(0);
+}
 if (a[0] === "machine" && a[1] === "add") {
   const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
   if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
@@ -434,6 +456,8 @@ export function standIns(home) {
 
 // The terminals the stand-in herdr-core has (started by the hub, or put there by a test).
 export const fakeTerminals = (home) => (existsSync(join(home, ".fake-hc.json")) ? JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")).terminals ?? [] : []);
+// Those terminals but the slots' shells (hub/slot-tab.js): their agents', and any a test put there.
+export const agentTerminals = (home) => fakeTerminals(home).filter((t) => !t.labels?.["coord.shell"]);
 // A machine under the hub, in its stand-in herdr-core, reached as u@<name> (the stand-in ssh's home <home>/m/<name>).
 export function putMachine(home, name) {
   const file = join(home, ".fake-hc.json");
@@ -446,6 +470,65 @@ export function putTerminal(home, t) {
   const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
   state.terminals = [...(state.terminals ?? []), { labels: {}, status: null, state: "live", ...t }];
   writeFileSync(file, JSON.stringify(state));
+}
+
+// The Herdr app's layout of a machine's spaces ("" the hub's own), the document herdr-app it keeps in that machine's
+// herdr-core, as the app leaves it after looking at its terminals (its source, src/window.rs adopt_layout): a pane whose
+// terminal ended is taken out, its place given to what's beside it; a labelled terminal in no pane is put in the tab its
+// labels name, to the right of the last pane at half its width, or in a tab or space made for it.
+export function herdrApp(home, on = "") {
+  const file = join(home, ".fake-hc.json");
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  const docs = ((state.docs ??= {})[on] ??= {});
+  const doc = (docs["herdr-app"] ??= { value: null, version: 0 });
+  const value = structuredClone(doc.value ?? { spaces: [] });
+  const local = (t) => (on ? t.address.slice(on.length + 1) : t.address);
+  const here = (state.terminals ?? []).filter((t) => t.state !== "finished" && (on ? t.address.startsWith(`${on}/`) : !t.address.includes("/")));
+  const live = new Set(here.map(local));
+  const kept = (n) => {
+    if (n.type === "block") return !n.content?.terminal || live.has(n.content.terminal) ? n : null;
+    const children = (n.children ?? []).map(kept).filter(Boolean);
+    if (!children.length) return null;
+    return children.length === 1 ? { ...children[0], size: n.size } : { ...n, children };
+  };
+  for (const s of value.spaces) {
+    for (const t of s.tabs) {
+      const root = kept(t.root);
+      t.root = root && (root.type === "block" ? { id: t.id, type: "row", children: [root] } : { ...root, id: t.id });
+    }
+    s.tabs = s.tabs.filter((t) => t.root);
+  }
+  value.spaces = value.spaces.filter((s) => s.tabs.length);
+  const placed = new Set(JSON.stringify(value).match(/"terminal":"[^"]+"/g)?.map((m) => m.slice(12, -1)) ?? []);
+  for (const t of here.filter((t) => t.labels?.["herdr.space"] && !placed.has(local(t)))) {
+    const { "herdr.space": space, "herdr.tab": tab } = t.labels;
+    let s = value.spaces.find((x) => x.id === space);
+    if (!s) value.spaces.push((s = { id: space, name: "", folder: t.cwd, tabs: [] }));
+    const block = { id: `app-${local(t)}`, type: "block", content: { terminal: local(t) }, size: { weight: 1 } };
+    const at = s.tabs.find((x) => x.id === tab);
+    if (!at) s.tabs.push({ id: tab, name: "", root: { id: tab, type: "row", children: [block] } });
+    else if (at.root.type === "row") at.root.children.push(block);
+    else at.root = { id: tab, type: "row", children: [{ ...at.root, id: `${tab}-was`, size: { weight: 1 } }, block] };
+  }
+  if (JSON.stringify(value) !== JSON.stringify(doc.value)) docs["herdr-app"] = { value, version: doc.version + 1 };
+  writeFileSync(file, JSON.stringify(state));
+  return value;
+}
+
+// What the user sees of a space: each of its tabs' panes, { terminal, left, top, width, height } in hundredths of it.
+export function panesIn(home, space, on = "") {
+  const part = (n, x, y, w, h) => {
+    if (n.type === "block") return [{ terminal: n.content.terminal, left: Math.round(x), top: Math.round(y), width: Math.round(w), height: Math.round(h) }];
+    const total = n.children.reduce((sum, c) => sum + (c.size?.weight ?? 1), 0);
+    let at = 0;
+    return n.children.flatMap((c) => {
+      const share = (c.size?.weight ?? 1) / total;
+      const before = at;
+      at += share;
+      return n.type === "column" ? part(c, x, y + before * h, w, share * h) : part(c, x + before * w, y, share * w, h);
+    });
+  };
+  return (herdrApp(home, on).spaces.find((s) => s.id === space)?.tabs ?? []).map((t) => part(t.root, 0, 0, 100, 100));
 }
 
 // What herdr-core does when it loses a kept terminal's program (its machine restarted, or a signal killed it): the

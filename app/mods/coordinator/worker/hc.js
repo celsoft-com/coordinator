@@ -9,3 +9,12 @@ export const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(),
 
 // hc's output; throws when it fails.
 export const hc = (...args) => execFileSync(HC, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+// One request to herdr-core's API (hc connect), its result; throws with herdr-core's own `kind` when it refuses.
+export function api(method, params) {
+  const out = execFileSync(HC, ["connect"], { encoding: "utf8", input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024, timeout: 60_000 });
+  const answer = out.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 1);
+  if (!answer) throw new Error(`herdr-core gave no answer to ${method}.`);
+  if (answer.error) throw Object.assign(new Error(`${method}: ${answer.error.message}`), { kind: answer.error.data?.kind ?? null });
+  return answer.result;
+}

@@ -4,7 +4,7 @@
 // The labels coord sets on herdr-core terminals, which every Herdr client sees live: on an agent's terminal its
 // slot's stage, what it's doing, and its latest message; on a hub's server terminal (named coordinator) when its
 // issues or slots, the user's messages, or the messages kept for slots with no agent last changed.
-export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", slot: "coord.slot", agent: "coord.agent" };
+export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", slot: "coord.slot", agent: "coord.agent", shell: "coord.shell", watcher: "coord.watcher" };
 
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";
@@ -129,6 +129,9 @@ export function slotOf(path) {
 // The slot a terminal's agent drives: the slot its own start labelled it with (coord agent), else the worktree it
 // started in (herdr-core's cwd is the folder a terminal started in).
 export const slotOfTerminal = (t) => parseSlot(t?.labels?.[LABEL.slot] ?? "") ?? slotOf(t?.cwd);
+// The slot whose agent a terminal can be: never its shell's (hub/slot-tab.js), whatever the user runs in it, a Claude
+// included.
+export const agentSlotOf = (t) => (t?.labels?.[LABEL.shell] ? null : slotOfTerminal(t));
 
 // The group a slot works in: the one the user moved it to (its record's `group`), else the one in its address, the
 // default group for a loose one. Its address, branch and worktree never change with it.

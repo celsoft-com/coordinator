@@ -24,6 +24,7 @@ import { shownGroups, moveSlotTo, orderGroup } from "./hub-groups.js";
 import { openMoveGroup } from "./move-group-dialog.js";
 import { upkeep, bringDue } from "./upkeep.js";
 import { herdrNow, agentMachines, selected, pick, dropMovedPick } from "./slots.js";
+import { bringForward } from "./slot-opening.js";
 import { THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hub } from "./store.js";
 import { machineKey, machineLabel } from "./machine.js";
@@ -279,8 +280,7 @@ export class PanelView {
   // selection either way (`slots.js` `selected`), and the Slot view opened on it.
   select(slot, local) {
     pick(local?.space ? null : slot);
-    if (local?.agent) run("pane.focus", { pane: local.agent.pane });
-    else if (local?.space) run("space.select", { id: local.space.id });
+    bringForward(slot, local);
     showSlot();
   }
 

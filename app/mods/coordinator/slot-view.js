@@ -5,10 +5,10 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
-import { focused, agents, terminals } from "herdr";
+import { focused, terminals } from "herdr";
 import { LABEL, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
-import { placeOf, adopt, resume, selected } from "./slots.js";
+import { placeOf, adopt, resume, selected, agentInSpace } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
 import { slotRecordOf, issueOf, inboxOf, actionsOf, queueOf } from "./shared/derive.js";
 import { openGroup } from "./group-dialog.js";
@@ -131,7 +131,7 @@ export class SlotView {
     });
   }
 
-  // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in a new tab as the slot's
+  // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in its tab as the slot's
   // agent, on the latest code, with the bus and its profiles.
   adopt(cx, c, a) {
     if (this.adopting) return;
@@ -201,7 +201,7 @@ export class SlotView {
   render(t) {
     const c = this.current();
     if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "Select a slot in the sidebar to see it here.")));
-    const a = c.space ? agents().find((x) => x.space === c.space.id) : null;
+    const a = c.space ? agentInSpace(c.space) : null;
     const term = a ? terminals().find((x) => x.address === a.address) : null;
     const labels = term?.labels ?? {};
     const stage = labels[LABEL.stage];

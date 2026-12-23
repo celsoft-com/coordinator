@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, standIns, setHub, putMachine, putTerminal, coord, node, env, fakeTerminals, slotRecord, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, standIns, setHub, putMachine, coord, node, env, fakeTerminals, slotRecord, panesIn, MOD } from "./helpers.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const SLOT = "coordinator@error-watch";
@@ -79,36 +79,31 @@ test("the hub keeps the Error Watcher's tab running in its slot's space on the h
   assert.match(coord(home, ["errors", "keep"]).err, /Mod sync doesn't sync from a repo/);
 });
 
-test("the Watcher shares one tab with its slot's Claude agent, a pane below it: opened into the agent's tab, or moved there by its loop once an agent starts after it", async (t) => {
+test("the Watcher is the lower pane of its slot's one tab, its Claude agent above it at three quarters of the height, whichever starts first", async (t) => {
+  const tab = (home) => {
+    const live = fakeTerminals(home).filter((x) => x.state !== "finished");
+    const watcher = live.find((x) => x.labels["coord.watcher"]);
+    const agent = live.find((x) => x.labels["coord.slot"] === SLOT && !x.labels["coord.watcher"]);
+    assert.deepEqual(live.filter((x) => x.labels["coord.shell"]), [], "the Watcher is its lower pane, so no shell");
+    assert.deepEqual(panesIn(home, watcher.labels["herdr.space"]), [[
+      { terminal: agent.address, left: 0, top: 0, width: 100, height: 75 },
+      { terminal: watcher.address, left: 0, top: 75, width: 100, height: 25 },
+    ]]);
+    return { watcher: watcher.address, agent: agent.address };
+  };
+  const startAgent = (home) => node(home, `const { startSlot } = await import(mod + "/hub/work.js");
+    console.log(JSON.stringify(await startSlot("coordinator", "error-watch", "m", { kept: { peek: () => "", take: () => {} } })));`, { COORD_START_WAIT_MS: "100" });
   const home = watcherHub(t);
-  const worktree = join(home, ".herdr/worktrees/coordinator/error-watch");
-  // The agent runs first: the Watcher opens in its tab.
-  putTerminal(home, { address: "t9", cwd: worktree, argv: ["claude"], status: "idle", labels: { "coord.slot": SLOT, "coord.agent": "1", "herdr.space": "spw", "herdr.tab": "tbclaude" } });
   assert.equal(coord(home, ["errors", "keep"]).code, 0);
-  const opened = fakeTerminals(home).find((x) => x.labels["coord.watcher"]);
-  assert.deepEqual([opened.labels["herdr.space"], opened.labels["herdr.tab"]], ["spw", "tbclaude"]);
-  // The Watcher first, alone in a tab of its own; then an agent starts in a tab of its own, and the next pass moves
-  // the Watcher into the agent's tab.
-  const fresh = watcherHub(t);
-  assert.equal(coord(fresh, ["errors", "keep"]).code, 0);
-  const [watcher] = fakeTerminals(fresh);
-  assert.match(watcher.labels["herdr.tab"], /^tb[0-9a-f]{32}$/);
-  const space = watcher.labels["herdr.space"];
-  putTerminal(fresh, { address: "t5", cwd: join(fresh, ".herdr/worktrees/coordinator/error-watch"), argv: ["claude"], status: "idle", labels: { "coord.slot": SLOT, "coord.agent": "1", "herdr.space": space, "herdr.tab": "tbagent" } });
-  assert.equal(pass(fresh).code, 0);
-  assert.deepEqual(fakeTerminals(fresh).find((x) => x.address === watcher.address).labels["herdr.tab"], watcher.labels["herdr.tab"], "no agent in State yet: left alone");
-  append(fresh, { type: "agents.read", agents: { [SLOT]: { machine: "m", address: "t5", status: "idle" } } });
-  const moved = pass(fresh);
-  assert.equal(moved.code, 0, moved.stderr);
-  const now = fakeTerminals(fresh).find((x) => x.address === watcher.address).labels;
-  assert.deepEqual([now["herdr.space"], now["herdr.tab"], now["coord.watcher"]], [space, "tbagent", SLOT]);
-  // The loop joins each agent terminal once, so a pane the user moves afterwards stays where they put it.
-  const joins = node(fresh, `const w = await import(mod + "/hub/watcher.js"); const calls = []; const joined = {};
-    const join = (...a) => calls.push(a[1]);
-    await w.keepBelow({ slot: ${JSON.stringify(SLOT)}, machine: "m" }, joined, join);
-    await w.keepBelow({ slot: ${JSON.stringify(SLOT)}, machine: "m" }, joined, join);
-    console.log(JSON.stringify(calls));`);
-  assert.deepEqual(joins, ["t5"]);
+  startAgent(home);
+  const first = tab(home);
+  // The Watcher ended and opened again under the running agent.
+  terminal(home, first.agent, { status: "idle" });
+  terminal(home, first.watcher, { state: "finished" });
+  assert.equal(coord(home, ["errors", "keep"]).code, 0);
+  const again = tab(home);
+  assert.equal(again.agent, first.agent);
+  assert.notEqual(again.watcher, first.watcher);
 });
 
 test("the hub's server starts the Watcher's tab when none runs and it can, at most once a minute while it's missing", async () => {

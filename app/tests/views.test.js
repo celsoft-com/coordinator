@@ -896,6 +896,100 @@ test("clicking a slot in the panel focuses its agent and opens its Slot view", a
   await cx.settle();
 });
 
+// A click on a slot's row never leaves another slot's terminal in front as if it were its own: typing goes to the slot
+// clicked, or to nothing until its terminal is there.
+const STOPPED = { slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] }, "api@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], body: "" } } };
+const API_SHELL = { id: "sp2", machine: "mini", folder: "/Users/u/.herdr/worktrees/api/herdr-mod", name: "api", status: null, tabs: [{ id: "tb2" }] };
+const focuses = () => fake.runs.filter(([n]) => ["pane.focus", "space.select"].includes(n));
+// The popup a click opened, as Herdr makes it: its copy given its props.
+async function opened() {
+  assert.equal(fake.overlays.length, 1, "a popup");
+  fake.props = { ...fake.overlays[0].props, overlay: "ov-1" };
+  fake.closed = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  return { view, cx };
+}
+
+test("clicking a slot with no terminal opens a popup that takes the keyboard while the hub opens its shell, then that shell is in front and the popup closes", async () => {
+  await hubSlot(STOPPED);
+  const panel = new Coordinator();
+  const cx = fakeCx();
+  panel.init({}, cx);
+  const calls = [];
+  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: JSON.stringify({ shell: "mini/t5" }), stderr: "" });
+  find(panel.render(cx), "hs-api@herdr-mod").handlers.on_click();
+  assert.deepEqual(focuses(), [], "no other terminal brought to the front");
+  const { view, cx: dcx } = await opened();
+  assert.match(textOf(view.render(dcx)), /Opening api@herdr-mod's terminal/);
+  await dcx.settle();
+  assert.equal(calls.filter((c) => c.includes("slot shell api@herdr-mod")).length, 1, calls.join("\n"));
+  view.render(dcx);
+  assert.deepEqual([focuses(), fake.closed], [[], []], "asked, but not in this app yet: it waits");
+  // The app shows its space: Herdr draws the popup again.
+  fake.spaces = [SPACE, API_SHELL];
+  view.render(dcx);
+  view.render(dcx);
+  assert.deepEqual([focuses(), fake.closed], [[["space.select", { id: "sp2" }]], ["ov-1"]], "in front once, the popup closed");
+  await cx.settle();
+});
+
+test("a slot whose terminal can't be opened says why in its popup, which stays until closed and brings nothing to the front", async () => {
+  await hubSlot(STOPPED);
+  const panel = new Coordinator();
+  const cx = fakeCx();
+  panel.init({}, cx);
+  fake.exec = async () => ({ code: 3, stdout: "", stderr: "api@herdr-mod: its worktree is gone from mini: Resume makes it again." });
+  find(panel.render(cx), "hs-api@herdr-mod").handlers.on_click();
+  const { view, cx: dcx } = await opened();
+  view.render(dcx);
+  await dcx.settle();
+  const tree = view.render(dcx);
+  assert.match(textOf(tree), /its worktree is gone from mini: Resume makes it again/);
+  assert.deepEqual([focuses(), fake.closed], [[], []]);
+  find(tree, "slot-opening").handlers.on_key_down({ key: "escape" }, dcx);
+  assert.deepEqual(fake.closed, ["ov-1"]);
+  // Closed: its space showing up later takes no focus.
+  fake.spaces = [SPACE, API_SHELL];
+  view.render(dcx);
+  assert.deepEqual(focuses(), []);
+  await cx.settle();
+});
+
+test("clicking a slot with only its shell brings that shell to the front; one whose agent runs, its agent, the hub asked for the shell it lacks", async () => {
+  await hubSlot(STOPPED);
+  fake.spaces = [SPACE, API_SHELL];
+  fake.terminals = [{ address: "mini/t2", labels: LABELS }, { address: "mini/t5", labels: { "coord.shell": "api@herdr-mod" } }];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  const calls = [];
+  fake.exec = async (_cmd, args) => (calls.push(args.join(" ")), { code: 0, stdout: "{}", stderr: "" });
+  const asked = () => calls.filter((c) => c.includes("slot shell")).map((c) => c.match(/slot shell (\S+)/)[1].replace(/['"]/g, ""));
+  find(view.render(cx), "hs-api@herdr-mod").handlers.on_click();
+  await cx.settle();
+  assert.deepEqual([focuses(), fake.overlays, asked()], [[["space.select", { id: "sp2" }]], [], []]);
+  fake.runs = [];
+  find(view.render(cx), ROW_ID).handlers.on_click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([focuses(), fake.overlays, asked()], [[["pane.focus", { pane: "p1" }]], [], ["coordinator@herdr-mod"]]);
+  // A Claude of the user's own in its shell, listed first: a click still goes to its agent, and Restart restarts that.
+  fake.agents = [{ address: "mini/t6", space: "sp1", pane: "p6", status: "idle", program: null }, AGENT];
+  fake.runs = [];
+  fake.terminals = [...fake.terminals, { address: "mini/t6", labels: { "coord.shell": "coordinator@herdr-mod" } }];
+  find(view.render(cx), ROW_ID).handlers.on_click();
+  assert.deepEqual(focuses(), [["pane.focus", { pane: "p1" }]]);
+  const scx = fakeCx();
+  find(new SlotView(null, scx).render(theme), "slot-restart").handlers.on_click(null, scx);
+  await scx.settle();
+  assert.ok(calls.some((c) => c.includes("adopt t2 ")), calls.join("\n"));
+  // Its shell there: not asked again.
+  find(view.render(cx), ROW_ID).handlers.on_click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(asked(), ["coordinator@herdr-mod"]);
+});
+
 test("one click on a slot in another space opens its Slot view, and it stays open through Herdr's tab bar restoring that space's panel; once that's settled, closing it is the user's", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const SLOT = { machine: "mini", properties: [], badges: [] };
