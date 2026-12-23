@@ -17,7 +17,7 @@ That's all of it: no files, tests, steps, background or list of what's touched. 
 
 - **Nothing to decide:** no plan. A small change the issue already settles, such as wording, another icon or color, or a fix with one obvious way, just gets built. Say why in a line and go on: on the bus, that's your why as you skip your Runbook's Wait for the plan's approval.
 - **One thing to decide:** only the choice. When all you're unsure of is, say, which icon, the plan is the icons side by side with your pick, and none of the three parts.
-- **A new design:** the three parts, with mockups. That's a screen, or a part of one, that isn't there yet, never a change to text, an icon, a color or a control that is.
+- **A new design:** the three parts, with mockups. A screen, or a part of one, that isn't there yet. Changing text, an icon, a color or a control that already exists isn't a new design.
 - **Anything else:** the three parts.
 
 ## What goes in
