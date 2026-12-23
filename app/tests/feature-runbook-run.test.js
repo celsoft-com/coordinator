@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { scratch, makeHub, makeRepo, startSlot, json, node, standIns } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, json, node, standIns, planIn } from "./helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SLOT = "demo@t1";
@@ -22,6 +22,9 @@ const hash = (c) => createHash("sha256").update(c).digest("hex");
 // change it asks for then made as its process would, ["js", code] code run there (hubLog and mod given). Says { results, sent, launched (each [slot, address]), slots
 // (each slot's issue and Runbook), pushed (origin's branches) }.
 // `led`: demo@t1 a follower in group Team, led by demo@lead (`keep`: a Kept Follower).
+// A folder holding a plan saying `words`, for a document published for approval.
+const planAt = (words) => planIn(scratch(), words);
+
 function drive(t, templates, calls, { work = null, leash = null, led = false, keep = false, hc = false } = {}) {
   const home = scratch(t);
   makeHub(home);
@@ -312,7 +315,7 @@ test("a one-off follower's landing for good: landed tells its lead and closes th
 test("a Wait on a document's approval: the document its Step names (an earlier Step's result) is put before the user for review as the Wait begins, and the Wait closes once they approve it", (t) => {
   const r = drive(t, SHIPPED, [
     use("plan"),
-    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", path: planAt("The design.") }],
     ["agent", { close: true, result: "store-design" }],
     ["user", ["plan", "approve", "store-design", "--issue", "demo#t1", "--json"]],
     ["watch"],
@@ -331,7 +334,7 @@ test("a Wait on a document's approval: the document its Step names (an earlier S
 test("an agent puts a document before the user only by its Runbook's Wait on it: `plan` isn't on its bus, and a Wait for the issue's plan can't be added", (t) => {
   const r = drive(t, SHIPPED, [
     use("plan"),
-    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", path: planAt("The design.") }],
     ["bus", "plan", { document: "store-design" }],
     ["agent", { change: { add: { id: "old", kind: "wait", text: "Waits on the issue's plan.", with: { for: "plan" } } } }],
   ]);
@@ -348,9 +351,9 @@ test("an agent publishes a document only from a Step: with none running it's ref
   assert.match(none.results[0].stderr, /Publish a document from a Step of your Runbook/);
   const r = drive(t, SHIPPED, [
     use("plan"),
-    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", path: planAt("The design.") }],
     ["agent", { close: true, result: "store-design" }],
-    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>Revised.</p>" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", path: planAt("Revised.") }],
     ["bus", "doc", { name: "aside", title: "Aside", html: "<!DOCTYPE html><p>Aside.</p>" }],
   ]);
   for (const i of [1, 2, 3]) assert.equal(r.results[i].code ?? 0, 0, JSON.stringify(r.results[i]));
@@ -385,7 +388,7 @@ test("on a gated issue a Runbook lands only after the user approved it: an Actio
 test("a Wait on a document the user approved before it began closes, when that approval is of the document as it stands; one republished since waits", (t) => {
   const early = drive(t, SHIPPED, [
     use("plan"),
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }],
     ["user", ["plan", "model", "--issue", "demo#t1"]],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
     ["agent", { close: true, result: "model" }],
@@ -394,10 +397,10 @@ test("a Wait on a document the user approved before it began closes, when that a
   assert.equal(stateOf(early, "plan/approve").state, "done", "approved while the agent iterated, before the Wait began");
   const changed = drive(t, SHIPPED, [
     use("plan"),
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }],
     ["user", ["plan", "model", "--issue", "demo#t1"]],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("Changed since.") }],
     ["agent", { close: true, result: "model" }],
     ["watch"],
   ]);
@@ -407,10 +410,10 @@ test("a Wait on a document the user approved before it began closes, when that a
 test("a document republished after its approval, its next version, loses it, so the user approves what's there now and the Wait closes", (t) => {
   const steps = [
     use("plan"),
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }],
     ["agent", { close: true, result: "model" }],
     ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Changed since.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("Changed since.") }],
     ["watch"],
   ];
   const before = drive(t, SHIPPED, steps);
@@ -428,11 +431,11 @@ test("a plan a slot published for another issue: from a slot on issue y, `doc` r
   const r = drive(t, templates, [
     ["user", ["issue", "new", "t2", "Planned", "--repos", "demo"]],
     ["agent", { change: { use: "plan", for: "demo#t2" } }],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }],
     ["agent", { close: true, result: "model" }],
     ["agent", { change: { use: "ask", for: "demo#t1", next: true } }],
     ["js", "return hubLog().state().slots['demo@t1'].issue"],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Revised.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("Revised.") }],
     ["bus", "approved", { plan: "model", version: 2, words: "Yes, that's it." }],
     ["watch"],
   ]);
@@ -450,11 +453,11 @@ test("a document name a slot could mean on two issues (a Wait on it for one, the
     ["user", ["issue", "new", "t2", "Planned", "--repos", "demo"]],
     ["user", ["issue", "new", "t3", "Also planned", "--repos", "demo"]],
     ["agent", { change: { use: "plan", for: "demo#t2" } }],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>The model.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }],
     ["agent", { close: true, result: "model" }],
     ["agent", { change: { use: "plan", for: "demo#t3", next: true } }],
-    ["bus", "doc", { name: "model", title: "Model", html: "<!DOCTYPE html><p>Another.</p>" }],
-    ["bus", "doc", { slug: "t3", name: "model", title: "Model", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["bus", "doc", { name: "model", title: "Model", path: planAt("Another.") }],
+    ["bus", "doc", { slug: "t3", name: "model", title: "Model", path: planAt("Another.") }],
     ["bus", "approved", { plan: "model", version: 1, words: "Yes." }],
     ["watch"],
   ]);
@@ -491,11 +494,11 @@ test("a slot's issue is the Goal its agent's running Work Step is in, never anot
   const r = drive(t, SHIPPED, [
     ["user", ["issue", "new", "t2", "Other", "--repos", "demo"]],
     ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#t1" })]],
-    ["bus", "doc", { name: "store-design", title: "Store design", html: "<!DOCTYPE html><p>The design.</p>" }],
+    ["bus", "doc", { name: "store-design", title: "Store design", path: planAt("The design.") }],
     ["agent", { close: true, result: "store-design" }],
     ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#t2", next: true })]],
     ["js", `const { goalIssueOf } = await import(mod + "/shared/feature-runbook.js"); return goalIssueOf(hubLog().state(), "demo@t1");`],
-    ["bus", "doc", { name: "other-design", title: "Other design", html: "<!DOCTYPE html><p>Another.</p>" }],
+    ["bus", "doc", { name: "other-design", title: "Other design", path: planAt("Another.") }],
     ["js", `const s = hubLog().state(); return ["t1", "t2"].map((i) => Object.keys(s.docs?.demo?.[i] ?? {}));`],
   ]);
   assert.equal(stateOf(r, "plan/approve").state, "running", "the first Goal waits on its document");

@@ -34,7 +34,7 @@ const WITH = {
   action: "An Action Step's with is { action: a bus type, ...that type's body }, run as the slot.",
   wait: 'A Wait Step\'s with is { for: "user", label?, document? } (the default; label is the word on the user\'s button, Approve when none, such as Land; document a document of the issue they read before deciding, opened beside the button; its text, or that document, says everything they decide, never what\'s only in chat), { for: "document", document, title? } or { for: "step", slot, step }.',
 };
-const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), the one way a document is put before the user, "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash} {role} (lead, follower, kept or alone) (and {source}, feedback or new, in a Runbook an issue's created event added), an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
+const STEP_FORM = `A Step is { id, kind, text, with?, options?, if? }, its kind one of: work (the agent does its text; no with); replace (its text says what's wanted, which the agent puts in its place; no with); script (an approved managed script run for the slot; one taking arguments the Step doesn't give is handed to the agent): ${WITH.script} action (a bus type run as the slot): ${WITH.action} wait: ${WITH.wait.replace("A Wait Step's with is ", "")} for "user" waits on the user's Approve, "document" on its approval (such as document "{write.result}"), which only a document in the plan format gets (any other goes beside the user's Approve, for "user" with document), "step" on another slot's Step finished. A Step's text and with name the slot's facts {repo} {slot} {branch} {worktree} {machine} {group} {lead} {issue} {issue_title} {leash} {role} (lead, follower, kept or alone) (and {source}, feedback or new, in a Runbook an issue's created event added), an Option {name}, or an earlier item's {id.result} or {id.note}; its if is {name}=value or {name}!=value.`;
 // The whole Step form, with the Features' kinds of Wait there are now.
 export const stepForm = () => STEP_FORM + waitForms();
 const VERBS = ["add", "remove", "move", "edit", "choose"];
@@ -260,6 +260,21 @@ export function itemAt(tree, address) {
     return null;
   };
   return walk(tree.items);
+}
+
+// Every Step in resolved items, wherever it sits.
+export const stepsIn = (items) => (items ?? []).flatMap((x) => (x.kind === "section" ? stepsIn(x.items) : x.kind === "lanes" ? stepsIn(x.lanes) : [x]));
+
+// The address of the item whose result `value` names, being one reference to it alone (such as {write.result}), as the
+// item `x` naming it would find it: in its Section, then each one holding it. null for anything else.
+export function resultNamed(tree, x, value) {
+  const [, name, field] = REF.exec(value ?? "") ?? [];
+  if (field !== "result") return null;
+  for (let at = x.address; at.includes("/"); ) {
+    at = at.slice(0, at.lastIndexOf("/"));
+    if (itemAt(tree, `${at}/${name}`)) return `${at}/${name}`;
+  }
+  return itemAt(tree, name) ? name : null;
 }
 
 // Where a resolved Runbook stands: every Step running, wherever it sits (one may be added or moved ahead of a running

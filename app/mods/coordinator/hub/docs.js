@@ -8,6 +8,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { basename, join } from "node:path";
 import { HUB, show, setPlans } from "../worker/issues.js";
 import { parseIssue } from "../shared/shared.js";
+import { planProblems, notAPlan } from "../shared/plan-format.js";
+import { unpack } from "../worker/skills.js";
 import { Refusal } from "../worker/refusal.js";
 import { announce } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
@@ -35,16 +37,43 @@ function size(path) {
   return readdirSync(path).reduce((n, f) => n + size(join(path, f)), 0);
 }
 
-// Publishes path (an .html file, or a folder with index.html) as the issue's document `name`; says its version.
+// The paths of a folder's files, relative to it.
+const filesIn = (dir, rel = "") => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? filesIn(join(dir, f), `${rel}${f}/`) : [`${rel}${f}`]));
+
+// The page every plan is drawn on: the plan skill's, as this hub ships it.
+const planPage = () => readFileSync(join(unpack(), "default/plan/assets/index.html"), "utf8");
+const isPlanPage = (html) => html.includes('"coord-plan-page"');
+
+// Why what's at `path` isn't in the plan format, each reason in a few words; empty when it is.
+function outsideFormat(path, isDir) {
+  if (!isDir || !existsSync(join(path, "plan.json"))) return ["it's a page of its own, with no plan.json"];
+  const own = existsSync(join(path, "index.html")) && !isPlanPage(readFileSync(join(path, "index.html"), "utf8")) ? ["its index.html is a page of its own, where Coordinator's goes: leave it out"] : [];
+  let plan;
+  try {
+    plan = JSON.parse(readFileSync(join(path, "plan.json"), "utf8"));
+  } catch (e) {
+    return [...own, `plan.json isn't JSON (${e.message})`];
+  }
+  return [...own, ...planProblems(plan, filesIn(path))];
+}
+
+// Publishes path (an .html file, a folder with index.html, or a plan: a folder with plan.json) as the issue's document
+// `name`; says its version, which notes whether it's in the plan format, and one that is gets the hub's own page. One
+// that's for the user's approval (`approval`, or the issue's plan already) is refused outside the format.
 // Its record is read and saved holding the log's lock, so two publishes never take the same version.
 export const publish = (args) => hubLog().locked(() => publish_(args));
-function publish_({ slug: ref, name, path, title, by }) {
+function publish_({ slug: ref, name, path, title, by, approval = false }) {
   const issue = show(ref);
   const slug = issue.id;
   if (!NAME.test(name ?? "")) throw new Refusal("A document's name is lowercase letters, digits and single dashes, like plan or design-notes.", 2);
   if (!path || !existsSync(path)) throw new Refusal(`There's nothing at ${path}.`, 2);
   const isDir = statSync(path).isDirectory();
-  if (isDir ? !existsSync(join(path, "index.html")) : !/\.html?$/i.test(path)) throw new Refusal("Publish an .html file, or a folder with an index.html.", 2);
+  const outside = outsideFormat(path, isDir);
+  const paged = isDir ? existsSync(join(path, "index.html")) : /\.html?$/i.test(path);
+  const meant = approval || (issue.plans ?? []).some((p) => p.doc && p.target === name) || (isDir && !paged && existsSync(join(path, "plan.json")));
+  if (meant && outside.length) throw new Refusal(notAPlan(name, outside), 2);
+  const plan = !outside.length;
+  if (!plan && !paged) throw new Refusal("Publish an .html file, or a folder with an index.html.", 2);
   if (size(path) > MAX_BYTES) throw new Refusal("A document is at most 64MB.", 2);
   const doc = readDoc(slug, name) ?? { title: title ?? name, publisher: by, versions: [] };
   const n = (doc.versions.at(-1)?.n ?? 0) + 1;
@@ -54,9 +83,10 @@ function publish_({ slug: ref, name, path, title, by }) {
   mkdirSync(staged, { recursive: true });
   if (isDir) cpSync(path, staged, { recursive: true, dereference: false, filter: (src) => !statSync(src, { throwIfNoEntry: false })?.isSymbolicLink?.() });
   else cpSync(path, join(staged, "index.html"));
+  if (plan) writeFileSync(join(staged, "index.html"), planPage());
   rmSync(into, { recursive: true, force: true });
   renameSync(staged, into);
-  const version = { n, at: now(), by };
+  const version = { n, at: now(), by, plan };
   doc.versions = [...doc.versions.filter((v) => v.n !== n), version];
   if (title) doc.title = title;
   hubLog().append({ type: "doc.saved", repo: issue.repo, slug: issue.slug, name, doc: { ...doc, name: undefined } });
@@ -84,16 +114,7 @@ export function files(ref, name, n) {
   if (!doc) throw new Refusal(`No document ${name} on ${slug}.`, 3);
   const v = n ?? doc.versions.at(-1)?.n;
   const root = join(folder(slug, name), String(v));
-  const out = [];
-  const walk = (dir, rel) => {
-    for (const f of readdirSync(dir)) {
-      const p = join(dir, f);
-      if (statSync(p).isDirectory()) walk(p, rel ? `${rel}/${f}` : f);
-      else out.push(rel ? `${rel}/${f}` : f);
-    }
-  };
-  walk(root, "");
-  return { slug, name, version: v, folder: root, files: out };
+  return { slug, name, version: v, folder: root, files: filesIn(root) };
 }
 
 // A document's files (files()) kept on another machine through its steps (steps.js writeTree), for an agent there
@@ -106,13 +127,15 @@ export function filesOn(got, steps) {
 
 // Records a plan on the issue: a document of it (by name) or a link, named for it unless named; a known one renamed
 // only when named. `review`: put before the user again (a Runbook's Wait on it began), its approval cleared when it's
-// of an older version than the newest. `replaces`: a plan (as withdrawPlan takes it) withdrawn in the same change.
+// of an older version than the newest. A document outside the plan format is refused, but one from before versions noted
+// whether they're in it. `replaces`: a plan (as withdrawPlan takes it) withdrawn in the same change.
 export const recordPlan = (args) => hubLog().locked(() => recordPlan_(args));
 function recordPlan_({ slug: ref, target, name, by, review = false, replaces, waiting }) {
   const issue = show(ref);
   const slug = issue.id;
   const isDoc = !/^https?:\/\//.test(target);
   if (isDoc && !readDoc(slug, target)) throw new Refusal(`No document ${target} on ${slug}: publish it with coord doc publish first, or give a link.`, 3);
+  if (isDoc && readDoc(slug, target).versions.at(-1)?.plan === false) throw new Refusal(notAPlan(target, ["it was published as a page of its own"]), 2);
   let plans = [...(issue.plans ?? [])];
   if (replaces !== undefined) {
     const gone = plans[withdrawable(plans, slug, replaces, by, waiting)];

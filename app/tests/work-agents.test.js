@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn } from "./helpers.js";
+import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn, planIn } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -43,8 +43,7 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t1", repos: ["demo"] }, { on: "mini" });
   for (const name of ["plan", "next", "last"]) {
-    writeFileSync(join(home, name + ".html"), "<p>" + name + "</p>");
-    hubRun(home, "doc", "publish", join(home, name + ".html"), "--name", name, "--issue", "t1");
+    hubRun(home, "doc", "publish", planIn(join(home, name), name), "--name", name, "--issue", "t1");
   }
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {

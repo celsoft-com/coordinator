@@ -7,7 +7,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { HUB, show } from "../worker/issues.js";
+import { hubLog } from "../worker/hub-log.js";
 import { files, list } from "./docs.js";
+import { waitingOn } from "./feature-plan-feedback.js";
 
 const CODE_MS = 10 * 60 * 1000;
 const COOKIE = "coord_browser";
@@ -118,7 +120,9 @@ export function docPage(path) {
   if (!shown) return null;
   const plan = (issue.plans ?? []).find((p) => p.doc && p.target === name);
   const base = `/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/`;
-  const bar = plan && { plan: plan.name, version: shown.n, at: shown.at, newest: newest.n, approved: plan.approved, approve: `${base}approve`, changes: `${base}feedback`, newer: base, reports: reports(slug, name, shown.n) };
+  // A document that isn't a plan, beside the user's Approve on a Wait, only takes Request changes here.
+  const asked = plan || waitingOn(hubLog().state(), issue.id, name).length > 0;
+  const bar = asked && { plan: plan?.name ?? doc.title ?? name, version: shown.n, at: shown.at, newest: newest.n, approved: plan?.approved ?? null, approve: plan ? `${base}approve` : null, changes: `${base}feedback`, newer: base, reports: Boolean(plan) && reports(slug, name, shown.n) };
   return { html: shell({ title: doc.title ?? name, frame: filesUrl(slug, name, shown.n), bar, key: `${slug}/${name}` }) };
 }
 
@@ -132,20 +136,22 @@ function reports(slug, name, n) {
   }
 }
 
-// The plan an approve or feedback route names (/docs/<slug>/<name>/approve or /feedback): { slug, name, plan } (its
-// document), or null.
+// The document an approve or feedback route names (/docs/<slug>/<name>/approve or /feedback): { slug, name, plan } (its
+// plan's document), or null: one to approve is a plan, one to request changes on also what a slot's Wait puts before
+// the user.
 export function planOf(path) {
   let m;
   try {
-    m = /^\/docs\/([^/]+)\/([^/]+)\/(?:approve|feedback)$/.exec(decodeURIComponent(path.split("?")[0]));
+    m = /^\/docs\/([^/]+)\/([^/]+)\/(approve|feedback)$/.exec(decodeURIComponent(path.split("?")[0]));
   } catch {
     return null;
   }
   if (!m) return null;
-  const [, slug, name] = m;
+  const [, slug, name, asks] = m;
   try {
-    const plan = (show(slug).plans ?? []).find((p) => p.doc && p.target === name);
-    return plan ? { slug, name, plan: plan.target } : null;
+    const issue = show(slug);
+    const known = (issue.plans ?? []).some((p) => p.doc && p.target === name) || (asks === "feedback" && waitingOn(hubLog().state(), issue.id, name).length > 0);
+    return known ? { slug, name, plan: name } : null;
   } catch {
     return null;
   }
@@ -177,9 +183,9 @@ ${wrong ? '<p class="wrong">That code is wrong or more than 10 minutes old.</p>'
 <p>No notification? <a href="${esc(back)}">Ask again</a>.</p></main></body></html>`;
 
 // The hub's page around a document: the document in a sandboxed frame (its files read by key, docFile), and above
-// it, for a plan, its Approve bar, out of the document's reach. bar: null for a document that isn't a plan, else
+// it, for a plan, its Approve bar, out of the document's reach. bar: null for a document nothing asks the user about, else
 // { plan (its name), version and at (the version on screen and when it was published), newest (its number),
-// approved ({ version, session? } or null), approve (the URL to POST), changes (the URL to POST a request for changes to,
+// approved ({ version, session? } or null), approve (the URL to POST, null for one approved in its slot's Slot view alone), changes (the URL to POST a request for changes to,
 // the user's words about the version on screen, told to the slot waiting on it), newer (the newest's page), reports (whether the document
 // says once it rendered: Approve is held back until it does, and a failure it reports is shown instead) }. Once the hub
 // approved it the page closes its tab, which a browser allows only for a tab with nothing before it in its history (as
@@ -190,7 +196,7 @@ export function shell({ title, frame, bar, key = null }) {
   const state = !bar ? null : bar.approved ? "approved" : bar.version < bar.newest ? "replaced" : "waiting";
   const strip = !bar ? "" : `<header id="bar" data-state="${state}" data-load="${bar.reports ? "loading" : "rendered"}">
 <span class="name">${esc(bar.plan)}</span>
-${state === "waiting" ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button><button class="waiting quiet" id="changes">Request changes</button><span class="waiting" id="told"></span>
+${state === "waiting" ? `${bar.approve ? `<span class="waiting">Waits for your approval.</span><span class="loading">Loading the plan…</span><button class="waiting" id="approve">Approve version ${bar.version}</button>` : `<span class="waiting">Waits for you in its slot's Slot view.</span>`}<button class="waiting quiet" id="changes">Request changes</button><span class="waiting" id="told"></span>
 <div class="ask"><textarea id="said" rows="4" placeholder="What should change in version ${bar.version}?"></textarea><div><button id="send">Send</button><button class="quiet" id="cancel">Cancel</button></div></div>` : ""}
 <span class="approved badge">Approved${bar.approved?.session ? " in the session" : ""} · version <b id="approved-v">${bar.approved?.version ?? bar.version}</b></span>
 <span class="replaced">A newer version, <b id="newest">${bar.newest}</b>, has replaced the one on screen.</span><a class="replaced" href="${esc(bar.newer)}">Open the newest</a>
@@ -219,7 +225,7 @@ send.onclick = async () => {
   if (r?.status === 409 && a?.newest) { document.getElementById("newest").textContent = a.newest; delete bar.dataset.ask; bar.dataset.state = "replaced"; return; }
   document.getElementById("failed").textContent = a?.error ?? "The hub didn't answer. Try again.";
 };
-btn.onclick = async () => {
+if (btn) btn.onclick = async () => {
   btn.disabled = true; btn.textContent = "Approving…"; document.getElementById("failed").textContent = "";
   const r = await fetch(${JSON.stringify(bar.approve)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: ${bar.version}, at: ${JSON.stringify(bar.at)} }) }).catch(() => null);
   const a = r && await r.json().catch(() => null);

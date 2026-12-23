@@ -9,7 +9,7 @@
 // the visible list for agents. Pure: loaded by Node and by the mod.
 
 import runbook, { treeOf } from "./feature-runbook.js";
-import { onRunbook } from "./runbook.js";
+import { onRunbook, stepsIn } from "./runbook.js";
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const HASH = /^[0-9a-f]{64}$/;
@@ -84,7 +84,6 @@ export function scriptIn(state, slot, ref) {
 export const withArgs = (args) => (args?.length ? ` with ${args.join(" ")}` : "");
 export const askFor = (id, args = null) => ({ kind: "wait", text: args ? `Run ${id}${withArgs(args)}` : `Approve ${id} for later use`, with: { for: "script", script: id, ...(args ? { args } : {}) } });
 
-const stepsIn = (items) => (items ?? []).flatMap((x) => (x.kind === "section" ? stepsIn(x.items) : x.kind === "lanes" ? stepsIn(x.lanes) : [x]));
 // Every unfinished task of any slot's Runbook that waits, or will, on the user's review of a script: [{ slot, step, id,
 // item }], a script Wait, or a Script Step whose script isn't approved (one that is runs as it stands).
 export function scriptTasks(state) {

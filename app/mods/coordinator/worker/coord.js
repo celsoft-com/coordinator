@@ -726,15 +726,17 @@ else if (command === "send") {
       let r;
       try {
         const name = f.name ?? docs.docName(path);
+        let approval = false;
         const state = hubLog().state();
         if (state.slots?.[me().slot]) {
-          const { unpublishable } = await import("../shared/feature-runbook.js");
+          const { unpublishable, forApproval } = await import("../shared/feature-runbook.js");
           slug = issueRef(f.issue) ?? (await documentIssue(state, name, { working: true })) ?? slug;
           const why = unpublishable(state, me().slot, name, slug);
           if (why) throw new Refusal(why, 3);
+          approval = forApproval(state, me().slot, name, slug);
         }
         if (!slug) throw new Refusal("Name the issue (--issue <slug>): this slot works on no issue now.", 2);
-        r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user" });
+        r = docs.publish({ slug, name, path, title: f.title, by: me().slot ?? "the user", approval });
       } finally {
         if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
       }

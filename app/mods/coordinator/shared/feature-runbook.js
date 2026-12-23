@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
+import { adding, change, resolve, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
 import { waitOf, askOf, asksUser } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
@@ -113,13 +113,26 @@ export function goalIssueOf(state, slot) {
 // The Work Step a slot's agent is on, or null.
 export const currentOf = (runbook, state, slot) => (onRunbook(runbook) ? next(treeOf(runbook, state, slot)).running.find(agentsStep) ?? null : null);
 
-// The issues a slot's document `name` is on now, as its Runbook says: that of each running Wait on that document, and
+// Whether a Wait puts the document `name` before the user: for its own approval, or beside their word on the Wait.
+export const puts = (x, name) => x.kind === "wait" && ["document", "user"].includes(x.with?.for ?? "user") && x.with?.document === name;
+
+// Whether the document `name` a slot publishes on `issue` now is for the user's approval: a Wait of its Runbook still to
+// finish waits on it, by its name or as the result of the Work Step its agent is on.
+export function forApproval(state, slot, name, issue) {
+  const runbook = state.slots?.[slot]?.plugins?.runbook;
+  if (!onRunbook(runbook)) return false;
+  const tree = treeOf(runbook, state, slot);
+  const on = next(tree).running.find(agentsStep)?.address;
+  return stepsIn(tree.items).some((x) => x.kind === "wait" && x.with?.for === "document" && !["done", "skipped"].includes(x.state) && issueFor(state, slot, tree, x) === issue && (x.with.document === name || (on && resultNamed(tree, x, x.with.document) === on)));
+}
+
+// The issues a slot's document `name` is on now, as its Runbook says: that of each running Wait that puts it before the user, and
 // (`working`, publishing) that of the Work Step its agent is on.
 export function documentIssues(state, slot, name, { working = false } = {}) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
   if (!onRunbook(runbook)) return [];
   const tree = treeOf(runbook, state, slot);
-  const on = next(tree).running.filter((x) => (x.kind === "wait" && x.with?.for === "document" && x.with.document === name) || (working && agentsStep(x)));
+  const on = next(tree).running.filter((x) => puts(x, name) || (working && agentsStep(x)));
   return [...new Set(on.map((x) => issueFor(state, slot, tree, x)).filter(Boolean))].sort();
 }
 

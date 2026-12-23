@@ -579,7 +579,7 @@ class RunbooksDialog {
           cx.notify();
         })),
         ...(e.for === "user" ? [formRow(t, "Its button says", this.refField(t, "label", items), "Approve when left empty; Land for a landing."), formRow(t, "What they read", this.refField(t, "document", items), "A document of the issue saying what they decide, opened beside the button.")] : []),
-        ...(e.for === "document" ? [formRow(t, "Document", this.refField(t, "document", items), "Its name on the issue, usually an earlier task's result: you're shown it, and approve it on its page."), formRow(t, "Shown as", this.refField(t, "title", items))] : []),
+        ...(e.for === "document" ? [formRow(t, "Document", this.refField(t, "document", items), "Its name on the issue, usually an earlier task's result: you're shown it, and approve it on its page. It must be a plan."), formRow(t, "Shown as", this.refField(t, "title", items))] : []),
         ...(e.for === "step" ? [formRow(t, "Slot", this.refField(t, "slot", items)), formRow(t, "Its task", this.refField(t, "step", items), "The task's address in that slot's Runbooks, such as plan/approve.")] : []),
       ],
       script: () => [

@@ -1,3 +1,5 @@
+<!doctype html>
+<meta charset="utf-8">
 <title>Plan</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -45,6 +47,13 @@ button { font: 500 13px/1 var(--sans); color: var(--soft); background: none; bor
 .pros h2, .pros li::before { color: var(--pro); } .pros li::before { content: "+"; }
 .cons h2, .cons li::before { color: var(--con); } .cons li::before { content: "−"; }
 .more { border-top: 1px solid var(--line); padding-top: 24px; }
+.more ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--soft); }
+.more p + ul, .more p + table, .more ul + table { margin-top: 10px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 10px 0; border-top: 1px solid var(--line); vertical-align: top; color: var(--soft); }
+tr:first-child td { border-top: 0; padding-top: 4px; }
+td:first-child { width: 34%; padding-right: 24px; font-weight: 500; color: var(--fg); }
+.tag { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 5px; background: var(--raised); font-size: 13px; font-weight: 400; color: var(--muted); }
 
 /* Mockups: the real UI in a frame at a phone's or a desktop's width, scaled to fit; a set lists its screens beside the
    one shown. Full size fills the window with the same. */
@@ -76,6 +85,8 @@ dialog.full:focus { outline: none; }
   .wrap { padding: 24px 16px 40px; }
   h1 { font-size: 25px; }
   .sides { grid-template-columns: 1fr; gap: 20px; }
+  td, td:first-child { display: block; width: auto; padding-right: 0; }
+  td + td, tr:first-child td + td { border-top: 0; padding-top: 0; }
   .mockups.set { grid-template-columns: minmax(0, 1fr); }
   .full .mockups.set { grid-template-rows: auto minmax(0, 1fr); }
   .screens { display: flex; flex-wrap: wrap; }
@@ -132,6 +143,9 @@ function choices(all) {
 }
 
 const side = (cls, title, lines) => el("section", cls, heading(title), el("ul", null, ...list(lines).map((s) => text(el("li"), s))));
+
+// A table's rows: a name with its small label under it, and what it says.
+const table = (rows) => el("table", null, el("tbody", null, ...rows.map((r) => el("tr", null, el("td", null, text(el("div"), r.name), r.label ? text(el("span", "tag"), r.label) : null), text(el("td"), r.text)))));
 
 const WIDTHS = { phone: [390, 760], desktop: [1280, 800] };
 const isPage = (m) => /\.html?$/i.test(m.src);
@@ -235,7 +249,7 @@ function show(plan) {
   if (has(plan.problem)) parts.push(el("section", null, heading("The problem"), ...paragraphs(plan.problem)));
   if (has(plan.solution) || has(plan.mockups)) parts.push(el("section", null, heading("The solution"), ...paragraphs(plan.solution), has(plan.mockups) ? mockups(list(plan.mockups)) : null));
   if (has(plan.pros) || has(plan.cons)) parts.push(el("div", "sides", has(plan.pros) ? side("pros", "Pros", plan.pros) : null, has(plan.cons) ? side("cons", "Cons", plan.cons) : null));
-  for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text), has(m.mockups) ? mockups(list(m.mockups)) : null));
+  for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text), has(m.list) ? el("ul", null, ...list(m.list).map((s) => text(el("li"), s))) : null, has(m.table) ? table(list(m.table)) : null, has(m.mockups) ? mockups(list(m.mockups)) : null));
   if (!parts.length) throw new Error("plan.json is empty");
   if (plan.title) document.title = document.getElementById("title").textContent = plan.title;
   main.append(...parts);

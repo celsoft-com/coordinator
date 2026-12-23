@@ -566,3 +566,29 @@ export function fakeClaude(home, answers) {
   chmodSync(`${bin}/claude`, 0o755);
   return bin;
 }
+
+// A plan in the plan format, as an agent stages it: `dir` made holding a plan.json saying `words`, with `more`'s fields
+// over it (undefined takes one out), and `files` beside it. Says dir, the path to publish.
+export function planIn(dir, words = "The plan.", more = {}, files = {}) {
+  const plan = { title: "A plan", problem: words, solution: "Fix it.", pros: ["It works."], cons: ["It takes a day."], ...more };
+  for (const [path, text] of Object.entries({ "plan.json": JSON.stringify(plan), ...files })) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  return dir;
+}
+
+// A document as a hub from before plans had one format kept it: one version holding
+// `files` (each path's text), not saying whether it's a plan.
+export const publishedBefore = (home, slug, name, files) => node(home, `
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { show, HUB } = await import(mod + "/worker/issues.js");
+  const { hubLog } = await import(mod + "/worker/hub-log.js");
+  const i = show(${JSON.stringify(slug)});
+  const dir = [HUB, "docs", i.repo, i.slug, ${JSON.stringify(name)}, "1"].join("/");
+  for (const [path, text] of Object.entries(${JSON.stringify(files)})) {
+    mkdirSync((dir + "/" + path).replace(/\\/[^/]*$/, ""), { recursive: true });
+    writeFileSync(dir + "/" + path, text);
+  }
+  hubLog().append({ type: "doc.saved", repo: i.repo, slug: i.slug, name: ${JSON.stringify(name)}, doc: { title: ${JSON.stringify(name)}, publisher: "demo@t1", versions: [{ n: 1, at: "2026-12-01T00:00:00.000Z", by: "demo@t1" }] } });
+  console.log("{}");`);

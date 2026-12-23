@@ -18,7 +18,7 @@ import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dia
 import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
 import { next, onRunbook, resolve } from "./shared/runbook.js";
-import { treeOf, issueFor } from "./shared/feature-runbook.js";
+import { treeOf, issueFor, puts } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 import { askOf, asksUser, waitOf } from "./shared/waits.js";
 import { docButtons, waitUi } from "./features.js";
@@ -234,7 +234,7 @@ class RunbookSection {
       onRemove: unstarted ? (cx) => this.confirm(cx, slot, { title: "Remove this task?", lines: [x.text], about: "It goes from this slot's Runbooks; its Runbook itself stays.", label: "Remove", danger: true, change: { remove: x.address } }) : null,
       right: [
         ...(issue ? docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `${id}-${key}`, name, () => openDoc(issue, name).catch((e) => this.host.fail(e)), { on, tooltip })) : []),
-        ...reviewButtons(t, id, slot, issue, review),
+        ...reviewButtons(t, id, slot, issue, putBefore(x)),
         ...waitButtons(t, this, slot, x, id, (e) => this.host.fail(e)),
         open && !review && !askOf(x) ? button(t, `${id}-done`, yours ? approval(x) : "Done", (cx) => this.ask(cx, slot, { close: x.address }), { kind: yours && x.state === "running" ? "primary" : "quiet", tooltip: yours ? `${approval(x)}, so the Runbook goes on` : "Mark this task done", stop: true }) : null,
         unstarted ? button(t, `${id}-skip`, "Skip", (cx) => this.ask(cx, slot, { skip: x.address }), { kind: "quiet", tooltip: "Skip this task", stop: true }) : null,
@@ -308,6 +308,9 @@ const docsOf = (x, review, reads, named) => [
   ...(x.docs ?? []).map((name, n) => [`doc-${n}`, name, `Read ${name}, published as this task ran`, false]),
 ];
 
+// The document a running Wait puts before the user: for its approval, or beside their word on the Wait.
+const putBefore = (x) => (x.state === "running" && puts(x, x.with?.document) ? x.with.document : null);
+
 // What the Features add beside a document a Wait puts before the user for review (features.js docButtons), about its
 // newest version.
 function reviewButtons(t, id, slot, issue, document) {
@@ -375,7 +378,7 @@ class TaskDialog {
     const fail = (e) => {
       this.error = e.message;
     };
-    return [...docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `slot-task-${key}`, name, () => openDoc(issue, name).catch(fail), { on, tooltip })), ...reviewButtons(t, "slot-task", this.slot, issue, review)];
+    return [...docsOf(x, review, reads, named).map(([key, name, tooltip, on]) => docChip(t, `slot-task-${key}`, name, () => openDoc(issue, name).catch(fail), { on, tooltip })), ...reviewButtons(t, "slot-task", this.slot, issue, putBefore(x))];
   }
 
   save(cx, x) {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromePath } from "./chrome.js";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, freePort } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, freePort, planIn, publishedBefore } from "./helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
@@ -88,7 +88,7 @@ test("a change on a gated issue goes on without a plan, the reason kept, and sti
 });
 
 test("a change with a plan waits for the user to approve it, as it did", (t) => {
-  const r = change(t, [close(), ["doc", { name: "words", title: "Words", html: "<!DOCTYPE html><p>The plan.</p>" }], close({ result: "words" })]);
+  const r = change(t, [close(), ["doc", { name: "words", title: "Words", path: planIn(join(scratch(t), "words")) }], close({ result: "words" })]);
   assert.equal(r.states["change/plan/approve"].state, "running");
   assert.equal(r.states["change/test"], undefined);
 });
@@ -101,10 +101,10 @@ const PLANS = {
   "with-choice": { plan: { ...PARTS, choices: [{ question: "Where to keep them", options: ["On disk", "In Redis"], pick: "On disk", why: "Nothing new to run." }] } },
   choices: { plan: { title: "An icon for Archive", choices: [{ question: "Archive's icon", options: [{ label: "Box", src: "icons/box.svg" }, { label: "Drawer", src: "icons/drawer.svg" }], pick: "Drawer" }] }, files: { "icons/box.svg": ICON, "icons/drawer.svg": ICON } },
   mockup: { plan: { ...PARTS, mockups: [{ src: "mockups/list.html", label: "List", width: "desktop" }, { src: "mockups/empty.html", label: "Empty", width: "phone" }] }, files: { "mockups/list.html": "<!doctype html><h1>The list</h1>", "mockups/empty.html": "<!doctype html><h1>Nothing yet</h1>" } },
-  more: { plan: { ...PARTS, more: [{ title: "The data model", text: ["A session has a user and an expiry."] }] } },
-  "bad-pick": { plan: { title: "Bad", choices: [{ question: "Which", options: ["One", "Two"], pick: "Three" }] } },
-  // Published before this page: its own renderer beside its plan.json, in the form it had at version 276.
-  before: { page: "fixtures/plan-page-276.html", plan: { title: "An older plan", gist: "As it was.", sections: [{ title: "The problem", summary: "Something was wrong.", lines: [{ label: "Con", text: "An old line." }] }] } },
+  more: { plan: { ...PARTS, more: [{ title: "The data model", text: ["A session has a user and an expiry."] }, { title: "Before you switch", table: [{ name: "Agents kept from credentials", label: "Medium", text: "A profile sets a `sandbox`." }, { name: "Draft PRs", text: "They open ready for review." }] }, { title: "Leave behind", list: ["The Now line.", "Off process."] }] } },
+  "bad-pick": { before: true, plan: { title: "Bad", choices: [{ question: "Which", options: ["One", "Two"], pick: "Three" }] } },
+  // Published before plans had one format: a plan this page can't draw, and one with its own renderer beside its plan.json, in the form it had at version 276.
+  before: { before: true, page: "fixtures/plan-page-276.html", plan: { title: "An older plan", gist: "As it was.", sections: [{ title: "The problem", summary: "Something was wrong.", lines: [{ label: "Con", text: "An old line." }] }] } },
 };
 
 test("the plan page draws a three-part plan, a choices-only one and one with mockups in real Chrome, and a plan published before still opens", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
@@ -112,13 +112,9 @@ test("the plan page draws a three-part plan, a choices-only one and one with moc
   makeHub(home);
   coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
-  for (const [name, { plan, page, files = {} }] of Object.entries(PLANS)) {
-    const dir = join(home, name);
-    for (const [path, content] of Object.entries({ "index.html": readFileSync(page ? new URL(page, import.meta.url) : join(SKILL, "assets/index.html"), "utf8"), "plan.json": JSON.stringify(plan), ...files })) {
-      mkdirSync(join(dir, path, ".."), { recursive: true });
-      writeFileSync(join(dir, path), content);
-    }
-    json(home, ["doc", "publish", dir, "--name", name, "--issue", "fix-login"]);
+  for (const [name, { plan, page, before, files = {} }] of Object.entries(PLANS)) {
+    if (before) publishedBefore(home, "fix-login", name, { "index.html": readFileSync(page ? new URL(page, import.meta.url) : join(SKILL, "assets/index.html"), "utf8"), "plan.json": JSON.stringify(plan) });
+    else json(home, ["doc", "publish", planIn(join(home, name), undefined, {}, { "plan.json": JSON.stringify(plan), ...files }), "--name", name, "--issue", "fix-login"]);
     json(home, ["plan", name, "--issue", "fix-login"]);
   }
   const r = node(home, `
@@ -141,7 +137,7 @@ test("the plan page draws a three-part plan, a choices-only one and one with moc
         out[name] = await b.evaluate(\`(() => {
           const texts = (q) => [...document.querySelectorAll(q)].map((x) => x.innerText.trim());
           const notice = document.getElementById("notice");
-          return { title: document.querySelector("h1")?.innerText, headings: texts("h2"), text: document.body.innerText, picks: texts(".pick"), icons: document.querySelectorAll(".options svg").length,
+          return { title: document.querySelector("h1")?.innerText, headings: texts("h2"), text: document.body.innerText, picks: texts(".pick"), icons: document.querySelectorAll(".options svg").length, rows: [...document.querySelectorAll(".more tr")].map((r) => [...r.cells].map((c) => c.innerText.trim())), items: texts(".more li"),
             frames: [...document.querySelectorAll("iframe")].map((f) => f.getAttribute("src")), notice: notice && !notice.hidden ? notice.innerText : null,
             height: document.documentElement.scrollHeight, wide: document.documentElement.scrollWidth > innerWidth };
         })()\`);
@@ -170,7 +166,9 @@ test("the plan page draws a three-part plan, a choices-only one and one with moc
   assert.deepEqual([choices.picks, choices.icons], [["Drawer"], 2], "the icons side by side, the pick marked");
   assert.deepEqual(mockup.frames, ["mockups/list.html"]);
   assert.equal(r.second, "mockups/empty.html", "each screen a click away");
-  assert.deepEqual(more.headings.at(-1), "The data model", "what the user asked for, last");
+  assert.deepEqual(more.headings.slice(-3), ["The data model", "Before you switch", "Leave behind"], "what the user asked for, last");
+  assert.deepEqual(more.rows, [["Agents kept from credentials\nMedium", "A profile sets a sandbox."], ["Draft PRs", "They open ready for review."]], "a table's rows: a name with its label, and what it says");
+  assert.deepEqual(more.items, ["The Now line.", "Off process."]);
   assert.match(r["bad-pick"].notice, /Which.*Three/, "a pick that isn't an option is said, never drawn as if none was made");
   assert.equal(before.title, "An older plan");
   assert.match(before.text, /Something was wrong\.[\s\S]*An old line\./, "a plan published before reads as it did");

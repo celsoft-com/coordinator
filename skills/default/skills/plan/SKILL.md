@@ -29,7 +29,7 @@ That's all of it: no files, tests, steps, background or list of what's touched. 
 
 ## The page
 
-Run this skill's `scripts/stage <folder>` with a folder in your scratch directory. It puts the page there, `index.html`, which you never change, and `plan.json`, which you fill in:
+Run this skill's `scripts/stage <folder>` with a folder in your scratch directory, and fill in its `plan.json`. Coordinator draws the page, never you:
 
 ```json
 {
@@ -42,11 +42,13 @@ Run this skill's `scripts/stage <folder>` with a folder in your scratch director
 }
 ```
 
-Leave out what the plan doesn't have. A text may be a list, a paragraph each.
+A problem or solution may be a list of paragraphs.
 
 - **Choices drawn:** an option may be `{ "label": "Box", "src": "icons/box.svg" }`, a picture in the folder. `pick` is its label.
 - **Mockups:** `"mockups": [{ "label": "Empty list", "src": "mockups/empty.html", "width": "desktop" }]`, or `"phone"`. Build each from the app's own UI on made-up data, and make it one file with `scripts/inline <page.html> <out.html>`. A picture works too.
-- **What the user asked for:** `"more": [{ "title": "The data model", "text": "..." }]`, which takes `mockups` too.
+- **What the user asked for:** `"more": [{ "title": "Before you switch", ... }]`, holding any of `text`, `list` (`["..."]`), `table` (`[{ "name": "Draft PRs", "label": "Small", "text": "..." }]`) and `mockups`.
+
+Anything else is refused. If the format lacks what the plan needs, `draft` and `open` an issue asking for it, tell the user, and publish what fits.
 
 ## Publishing
 

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { textOf, find } from "gpui-kit";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
-import { scratch, makeHub, coord, node, placeOn, MOD } from "./helpers.js";
+import { scratch, makeHub, coord, node, placeOn, planIn, MOD } from "./helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
 
 const SHIP = `{ const { shipFeatures } = await import(mod + "/hub/server.js"); shipFeatures((await import(mod + "/worker/hub-log.js")).hubLog()); }`;
@@ -18,16 +18,17 @@ const send = (input) => ["here", ["feature", "plan-feedback", "demo", "--action"
 const templatesIn = (shipped) => ({ hubPlugins: { hub: { plugins: { templates: { shipped, yours: {} } } } } });
 
 test("the user's request for changes to the version of a document a slot waits on: recorded on its issue naming the document and version, told to the slot from the user (kept for its next agent), and after it republishes, its Wait stays open on the new version", (t) => {
+  const at = scratch(t);
   const r = hubCalls(t, [
     ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: "plan", for: "demo#x" }), "--json"]],
-    ["bus", "doc", { html: "<p>the store</p>", name: "store-design" }],
+    ["bus", "doc", { path: planIn(join(at, "one"), "The store."), name: "store-design" }],
     ["bus", "step", { close: true, result: "store-design" }],
     send({ issue: "demo#x", document: "store-design", version: 1, text: "Split the store in two." }),
     send({ issue: "demo#x", document: "store-design", version: 2, text: "No such version." }),
     send({ issue: "demo#x", document: "notes", version: 1, text: "Nothing waits on it." }),
     send({ issue: "demo#x", document: "store-design", version: 1, text: "   " }),
     ["as", SLOT, ["feature", "plan-feedback", "demo", "--action", "send"]],
-    ["bus", "doc", { html: "<p>the store, in two</p>", name: "store-design" }],
+    ["bus", "doc", { path: planIn(join(at, "two"), "The store, in two."), name: "store-design" }],
     send({ issue: "demo#x", document: "store-design", version: 1, text: "Replaced since." }),
     send({ issue: "demo#x", document: "store-design", version: 2, text: "Name the halves." }),
     ["bus", "issue", {}],
@@ -67,7 +68,7 @@ test("a plan's page offers Request changes beside Approve while it waits, sendin
   coord(home, ["repos", "add", "org/demo"]);
   coord(home, ["issue", "new", "fix-login", "Fix login", "--repos", "demo"]);
   placeOn(home, "demo", "fix-login");
-  writeFileSync(join(home, "plan.html"), "<p>the plan</p>");
+  planIn(join(home, "plan"));
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
       const { port: p } = probe.address();
@@ -86,7 +87,7 @@ test("a plan's page offers Request changes beside Approve while it waits, sendin
     const runbook = (change, as = null) => runHere(["feature", "runbook", "demo@fix-login", "--change", JSON.stringify(change)], { as, methods });
     await runbook({ add: { id: "write", kind: "work", text: "Write the plan." } });
     await runbook({ add: { id: "approve", kind: "wait", text: "Approve the plan.", with: { for: "document", document: "plan" } } });
-    const publish = () => runHere(["doc", "publish", ${JSON.stringify(join(home, "plan.html"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
+    const publish = () => runHere(["doc", "publish", ${JSON.stringify(join(home, "plan"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
     await publish();
     await runbook({ close: "write" });
     const { newCode, pair } = await import(mod + "/hub/pages.js");
@@ -160,4 +161,45 @@ test("a Wait on a document offers Request changes in its row and its task popup,
   assert.deepEqual(call.slice(call.indexOf("feature")), ["feature", "plan-feedback", "demo", "--action", "send", "--json"]);
   assert.deepEqual(JSON.parse(call.input), { issue: "demo#x", document: "store-design", version: 2, text: "Split the store in two." });
   assert.ok(v.fake.closed.length, "closed once sent");
+});
+
+test("a document that isn't a plan, beside the user's Approve on a Wait for them, takes Request changes as one waiting on its own approval does: on its page, in its row, and its agent republishes it while the Wait stays open", async (t) => {
+  const wait = { id: "ok", kind: "wait", text: "Fix these findings?", with: { for: "user", document: "findings" } };
+  const r = hubCalls(t, [
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ add: { id: "review", kind: "work", text: "List the findings." } }), "--json"]],
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ add: wait }), "--json"]],
+    ["bus", "doc", { html: "<p>three findings</p>", name: "findings" }],
+    ["bus", "step", { close: true }],
+    send({ issue: "demo#x", document: "findings", version: 1, text: "Leave the second." }),
+    ["bus", "doc", { html: "<p>two findings</p>", name: "findings" }],
+  ], { setup: ISSUE, mail: true });
+  const [, , published, , asked, again] = r.results;
+  assert.equal(published.code, 0, published.stderr);
+  assert.equal(asked.code, 0, asked.stderr ?? asked.error);
+  assert.match(r.kept[SLOT] ?? "", /Changes requested on findings, version 1, of demo#x[\s\S]*Leave the second\./);
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(again.stdout, /version 2/);
+  assert.equal(r.plugins.runbook.states.ok.state, "running", "still the user's to approve");
+
+  const state = { ...templatesIn(SHIPPED), issues: { demo: { x: { title: "Store design", state: "held", leash: "gated" } } }, docs: { demo: { x: { findings: { title: "Findings", versions: [{ n: 1, at: "t1" }] } } } } };
+  const v = await slotView({ runbook: { template: null, held: false, sections: { "": [{ add: wait, after: null, by: null, at: "t" }] }, states: { ok: { state: "running", at: "t", by: null } } } }, { state, record: { issue: "demo#x" } });
+  find(v.view.render(v.theme), "slot-step-ok-changes").handlers.on_click(null, v.cx);
+  assert.deepEqual([v.fake.overlays.at(-1).props.dialog, v.fake.overlays.at(-1).props.document], ["plan-feedback", "findings"]);
+
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["repos", "add", "org/demo"]);
+  coord(home, ["issue", "new", "x", "Store design", "--repos", "demo"]);
+  placeOn(home, "demo", "x");
+  writeFileSync(join(home, "findings.html"), "<p>three findings</p>");
+  coord(home, ["doc", "publish", join(home, "findings.html"), "--name", "findings", "--issue", "x"]);
+  const page = `const { docPage, planOf } = await import(mod + "/hub/pages.js"); console.log(JSON.stringify({ html: docPage("/docs/x/findings/").html, feedback: planOf("/docs/x/findings/feedback"), approve: planOf("/docs/x/findings/approve") }));`;
+  assert.ok(!node(home, page).html.includes('id="changes"'), "nothing waits on it yet");
+  node(home, `(await import(mod + "/worker/issues.js")).workOn("demo@x", "demo#x"); console.log("{}");`);
+  coord(home, ["feature", "runbook", "demo@x", "--change", JSON.stringify({ add: wait })]);
+  const waiting = node(home, page);
+  assert.match(waiting.html, /id="changes">Request changes</);
+  assert.ok(!waiting.html.includes('id="approve"'), "approved in the Slot view, never on its page");
+  assert.ok(waiting.feedback, "its page may send them");
+  assert.equal(waiting.approve, null);
 });

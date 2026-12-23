@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort, placeOn } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort, placeOn, planIn, publishedBefore } from "./helpers.js";
 import { chromePath } from "./chrome.js";
 
 function hubWithIssue(t) {
@@ -21,6 +21,8 @@ const page = (home, name, html) => {
   writeFileSync(join(home, name), html);
   return join(home, name);
 };
+// A folder holding a plan saying `words`, in the plan format.
+const plan = (home, words) => planIn(join(home, "plan"), words);
 
 test("every publish adds the document's next version, before and after a landing, each kept", (t) => {
   const home = hubWithIssue(t);
@@ -48,7 +50,7 @@ test("a folder with an index.html publishes whole, and its files are listed for 
 
 test("a plan is recorded from a document or a link, and approved with the version it was given to", (t) => {
   const home = hubWithIssue(t);
-  json(home, ["doc", "publish", page(home, "plan.html", "<p>x</p>"), "--issue", "fix-login"]);
+  json(home, ["doc", "publish", plan(home, "x"), "--issue", "fix-login"]);
   json(home, ["plan", "plan", "--issue", "fix-login", "--name", "Phase 1"]);
   json(home, ["plan", "https://example.com/spec", "--issue", "fix-login", "--name", "Spec"]);
   // No server can start in a test: the approval still counts, its slots' messages are skipped.
@@ -60,9 +62,9 @@ test("a plan is recorded from a document or a link, and approved with the versio
 
 test("an approval kept from before its version was published (as a hub that republished in place kept it) is no approval: the user approves it again", (t) => {
   const home = hubWithIssue(t);
-  json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--issue", "fix-login"]);
+  json(home, ["doc", "publish", plan(home, "one"), "--issue", "fix-login"]);
   json(home, ["plan", "plan", "--issue", "fix-login"]);
-  json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--issue", "fix-login"]);
+  json(home, ["doc", "publish", plan(home, "two"), "--issue", "fix-login"]);
   // As a hub that replaced a version in place kept it: approved of version 2, before version 2 was published again.
   node(home, `const { setPlans, show } = await import(mod + "/worker/issues.js");
     const i = show("demo#fix-login");
@@ -76,7 +78,7 @@ test("an approval kept from before its version was published (as a hub that repu
 
 test("a plan is named for its document unless named, and a name two plans share is refused, naming their documents", (t) => {
   const home = hubWithIssue(t);
-  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", plan(home, "x"), "--name", name, "--issue", "fix-login"]);
   json(home, ["plan", "parametric-variants", "--issue", "fix-login"]);
   json(home, ["plan", "https://example.com/spec", "--issue", "fix-login"]);
   json(home, ["plan", "parametric-variants", "--issue", "fix-login"]);
@@ -90,7 +92,7 @@ test("a plan is named for its document unless named, and a name two plans share 
 
 test("a slot withdraws a plan it recorded, or replaces it with another; never another slot's, and the user any", async (t) => {
   const home = hubWithIssue(t);
-  for (const name of ["a", "b", "c", "theirs"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  for (const name of ["a", "b", "c", "theirs"]) json(home, ["doc", "publish", plan(home, "x"), "--name", name, "--issue", "fix-login"]);
   const r = node(home, `
     const { runHere } = await import(mod + "/worker/coord.js");
     const methods = { send: async () => ({}) };
@@ -125,7 +127,7 @@ test("a slot withdraws a plan it recorded, or replaces it with another; never an
 
 test("two plans named alike: the page's Approve approves the one on screen", async (t) => {
   const home = hubWithIssue(t);
-  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", page(home, "p.html", "<p>x</p>"), "--name", name, "--issue", "fix-login"]);
+  for (const name of ["parametric-variants", "openscad-migration"]) json(home, ["doc", "publish", plan(home, "x"), "--name", name, "--issue", "fix-login"]);
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
       const { port: p } = probe.address();
@@ -285,7 +287,9 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
   coord(home, ["issue", "new", "fix-twin", "Fix login too", "--repos", "demo"]);
   // demo@fix-login republishes its plan from the Step it's on.
   coord(home, ["feature", "runbook", "demo@fix-login", "--change", JSON.stringify({ add: { kind: "work", text: "Revise the plan." } })]);
-  for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", page(home, "plan.html", "<p>the plan</p>"), "--name", "plan", "--issue", slug]);
+  // Published before plans had one format, on pages that can't say they rendered.
+  for (const slug of ["fix-login", "fix-twin"]) publishedBefore(home, slug, "plan", { "index.html": "<p>the plan</p>" });
+  plan(home, "the plan, revised");
   json(home, ["doc", "publish", page(home, "notes.html", "<p>notes</p>"), "--name", "notes", "--issue", "fix-login"]);
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -322,7 +326,7 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
     out.unapproved = await plan("fix-login");
     // Republished in place: the same number, a newer page.
     await new Promise((d) => setTimeout(d, 5));
-    out.republished = await runHere(["doc", "publish", ${JSON.stringify(join(home, "plan.html"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
+    out.republished = await runHere(["doc", "publish", ${JSON.stringify(join(home, "plan"))}, "--name", "plan", "--issue", "fix-login"], { methods, as: "demo@fix-login" });
     out.inPlace = await approve(seen);
     out.stillWaiting = await plan("fix-login");
     out.fresh = await get("/docs/fix-login/plan/");
@@ -359,8 +363,8 @@ test("a plan is approved from its page as Herdr approves it, for the version on 
 test("an approval the user gave in the agent's own session is recorded on the bus as Herdr's, noting the session and their words; the plan's page then shows it approved", async (t) => {
   const home = hubWithIssue(t);
   coord(home, ["issue", "new", "fix-twin", "Fix login too", "--repos", "demo"]);
-  for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", page(home, "plan.html", "<p>the plan</p>"), "--name", "plan", "--issue", slug]);
-  json(home, ["doc", "publish", page(home, "other.html", "<p>theirs</p>"), "--name", "other", "--issue", "fix-login"]);
+  for (const slug of ["fix-login", "fix-twin"]) json(home, ["doc", "publish", plan(home, "the plan"), "--name", "plan", "--issue", slug]);
+  json(home, ["doc", "publish", plan(home, "theirs"), "--name", "other", "--issue", "fix-login"]);
   writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@fix-login": createHash("sha256").update("agent-token").digest("hex") }));
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -426,11 +430,11 @@ test("an approval the user gave in the agent's own session is recorded on the bu
 
 test("a plan's page for a version a later one replaced says so instead of approving it, and its approve is refused", async (t) => {
   const home = hubWithIssue(t);
-  json(home, ["doc", "publish", page(home, "plan.html", "<p>one</p>"), "--name", "plan", "--issue", "fix-login"]);
+  json(home, ["doc", "publish", plan(home, "one"), "--name", "plan", "--issue", "fix-login"]);
   json(home, ["plan", "plan", "--issue", "fix-login", "--name", "Plan"]);
   node(home, `const r = await import(mod + "/worker/records.js"); r.writeSlot("demo@fix-login", { landing: { state: "landed", at: new Date(Date.now() + 1000).toISOString(), note: "abc" } }); console.log("{}");`);
   await new Promise((d) => setTimeout(d, 1100));
-  assert.equal(json(home, ["doc", "publish", page(home, "plan.html", "<p>two</p>"), "--name", "plan", "--issue", "fix-login"]).version, 2);
+  assert.equal(json(home, ["doc", "publish", plan(home, "two"), "--name", "plan", "--issue", "fix-login"]).version, 2);
   const r = node(home, `
     const { docPage } = await import(mod + "/hub/pages.js");
     const old = docPage("/docs/fix-login/plan/v1/").html;
@@ -452,11 +456,9 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
   const plans = { "fix-login": JSON.stringify(threeParts), "fix-twin": "not json{", "fix-quiet": null };
   for (const [slug, planJson] of Object.entries(plans)) {
     if (slug !== "fix-login") coord(home, ["issue", "new", slug, "Fix login too", "--repos", "demo"]);
-    const dir = join(home, slug);
-    mkdirSync(dir);
-    writeFileSync(join(dir, "index.html"), planJson === null ? '<p>Never says "coord-plan-page".</p>' : renderer);
-    if (planJson !== null) writeFileSync(join(dir, "plan.json"), planJson);
-    json(home, ["doc", "publish", dir, "--name", "plan", "--issue", slug]);
+    if (slug === "fix-login") json(home, ["doc", "publish", planIn(join(home, slug), "", threeParts), "--name", "plan", "--issue", slug]);
+    // Published before plans had one format, which refuses either.
+    else publishedBefore(home, slug, "plan", planJson === null ? { "index.html": '<p>Never says "coord-plan-page".</p>' } : { "index.html": renderer, "plan.json": planJson });
     json(home, ["plan", "plan", "--issue", slug, "--name", "Plan"]);
   }
   const port = await new Promise((done) => {

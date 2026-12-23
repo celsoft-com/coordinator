@@ -12,16 +12,16 @@ import { show, comment } from "../worker/issues.js";
 import { Refusal } from "../worker/refusal.js";
 import { docUrl, parseIssue } from "../shared/shared.js";
 import { next, onRunbook } from "../shared/runbook.js";
-import { treeOf, issueFor } from "../shared/feature-runbook.js";
+import { treeOf, issueFor, puts } from "../shared/feature-runbook.js";
 
-// The slots whose Runbook has a Wait running on the document `name` of the issue `id`.
+// The slots whose Runbook has a Wait running that puts the document `name` of the issue `id` before the user.
 export function waitingOn(state, id, name) {
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
       const tree = treeOf(runbook, state, slot);
-      return next(tree).running.some((x) => x.kind === "wait" && x.with?.for === "document" && x.with.document === name && issueFor(state, slot, tree, x) === id) ? [slot] : [];
+      return next(tree).running.some((x) => puts(x, name) && issueFor(state, slot, tree, x) === id) ? [slot] : [];
     } catch {
       return [];
     }
