@@ -240,7 +240,7 @@ test("a group works on more than one issue; each slot works on one at a time and
 // The three guidelines every lead is given, wherever it's told it leads (its start's brief, or the message making it lead).
 function leadsByTheGuidelines(text) {
   assert.match(text, /Every lead follows the same three guidelines:/);
-  assert.match(text, /\n- Leaders decide: make the calls your followers would otherwise wait on, and ask the user only what only the user can decide\./, "leaders decide");
+  assert.match(text, /\n- Leaders decide: make the calls your followers would otherwise wait on, and ask the user, in your Runbook, only what only the user can decide\./, "leaders decide");
   assert.match(text, /\n- Leaders move their followers forward, proactively: you keep the group's work as tasks and hand it out; never build/, "leaders move followers forward");
   assert.match(text, /\n- Leaders keep things clean: a finished follower's slot goes completely/, "leaders keep things clean");
   assert.match(text, /Your lead Runbook \(in your Runbooks\) says how you hand out the group's work\./, "its lead Runbook drives the work");
