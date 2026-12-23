@@ -37,6 +37,8 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
     if (!importedOf(log.state()).includes("tasks-retired")) log.append({ type: "tasks.retired", at: new Date().toISOString() });
     // Every slot's Runbooks copied into it once.
     if (!importedOf(log.state()).includes("runbooks-copied")) log.append({ type: "runbooks.copied" });
+    // What slots asked the user of managed scripts put once in their Runbooks.
+    if (!importedOf(log.state()).includes("script-asks")) log.append({ type: "scripts.asked", at: new Date().toISOString() });
     opened.set(dir, log);
   }
   return opened.get(dir);

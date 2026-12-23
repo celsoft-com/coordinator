@@ -48,6 +48,7 @@ function drive(t, templates, calls, { work = null, leash = null, led = false, ke
     (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
+    const { hashOf } = await import(mod + "/worker/scripts.js");
     const runbook = await import(mod + "/hub/feature-runbook.js");
     const launched = [];
     runbook.setLaunch((slot, address) => launched.push([slot, address]));
@@ -55,7 +56,7 @@ function drive(t, templates, calls, { work = null, leash = null, led = false, ke
     const methods = { send: (m) => (sent.push({ from: m.from?.slot ?? m.from?.name, to: m.to, message: m.message }), { state: "delivered" }) };
     const go = (args, as, input) => runHere(args, { as, input, methods });
     for (const name of Object.keys(files))
-      await handle(${JSON.stringify(SLOT)}, "script_propose", { name, path: "tools/" + name + ".mjs", description: name, ...(name === "show" ? { args: "<what> <who>" } : {}) }, (args, env, input) => go(args, env.COORD_AS_SLOT, input));
+      await go(["feature", "scripts", "demo", "--change", JSON.stringify({ propose: { name, path: "tools/" + name + ".mjs", content: files[name], hash: hashOf(files[name]), description: name, by: ${JSON.stringify(SLOT)}, ...(name === "show" ? { args: "<what> <who>" } : {}) } })], null);
     for (const [name, hash] of ${JSON.stringify([["show", hash(SHOW)], ["bad", hash(BAD)]])})
       await go(["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name, hash } })], null);
     await go(["feature", "templates", "hub", "--change", JSON.stringify({ ship: ${JSON.stringify(templates)} })], null);
@@ -132,17 +133,26 @@ test("{worktree} stays as written while its machine's home isn't known, never a 
   assert.equal(toSlot(r)[0].split("\n")[1], "At {worktree}.");
 });
 
-test("a Script Step whose script waits for review waits too, never failing for it: it runs once the user approves, and fails once they decline", (t) => {
+test("a Script Step whose script waits for review waits too, never failing for it: it runs once the user approves, once however long it takes, its agent started for what follows, and fails once they decline", (t) => {
   const later = { items: [{ id: "later", kind: "script", text: "Later.", with: { script: "later" } }, { id: "after", kind: "work", text: "After." }] };
-  const approved = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], ["watch"], scripts({ approve: { name: "later", hash: hash(LATER) } }), ["watch"], ["run", SLOT, "later/later"], ["watch"]]);
+  const approved = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], ["agent", {}], ["watch"], scripts({ approve: { name: "later", hash: hash(LATER) } }), ["watch"], ["run", SLOT, "later/later"], ["watch"]]);
   ran(approved, 1);
   assert.equal(JSON.parse(approved.results[1].stdout).waiting, "review");
+  assert.match(approved.results[2].stdout, /later\/later \(Later\.\) waits for the user to review the script later\./, "its agent is told on what, not that it runs");
   assert.deepEqual(approved.launched, [[SLOT, "later/later"], [SLOT, "later/later"]], "launched again once, after the approval");
   assert.equal(stateOf(approved, "later/later").state, "done");
   assert.match(toSlot(approved).at(-1), /^(?:Finished since your last Step:\n(?:- .*\n)+)?Your current Step, later\/after:/);
   const declined = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], scripts({ decline: "later" }), ["watch"], ["run", SLOT, "later/later"]]);
   assert.deepEqual(declined.launched, [[SLOT, "later/later"], [SLOT, "later/later"]]);
   assert.match(toSlot(declined).at(-1), /^Your current Step, later\/fix-1:\nlater\/later failed: There's no managed script later of demo/, "after the Scripts Feature's own word of the decline");
+});
+
+test("a reviewed Script Step taken up to run isn't launched again while it runs, nor taken up twice", (t) => {
+  const later = { items: [{ id: "later", kind: "script", text: "Later.", with: { script: "later" } }] };
+  const change = (c) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify(c)]];
+  const r = drive(t, { later }, [use("later"), ["run", SLOT, "later/later"], scripts({ approve: { name: "later", hash: hash(LATER) } }), ["watch"], change({ taken: "later/later" }), ["watch"], ["watch"], ["run", SLOT, "later/later"]]);
+  assert.deepEqual(r.launched, [[SLOT, "later/later"], [SLOT, "later/later"]], "a minute and more on, its run still going");
+  assert.match(r.results[7].stderr, /later\/later is being run already/);
 });
 
 test("an Action Step runs one of the slot's bus types as the slot, closing with its answer: a message, a property, a push", (t) => {

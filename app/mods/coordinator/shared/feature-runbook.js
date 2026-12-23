@@ -5,7 +5,7 @@
 // Node and by the mod.
 
 import { adding, change, resolve, next, onRunbook, copied, itemAt, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
-import { waitOf } from "./waits.js";
+import { waitOf, askOf, asksUser } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 
@@ -150,7 +150,7 @@ export function stepText(runbook, state, slot, { last = true } = {}) {
   }
   if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}\n${AFTER_DONE}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
-  const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map(standing);
+  const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map((x) => standing(state, slot, x));
   const undecided = !now.length && next(tree).ready.length === 0;
   return [
     "Nothing in your Runbook is yours to do now. Where it stands:",
@@ -186,18 +186,18 @@ export const AFTER_DONE = "Anything left goes in your Runbook, never a question 
 const IN_WORDS = " If the user approves it in your own session, in words, record it with `approved` (the document, the version they read, their words), asking first when their reply is ambiguous; never build on what the hub hasn't recorded approved.";
 
 // What a task Coordinator runs or waits on is doing now, in words.
-function standing(x) {
+function standing(state, slot, x) {
   const w = x.with ?? {};
   const at = `${x.address} (${x.text})`;
   if (x.state !== "running") return `${at} starts now.`;
-  if (x.waiting?.review) return `${at} waits for the user to review the script ${w.script}.`;
+  if (asksUser(state, slot, x)) return `${at} waits for the user to ${askOf(x).says(x)}.`;
   if (x.waiting?.slot) return `${at} was handed to ${x.waiting.slot}; it closes once that slot's Runbook is done.`;
   if (x.waiting?.landing) return `${at} waits for your branch to land: its Turn in the Landing Queue, or its PR to merge.`;
   if (x.waiting?.clear) return `${at} clears your conversation (/clear) once your turn ends.`;
   if (x.kind === "section") return `${at} runs in a slot of its own.`;
   if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
   if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;
-  if (waitOf(x)) return `${at} waits for the user to ${waitOf(x).says(x)}.`;
+  if (waitOf(x)) return `${at} is decided, and Coordinator is carrying it out now.`;
   if (w.for === "user") return `${at} waits for the user to press ${w.label || "Approve"}.`;
   if (w.for === "document") return `${at} waits for the user to approve the document ${w.document}.${IN_WORDS}`;
   if (w.for === "plan") return `${at} waits for the user to approve your issue's plan.${IN_WORDS}`;

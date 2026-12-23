@@ -33,9 +33,11 @@
 // - `shipped(data)`, optional, for one kept on the hub: the change that brings its data in line with Coordinator's
 //   code, or null when it is; the hub's server makes it as it starts, as the user.
 // - `wait`, optional: a kind of Wait of its own, which a Runbook holds and the user decides there (shared/waits.js):
-//   { for, form, check, says, over?, refuses?, quiet? }: `for` what its Step's `with.for` names it by; `form` its `with`
+//   { for, form, check, says, asks?, also?, over?, refuses?, quiet? }: `for` what its Step's `with.for` names it by; `form` its `with`
 //   as agents are told it, and `check(with)` whether one is well formed; `says(step)` what's asked of the user, as words
-//   after "to" ("review the script a/b"); `over(state, slot, step)` how it's over, from State ({ note, result? }), or null
+//   after "to" ("review the script a/b"); `asks(state, slot, step)` false once the user has decided and it's being
+//   carried out, so its buttons, notice and dot go though it still runs; `also(step)` whether a running Step of another
+//   kind waits on it, asked for the same way; `over(state, slot, step)` how it's over, from State ({ note, result? }), or null
 //   while it waits, none for one only a close ends; `refuses(state, slot, step, { note, result })` why it can't be closed
 //   so, or null; `quiet` true when its closing neither messages its slot's agent nor starts it. Its UI side adds its
 //   buttons (features.js `wait`).

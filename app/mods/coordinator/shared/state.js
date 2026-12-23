@@ -4,6 +4,7 @@
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
 import { withTasks, copiedAll } from "./feature-runbook.js";
+import { withAsks, ASKED } from "./feature-scripts.js";
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
 import { FEATURES, featureOf, refusal, recordsOf, KEY } from "./features.js";
@@ -298,6 +299,8 @@ const EVENTS = {
   },
   // Every slot's Runbooks copied into it once, so a Runbook is only the source of what a slot is given.
   "runbooks.copied": (s) => (importedOf(s).includes("runbooks-copied") ? s : { ...s, slots: copiedAll(s), imported: [...importedOf(s), "runbooks-copied"] }),
+  // What slots asked the user of managed scripts, kept with the scripts before, put once in those slots' Runbooks.
+  "scripts.asked": (s, { at }) => (importedOf(s).includes(ASKED) ? s : { ...withAsks(s, at), imported: [...importedOf(s), ASKED] }),
   // A Feature's data moved from where it was kept before it was a Feature (its `from` on each of its records) under
   // `plugins`, as its `moved` says, once.
   "plugin.moved": (s, { feature }) => {

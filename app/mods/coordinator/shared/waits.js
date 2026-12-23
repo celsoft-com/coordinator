@@ -25,6 +25,17 @@ export const waitForms = () =>
     ? ` A Wait's with may also be ${[...kinds.values()].map((k) => k.form).join(", or ")}; one of these added with now: true ({ add, now: true }) waits from that moment beside the Step you're on (or after \`after\`), holding up nothing after it, and without now it takes its place in the order.`
     : "";
 
+// The Feature's kind a Step asks the user by: the one a Wait names, or the one a running Step of another kind waits on
+// (its kind's `also`, such as a Script Step whose script waits for review), or null.
+export const askOf = (x) => waitOf(x) ?? (x?.state === "running" ? [...kinds.values()].find((k) => k.also?.(x)) ?? null : null);
+
+// Whether a Step asks the user by a Feature's kind now: running, not over, not decided yet (its kind's `asks`), nor
+// taken up since to be carried out.
+export const asksUser = (state, slot, x) => {
+  const kind = askOf(x);
+  return Boolean(kind) && x.state === "running" && x.waiting !== "run" && !waitOver(state, slot, x) && (kind.asks?.(state, slot, x) ?? true);
+};
+
 // How a running Step of a Feature's kind is over, from State: { note, result? } to close it with, or null while it waits
 // (a kind with no `over` waits until it's closed).
 export const waitOver = (state, slot, x) => waitOf(x)?.over?.(state, slot, x) ?? null;

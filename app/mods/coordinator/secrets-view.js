@@ -87,15 +87,14 @@ export class SecretsEditor {
     });
   }
 
-  // The repo's managed scripts, the only ones that run with secrets: how many it has and how many wait for the user,
-  // reviewed in the Scripts popup (feature-scripts.js).
+  // The repo's managed scripts, the only ones that run with secrets: how many it has, listed in the Scripts popup
+  // (feature-scripts.js).
   scripts(t) {
-    const items = hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? [];
-    const waiting = items.filter((s) => s.proposed).length;
-    const said = items.length ? `${items.length} managed script${items.length === 1 ? "" : "s"}${waiting ? `, ${waiting} needing review` : ""}.` : "No managed scripts yet.";
+    const items = (hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? []).filter((s) => s.approved);
+    const said = items.length ? `${items.length} managed script${items.length === 1 ? "" : "s"}.` : "No managed scripts yet.";
     return v_flex().w_full().pt(16).child(sectionHeading(t, "Managed scripts"))
-      .child(note(t, `The only scripts that run with secrets: any repo's slot runs an approved one with its own repo's secrets. ${said}`))
-      .child(h_flex().px(8).child(link(t, `${this.id}-scripts`, "Review in Scripts", () => openScripts())));
+      .child(note(t, `The only scripts that run with secrets: any repo's slot runs one you approved with its own repo's secrets. ${said}`))
+      .child(h_flex().px(8).child(link(t, `${this.id}-scripts`, "Open Scripts", () => openScripts())));
   }
 
   toggleRemove(cx, name) {

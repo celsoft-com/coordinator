@@ -17,7 +17,7 @@ import { showSlot } from "./layout.js";
 import { button, inputField, textArea, chooser, icon, words, segmented, dropLine, surface, info } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, navItem, label, listRow, stepRow, note, failure, countButton, decision, picker, formRow, pillKey, callout } from "./ui.js";
 import { resolve, next, bound, templateOf, onRunbook } from "./shared/runbook.js";
-import { waitOf, waitOver } from "./shared/waits.js";
+import { askOf, asksUser } from "./shared/waits.js";
 import { treeOf } from "./shared/feature-runbook.js";
 import Templates, { libraryOf, libraryFor, repoRunbooks, keptRunbooks, EVENTS, ALWAYS, SCOPES, WHEN } from "./shared/feature-templates.js";
 import { writeHubSettings } from "./hub.js";
@@ -71,7 +71,7 @@ const uses = (tree, name) => tree.template === name || (tree.items ?? tree.lanes
 // A task's kind by name, with what it waits on, runs or does, in words.
 export function detailOf(x) {
   if (x.kind === "wait" && x.with?.for === "document" && x.with.document) return `Wait for your approval of ${x.with.document}`;
-  if (waitOf(x)) return `Wait for you to ${waitOf(x).says(x)}`;
+  if (askOf(x)) return `Wait for you to ${askOf(x).says(x)}`;
   if (x.kind === "wait") return `Wait for ${WAITS_ON[x.with?.for] ?? x.with?.for ?? "nothing named"}`;
   if (x.kind === "script") return `Script: ${x.with?.script ?? "none named"}`;
   if (x.kind === "action" && x.waiting?.landing) return `Action: ${x.with?.action}, waiting for the landing`;
@@ -474,7 +474,7 @@ class RunbooksDialog {
     const short = (text) => (text.length > 56 ? `${text.slice(0, 55)}…` : text);
     const first = (text) => (text ?? "").split(/(?<=\.)\s/)[0];
     if (target === "script") {
-      const pool = poolOf(hubState()).filter((x) => x.approved);
+      const pool = poolOf(hubState());
       const repos = [...new Set(pool.map((x) => x.repo))];
       return repos.map((repo) => ({ icon: KIND_ICON.script, title: repo, options: pool.filter((x) => x.repo === repo).map((x) => ({ id: x.id.replace(/[^a-z0-9]+/gi, "-"), name: x.id, detail: x.approved.description ?? "", onPick: (cx) => {
         e.script = x.id;
@@ -906,7 +906,7 @@ const uncovered = (state) => ALWAYS.filter((ev) => !bound(libraryOf(state), ev).
 const waitingKept = new WeakMap();
 function waitingCount(state) {
   if (!state) return 0;
-  if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([slot, tree]) => tree.held || next(tree).running.some((x) => x.kind === "wait" && (x.with?.for === "user" || (waitOf(x) && !waitOver(state, slot, x))))).length);
+  if (!waitingKept.has(state)) waitingKept.set(state, runbooks(state).filter(([slot, tree]) => tree.held || next(tree).running.some((x) => (x.kind === "wait" && x.with?.for === "user") || asksUser(state, slot, x))).length);
   return waitingKept.get(state);
 }
 

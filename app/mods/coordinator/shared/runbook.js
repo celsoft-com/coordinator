@@ -514,6 +514,13 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     const x = find(c.waiting);
     if (x.state !== "running") refuse(`${c.waiting} isn't running.`);
     out.states[x.address] = { ...out.states[x.address], waiting: c.on };
+  } else if (c.taken) {
+    // A Step that waited on the user taken up to be carried out, by one process alone, however long it takes.
+    user("take up a Step");
+    const x = find(c.taken);
+    if (x.state !== "running") refuse(`${c.taken} isn't running.`);
+    if (x.waiting === "run") refuse(`${c.taken} is being run already.`);
+    out.states[x.address] = { ...out.states[x.address], waiting: "run" };
   } else if (c.published) {
     // A document of the slot's issue published while the Step `in` ran: noted on it, once.
     user("note a document on a Step");

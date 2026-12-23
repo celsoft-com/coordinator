@@ -58,7 +58,7 @@ test("the Slot view's Secrets opens a popup with its repo's names and states, an
   assert.deepEqual(fake.closed, ["ov-secrets"]);
 });
 
-test("the Secrets popup says how many managed scripts its repo has and how many wait, linking to their review in Scripts", async () => {
+test("the Secrets popup says how many managed scripts its repo has, never one only waiting for review, linking to Scripts", async () => {
   const exec = async (_cmd, args) => {
     const a = args.join(" ");
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
@@ -75,7 +75,7 @@ test("the Secrets popup says how many managed scripts its repo has and how many 
   const dialog = new Secrets(null, cx);
   await cx.settle();
   const tree = dialog.render(theme);
-  assert.ok(textOf(tree).includes("2 managed scripts, 1 needing review."), textOf(tree));
+  assert.ok(textOf(tree).includes("1 managed script."), textOf(tree));
   find(tree, "slot-secrets-scripts").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "scripts" });
 });

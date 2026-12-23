@@ -22,6 +22,7 @@ import { Refusal } from "../worker/refusal.js";
 import { parseIssue, parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
 import { waitOf, waitOver } from "../shared/waits.js";
+import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf, finishedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
@@ -102,12 +103,6 @@ function review(slot, x, tree) {
     if (!(e instanceof Refusal)) throw e;
     changeFeature(slot, "runbook", { fail: x.address, why: e.message });
   }
-}
-
-// The script a Script Step names, as State has it: { repo, name, item } (item null when there's none).
-function scriptIn(state, slot, ref) {
-  const [repo, name] = String(ref ?? "").includes("/") ? ref.split("/") : [parseSlot(slot).repo, ref];
-  return { repo, name, item: state.repoPlugins?.[repo]?.plugins?.scripts?.items?.find((s) => s.name === name) ?? null };
 }
 
 // How the slot's landing since `since` stands, for an Action Step waiting on it: "landed", null while it waits (in its
@@ -261,6 +256,8 @@ async function run(slot, { address }, { change, bus }) {
   if (x.kind === "script") {
     const { repo, name, item } = scriptIn(state, slot, x.with?.script);
     if (item?.proposed && !item.approved) return waiting("review");
+    // Reviewed since: taken up first, so nothing runs it again while it runs.
+    if (x.waiting) await change("runbook", { taken: address });
     let s;
     try {
       s = scriptFor(slot, x.with?.script);
@@ -317,9 +314,11 @@ async function run(slot, { address }, { change, bus }) {
 }
 
 // Whether the user's own decision finished a Wait between two of a slot's Runbooks (their word, a document approved, a
-// Feature's kind decided), so its agent is started for it when none runs: for a Feature's kind (but a quiet one), whose
-// answer the agent asked for, always; for the rest once it's handed its next Step (`handed`).
+// Feature's kind decided, a Script Step they reviewed run or failed since), so its agent is started for it when none
+// runs: for a Feature's kind (but a quiet one), whose answer the agent asked for, always; for the rest once it's handed
+// its next Step (`handed`).
 function answered(before, after, state, slot, handed) {
+  if (handed && Object.entries(before?.states ?? {}).some(([a, s]) => s.waiting === "run" && after.states?.[a]?.state !== "running")) return true;
   const tree = treeOf(after, state, slot);
   return Object.entries(after.states ?? {}).some(([a, s]) => {
     if (s.state !== "done" || s.by || before?.states?.[a]?.state === "done") return false;

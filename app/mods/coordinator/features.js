@@ -20,7 +20,8 @@
 // - `docButtons(t, { id, slot, issue, document, version })`: buttons beside a document a slot's Runbook waits for the
 //   user to review (a Wait on it), in its row and its task popup: `id` the prefix of their ids, `version` its newest.
 // - `wait`: the buttons of its own kind of Wait (its data side's `wait`, shared/features.js), which the Runbook Feature
-//   draws in the task's row and its popup while it waits, never once it's over: { for, buttons(t, { slot, step }),
+//   draws in the task's row and its popup while it waits (and those of a Step of another kind waiting on it), never once
+//   it's over: { for, buttons(t, { slot, step }),
 //   overlay? }. `buttons` gives [{ id, label, busy?, primary?, tooltip?, run(cx) }], each drawn with `busy` while the
 //   promise its `run` answers is on, a refusal shown where it was clicked; `overlay(slot, step)` is what the notice and
 //   the slot's waiting dot open, the task's own popup when it's missing.
@@ -28,6 +29,7 @@
 //   words or { what, overlay }: the panel draws each such slot's row as waiting on the user (Herdr's blocked dot),
 //   whatever its agent is doing, a click on the dot opening the first one's overlay.
 
+import { askOf } from "./shared/waits.js";
 import close from "./feature-close.js";
 import repoIssues from "./feature-repo-issues.js";
 import issue from "./feature-issue.js";
@@ -64,7 +66,10 @@ export function slotsWaiting(state) {
   }
   return waitingKept.get(state);
 }
-// What the Feature whose kind of Wait `step` is adds to it, or null.
-export const waitUi = (step) => (step?.kind === "wait" ? features().find((f) => f.wait && f.wait.for === step.with?.for)?.wait ?? null : null);
+// What the Feature whose kind of Wait `step` asks the user by adds to it, or null.
+export const waitUi = (step) => {
+  const kind = askOf(step);
+  return kind ? features().find((f) => f.wait?.for === kind.for)?.wait ?? null : null;
+};
 export const docButtons = (t, doc) => features().flatMap((f) => f.docButtons?.(t, doc) ?? []);
 export const groupCallouts = (t, group, options) => features().flatMap((f) => f.groupCallouts?.(t, group, options) ?? []);

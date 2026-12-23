@@ -38,8 +38,7 @@ STRIPE_KEY=
 Send `secret` on the bus with its name. It is added to your repo's secrets, and the user is told
 to give it a value only when it has none. Then carry on with what doesn't need it; you are told,
 by name, once the user gives it a value (every slot of your repo is), so never poll or ask for the
-value. You are told too when a managed script you proposed, or one your repo sees, is approved,
-declined or removed.
+value.
 
 ## Running work that needs them: managed scripts
 
@@ -55,8 +54,10 @@ run; the approval is about the code, and the secrets always come from the slot t
 - **Just run the script you need.** Never hold back because it isn't approved, and never ask the
   user yourself: `script` on one that waits for their review (only proposed, or a file of your
   worktree named with `path`, which the hub reads and proposes as you run it, a change to an
-  approved one included) answers `asked`, the user is asked then, and once they decide its result,
-  or their decline, comes to you as a message. Carry on with other work meanwhile.
+  approved one included) answers `asked` and waits for the user as a task in your Runbook, beside
+  the one you're on, holding up nothing. Once they decide, its result, or their decline, is that
+  task's, and you're told. It's the only way to ask. Take back an ask you no longer need with
+  `step` and change `{ skip: its address, why }`.
 - **A secret your repo lacks:** a secret the script uses that your repo doesn't have (or has
   empty) is simply absent, so the script fails on its own; the answer names those in `missing`.
   Add each with `secret`, and the user gives its value. Never ask for a value.
@@ -72,8 +73,9 @@ run; the approval is about the code, and the secrets always come from the slot t
   inline with uv's `# /// script` header (run with `uv run --script`). Then send `script_propose`
   with its `name`, `path`, a one-line `description` (how others find it) and, when it takes any,
   `args` (its usage). Anything else is refused, and so is content the user already approved as
-  another script, naming that one. Its exact content waits for the user's review; once approved,
-  any slot runs it, before it lands or after.
+  another script, naming that one. Its exact content waits for the user's review as a task in your
+  Runbook; once approved, any slot runs it, before it lands or after. To run one yourself, just
+  send `script`: it proposes by itself. A proposal is kept only while a task waits on it.
 - **Any change waits again.** A change to its file is a new proposal (`script_propose`, or `script`
   with its `path`); `script` without `path` runs what they approved until they approve the change. Keep a managed script small, read its secrets from its
   environment, and print only what you need to see.

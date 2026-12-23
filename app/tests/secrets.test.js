@@ -43,7 +43,9 @@ function asAgent(home, slot, args, input) {
 const script = (home, slot, body) => asAgent(home, slot, ["feature", "scripts", slot, "--action", "run"], JSON.stringify(body));
 const propose = (home, slot, body) => asAgent(home, slot, ["feature", "scripts", slot, "--action", "propose"], JSON.stringify(body));
 const scriptsOf = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state().repoPlugins?.demo?.plugins?.scripts ?? null));`);
-const approve = (home, name) => coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name, hash: scriptsOf(home).items.find((x) => x.name === name).proposed.hash } })]);
+// The user's decision, as the hub's server runs it, which delivers the messages it sends.
+const decide = (home, change) => node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const r = await runHere(["feature", "scripts", "demo", "--change", ${JSON.stringify(JSON.stringify(change))}], { methods: { send: () => ({ state: "delivered" }) } }); console.log(JSON.stringify({ code: r.code ?? 0, err: r.stderr }));`);
+const approve = (home, name) => decide(home, { approve: { name, hash: scriptsOf(home).items.find((x) => x.name === name).proposed.hash } });
 
 test("secrets set from a repo and from one of its slots land in the one store, names and states out, never a value", (t) => {
   const { home } = twoMachines(t);
@@ -111,11 +113,13 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   let s = scriptsOf(home).items[0];
   assert.deepEqual([s.proposed.content, s.proposed.description, s.proposed.args, s.proposed.by, s.approved], [content, "Shows its environment", "[words...]", follower, undefined]);
   // Waiting, it runs for no caller; an agent can't approve it; the user approves exactly what they read.
-  for (const [slot, name] of [[follower, "show"], [b, "demo/show"]]) assert.match(JSON.parse(script(home, slot, { name }).out).said, /waits for the user's review: they're asked now/);
-  assert.deepEqual(scriptsOf(home).runs.map((x) => x.slot), [follower, b], "each run kept for the user's decision");
+  for (const [slot, name] of [[follower, "show"], [b, "demo/show"]]) assert.match(JSON.parse(script(home, slot, { name }).out).said, /waits for the user's review, as the task script(-2)? of your Runbook/);
+  const waiting = node(home, `const { waitersOf } = await import(mod + "/shared/feature-scripts.js"); const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(waitersOf(hubLog().state(), "demo/show").map((w) => [w.slot, w.step.text])));`);
+  assert.deepEqual(waiting, [[follower, "Approve demo/show for later use"], [follower, "Run demo/show"], [b, "Run demo/show"]], "each ask a task of its slot's Runbook until the user decides");
   assert.match(asAgent(home, follower, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: s.proposed.hash } })]).err, /Only the user/);
   assert.match(coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: "0".repeat(64) } })]).err, /changed since it was shown/);
-  assert.equal(approve(home, "show").code, 0);
+  const ok = approve(home, "show");
+  assert.equal(ok.code, 0, ok.err);
   assert.equal(scriptsOf(home).items[0].approved.description, "Shows its environment");
   // Approved, it runs as its content, landed or not, in a folder of its own removed after, its output masked.
   r = script(home, follower, { name: "show", args: ["a b", "c"] });
@@ -160,11 +164,28 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   // Declined, a waiting change goes and what was approved stays; removed, it's gone.
   propose(home, follower, { name: "show", path: "tools/show.mjs", description: "Shows it all" });
   assert.ok(scriptsOf(home).items[0].proposed);
-  coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ decline: "show" })]);
+  assert.equal(decide(home, { decline: "show" }).code, 0);
   assert.equal(scriptsOf(home).items[0].proposed, undefined);
   assert.ok(scriptsOf(home).items[0].approved);
   coord(home, ["feature", "scripts", "demo", "--change", JSON.stringify({ remove: "show" })]);
   assert.deepEqual(scriptsOf(home).items, []);
+});
+
+test("one decision answers every slot waiting on a script, a slot that can't be told keeping none of the others from it", (t) => {
+  const { home, follower, worktree } = twoMachines(t);
+  node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot(${JSON.stringify(follower)}, { machine: "box" }); console.log("{}");`);
+  mkdirSync(join(worktree, "tools"));
+  writeFileSync(join(worktree, "tools/show.mjs"), "console.log(1);\n");
+  assert.equal(propose(home, follower, { name: "show", path: "tools/show.mjs", description: "Shows 1" }).code, 0);
+  assert.equal(script(home, "demo@t1", { name: "show" }).code, 0);
+  const { hash } = scriptsOf(home).items[0].proposed;
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+    let first = null;
+    const send = (m) => { first ??= m.to; if (m.to === first) throw new Error("no answer from " + m.to); return { state: "delivered" }; };
+    const r = await runHere(["feature", "scripts", "demo", "--change", JSON.stringify({ approve: { name: "show", hash: "${hash}" } })], { methods: { send } });
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, first, states: ["demo@t1", ${JSON.stringify(follower)}].map((k) => hubLog().state().slots[k].plugins.runbook.states.script.state) }));`);
+  assert.deepEqual(r.states, ["done", "done"], JSON.stringify(r));
+  assert.match(r.err, /no answer from/, "what failed is said");
 });
 
 test("a managed script's kind comes from its file alone, and a shell one runs by its #! line with only the secrets handed it", (t) => {

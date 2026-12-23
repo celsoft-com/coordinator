@@ -3188,11 +3188,12 @@ test("a group's icon is picked from Lucide's whole library: the picker shows eve
 
 test("a slot with something waiting for the user shows the blocked dot on its row, whatever its agent is doing, saying what: a script to review, a Runbook held or a Wait for the user", async () => {
   const SLOT = { machine: "mini", properties: [], badges: [] };
+  const asks = { template: null, held: false, next: 2, sections: { "": [{ add: { id: "script", kind: "wait", text: "Approve coordinator/deploy for later use", with: { for: "script", script: "coordinator/deploy" }, beside: true }, after: null, by: "coordinator@herdr-mod", at: "t" }] }, states: { script: { state: "running", at: "t" } }, copies: {} };
   const held = { template: null, held: true, next: 1, sections: { "": [{ add: { id: "go", kind: "work", text: "Go." }, after: null, by: null, at: "t" }] }, states: {}, copies: {} };
   await hubSlot({
-    slots: { "coordinator@herdr-mod": SLOT, "api@herdr-mod": { ...SLOT, plugins: { runbook: held } }, "web@herdr-mod": SLOT },
+    slots: { "coordinator@herdr-mod": { ...SLOT, plugins: { runbook: asks } }, "api@herdr-mod": { ...SLOT, plugins: { runbook: held } }, "web@herdr-mod": SLOT },
     agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "idle" }, "api@herdr-mod": { machine: "mini", address: "mini/t3", status: "working" }, "web@herdr-mod": { machine: "mini", address: "mini/t4", status: "idle" } },
-    repoPlugins: { coordinator: { plugins: { scripts: { items: [{ name: "deploy", proposed: { path: "d.sh", hash: "c".repeat(64), content: "#!/bin/sh\n", description: "Deploys", args: null, by: "coordinator@herdr-mod", at: "t" } }], runs: [] } } } },
+    repoPlugins: { coordinator: { plugins: { scripts: { items: [{ name: "deploy", proposed: { path: "d.sh", hash: "c".repeat(64), content: "#!/bin/sh\n", description: "Deploys", args: null, by: "coordinator@herdr-mod", at: "t" } }] } } } },
     issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api", "web"], body: "" } },
   });
   fake.spaces = [];
@@ -3205,6 +3206,6 @@ test("a slot with something waiting for the user shows the blocked dot on its ro
   assert.match(String(find(tree, "waits-hs-api@herdr-mod")?.tooltip), /its Runbooks wait for your approval/, "a Runbook held, though its agent works");
   assert.ok(!find(tree, "waits-hs-web@herdr-mod"), "nothing waiting: its agent's own glyph");
   find(tree, "waits-hs-coordinator@herdr-mod").handlers.on_click(null, { stop_propagation() {} });
-  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "slot-scripts", slot: "coordinator@herdr-mod" }, "its dot opens that slot's script review");
+  assert.deepEqual(fake.overlays.at(-1)?.props, { dialog: "script-review", slot: "coordinator@herdr-mod", address: "script" }, "its dot opens that script's review");
   await cx.settle();
 });

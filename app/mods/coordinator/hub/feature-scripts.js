@@ -3,17 +3,21 @@
 // (`script`, by repo/name, a bare name its own repo's): the hub hands the exact content the user approved, with the
 // CALLING slot's repo's secrets as input, to the step on the slot's machine, which runs it in a private folder of its
 // own and answers its output with each value masked by its name; a secret it uses that the caller's repo lacks is
-// absent, named in the answer. A script waiting for the user's review is never refused: the slot's Run Request is
-// kept, the user told (the mod's notice), and the user's decision answers it (`changed`). An agent proposes a script (`script_propose`): the hub reads the file from its worktree
-// itself and keeps its exact content and hash for the user's review, which is the user's alone, refusing one that
-// isn't a self-contained file or that's an approved script's content already. An agent lists its repo's scripts and
+// absent, named in the answer. A script waiting for the user's review is never refused: what the slot asks becomes a
+// task of its Runbook (shared/feature-scripts.js `askFor`), beside its agent's own, where the user reviews it. An agent
+// proposes a script (`script_propose`): the hub reads the file from its worktree itself and keeps its exact content and
+// hash for that same review, refusing one that isn't a self-contained file or that's an approved script's content
+// already. The user's one decision finishes every such task waiting on the script (`changed`), an approval running each
+// ask first as `script` runs it, its masked output the task's result; `watcher` answers one the decision didn't reach
+// and takes out a proposal no task waits on any more, both by the action `settle`. An agent lists its repo's scripts and
 // those on its repo's visible list (`scripts`), searches the whole pool (`scripts` with `find`), and adds to or takes
-// from that list (`script_list`). Landing scripts get their own repo's secrets (secretFor, land.js). The slots a
-// user's approval, decline or removal concerns are told of it (`changed`). Run by Node on the hub, never loaded by
-// the mod.
+// from that list (`script_list`). Landing scripts get their own repo's secrets (secretFor, land.js). Run by Node on the
+// hub, never loaded by the mod.
 
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { parseSlot } from "../shared/shared.js";
-import { scriptOf, usesOf, kindOf } from "../shared/feature-scripts.js";
+import { usesOf, kindOf, askFor, scriptTasks, waitersOf, unasked } from "../shared/feature-scripts.js";
 import { repoSettingsOf } from "../shared/derive.js";
 import { Refusal } from "../worker/refusal.js";
 import { hubState } from "../worker/hub-log.js";
@@ -94,7 +98,7 @@ function readOf(slot, path) {
 }
 
 // { name, path, description, args } from the slot's worktree, for the user's review.
-async function propose(slot, { name, path, description, args }) {
+async function propose(slot, { name, path, description, args }, { change }) {
   if (!name || !path) throw new Refusal("Name the script and its path in the repo.", 2);
   if (!description?.trim()) throw new Refusal("Say what the script does (description): it's how other repos' agents find it.", 2);
   const repo = parseSlot(slot).repo;
@@ -103,7 +107,16 @@ async function propose(slot, { name, path, description, args }) {
   if (same?.repo === repo && same.name === name && same.approved.path === path) return { name, path, approved: true, said: `${name} is approved as it is: run it with \`script\`.` };
   if (same) throw new Refusal(`It's the same content as ${idOf(same)}, approved already: run that with \`script\` (name ${idOf(same)}).`, 2);
   changeFeature(repo, "scripts", { propose: { name, path, content: read.content, hash: read.hash, description, args: args ?? null, by: slot } }, null);
-  return { name, path, hash: read.hash, said: "It waits for the user's review: they're told now. Once they approve this exact content, any slot runs it with `script`." };
+  const task = await ask(slot, `${repo}/${name}`, null, change);
+  return { name, path, hash: read.hash, task, said: `It waits for the user's review, as the task ${task} of your Runbook. Once they approve this exact content, any slot runs it with \`script\`; you're told what they decide. Carry on meanwhile; don't ask them yourself.` };
+}
+
+// What a slot's agent asks of the user for the script `id` put in its Runbook, beside the Step it's on: the address of
+// the task that waits, the one there already when it's the same ask.
+async function ask(slot, id, args, change) {
+  const { with: asked, ...wait } = askFor(id, args);
+  await change("runbook", { add: { ...wait, with: asked }, now: true });
+  return waitersOf(hubState(), id).find((w) => w.slot === slot && JSON.stringify(w.step.with) === JSON.stringify(asked))?.step.address;
 }
 
 // The managed script `ref` names for `slot` (repo/name, or a bare name of its own repo's), refused when there's none.
@@ -123,13 +136,15 @@ export function runFor(slot, s, args, keep = null) {
 
 // { name, args, path?, description? } run for the slot as the approved content, with its own repo's secrets. One that
 // waits for the user's review (only proposed, or `path`, a file of the slot's worktree, read and proposed at once as
-// a new script or a change to an approved one) is never refused for it: its Run Request is kept, the user is told,
-// and once they decide the slot gets its result, or their decline, as a message.
-async function run(slot, { name, args = [], path = null, description = null }) {
+// a new script or a change to an approved one) is never refused for it: its run becomes a task of the slot's Runbook,
+// and once the user decides its result, or their decline, is that task's.
+async function run(slot, { name, args = [], path = null, description = null }, { change }) {
   const repo = parseSlot(slot).repo;
   if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Refusal("args is a list of words.", 2);
-  const ask = { slot, args };
-  const asked = (s) => ({ script: idOf(s), asked: true, said: `${idOf(s)} waits for the user's review: they're asked now. Once they decide, its result (or their decline) comes to you as a message. Carry on with other work meanwhile; don't ask them yourself.` });
+  const asked = async (s) => {
+    const task = await ask(slot, idOf(s), args, change);
+    return { script: idOf(s), asked: true, task, said: `${idOf(s)} waits for the user's review, as the task ${task} of your Runbook. Once they decide, its result (or their decline) is that task's, and you're told. Carry on meanwhile; don't ask them yourself.` };
+  };
   if (path) {
     const bare = typeof name === "string" && name ? name.split("/").pop() : (path.split("/").pop() ?? "").replace(/\.[^.]*$/, "");
     if (typeof name === "string" && name.includes("/") && name.split("/")[0] !== repo) throw new Refusal(`A path is a file of your own worktree: name it as one of ${repo}'s scripts (a bare name).`, 2);
@@ -138,12 +153,11 @@ async function run(slot, { name, args = [], path = null, description = null }) {
     if (same) return runFor(slot, same, args);
     const was = dataOf(repo).items.find((x) => x.name === bare);
     const what = text(description) ?? was?.proposed?.description ?? was?.approved?.description ?? null;
-    changeFeature(repo, "scripts", { propose: { name: bare, path, content: read.content, hash: read.hash, description: what, args: was?.approved?.args ?? null, by: slot }, ask }, null);
+    changeFeature(repo, "scripts", { propose: { name: bare, path, content: read.content, hash: read.hash, description: what, args: was?.approved?.args ?? null, by: slot } }, null);
     return asked({ repo, name: bare });
   }
   const s = resolve(repo, name);
   if (s.approved) return runFor(slot, s, args);
-  changeFeature(s.repo, "scripts", { ask: { name: s.name, ...ask } }, null);
   return asked(s);
 }
 
@@ -151,7 +165,7 @@ async function run(slot, { name, args = [], path = null, description = null }) {
 const EXT = { shell: "sh", node: "mjs", python: "py" };
 
 // The user's own script for `repo`, written in the Scripts popup: { name, kind, content, path?, description?, args? },
-// hashed here and kept approved for use (the Feature's `write`), what it answers then told as an approval is.
+// hashed here and kept approved for use (the Feature's `write`).
 async function write(repo, { name, kind, content, path = null, description = null, args = null }, { change }) {
   if (typeof content !== "string" || !content.trim()) throw new Refusal("A script needs its content.", 2);
   const file = text(path) ?? (EXT[kind] ? `${name}.${EXT[kind]}` : null);
@@ -160,71 +174,125 @@ async function write(repo, { name, kind, content, path = null, description = nul
   return change("scripts", { write: { name, path: file, content: body, hash: hashOf(body), description, args } }, repo);
 }
 
-// What a Run Request's slot is told of its run, its output masked: whole when it's at most MAX characters, else kept
-// whole in a file on the slot's machine (worker/scripts.js `kept`) that the message names, never cut.
+// The longest output kept as a task's result: a longer one is kept whole in a file on the slot's machine
+// (worker/scripts.js `kept`), which the task's note names, never cut.
 export const MAX = 6000;
-function result(r) {
-  const out = r.file ? `${r.characters} characters, too long for a message, so it's kept whole in ${r.file}: read it there.` : `\n${r.output || "(none)"}`;
-  return `${r.ok ? "It succeeded" : `It failed (exit status ${r.status ?? "none"})`}${r.said ? `. ${r.said}` : ""}. Its output:${r.file ? " " : ""}${out}`;
+
+// What an approved script is, for the agent that asked for it only to be approved: how to run it and what its repo lacks.
+function howTo(slot, { id, item }) {
+  const { content, path, args } = item.approved;
+  const uses = usesOf(content, allNames(), path);
+  const { repo } = parseSlot(slot);
+  const have = values(repo);
+  const missing = uses.filter((n) => !(n in have));
+  return `Approved: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${missing.length ? ` ${repo} has no value for ${missing.join(", ")}: add each with \`secret\`, and the user gives its value.` : ""}`;
 }
 
-// The user approved, declined or removed a managed script: only the slots that asked for it are told, each with its
-// profiles' handlers of the event: its proposer, and each slot whose Run Request it answers; any other slot learns of it
-// only when it runs the script. Never a value: only the names of the secrets it uses. Its Run Requests (taken out by
-// the same change) are answered: on an approval each is run now, exactly as \`script\` runs it, and its slot messaged
-// the masked result; else its slot is told it didn't run.
-async function changed(repo, change, before, after, { state, send }) {
-  const name = change.approve?.name ?? change.write?.name ?? change.decline ?? change.remove;
-  if (typeof name !== "string") return;
-  const id = `${repo}/${name}`;
-  const was = scriptOf(before, name);
-  const now = scriptOf(after, name);
-  const by = was?.proposed?.by ?? null;
-  const waiting = (before?.runs ?? []).filter((r) => r.name === name && state.slots?.[r.slot]);
-  const tell = (slots, event, say) => Promise.all(slots.map((slot) => send(slot, `${say(slot)}${handlersFor(slot, event)}`)));
-  const words = (r) => (r.args.length ? ` with ${r.args.join(" ")}` : "");
-  if ((change.approve || change.write) && now?.approved) {
-    const { content, path, args } = now.approved;
-    const uses = usesOf(content, allNames(), path);
-    const lacks = (slot) => {
-      const of = parseSlot(slot).repo;
-      const have = values(of);
-      const missing = uses.filter((n) => !(n in have));
-      return missing.length ? ` ${of} has no value for ${missing.join(", ")}: add each with \`secret\`, and the user gives its value.` : "";
-    };
-    await tell([by].filter((slot) => slot && state.slots?.[slot] && !waiting.some((r) => r.slot === slot)), "script_approved", (slot) =>
-      `The user approved the managed script you proposed, ${id}${was?.approved ? " (a new version)" : ""}: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${lacks(slot)}`);
-    for (const r of waiting) {
-      let said;
-      try {
-        said = result(runFor(r.slot, { repo, name, approved: now.approved }, r.args, MAX));
-      } catch (e) {
-        said = `It couldn't run: ${e?.message ?? e}`;
-      }
-      await send(r.slot, `The user approved the managed script ${id}, and your run of it${words(r)} ran now. ${said}${handlersFor(r.slot, "script_approved")}`);
+// A script Wait the user's decision reached, carried out and finished: approved, its ask run first when it asks to run
+// (taken up by one process alone, however long it takes); declined, finished as declined. Its slot's profiles' words at
+// the event go to its agent first. Never a value: a note names secrets, and an output has each masked.
+async function finish({ slot, step, ...script }, approved, { change, send }) {
+  const at = step.address;
+  const args = step.with.args ?? null;
+  try {
+    await change("runbook", { taken: at }, slot);
+  } catch (e) {
+    if (e.refused) return { slot, task: at, taken: true };
+    throw e;
+  }
+  const event = approved ? "script_approved" : "script_declined";
+  const words = handlersFor(slot, event).trim();
+  if (words) await send(slot, `The user ${approved ? "approved" : "declined"} the managed script ${script.id}. ${words}`);
+  let close;
+  if (!approved) close = { note: `The user declined it${args ? ", so it didn't run" : ""}.${script.item?.approved ? " What they approved before still runs, unchanged." : ""}` };
+  else if (!args) close = { note: howTo(slot, script) };
+  else {
+    try {
+      const r = runFor(slot, { repo: script.repo, name: script.name, approved: script.item.approved }, args, MAX);
+      const how = `${r.ok ? "It succeeded." : `It failed (exit status ${r.status ?? "none"}).`}${r.said ? ` ${r.said}` : ""}`;
+      close = r.file ? { note: `${how} Its output: ${r.characters} characters, too long for a message, so it's kept whole in ${r.file}: read it there.` } : { note: how, result: r.output || "(no output)" };
+    } catch (e) {
+      close = { note: `It couldn't run: ${e?.message ?? e}` };
     }
-    return;
   }
-  if (change.decline !== undefined && was?.proposed && by) {
-    await tell([by], "script_declined", () => `The user declined what you proposed for the managed script ${id}: ${now?.approved ? "what they approved before still runs, unchanged" : "it can't run, since none of it is approved"}.`);
-  } else if (change.remove !== undefined && was && by && state.slots?.[by]) {
-    await tell([by], "script_removed", () => `The user removed the managed script ${id}: it can't run now (\`script\` refuses it). If your work needs it, propose it again with \`script_propose\`.`);
+  await change("runbook", { close: at, ...close }, slot);
+  return { slot, task: at, ...close };
+}
+
+// The script Waits running on the script `id`, not taken up yet.
+const waitsOn = (state, id) => waitersOf(state, id).filter((w) => w.step.kind === "wait");
+
+// The user approved or declined a script: every slot's Wait on it is finished by that one decision, each told and started
+// as the Runbook Feature does, one that fails keeping none of the others from it. (A Script Step waiting on it is run
+// again by the Runbook's own watcher.)
+async function changed(repo, change, _before, _after, { state, change: also, send }) {
+  const name = change.approve?.name ?? change.decline;
+  if (typeof name !== "string") return;
+  const failed = [];
+  for (const w of waitsOn(state, `${repo}/${name}`)) await finish(w, Boolean(change.approve), { change: also, send }).catch((e) => failed.push(e));
+  if (failed.length) throw failed[0];
+}
+
+// What `watcher` asks for: { slot, address }, a Wait whose script waits for no review any more (one reached with it
+// approved already, or a decision cut short) finished as the script stands; or { drop }, the repo's proposal of that name
+// no task waits on taken out.
+async function settle(repo, { slot, address, drop }, { change, send }) {
+  if (drop) {
+    await change("scripts", { drop }, repo);
+    return { dropped: `${repo}/${drop}` };
   }
-  for (const r of waiting)
-    await send(r.slot, `Your run of the managed script ${id}${words(r)} didn't run: the user ${change.remove !== undefined ? "removed the script" : "declined it"}.${handlersFor(r.slot, change.remove !== undefined ? "script_removed" : "script_declined")}`);
+  const w = scriptTasks(hubState()).find((x) => x.slot === slot && x.step.address === address);
+  if (!w || w.item?.proposed) throw new Refusal(`${address} of ${slot} doesn't wait to be finished.`, 2);
+  return finish(w, Boolean(w.item?.approved), { change, send });
+}
+
+const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
+// The action `settle` run in a process of its own, as the user.
+const asUser = (repo, input) => {
+  const p = spawn(process.execPath, [RUN, "feature", "scripts", repo, "--action", "settle"], { detached: true, stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, COORD_AS_SLOT: "" } });
+  p.stdin.end(JSON.stringify(input));
+  p.unref();
+};
+// How long something has to stand before it's settled, so what a command is still doing (a proposal before its task, a
+// decision before its Waits) never is, and how long before it's asked again.
+const STANDS_MS = 5_000;
+const AGAIN_MS = 60_000;
+
+// What's watched with the agents (hub/features.js `watchAgents`), from State in memory: `settle` asked for each of its
+// two cases once it has stood STANDS_MS.
+export function watcher(run = asUser) {
+  let since = new Map();
+  return ({ state, now }) => {
+    const found = [
+      ...unasked(state).map(([repo, name]) => [repo, { drop: name }]),
+      ...scriptTasks(state).filter((w) => w.step.kind === "wait" && w.step.state === "running" && w.step.waiting !== "run" && !w.item?.proposed).map((w) => [state.repoPlugins?.[w.repo] ? w.repo : parseSlot(w.slot).repo, { slot: w.slot, address: w.step.address }]),
+    ];
+    const seen = new Map();
+    for (const [repo, input] of found) {
+      const key = JSON.stringify([repo, input]);
+      let due = since.get(key) ?? now + STANDS_MS;
+      if (now >= due) {
+        run(repo, input);
+        due = now + AGAIN_MS;
+      }
+      seen.set(key, due);
+    }
+    since = seen;
+  };
 }
 
 export default {
   name: "scripts",
   changed,
-  // Its \`changed\` runs waiting requests on machines, so its data's changes run in a process of their own.
+  watchAgents: () => watcher(),
+  // Its \`changed\` runs what waits for a decision on machines, so its data's changes run in a process of their own.
   slow: true,
-  actions: { write: { writers: "user", on: "repos", run: write }, propose: { writers: "own", run: propose }, run: { writers: "own", run }, list: { writers: "own", run: list }, visible: { writers: "own", run: visible } },
+  actions: { write: { writers: "user", on: "repos", run: write }, settle: { writers: "user", on: "repos", run: settle }, propose: { writers: "own", run: propose }, run: { writers: "own", run }, list: { writers: "own", run: list }, visible: { writers: "own", run: visible } },
   bus: [
     {
       type: "script",
       action: "run",
-      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: the user is asked then, you're answered `asked`, and once they decide its result (or their decline) comes to you as a message. Never hold back or ask the user yourself. Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes as a message names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
+      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: you're answered `asked`, and it waits for the user as a task in your Runbook, beside the one you're on, holding up nothing. Once they decide, its result (or their decline) is that task's, and you're told. It's the only way to ask: never hold back or ask the user yourself. Take back an ask you no longer need (`step` with change { skip: its address, why }). Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes later names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
       short: "run a managed script with your repo's secrets (asks the user if unapproved)",
       body: {
         name: { type: "string", description: "repo/name, or a bare name for your repo's" },
@@ -253,7 +321,7 @@ export default {
     {
       type: "script_propose",
       action: "propose",
-      about: "Puts a script in your worktree before the user as one of your repo's managed scripts, named: its exact content is kept for their review, and once they approve it any slot of any repo runs it (`script`) with its own repo's secrets. One self-contained file: a shell script, a Node script importing only node: modules, or a Python script with uv's inline `# /// script` header; else refused. An approved script's content again is refused, naming it. Any change to it waits for their review again.",
+      about: "Puts a script in your worktree before the user as one of your repo's managed scripts, named: its exact content waits for their review as a task in your Runbook, beside the one you're on, and once they approve it any slot of any repo runs it (`script`) with its own repo's secrets. To run it yourself, just send `script`, which asks by itself. One self-contained file: a shell script, a Node script importing only node: modules, or a Python script with uv's inline `# /// script` header; else refused. An approved script's content again is refused, naming it. Any change to it waits for their review again.",
       short: "propose a managed script for the user's review",
       body: {
         name: { type: "string", description: "its name (letters, digits, - and _)" },
