@@ -75,7 +75,8 @@ export function hubCalls(t, calls, { mod = MOD, setup = "", mail = false } = {})
 
 // The Slot view of demo@t1 drawn by `mod`'s code with its Features' data `plugins` in State (and `record`'s fields on
 // its record, `state`'s in State), after its copy of the hub's State is caught up; `calls`, the coord commands its
-// clicks asked of the hub (args), answered by `answer(args)`. Herdr's fakes are this test process's own (the test runs
+// clicks asked of the hub (args), answered by `answer(args)`, what it throws the hub's refusal (never the hub out of
+// reach, which has the mod look for its address again). Herdr's fakes are this test process's own (the test runs
 // with app/tests/fakes/register.js).
 let seq = 0;
 // `exec`, given, answers every command run through Herdr instead (the hub's and this computer's), and records nothing.
@@ -93,7 +94,11 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
       // What it was given on stdin, kept beside its args (an action's input).
       Object.defineProperty(args, "input", { value: options?.input ?? null });
       calls.push(args);
-      return { code: 0, stdout: JSON.stringify(answer(args)), stderr: "" };
+      try {
+        return { code: 0, stdout: JSON.stringify(answer(args)), stderr: "" };
+      } catch (e) {
+        return { code: 1, stdout: "", stderr: e.message };
+      }
     }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", seen: { machine: "mini", online: true }, api: { mini: API("mini") } } },

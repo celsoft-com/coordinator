@@ -7,6 +7,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOD, env, scratch } from "./helpers.js";
+import { slotView } from "./feature-helpers.js";
 
 const REAL = process.env.COORD_TEST_REAL_HOME;
 
@@ -43,4 +44,17 @@ test("what a test left running in its scratch home, started with the home's real
   for (const end of ends) await end();
   assert.equal(await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 2000, "still running"))]), "SIGKILL");
   assert.equal(existsSync(home), false);
+});
+
+test("a hub that refuses what a Slot view test asks has answered: the mod keeps its address", async () => {
+  await slotView({}, { answer: (args) => {
+    if (args[0] === "errors") throw new Error("The hub said no.");
+    return {};
+  } });
+  const { coordAsIs } = await import(join(MOD, "install.js"));
+  const { settings } = await import(join(MOD, "store.js"));
+  const kept = settings().api.mini.url;
+  assert.ok(kept);
+  assert.deepEqual(await coordAsIs(["errors", "add"]), { code: 1, stdout: "", stderr: "The hub said no." });
+  assert.equal(settings().api.mini.url, kept);
 });
