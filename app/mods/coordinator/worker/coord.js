@@ -218,6 +218,7 @@ async function sendWaking({ from, to, message, about = null }) {
 async function landingsHere(more = {}) {
   const { Landings, logStore } = await import("../hub/land.js");
   const { changes } = await import("../hub/changes.js");
+  const { giveRebase } = await import("../hub/feature-pr-update.js");
   const told = [];
   const agents = (await attempt("ls")) ?? [];
   const landings = new Landings(logStore(), {
@@ -227,6 +228,7 @@ async function landingsHere(more = {}) {
     history: changes(),
     startTurn,
     rescue: rescueCheckout,
+    rebase: (slot, l, says) => giveRebase(hubLog().state(), slot, l, says),
     ...more,
   });
   return { landings, told };
@@ -603,9 +605,11 @@ else if (command === "send") {
       if (e instanceof Exit) throw e;
       failed(e);
     }
+    // The user pressed it, so an agent is started for what it left when none runs.
+    if (r.conflict && !(r.slot in (hubLog().state().agents ?? {}))) await sendWaking({ from: { name: "the user" }, to: r.slot, message: `Updating ${r.url} conflicts with its base: the rebase is a task in your Runbook.` });
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
-    else print(r.conflict ? `${r.url} conflicts with its base: its agent is asked to rebase it, and it will need review again.` : `Updated ${r.url} with its base.`);
+    else print(r.conflict ? `${r.url} conflicts with its base: its agent has the rebase as a task, and it will need review again.` : `Updated ${r.url} with its base.`);
   } else if (sub === "settle") {
     const slot = io().as();
     if (!slot) fail("A slot settles its own landing, from its Runbook's settle Step.", 2);

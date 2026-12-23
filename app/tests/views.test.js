@@ -1568,24 +1568,17 @@ test("the Slot view's landing always names the issue it landed for by its key, i
   assert.ok(old.text.includes("1c8058d9"), "a landing kept with no issue still names its commit");
 });
 
-test("the Slot view of a landing PR behind its base says why it matters, and Update PR asks the hub to update it", async () => {
+test("the Slot view's Landing row says a landing PR is behind its base, and PR open once it isn't", async () => {
   const pr = { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-16T01:00:00Z" } };
-  const calls = hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind: true } } } });
-  const cx = fakeCx();
-  const view = new SlotView(null, cx);
-  await cx.settle();
-  const tree = view.render(theme);
-  const text = textOf(tree);
-  for (const want of ["Behind main", "Other work has landed on main since this PR was last updated. GitHub needs it up to date before it can merge.", "Update PR"]) assert.ok(text.includes(want), want);
-  find(tree, "slot-update-pr").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.ok(calls.some((c) => c.includes("land update coordinator@herdr-mod --json")), calls.join("\n"));
-  hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind: false } } } });
-  const cx2 = fakeCx();
-  const now = new SlotView(null, cx2);
-  await cx2.settle();
-  const current = textOf(now.render(theme));
-  assert.ok(current.includes("PR open") && !current.includes("Update PR"), "a PR up to date has nothing to update");
+  const shown = async (behind) => {
+    hubAnswers({ record: pr, more: { landings: { "coordinator@herdr-mod": { url: "https://github.com/org/coordinator/pull/7", base: "main", repo: "coordinator", behind } } } });
+    const cx = fakeCx();
+    const view = new SlotView(null, cx);
+    await cx.settle();
+    return textOf(find(view.render(theme), "slot-landing-link"));
+  };
+  assert.match(await shown(true), /Behind main/);
+  assert.match(await shown(false), /PR open/);
 });
 
 test("the Slot view of a slot on a machine that isn't the hub asks the hub for everything: its document, plan and messages", async () => {

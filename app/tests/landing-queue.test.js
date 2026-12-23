@@ -330,7 +330,8 @@ test("a landing PR opens without a rebase, is marked behind its base once, and i
   const run = (code) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
     const { Landings, logStore } = await import(${JSON.stringify(MOD + "/hub/land.js")});
     const told = [];
-    const l = new Landings(logStore(), { hc: () => "", tell: (to, m) => told.push(to + ": " + m), addressOf: () => null });
+    const rebased = [];
+    const l = new Landings(logStore(), { hc: () => "", tell: (to, m) => told.push(to + ": " + m), addressOf: () => null, rebase: (to, x) => rebased.push([to, x.url, x.base]) });
     ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   const opened = run(`console.log(JSON.stringify(l.land({ slot: "demo@p-a", summary: "a" })));`);
   assert.equal(opened.url, "https://github.com/o/demo/pull/7");
@@ -344,9 +345,9 @@ test("a landing PR opens without a rebase, is marked behind its base once, and i
   assert.deepEqual([updated.r.updated, updated.behind], [true, false]);
   assert.match(sh(home, "cat .gh.log", home), /pr update-branch https:\/\/github.com\/o\/demo\/pull\/7/);
   writeFileSync(join(home, ".update"), "conflict");
-  const conflict = run(`console.log(JSON.stringify({ r: l.update("demo@p-a"), told }));`);
+  const conflict = run(`const r = l.update("demo@p-a"); l.update("demo@p-a"); console.log(JSON.stringify({ r, told, rebased }));`);
   assert.equal(conflict.r.conflict, true);
-  assert.match(conflict.told[0], /^demo@p-a: The user asked to update https:\/\/github.com\/o\/demo\/pull\/7 with main, and it conflicts: rebase onto origin\/main.*It will need review again\./);
+  assert.deepEqual([conflict.told, conflict.rebased], [[], [["demo@p-a", "https://github.com/o/demo/pull/7", "main"]]], "its agent is given the rebase once for one conflict, never told");
   assert.equal(stateOf(home).queues?.demo, undefined, "a PR repo has no Landing Queue");
 });
 

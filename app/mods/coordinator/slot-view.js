@@ -17,7 +17,6 @@ import { slotButtons, slotSections } from "./features.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { sendToSlot, markSeen } from "./hub-messages.js";
-import { updatePr } from "./hub-issues.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, slotWhere, callout, composer, iconAction, actionRow } from "./ui.js";
 import { post } from "./notices.js";
@@ -199,28 +198,6 @@ export class SlotView {
     });
   }
 
-  // Its landing PR is behind its base: why that matters, and Update PR, which brings it up to date on GitHub's side.
-  prBehind(t, c) {
-    const l = hubState()?.landings?.[c.name];
-    if (!l?.behind) return null;
-    const update = (cx) => {
-      if (this.updating) return;
-      this.updating = true;
-      cx.notify();
-      cx.spawn(async (cx) => {
-        const r = await updatePr(c.name).catch((e) => this.fail(e));
-        if (r?.conflict) post({ title: `${c.name}'s PR conflicts with ${l.base}`, body: "Its agent is asked to rebase it; it will need review again.", level: "warning" });
-        this.updating = false;
-        cx.notify();
-      });
-    };
-    return callout(t, "slot-pr-behind", `Other work has landed on ${l.base} since this PR was last updated. GitHub needs it up to date before it can merge.`, [
-      button(t, "slot-update-pr", this.updating ? "Updating…" : "Update PR", update, {
-        tooltip: `Brings this PR up to date with ${l.base} on GitHub. A clean update usually keeps its approval. If it conflicts, its agent rebases it and the PR needs review again.`,
-      }),
-    ]);
-  }
-
   render(t) {
     const c = this.current();
     if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "Select a slot in the sidebar to see it here.")));
@@ -239,7 +216,6 @@ export class SlotView {
     const resumable = !running && !a && Boolean(r.machine);
     const watcher = hubState()?.errorWatch?.slot === c.name;
     const landing = this.landing(t, c);
-    const behind = this.prBehind(t, c);
     const issue = this.issue;
     const toIssue = () => openIssue({ repo: c.slot.repo, slug: issue?.slug });
     // The group it works in: the one the user moved it to, else its own (the default group for a loose one).
@@ -290,7 +266,6 @@ export class SlotView {
       // The Features' sections, each drawn from its data on the slot (features.js), before the view's own or after.
       .children(features("start"))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
-      .when(Boolean(behind), (el) => el.child(behind))
       .children(features("end"))
       .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return panelFrame(t, "slot", c.name, v_flex().flex_1().min_h(0)

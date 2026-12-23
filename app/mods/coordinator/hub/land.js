@@ -70,9 +70,10 @@ const alive = (pid) => {
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
-// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; running(slot): whether its agent runs.
+// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; rebase(slot,
+// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add; running(slot): whether its agent runs.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, running = null }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, rebase = () => {}, running = null }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -81,6 +82,7 @@ export class Landings {
     this.stepsFor = stepsFor;
     this.startTurn = startTurn;
     this.rescue = rescue;
+    this.rebase = rebase;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
   }
 
@@ -405,7 +407,7 @@ export class Landings {
   }
 
   // A landing PR merged lands its slot; one closed unmerged is let go; one still open has what's new on it told
-  // to its slot: reviews, comments, failed checks, conflicts, each once.
+  // to its slot (reviews, comments, failed checks), and a conflict given its agent as a Step, each once.
   settle(name, l) {
     const machine = l.machine ?? null;
     const at = this.stepsFor(machine);
@@ -432,22 +434,35 @@ export class Landings {
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
       this.tell(name, `${l.url} was closed without merging; ${name} hasn't landed.`);
     } else {
-      const { told, said } = feedback(l, pr);
-      let next = said.length ? { ...l, told } : l;
-      // Behind its base: shown on the slot for the user's Update, never told.
-      const behind = pr.mergeStateStatus === "BEHIND";
-      if (Boolean(l.behind) !== behind) next = { ...next, behind };
+      const { told, said, conflict } = feedback(l, pr);
+      const news = said.length || told.conflict !== Boolean(l.told?.conflict) ? { told } : {};
+      // Behind its base: a task for the user in its slot's Runbook (feature-pr-update.js), never told. While GitHub
+      // works it out (UNKNOWN), it stands as it was.
+      const behind = pr.mergeStateStatus === "UNKNOWN" ? Boolean(l.behind) : pr.mergeStateStatus === "BEHIND";
+      if (Boolean(l.behind) !== behind) news.behind = behind;
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
         const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(repo, settings.during_land) });
-        next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
+        news.during = { at: new Date().toISOString(), ok: r.ok, output: r.output };
       }
       // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.
-      if (next !== l) this.store.put("landings", name, next);
+      const was = Object.keys(news).length ? this.keep(name, l.url, news) : null;
       if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
+      if (conflict && was && !was.told?.conflict) this.rebase(name, l, handlersFor(name, "pr_feedback"));
       return;
     }
     this.letGo(name);
+  }
+
+  // `news` of the landing PR `url` kept on the slot's watched landing as it stands now (GitHub, or a During landing
+  // script, may have taken minutes to answer): the landing before it, or null when that PR isn't watched any more.
+  keep(name, url, news) {
+    return this.store.locked(() => {
+      const was = this.store.get().landings[name];
+      if (was?.url !== url) return null;
+      this.store.put("landings", name, { ...was, ...news });
+      return was;
+    });
   }
 
   // A settled PR no longer watched; a slot closed while it was leaves the list with it.
@@ -457,21 +472,24 @@ export class Landings {
   }
 
   // The user's Update of a slot's open landing PR, behind its base: brought up to date on GitHub's side, or, when
-  // it conflicts, its agent asked to rebase and the user told it will need review again.
+  // it conflicts, its agent given the rebase as a Step, once for each conflict.
   update(name) {
     const l = this.store.get().landings[name];
     if (!l) throw new Refusal(`${name} has no landing PR open.`, 3);
     const r = this.stepsFor(l.machine ?? null).updatePr({ url: l.url, checkout: l.checkout });
     if (r.conflict) {
-      this.tell(name, `The user asked to update ${l.url} with ${l.base}, and it conflicts: rebase onto origin/${l.base}, check your work again, then add the land Runbook again (\`step\` with change { use: "land" }) to update the PR. It will need review again.`);
+      const told = { ...this.store.get().landings[name]?.told, conflict: true };
+      const was = this.keep(name, l.url, { behind: false, told });
+      if (was && !was.told?.conflict) this.rebase(name, l, handlersFor(name, "pr_feedback"));
       return { slot: name, url: l.url, conflict: true };
     }
-    this.store.put("landings", name, { ...l, behind: false });
+    this.keep(name, l.url, { behind: false });
     return { slot: name, url: l.url, updated: true };
   }
 }
 
-// What's new on an open landing PR since last told: { told (to keep), said (messages for the slot) }.
+// What's new on an open landing PR since last told: { told (to keep), said (messages for the slot), conflict (whether it
+// conflicts with its base since) }.
 export function feedback(l, pr) {
   const told = { reviews: [], comments: {}, failed: [], conflict: false, ...(l.told ?? {}) };
   const said = [];
@@ -497,10 +515,11 @@ export function feedback(l, pr) {
   const newly = failed.filter((n) => !told.failed.includes(n));
   if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and add the land Runbook again (\`step\` with change { use: "land" }) to update the PR.`);
   told.failed = failed;
-  const conflict = pr.mergeable === "CONFLICTING";
-  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then add the land Runbook again (\`step\` with change { use: "land" }) to update the PR.`);
+  // Kept as it was while GitHub works it out.
+  const conflict = pr.mergeable === "UNKNOWN" ? told.conflict : pr.mergeable === "CONFLICTING";
+  const found = conflict && !told.conflict;
   told.conflict = conflict;
-  return { told, said };
+  return { told, said, conflict: found };
 }
 
 // The slot's branch pushed, on its machine.

@@ -153,6 +153,12 @@ test("a PR that catches up on GitHub, merges or closes closes its task too, sayi
   assert.match(updates(closed.after[4])[0].note, /closed/);
 });
 
+test("while GitHub works out how a PR stands, its task and its conflict stay as they were", (t) => {
+  const r = drive(t, [["land"], ["pr", BEHIND], ["look"], ["pr", { state: "OPEN", mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" }], ["look"], ["pr", BEHIND], ["look"]]);
+  assert.deepEqual(updates(r.after[4]).map((x) => x.state), ["running"]);
+  assert.deepEqual(updates(r.after[6]).map((x) => x.state), ["running"], "still the one task, never a new one");
+});
+
 test("an update GitHub refuses leaves the task waiting, and says why", (t) => {
   const r = drive(t, [["land"], ["pr", BEHIND, "refused"], ["look"], ["update"], ["look"]]);
   assert.notEqual(r.results[3].code, 0);
@@ -170,6 +176,7 @@ test("an update that conflicts gives the agent its rebase as a Step, once, the l
   assert.deepEqual(updates(r.after[5]).map((x) => x.state), ["done"], "a conflict is the agent's, not the user's");
   waitsOnPr(r.after[5], "the same landing");
   assert.match(r.sent.at(-1), /Your current Step, land\/[a-z0-9-]+:\n.*rebase/is, "handed to its agent as its Step");
+  assert.ok(r.sent.some((m) => /^Updating .* conflicts with its base: the rebase is a task in your Runbook\./.test(m)), "with no agent running, the user's Update starts one with it");
   assert.ok(!r.sent.some((m) => /add the land Runbook again/.test(m)), "never a second landing");
   assert.equal(rebase(r.after[6])[0].state, "done");
   waitsOnPr(r.after[6], "go waits on for the PR to merge");
@@ -204,7 +211,7 @@ test("an update task finished before a landing never counts as the user's approv
 const LANDING = {
   template: null, held: false, next: 3,
   sections: { "": [
-    { add: { id: "pr-update", kind: "wait", text: "The PR is behind main. GitHub needs it up to date before it can merge.", with: { for: "pr-update", url: URL_ } }, after: null, by: null, at: "2026-12-23T00:00:00Z" },
+    { add: { id: "pr-update", kind: "wait", text: "The PR is behind main. GitHub needs it up to date before it can merge.", with: { for: "pr-update", url: URL_ }, beside: true }, after: null, by: null, at: "2026-12-23T00:00:00Z" },
     { add: { id: "go", kind: "action", text: "Land t1.", with: { action: "land" } }, after: "pr-update", by: null, at: "2026-12-23T00:00:00Z" },
   ] },
   states: { "pr-update": { state: "running", at: "2026-12-23T00:01:00Z", by: null }, go: { state: "running", at: "2026-12-23T00:00:30Z", by: null, waiting: { landing: true } } },
@@ -221,7 +228,7 @@ test("the Slot view draws no PR callout: the task has Update PR, in its row and 
   assert.match(textOf(row), /Update PR/);
   assert.doesNotMatch(textOf(row), /Done|Approve/, "only its own button closes it");
   assert.match(textOf(tree), /Behind main/, "its Landing row still says how it stands");
-  find(row, "slot-step-pr-update-action").handlers.on_click(null, v.cx);
+  find(row, "slot-step-pr-update-update").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.ok(v.calls.some((c) => c.join(" ").includes(`land update ${SLOT}`)), JSON.stringify(v.calls));
   const popup = v.popup({ dialog: "slot-task", slot: SLOT, address: "pr-update", after: null });

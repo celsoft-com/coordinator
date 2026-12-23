@@ -255,7 +255,7 @@ test("an edit made while the issue closes never reopens it", (t) => {
   assert.equal(r.after.closed.how, "landed");
 });
 
-test("an open landing PR's reviews, comments, failed checks and conflicts are each told to its slot once", async () => {
+test("an open landing PR's reviews, comments, and failed checks are each told to its slot once, and each conflict found once", async () => {
   const { feedback } = await import(MOD + "/hub/land.js");
   const l = { url: "https://github.com/o/r/pull/3", base: "main" };
   const pr = {
@@ -269,12 +269,15 @@ test("an open landing PR's reviews, comments, failed checks and conflicts are ea
     "Review on https://github.com/o/r/pull/3 from ana, changes requested: rename it",
     "Comment on https://github.com/o/r/pull/3 from cy: nice",
     "Checks failed on https://github.com/o/r/pull/3: test. Read why with gh run view, fix it, commit, and add the land Runbook again (`step` with change { use: \"land\" }) to update the PR.",
-    "https://github.com/o/r/pull/3 has conflicts with main: rebase onto origin/main, check your work again, then add the land Runbook again (`step` with change { use: \"land\" }) to update the PR.",
   ]);
-  assert.deepEqual(feedback({ ...l, told: first.told }, pr).said, [], "nothing twice");
+  assert.equal(first.conflict, true, "a conflict is a Step of its slot's Runbook, never told");
+  const again = feedback({ ...l, told: first.told }, pr);
+  assert.deepEqual([again.said, again.conflict], [[], false], "nothing twice");
+  const working = feedback({ ...l, told: first.told }, { ...pr, mergeable: "UNKNOWN" });
+  assert.equal(feedback({ ...l, told: working.told }, pr).conflict, false, "still the same conflict after GitHub worked it out again");
   const fixed = feedback({ ...l, told: first.told }, { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" });
   const failsAgain = feedback({ ...l, told: fixed.told }, pr);
-  assert.equal(failsAgain.said.length, 2, "a check failing again, and a new conflict, are told again");
+  assert.deepEqual([failsAgain.said.length, failsAgain.conflict], [1, true], "a check failing again is told again, and a new conflict found");
   const quiet = { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" };
   const same = feedback({ ...l, told: first.told }, { ...quiet, comments: [{ id: "c1", author: { login: "cy" }, body: "nice\n" }] });
   assert.deepEqual(same.said, [], "an edit leaving the body as it was is told nothing");

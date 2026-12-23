@@ -413,7 +413,7 @@ export const USER_TYPES = {
     args: (b) => ["plan", "approve", b.plan, "--issue", b.slug, "--json"],
   },
   update_pr: {
-    about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent is asked to rebase, and it will need review again.",
+    about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent gets the rebase as a Step, and it will need review again.",
     body: { slot: str("repo@group") },
     required: ["slot"],
     args: (b) => ["land", "update", b.slot, "--json"],

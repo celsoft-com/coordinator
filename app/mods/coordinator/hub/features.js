@@ -29,8 +29,9 @@ import wake from "./feature-wake.js";
 import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
 import rest from "./feature-rest.js";
+import prUpdate from "./feature-pr-update.js";
 
-export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook];
+export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, prUpdate];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 
