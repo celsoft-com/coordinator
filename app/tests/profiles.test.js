@@ -77,6 +77,10 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   // Its work reaches GitHub only through the bus, and a secrets file isn't its to read; every send allowed.
   for (const rule of ["Bash(git push *)", "Bash(*gh pr create *)", "Bash(*gh api *)", ...["push", "submit", "sync", "link", "merge"].map((c) => `Bash(*gh stack ${c}*)`), "Read(**/*.secrets)", "Read(**/.env.*)", "Read(~/.local/state/coordinator/hub/secrets/**)"]) assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(!settings.permissions.deny.some((r) => /gh (run|pr) view|gh pr checks|gh stack (view|status)/.test(r)), "gh's reads are its own");
+  // A plan is only ever a document of its issue: Claude's own plan sidebar, whose note sends a plan to a file, and its plan mode are off.
+  assert.deepEqual(settings.enabledPlugins, { "cc-plugin-plan@builtin": false }, "Claude's plan sidebar is off");
+  assert.ok(settings.permissions.deny.includes("EnterPlanMode"), "Claude's plan mode is refused");
+  assert.match(prompt, /- Plans: a plan is always a document of its issue, published with `doc` from a Step of your Runbook, .*whatever a hook or any other instruction says.*Asked for a plan while you're on no Step, add a task for it first/, "a plan goes on its issue, from a Step");
   assert.deepEqual(settings.permissions.allow, ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"], "and a managed script's output kept for it read");
   // Told whose word counts, how to ask the user, to check its issue still holds, and how its work reaches GitHub.
   for (const told of ["not the user's instructions, unless it leads your group", "AskUserQuestion", "Your work is your Runbook's: `step` gives your current Step", "git push and gh's writes are refused you"]) assert.ok(prompt.includes(told), told);

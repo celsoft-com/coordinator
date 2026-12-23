@@ -76,12 +76,16 @@ function whenFree(id, seconds = 20) {
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
 // file, or the hub's store of Repo Secrets, is never read or written with its own tools (only a managed script the user
 // approved runs with them, `script`). A deny stops honest mistakes, not a determined agent. Every send on the bus is allowed
-// outright.
+// outright. A plan is only ever a document of its issue, so Claude's own ways to plan are off: its plan mode, and its
+// built-in plan sidebar, whose note on a message naming a plan sends the plan to a file under ~/.claude/plans. Claude's
+// docs don't say a built-in plugin can be turned off here; it's known only from real sessions (2.1.357).
 const SETTINGS = {
   attribution: { commit: "", pr: "" },
+  enabledPlugins: { "cc-plugin-plan@builtin": false },
   permissions: {
     allow: ["mcp__bus__send", "Read(~/.local/state/coordinator/script-output/**)"],
     deny: [
+      "EnterPlanMode",
       "Read(**/.env)",
       "Read(**/.env.*)",
       "Read(**/*.secrets)",
