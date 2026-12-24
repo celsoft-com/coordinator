@@ -136,34 +136,37 @@ export async function slotView(plugins = {}, { mod = MOD, answer = () => ({}), r
 // and instantiate_view_with_policy): `cx.spawn` runs its work at once up to its first await; the promise jobs left by
 // the popup's init are run by the closing popup, whose work they then are; and a host call belongs to the popup it was
 // made under, never settling once that one is closed. A timer's callback, and what a settled call wakes, run under the
-// popup that made it. `exec` answers the commands run through Herdr. Answers the popup and its cx, once all that can
-// settle has, and `lost`, the commands made under the closing popup.
+// popup that made it. `exec` answers the commands run through Herdr. Answers the popup and its cx, once all the work it
+// spawned is done (`settle`, for what it's asked next) or a command it needs is lost, and `lost`, the commands made
+// under the closing popup.
 export async function openedAsAnotherCloses(props, exec, mod = MOD) {
   const { fake } = await import("herdr");
   const { fakeCx } = await import("gpui-kit");
   const { default: Coordinator } = await import(join(mod, "main.js"));
   const lost = [];
+  let losing;
+  const lose = new Promise((resolve) => (losing = resolve));
   let owner = "opening";
-  let live = 0;
-  // Herdr's next turn, run under `who`, the promise jobs it leaves run before the turn after.
-  const turn = (who, fn) => {
-    live++;
-    setImmediate(() => {
-      owner = who;
-      live--;
-      fn();
-    });
+  // What the popup spawned or set a timer for, until it's done: its file reads too, which no host call shows.
+  const work = new Set();
+  const doing = (p) => {
+    work.add(p);
+    p.finally(() => work.delete(p));
   };
+  // Herdr's next turn, run under `who`, the promise jobs it leaves run before the turn after.
+  const turn = (who, fn) => void setImmediate(() => {
+    owner = who;
+    fn();
+  });
   fake.exec = (cmd, args, opts) => new Promise((resolve) => {
     const who = owner;
-    if (who === "closing") return void lost.push(args);
-    live++;
-    exec(cmd, args, opts).then((r) => turn(who, () => (live--, resolve(r))));
+    if (who === "closing") return void (lost.push(args), losing());
+    exec(cmd, args, opts).then((r) => turn(who, () => resolve(r)));
   });
-  const cx = { ...fakeCx(), spawn: (fn) => void fn(cx) };
-  cx.timer = { every() {}, after: (_ms, fn) => turn(owner, () => fn(cx)) };
+  const cx = { ...fakeCx(), spawn: (fn) => doing(Promise.resolve(fn(cx))) };
+  cx.timer = { every() {}, after: (_ms, fn) => doing(new Promise((resolve) => turn(owner, () => resolve(fn(cx))))) };
   const settle = async () => {
-    do await new Promise((r) => setTimeout(r, 20)); while (live);
+    while (work.size && !lost.length) await Promise.race([lose, Promise.all(work)]);
   };
   Object.assign(fake, { props: { ...props, overlay: "ov-opening" }, closed: [] });
   const popup = new Coordinator();
