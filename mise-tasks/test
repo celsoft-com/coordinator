@@ -1,8 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Run every test: Vitest for the server and the shipped skills, Playwright in Chrome for the page"
-set -euo pipefail
-cd "$MISE_PROJECT_ROOT"
-pnpm install --frozen-lockfile --silent
-pnpm exec vite build --logLevel warn
-pnpm exec vitest run
-pnpm exec playwright test

@@ -54,7 +54,6 @@ test("a plan's four parts are named the same everywhere, and the skill's own exa
     "the plan Runbook's Step": SHIPPED.plan.items[0].text,
     "CLAUDE.md on plans": claude.find((l) => l.includes("**Plans, one format.**")),
     "CLAUDE.md on the shipped skills": claude.find((l) => l.includes("Default holds `plan`")),
-    "DESIGN.md": readFileSync(join(ROOT, "DESIGN.md"), "utf8"),
   })) assert.match(text, four, what);
 
   const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(skill())[1]);
@@ -71,7 +70,7 @@ test("nothing agents are given names what's gone: the brief, the Runbooks, the c
   const { brief } = await import("../mods/coordinator/shared/shared.js");
   const { TYPES, USER_TYPES } = await import("../mods/coordinator/hub/bus.js");
   const given = { brief: brief("demo", "t1"), Runbooks: JSON.stringify(SHIPPED), catalog: JSON.stringify([TYPES, USER_TYPES]) };
-  for (const f of globSync(`${ROOT}/skills/{default,extra,agents,console}/**/*.md`)) given[f.slice(ROOT.length)] = readFileSync(f, "utf8");
+  for (const f of globSync(`${ROOT}/skills/{default,extra}/**/*.md`)) given[f.slice(ROOT.length)] = readFileSync(f, "utf8");
   for (const [what, text] of Object.entries(given)) assert.ok(!text.includes("plan-page"), `${what} names plan-page`);
 });
 

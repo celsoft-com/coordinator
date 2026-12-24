@@ -1,4 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Have the server start an agent for you on a track: mise run agent <org/repo> <track>"
-set -euo pipefail
-exec node --import "$MISE_PROJECT_ROOT/node_modules/tsx/dist/loader.mjs" "$MISE_PROJECT_ROOT/src/cli/main.ts" agent "$@"

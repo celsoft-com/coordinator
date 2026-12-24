@@ -1,7 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Build the page and run the coordinator on this clone's live bus (run it in its own Herdr pane; main checkout only)"
-set -euo pipefail
-cd "$MISE_PROJECT_ROOT"
-pnpm install --frozen-lockfile --silent
-pnpm exec vite build --logLevel warn
-exec node --import tsx src/cli/main.ts serve "$@"

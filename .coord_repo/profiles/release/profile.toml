@@ -1,4 +1,0 @@
-description = "This Repo's release: the Release button, which starts an Agent told the release steps."
-on_for = [ "celsoft-com/coordinator" ]
-
-[skills]

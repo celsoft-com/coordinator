@@ -1,4 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Print a one-time code for pairing a browser with the Web Page"
-set -euo pipefail
-exec node --import "$MISE_PROJECT_ROOT/node_modules/tsx/dist/loader.mjs" "$MISE_PROJECT_ROOT/src/cli/main.ts" pair "$@"

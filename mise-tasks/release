@@ -1,6 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Publish the package to npm when its version is not there yet: the tarball pack just built and checked"
-#MISE depends=["pack"]
-set -euo pipefail
-cd "$MISE_PROJECT_ROOT"
-exec node --import tsx src/pack/release.ts

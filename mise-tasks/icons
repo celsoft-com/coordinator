@@ -1,5 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Render every app icon in static/ from static/icon.svg, after the SVG changes"
-set -euo pipefail
-cd "$MISE_PROJECT_ROOT"
-exec node --import tsx src/pack/icons.ts

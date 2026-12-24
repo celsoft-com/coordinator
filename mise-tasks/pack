@@ -1,9 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Build the package into tmp/package: audit, bundle, check it is safe to share, and pack the tarball, listing every file in it"
-set -euo pipefail
-cd "$MISE_PROJECT_ROOT"
-pnpm install --frozen-lockfile --silent
-# Nothing with a known high or critical vulnerability ships.
-pnpm audit --prod --audit-level high
-pnpm exec vite build --logLevel warn
-exec node --import tsx src/pack/package.ts

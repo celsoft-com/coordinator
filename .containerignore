@@ -1,5 +1,0 @@
-# The image needs only what pins its tools and packages; the tests get the checkout's files when they run.
-*
-!mise.toml
-!package.json
-!pnpm-lock.yaml
