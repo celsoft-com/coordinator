@@ -17,7 +17,7 @@ import { button, icon, dropLine, textArea, words } from "./ui-controls.js";
 import { panelSection, panelRow, label, stepRow, runbookRow, note, decision, dialogFrame, dialogHeader, formRow, actionRow, docChip } from "./ui.js";
 import { openRunbook, KIND_ICON, detailOf, kindTip, stepsOf, tokenized, refLabel, knownTypes, typesKnown, tipOf } from "./feature-templates.js";
 import { openDoc } from "./hub-issues.js";
-import { next, onRunbook, resolve } from "./shared/runbook.js";
+import { finished, next, onRunbook, resolve } from "./shared/runbook.js";
 import { treeOf, issueFor, puts } from "./shared/feature-runbook.js";
 import { libraryOf } from "./shared/feature-templates.js";
 import { askOf, asksUser, waitOf } from "./shared/waits.js";
@@ -35,8 +35,12 @@ const approval = (x) => (typeof x.with?.label === "string" && x.with.label.trim(
 const idOf = (address) => `slot-step-${address.split("/").join("-")}`;
 const rbIdOf = (address) => `slot-rb-${address.split("/").join("-")}`;
 
-// A task, Runbook or Lanes in the tree with nothing left to do.
-const finished = (x) => (x.kind === "section" ? (x.to ? x.state === "done" : x.items.every(finished)) : x.kind === "lanes" ? x.lanes.every(finished) : FINISHED.includes(x.state));
+// A Runbook in the tree by its place there: its Runbook's name, numbered when the slot has more than one (land-2 is
+// land 2), or the name it was included under.
+const placeName = (x) => (x.id.startsWith(`${x.template}-`) && /^\d+$/.test(x.id.slice(x.template.length + 1)) ? `${x.template} ${x.id.slice(x.template.length + 1)}` : x.id);
+// What the user knows a Runbook in the tree by: what it's for, else its place's name.
+const nameOf = (x) => x.goal ?? placeName(x);
+
 const anyFinished = (items) => items.some((x) => finished(x) || (x.kind === "section" && !x.to && anyFinished(x.items)) || (x.kind === "lanes" && anyFinished(x.lanes)));
 
 // The buttons of a Feature's own kind of Wait on a Step that waits, drawn by `host` (a view keeping `asking`, the one
@@ -188,8 +192,8 @@ class RunbookSection {
     const id = rbIdOf(x.address);
     return [
       runbookRow(t, id, {
-        name: x.goal ?? x.template,
-        detail: [x.issue, x.goal ? x.template : null, done === steps.length ? "done" : `${done} of ${steps.length}`].filter(Boolean).join(" · "),
+        name: nameOf(x),
+        detail: [x.issue, x.goal ? placeName(x) : null, placeName(x).split(" ")[0] === x.template ? null : x.template, done === steps.length ? "done" : `${done} of ${steps.length}`].filter(Boolean).join(" · "),
         done: steps.length ? done / steps.length : 1,
         folded,
         depth,
@@ -200,8 +204,8 @@ class RunbookSection {
         },
         right: [
           button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself; no slot changes until you Re-apply it there` }),
-          button(t, `${id}-reapply`, "Re-apply", (cx) => this.confirm(cx, slot, { title: `Re-apply ${x.template}?`, about: `Its tasks not started go back to ${x.template} as it is now, and this slot's changes to them are dropped. Finished tasks stay.`, label: "Re-apply", danger: true, change: { reapply: x.address } }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
-          ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.confirm(cx, slot, { title: `Remove ${x.goal ?? x.template}?`, about: `All ${steps.length} of its tasks go from this slot, ${done} finished among them, with their progress. Its Runbook itself stays.`, label: "Remove", danger: true, change: { remove: x.address } }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
+          button(t, `${id}-reapply`, "Re-apply", (cx) => this.confirm(cx, slot, { title: `Re-apply ${nameOf(x)}?`, about: `Its tasks not started go back to ${x.template} as it is now, and this slot's changes to them are dropped. Finished tasks stay.`, label: "Re-apply", danger: true, change: { reapply: x.address } }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
+          ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.confirm(cx, slot, { title: `Remove ${nameOf(x)}?`, about: `All ${steps.length} of its tasks go from this slot, ${done} finished among them, with their progress. Its Runbook itself stays.`, label: "Remove", danger: true, change: { remove: x.address } }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
         ],
       }),
       ...(folded ? [] : this.rows(t, slot, x.items, depth + 1)),

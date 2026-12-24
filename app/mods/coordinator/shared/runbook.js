@@ -250,6 +250,19 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
   return { ...section("", runbook.template ?? null, []), held: Boolean(runbook.held), orphans };
 }
 
+// Resolved items with everything a skipped Section or Lanes holds skipped with it, as it's read and counted. Never the
+// tree a change is made on: an Event that changed such a task replays as it was applied.
+export const withSkipped = (items, skipped = false) =>
+  items.map((x) => {
+    const inner = skipped || x.state === "skipped";
+    return {
+      ...x,
+      ...(skipped && !x.state ? { state: "skipped" } : {}),
+      ...(x.items ? { items: withSkipped(x.items, inner) } : {}),
+      ...(x.lanes ? { lanes: withSkipped(x.lanes, inner) } : {}),
+    };
+  });
+
 // The item at an address in a resolved Runbook, or null.
 export function itemAt(tree, address) {
   const walk = (items) => {
@@ -365,8 +378,8 @@ export function adding(runbook, name, { at, by = null, lib, next: soon = false, 
   return copied({ ...base, sections: { ...base.sections, "": [...(base.sections[""] ?? []), op] } }, lib);
 }
 
-// Whether a resolved item is finished: a task done or skipped, a Section or Lanes once all they hold is.
-const finished = (x) => FINISHED.has(x.state) || (x.kind === "section" && !x.to && x.items.every(finished)) || (x.kind === "lanes" && x.lanes.every(finished));
+// Whether a resolved item is finished: a task done or skipped, a Section or Lanes skipped or once all they hold is.
+export const finished = (x) => FINISHED.has(x.state) || (x.kind === "section" && !x.to && x.items.every(finished)) || (x.kind === "lanes" && x.lanes.every(finished));
 
 // A new Runbook from a Template, held when the Template says so.
 export function make(template, lib) {

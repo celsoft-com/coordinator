@@ -193,6 +193,36 @@ test("done and skipped tasks, and a Runbook whose tasks are all finished, are hi
   assert.ok(!find(none.view.render(none.theme), "slot-runbook-show-done"), "nothing finished: no eye");
 });
 
+test("a landing whose go's Option more is true is finished once landed: the Runbook it skips is counted and drawn as skipped, so the Goal is hidden with the finished tasks, never shown as a landing still to do", async () => {
+  const done = (address) => [address, { state: "done", at: "t", by: null }];
+  const runbook = holding(["land"], Object.fromEntries(["land/summary", "land/approve", "land/go"].map(done)), [{ id: "s1", kind: "work", text: "Tidy up." }]);
+  runbook.sections.land = [{ choose: "go", option: "more", value: true }];
+  const { view, cx, theme } = await slotView({ runbook }, { state: templatesIn(SHIPPED) });
+  const tree = () => view.render(theme);
+  assert.ok(!find(tree(), "slot-rb-land") && find(tree(), "slot-step-s1"), "hidden, with what's left shown");
+  assert.ok(textOf(tree()).includes("Runbooks · 6 of 7"), "its skipped tasks counted finished");
+  find(tree(), "slot-runbook-show-done").handlers.on_click(null, cx);
+  const shown = tree();
+  find(shown, "slot-runbook-show-done").handlers.on_click(null, cx);
+  assert.ok(textOf(find(shown, "slot-rb-land")).includes("done") && textOf(find(shown, "slot-rb-land-landed")).includes("done"));
+  const settle = find(shown, "slot-step-land-landed-settle");
+  assert.ok(textOf(settle).includes("skipped"), textOf(settle));
+  for (const b of ["done", "skip", "remove"]) assert.ok(!find(shown, `slot-step-land-landed-settle-${b}`), `no ${b} on a task that never runs`);
+});
+
+test("one Runbook in a slot more than once is told apart: each by what its agent said it's for, one added without a name by its number", async (t) => {
+  const r = hubCalls(t, [step({ change: { use: "land", goal: "Remove the old web page" } }), step({ change: { use: "land", goal: "Fix the login" } }), step({ change: { use: "land" } }), step({ change: { use: "land", goal: 7 } })], { setup: SHIP_COORDINATORS });
+  assert.deepEqual(r.results.map((x) => x.code), [0, 0, 0, 2], r.results.map((x) => x.stderr).join("\n"));
+  assert.equal(r.results[3].stderr.trim(), "A Runbook's goal is a few words saying what it's for.");
+  const { view, cx, theme } = await slotView({ runbook: r.plugins.runbook }, { state: templatesIn(SHIPPED) });
+  const row = (id) => textOf(find(view.render(theme), `slot-rb-${id}`));
+  assert.ok(row("land").includes("Remove the old web page") && /land · \d of/.test(row("land")), row("land"));
+  assert.ok(row("land-2").includes("Fix the login") && /land 2 · \d of/.test(row("land-2")), row("land-2"));
+  assert.ok(row("land-3").includes("land 3") && !row("land-3").includes("land 3 ·"), row("land-3"));
+  find(view.render(theme), "slot-rb-land-3-remove").handlers.on_click(null, cx);
+  assert.match(textOf(find(view.render(theme), "slot-runbook-confirm")), /Remove land 3\?/, "asked by the same name");
+});
+
 test("a slot whose Runbook is done draws its Runbooks as done, with no Hold or Approve", async () => {
   const runbook = holding([], { s1: { state: "done", at: "t", by: null } }, [{ id: "s1", kind: "work", text: "Tell the docs slot." }]);
   const { view, theme } = await slotView({ runbook }, { state: templatesIn(LANES) });

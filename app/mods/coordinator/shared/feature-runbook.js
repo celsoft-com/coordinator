@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
+import { adding, change, resolve, withSkipped, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
 import { waitOf, askOf, asksUser } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
@@ -89,7 +89,8 @@ export function treeOf(runbook, state, slot) {
   const issues = state.issues?.[parseSlot(slot)?.repo];
   const kept = trees.get(runbook);
   if (kept?.key === key && kept.issues === issues && kept.own === lib.own && kept.scopes.length === lib.scopes.length && kept.scopes.every((x, i) => x === lib.scopes[i])) return kept.tree;
-  const tree = resolve(runbook, lib, { facts, issueFacts: (slug) => issueFactsOf(state, slot, slug) });
+  const resolved = resolve(runbook, lib, { facts, issueFacts: (slug) => issueFactsOf(state, slot, slug) });
+  const tree = { ...resolved, items: withSkipped(resolved.items) };
   trees.set(runbook, { key, issues, own: lib.own, scopes: lib.scopes, tree });
   return tree;
 }
@@ -193,7 +194,7 @@ export function finishedText(before, after, state, slot) {
 }
 
 // What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
-export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\" }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat. With nothing left, end your turn.";
+export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\", goal: what this landing is for, in a few words }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat. With nothing left, end your turn.";
 
 // How an agent records an approval the user gives in its own session, told while a Wait waits on one.
 const IN_WORDS = " If the user approves it in your own session, in words, record it with `approved` (the document, the version they read, their words), asking first when their reply is ambiguous; never build on what the hub hasn't recorded approved.";
@@ -280,14 +281,17 @@ export default {
   name: "runbook",
   fields: ["template", "for", "held", "next", "sections.**", "states.**", "copies.**"],
   empty: () => EMPTY,
-  // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for). `close` true closes the agent's current Step.
+  // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for,
+  // `goal` what it's for in a few words, else that issue's title). `close` true closes the agent's current Step.
   // Any other change is the model's (shared/runbook.js `change`), given whole or, as the bus sends it, in `change`; a
   // slot with none takes only a task added.
   change: (runbook, asked, { at, by, state, slot, refuse, strict }) => {
     const { change: shaped, ...rest } = asked;
     const c = { ...rest, ...shaped };
     const lib = libraryOf(state, slot);
-    if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot) }), ...(c.for ? { for: c.for } : {}) };
+    const named = typeof c.goal === "string" && c.goal.trim() ? { goal: c.goal.trim() } : {};
+    if (strict && c.use && c.goal !== undefined && !named.goal) refuse("A Runbook's goal is a few words saying what it's for.");
+    if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot), ...named }), ...(c.for ? { for: c.for } : {}) };
     // A slot made lead: every Runbook bound to lead put next, but one it holds unfinished.
     if (c.event === "lead") return bound(lib, "lead").reduce((r, name) => (holds(r, state, slot, name, undefined) ? r : adding(r, name, { at, by, lib, next: true })), runbook);
     // An event for an issue: every Runbook bound to it added for that issue, after the rest, but one the slot holds
@@ -327,14 +331,14 @@ export default {
     type: "step",
     // Read as the catalog is made, once every Feature has declared its kind of Wait.
     get about() {
-      return `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user, on a document or of a Feature's kind you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${stepForm()}`;
+      return `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user, on a document or of a Feature's kind you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name) and goal (what this one is for, in a few words, such as { use: "land", goal: "Remove the old web page" }: the user tells it by that from another of the same Runbook). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${stepForm()}`;
     },
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },
       note: { type: "string", description: "with close, what to say about it (optional)" },
       result: { type: "string", description: "with close, the value it produced, which a later Step names as {its id.result} (optional)" },
-      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name }, { add: { kind, text }, after? }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
+      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name, goal: what it's for in a few words }, { add: { kind, text }, after? }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
     },
   },
 };
