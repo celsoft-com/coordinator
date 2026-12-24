@@ -23,7 +23,7 @@ import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
 import { followGoal, handOver } from "./feature-runbook.js";
-import { stepText } from "../shared/feature-runbook.js";
+import { queuedText, stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
 import { SPACE, agentIn, atRest, busy, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
@@ -264,7 +264,7 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
   const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
-  await workOnIssue(slot, issue.id, kept?.send, event);
+  await workOnIssue(slot, issue.id, kept, event);
   setKeep(slot, keep);
   const s = parseSlot(slot);
   const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
@@ -278,13 +278,16 @@ export async function startIssue(ref, { slot: named = null, group = null, branch
 // A slot taking on an issue: the Runbooks bound to `event` (start, the default for issues; rescue for a stuck main
 // checkout's) added to it for that issue, unless it holds them unfinished for it, its issue then the one of the Goal
 // it's on (followGoal), and its due Steps begun, the Work Step it's on now handed over with `send(to, message)` (kept
-// for its agent when none runs). The issue's id.
-export async function workOnIssue(slot, ref, send = null, event = "start") {
+// for its agent when none runs), or its agent told once that the issue waits its turn, unless it's the one starting it
+// (`by`). The issue's id.
+export async function workOnIssue(slot, ref, { send = null, by = null } = {}, event = "start") {
   const id = issues.idOf(ref, parseSlot(slot)?.repo);
   if (parseIssue(id)?.repo !== parseSlot(slot)?.repo) throw new Refusal(`${id} is ${parseIssue(id)?.repo}'s issue; ${slot} works in ${parseSlot(slot)?.repo}.`, 4);
-  changeFeature(slot, "runbook", { event, for: id }, null);
+  const { before, after } = changeFeature(slot, "runbook", { event, for: id }, null);
   followGoal(slot);
-  if (send) await handOver(slot, { send });
+  if (!send || (await handOver(slot, { send })).handed || by === slot) return id;
+  const queued = queuedText(before, after, hubLog().state(), slot);
+  if (queued) await send(slot, queued);
   return id;
 }
 

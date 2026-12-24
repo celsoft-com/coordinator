@@ -193,6 +193,29 @@ export function finishedText(before, after, state, slot) {
   return lines.length ? `Finished since your last Step:\n${lines.join("\n")}\n` : "";
 }
 
+// What a change to a slot's Runbook (`before` it and `after` it) added that waits its turn now, and behind what; empty
+// when it added nothing, or what it added has begun.
+export function queuedText(before, after, state, slot) {
+  const now = state.slots?.[slot]?.plugins?.runbook;
+  if (!onRunbook(now)) return "";
+  const tree = treeOf(now, state, slot);
+  const addresses = (runbook) => Object.entries(runbook?.sections ?? {}).flatMap(([path, ops]) => ops.filter((o) => o.add).map((o) => [path, o.into, o.add.id].filter(Boolean).join("/")));
+  const had = new Set(addresses(before));
+  // Its kept states, never a task's own: one its `if` skips is so before its Runbook begins.
+  const begun = (a) => Object.keys(now.states ?? {}).some((k) => k === a || k.startsWith(`${a}/`));
+  const added = addresses(after).filter((a) => !had.has(a) && !begun(a)).map((a) => itemAt(tree, a)).filter(Boolean);
+  if (!added.length) return "";
+  const said = added.map((x) => {
+    const what = x.goal ?? x.text?.split("\n")[0].slice(0, 200);
+    const issue = x.issue ? ` (${parseIssue(x.issue) ? x.issue : `${parseSlot(slot)?.repo}#${x.issue}`})` : "";
+    return `${x.address}${what ? `, ${what.replace(/\.$/, "")}` : ""}${issue}`;
+  });
+  const { running } = next(tree);
+  const on = running.find(agentsStep);
+  const behind = on ? `your current Step, ${on.address}` : `what your Runbook waits on now${running.length ? `, ${running.map((x) => x.address).join(", ")}` : ""}`;
+  return `Added to your Runbook: ${said.join("; ")}. ${added.length > 1 ? "They wait" : "It waits"} behind ${behind}.`;
+}
+
 // What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
 export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\", goal: what this landing is for, in a few words }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat. With nothing left, end your turn.";
 

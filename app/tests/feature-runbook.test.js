@@ -94,6 +94,21 @@ test("the user's edit to the Step its agent is on is told to it; a held Runbook 
   assert.match(told[2], /^Your current Step, change\/plan:/, "released: the next Step is sent");
 });
 
+test("what the user adds behind the Step its agent is on is told to it once, as is what they add while its Runbook waits on them; what starts at once, a new agent's Runbook put next, and the agent's own are not", (t) => {
+  const add = (text) => ({ add: { kind: "work", text } });
+  const r = hubCalls(t, [
+    user({ use: "change" }), user(add("Write the docs.\nEvery page.")), user({ use: "change" }), user({ add: { kind: "wait", text: "Look at it.", with: { for: "answer" } }, now: true }),
+    user({ use: "change", next: true }), user({ remove: "s1" }), step({ change: add("Mine.") }), step({ change: { use: "change" } }),
+  ], { setup: SHIP });
+  assert.ok(r.results.every((x) => x.code === 0), JSON.stringify(r.results));
+  assert.deepEqual(toAgent(r.sent).slice(1), [
+    "Added to your Runbook: s1, Write the docs. It waits behind your current Step, change/read.",
+    "Added to your Runbook: change-2. It waits behind your current Step, change/read.",
+  ]);
+  const waits = hubCalls(t, [user({ add: { kind: "wait", text: "Go ahead?", with: { for: "user" } } }), user(add("Then this."))]);
+  assert.deepEqual(toAgent(waits.sent), ["Added to your Runbook: s2, Then this. It waits behind what your Runbook waits on now, s1."]);
+});
+
 test("a slot with no Runbook says so, and refuses any change but adding a Runbook or a task", (t) => {
   const r = hubCalls(t, [step(), step({ close: true }), user({ use: "nope" })], { setup: SHIP });
   assert.equal(out(r.results[0]), "Your slot isn't on a Runbook.");
@@ -851,7 +866,7 @@ test("a task the user moves to another slot leaves the first, unstarted, and is 
   assert.equal(agents.code, 0, agents.stderr);
   assert.equal(second.add.text, "Write the migration.");
   assert.equal(second.add.by, a, "an agent's task stays its agent's");
-  assert.deepEqual(r.sent.filter((m) => m.to === b).map((m) => m.message.split("\n").slice(0, 2).join("\n")), ["Your current Step, s1:\nShow the group name."], "told to its agent as any task the user adds: handed as its Step when it's between tasks");
+  assert.deepEqual(r.sent.filter((m) => m.to === b).map((m) => m.message.split("\n").slice(0, 2).join("\n")), ["Your current Step, s1:\nShow the group name.", "Added to your Runbook: s2, Write the migration. It waits behind your current Step, s1."], "told to its agent as any task the user adds: handed as its Step when it's between tasks, else that it waits");
   assert.equal(r.sent.filter((m) => m.to === a).length, 0, "the first slot's agent is busy on another task: nothing to tell");
   assert.deepEqual([running.code, running.stderr.trim()], [2, "s1 has started, so it can't be moved to another slot."]);
   assert.match(asAgent.stderr, /Only the user can run runbook's move\./);

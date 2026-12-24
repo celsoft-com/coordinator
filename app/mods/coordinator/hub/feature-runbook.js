@@ -2,8 +2,8 @@
 // begun: the Work Step begun is handed to the slot's agent (in the answer to its own change, else told to it as a
 // message, which a slot with no agent keeps for its next one), and each Step Coordinator runs itself (Script, Action,
 // a Lane handed to a slot) is launched, by the action `run` in a process of its own. A change the user makes to the
-// Step its agent is on is told to it too. Begun as the user, so a change racing it is refused by the model, never begun
-// (or launched) twice.
+// Step its agent is on is told to it too, as is, once, what's added that waits behind what it's on. Begun as the user,
+// so a change racing it is refused by the model, never begun (or launched) twice.
 //
 // A Wait Step waits on what `with.for` names: the user, who closes it; its issue's plan approved after it began
 // ("plan"); another slot's Step finished ("step": `with.slot`, `with.step`); or a Feature's own kind
@@ -24,7 +24,7 @@ import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbo
 import { waitOf, waitOver } from "../shared/waits.js";
 import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
-import { currentOf, stepText, treeOf, finishedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
+import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 
@@ -383,7 +383,7 @@ export default {
   name: "runbook",
   actions: { run: { writers: "user", run }, move: { writers: "user", run: move } },
   watchAgents: () => watcher(),
-  changed: async (slot, _change, before, _after, { state, by, send, message }) => {
+  changed: async (slot, asked, before, after, { state, by, send, message }) => {
     followGoal(slot);
     const handed = begin(slot);
     if (by === slot) return;
@@ -392,6 +392,9 @@ export default {
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);
     if (handed || finished) return (answered(before, runbookOf(now, slot), now, slot, handed) ? message : send)(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
+    // What was added waiting its turn is told as it is, but a new agent's Runbook put next, which is the watcher's own.
+    const queued = asked.next ? "" : queuedText(before, after, now, slot);
+    if (queued) return send(slot, queued);
     const was = currentOf(before, state, slot);
     const is = currentOf(runbookOf(now, slot), now, slot);
     if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);

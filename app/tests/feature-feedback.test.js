@@ -93,6 +93,23 @@ test("the Runbook the user's feedback adds to a slot is handed to its agent as i
   assert.deepEqual(r.sent.map((m) => [m.to, m.message.split("\n").slice(0, 2).join("\n").slice(0, 90)]), [["demo@t1", "Your current Step, created/do:\nWork on demo#save-button-dead, Save button does nothing, cr"]]);
 });
 
+test("feedback filed while the slot's agent is on a Step queues behind it, and the agent is told once: what was added, its issue and that it waits", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  placeOn(home, "demo", "t1");
+  shipRunbooks(home);
+  const bin = fakeClaude(home, [{ slug: "save-button-dead", title: "Save button does nothing", body: "Clicking Save does nothing.\nTests: Save saves.", type: "bug", priority: 2 }]);
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = []; const methods = { send: (m) => sent.push(m) };
+    await runHere(["feature", "runbook", "demo@t1", "--change", JSON.stringify({ add: { kind: "work", text: "Coordinate the group." } })], { methods });
+    const before = sent.length;
+    const out = await runHere(["feature", "feedback", "demo@t1", "--action", "send"], { input: JSON.stringify({ text: "the save button does nothing", images: [] }), methods });
+    console.log(JSON.stringify({ out, sent: sent.slice(before) }));`, { PATH: `${bin}:${env(home).PATH}` });
+  assert.equal(r.out.code, 0, r.out.stderr);
+  assert.deepEqual(r.sent.map((m) => [m.to, m.message]), [["demo@t1", "Added to your Runbook: created, Save button does nothing (demo#save-button-dead). It waits behind your current Step, s1."]]);
+});
+
 test("Feedback in the Slot view: a popup with what it's about and screenshots, the clipboard's image as it opens and each pasted after it, any taken out; Send files it on the hub for the slot", async () => {
   const calls = [];
   const sent = [];

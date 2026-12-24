@@ -22,8 +22,8 @@ const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", 
 // The name each screenshot is kept under in the document: screenshot.png, then screenshot-2.png, screenshot-3.jpg...
 const shotName = (image, i) => `screenshot${i ? `-${i + 1}` : ""}.${image.type === "jpeg" ? "jpg" : "png"}`;
 
-// { text, images: [{ type: png or jpeg, b64 }] } from the user for the slot: the issue made, with the task added (and
-// told to the slot's agent, as Tasks tells one the user adds).
+// { text, images: [{ type: png or jpeg, b64 }] } from the user for the slot: the issue made, with its Runbooks added
+// to the slot, whose agent is handed their first Step, or told once that they wait behind what it's on.
 async function send(slot, { text, images = [] }, { change }) {
   const at = parseSlot(slot ?? "");
   if (!at) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);

@@ -260,10 +260,11 @@ test("a slot's issue is the one of the Runbook Goal it's on: taking on an issue 
   const home = workHub(t);
   hubRun(home, "issue", "new", "t2", "Speed up", "--repos", "demo");
   hubRun(home, "issue", "new", "t3", "Slow down", "--repos", "demo");
-  const run = (args) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
-    const out = await runHere(${JSON.stringify(args)}, { methods: { admit: () => ({ held: false }), peek: () => "", take: () => {}, send: () => {} } });
-    console.log(JSON.stringify(out));`);
-  const goals = () => (slotRecord(home, "demo@t2").plugins?.runbook?.sections?.[""] ?? []).map((o) => [o.add.id, o.add.issue]);
+  const run = (args, as = null) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+    const sent = [];
+    const out = await runHere(${JSON.stringify(args)}, { as: ${JSON.stringify(as)}, methods: { admit: () => ({ held: false }), peek: () => "", take: () => {}, send: (m) => sent.push(m) } });
+    console.log(JSON.stringify({ ...out, sent: sent.map((m) => [m.to, m.message]) }));`);
+  const goals = () => (slotRecord(home, "demo@t2").plugins?.runbook?.sections?.[""] ?? []).filter((o) => o.add).map((o) => [o.add.id, o.add.issue]);
   let r = run(["issue", "start", "t2", "--on", "m"]);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(goals(), [["change", "t2"]]);
@@ -274,10 +275,17 @@ test("a slot's issue is the one of the Runbook Goal it's on: taking on an issue 
   r = run(["issue", "start", "t3", "--slot", "demo@t2", "--on", "m"]);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(goals(), [["change", "t2"], ["change-2", "t3"]]);
+  assert.deepEqual(r.sent, [["demo@t2", "Added to your Runbook: change-2, Slow down (demo#t3). It waits behind your current Step, change/read."]], "its agent told once that it waits");
   assert.equal(slotRecord(home, "demo@t2").issue, "demo#t2");
   // t2's Goal gone (as its landing finishes it): the slot is on t3's, set by the Runbook's change alone.
   hubRun(home, "feature", "runbook", "demo@t2", "--change", JSON.stringify({ remove: "change" }));
   assert.equal(slotRecord(home, "demo@t2").issue, "demo#t3");
+  // One its own agent starts there is no news to it.
+  hubRun(home, "issue", "new", "t4", "Turn round", "--repos", "demo");
+  r = run(["issue", "start", "t4", "--slot", "demo@t2", "--on", "m"], "demo@t2");
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(goals().at(-1), ["change", "t4"]);
+  assert.deepEqual(r.sent, []);
 });
 
 test("a repo GitHub doesn't have is never added, so no start fails to clone it; created from the Repos panel's choice, a start on it clones it and branches from its first commit", async (t) => {

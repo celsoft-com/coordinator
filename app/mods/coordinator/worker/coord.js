@@ -266,7 +266,7 @@ const documentIssue = async (state, name, { working = false } = {}) => {
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.
-const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), send: (to, message) => attempt("send", { from: { name: "coordinator" }, to, message }), hub: (await import("../hub/api.js")).reach() });
+const kept = async () => ({ peek: (slot) => attempt("peek", { slot }), take: (slot) => attempt("take", { slot }), send: (to, message) => attempt("send", { from: { name: "coordinator" }, to, message }), by: io().as(), hub: (await import("../hub/api.js")).reach() });
 
 function flags(args) {
   const out = { rest: [] };
@@ -363,7 +363,7 @@ async function issue(args) {
       const at = f.slot || work.onIssueIn(i, group, state) || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
       let said;
       if (task && at && hubLog().state().agents?.[at]) {
-        await work.workOnIssue(at, i.id, (await kept()).send);
+        await work.workOnIssue(at, i.id, await kept());
         work.setKeep(at, keep);
         await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
         said = `${at}: running, given the task as a message`;
