@@ -452,11 +452,11 @@ test("a plan's page for a version a later one replaced says so instead of approv
 test("a plan's page renders its plan.json in real Chrome and only then offers Approve; one that fails shows why, with no Approve", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
   const home = hubWithIssue(t);
   const renderer = readFileSync(new URL("../../skills/default/skills/plan/assets/index.html", import.meta.url), "utf8");
-  const threeParts = { title: "Sign in again", problem: "Users are signed out on every restart.", solution: "Keep sessions on disk.", pros: ["No sign-in after a restart."], cons: ["A file to clean up."] };
-  const plans = { "fix-login": JSON.stringify(threeParts), "fix-twin": "not json{", "fix-quiet": null };
+  const parts = { title: "Sign in again", problem: "Users are signed out on every restart.", today: "Sessions are kept in memory.", solution: "Keep sessions on disk.", pros: ["No sign-in after a restart."], cons: ["A file to clean up."] };
+  const plans = { "fix-login": JSON.stringify(parts), "fix-twin": "not json{", "fix-quiet": null };
   for (const [slug, planJson] of Object.entries(plans)) {
     if (slug !== "fix-login") coord(home, ["issue", "new", slug, "Fix login too", "--repos", "demo"]);
-    if (slug === "fix-login") json(home, ["doc", "publish", planIn(join(home, slug), "", threeParts), "--name", "plan", "--issue", slug]);
+    if (slug === "fix-login") json(home, ["doc", "publish", planIn(join(home, slug), "", parts), "--name", "plan", "--issue", slug]);
     // Published before plans had one format, which refuses either.
     else publishedBefore(home, slug, "plan", planJson === null ? { "index.html": '<p>Never says "coord-plan-page".</p>' } : { "index.html": renderer, "plan.json": planJson });
     json(home, ["plan", "plan", "--issue", slug, "--name", "Plan"]);

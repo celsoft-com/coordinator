@@ -19,7 +19,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out"
 cp "$here/assets/index.html" "$out/index.html"
 if [ ! -f "$out/plan.json" ]; then
-  printf '{\n  "title": "",\n  "problem": "",\n  "solution": "",\n  "pros": [],\n  "cons": []\n}\n' > "$out/plan.json"
+  printf '{\n  "title": "",\n  "problem": "",\n  "today": "",\n  "solution": "",\n  "pros": [],\n  "cons": []\n}\n' > "$out/plan.json"
 fi
 
 echo "PAGE: $out/index.html"

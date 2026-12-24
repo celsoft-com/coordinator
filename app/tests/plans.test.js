@@ -2,11 +2,13 @@
 // skill's page, drawn in real Chrome from its plan.json through the hub's own server.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromePath } from "./chrome.js";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, freePort, planIn, publishedBefore } from "./helpers.js";
 import { SHIPPED } from "../mods/coordinator/shared/runbook-templates.js";
+import { planProblems } from "../mods/coordinator/shared/plan-format.js";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const SKILL = join(ROOT, "skills/default/skills/plan");
@@ -30,15 +32,39 @@ test("every machine has the one plan skill, the old plan-page gone from one that
 
 test("the plan skill opens with what a plan is, says when there's none, and is short", () => {
   const [, front, body] = skill().split(/^---$/m);
-  const start = body.split(/\s+/).slice(0, 90).join(" ");
-  assert.match(start, /the problem.*the solution.*pros and cons/i, "its first lines are what a plan is");
-  assert.ok(words(body) <= 650, `${words(body)} words, where the two before had 2,200`);
-  assert.match(body, /under 150 words/i);
+  const start = body.split(/\s+/).slice(0, 110).join(" ");
+  assert.match(start, /the problem.*how it works today.*the solution.*pros and cons/i, "its first lines are what a plan is");
+  assert.ok(words(body) <= 648, `${words(body)} words, no more than with three parts`);
+  assert.match(body, /under 120 words/i, "four parts, shorter than the 150 words three had");
+  assert.match(body, /how it works today:\*\* a sentence or two/i);
+  assert.match(body, /direct and succinct, free of unnecessary words/i);
+  assert.match(body, /^No files, .*or other background\./m);
   assert.match(body, /only when the user asks/i);
   assert.match(body, /can't be undone, loses data or weakens security/i, "the cons a plan always names");
   assert.match(body, /tenets.*only (when|if) .*break/is, "a tenet is named only when the plan breaks it");
   assert.match(body, /text, an icon, a color or a control that already exists isn't a new design/i);
   assert.doesNotMatch(front + body, /every (change|piece of work)|however small|what it affects/i, "nothing of the old rules");
+});
+
+test("a plan's four parts are named the same everywhere, and the skill's own example and scaffold hold them", (t) => {
+  const four = /the problem, how it works today, the solution, and pros and cons/i;
+  const claude = readFileSync(join(ROOT, "CLAUDE.md"), "utf8").split("\n");
+  for (const [what, text] of Object.entries({
+    "the skill's description": skill().split(/^---$/m)[1],
+    "the plan Runbook's Step": SHIPPED.plan.items[0].text,
+    "CLAUDE.md on plans": claude.find((l) => l.includes("**Plans, one format.**")),
+    "CLAUDE.md on the shipped skills": claude.find((l) => l.includes("Default holds `plan`")),
+    "DESIGN.md": readFileSync(join(ROOT, "DESIGN.md"), "utf8"),
+  })) assert.match(text, four, what);
+
+  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(skill())[1]);
+  assert.deepEqual(planProblems(example), []);
+  const { title, choices, ...parts } = example;
+  assert.deepEqual(Object.keys(parts), ["problem", "today", "solution", "pros", "cons"]);
+  assert.ok(words(Object.values(parts).flat().join(" ")) < 120, "within its own limit");
+  const dir = scratch(t);
+  execFileSync(join(SKILL, "scripts/stage"), [dir]);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, "plan.json"), "utf8"))), ["title", "problem", "today", "solution", "pros", "cons"]);
 });
 
 test("nothing agents are given names what's gone: the brief, the Runbooks, the catalog, every shipped skill", async () => {
@@ -94,7 +120,7 @@ test("a change with a plan waits for the user to approve it, as it did", (t) => 
 });
 
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 4h16v16H4z"/></svg>';
-const PARTS = { title: "Sign-ins survive a restart", problem: "Every restart signs everyone out.", solution: ["Sessions are kept on disk.", "Nothing else changes."], pros: ["No surprise sign-outs."], cons: ["Old sessions can't be recovered once cleared."] };
+const PARTS = { title: "Sign-ins survive a restart", problem: "Every restart signs everyone out.", today: "The server keeps who is signed in only in memory.", solution: ["Sessions are kept on disk.", "Nothing else changes."], pros: ["No surprise sign-outs."], cons: ["Old sessions can't be recovered once cleared."] };
 // Each plan published as a document by its name: its plan.json and the files beside it.
 const PLANS = {
   parts: { plan: PARTS },
@@ -107,7 +133,7 @@ const PLANS = {
   before: { before: true, page: "fixtures/plan-page-276.html", plan: { title: "An older plan", gist: "As it was.", sections: [{ title: "The problem", summary: "Something was wrong.", lines: [{ label: "Con", text: "An old line." }] }] } },
 };
 
-test("the plan page draws a three-part plan, a choices-only one and one with mockups in real Chrome, and a plan published before still opens", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
+test("the plan page draws a four-part plan, a choices-only one and one with mockups in real Chrome, and a plan published before still opens", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
   const home = scratch(t);
   makeHub(home);
   coord(home, ["repos", "add", "org/demo"]);
@@ -153,8 +179,8 @@ test("the plan page draws a three-part plan, a choices-only one and one with moc
     console.log(JSON.stringify(out));`, { COORD_API_PORT: await freePort() });
   const { parts, choices, mockup, more, before } = r;
   assert.equal(parts.title, PARTS.title);
-  assert.deepEqual(parts.headings, ["The problem", "The solution", "Pros", "Cons"], "three parts, and nothing else");
-  for (const line of [PARTS.problem, ...PARTS.solution, ...PARTS.pros, ...PARTS.cons]) assert.ok(parts.text.includes(line), line);
+  assert.deepEqual(parts.headings, ["The problem", "How it works today", "The solution", "Pros", "Cons"], "four parts in order, and nothing else");
+  for (const line of [PARTS.problem, PARTS.today, ...PARTS.solution, ...PARTS.pros, ...PARTS.cons]) assert.ok(parts.text.includes(line), line);
   assert.ok(parts.height <= 850, "on one screen");
   for (const [name, x] of Object.entries(r)) if (x.title) assert.equal(x.wide, false, `${name} never scrolls sideways`);
   const chosen = r["with-choice"];

@@ -5,7 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-/* One screen, top down: the choices, the problem, the solution (its mockups under it), pros beside cons, then only what
+/* One screen, top down: the choices, the problem, how it works today, the solution (its mockups under it), pros beside cons, then only what
    the user asked for. */
 :root { --bg: #0f1216; --panel: #171c23; --raised: #1f262f; --line: #2a313b; --fg: #e8ebef; --soft: #b9c1cc; --muted: #8b95a3; --pick: #6aa8ff; --pick-bg: rgba(106, 168, 255, .13); --pro: #5cc28a; --con: #e0b453; --on-pick: #0b1a30; --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: dark; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f7f8fa; --panel: #fff; --raised: #e9edf2; --line: #dde1e7; --fg: #1a1f26; --soft: #3d4652; --muted: #5d6673; --pick: #2059b8; --pick-bg: rgba(37, 99, 201, .09); --pro: #1a7a48; --con: #8a5f00; --on-pick: #fff; color-scheme: light; } }
@@ -527,7 +527,7 @@ function full(all, at, width) {
   d.focus();
 }
 
-const PARTS = ["title", "choices", "problem", "solution", "mockups", "pros", "cons", "more"];
+const PARTS = ["title", "choices", "problem", "today", "solution", "mockups", "pros", "cons", "more"];
 function show(plan) {
   const other = Object.keys(plan).filter((k) => !PARTS.includes(k));
   if (other.length) throw new Error(`plan.json has ${other.join(", ")}, which this page doesn't draw; it draws ${PARTS.join(", ")}`);
@@ -536,6 +536,7 @@ function show(plan) {
   const parts = [];
   if (has(plan.choices)) parts.push(choices(list(plan.choices)));
   if (has(plan.problem)) parts.push(el("section", null, heading("The problem"), ...paragraphs(plan.problem, "the problem")));
+  if (has(plan.today)) parts.push(el("section", null, heading("How it works today"), ...paragraphs(plan.today, "how it works today")));
   if (has(plan.solution) || has(plan.mockups)) parts.push(el("section", null, heading("The solution"), ...paragraphs(plan.solution, "the solution"), has(plan.mockups) ? mockups(list(plan.mockups), "") : null));
   if (has(plan.pros) || has(plan.cons)) parts.push(el("div", "sides", has(plan.pros) ? side("pros", "Pros", "the pro", plan.pros) : null, has(plan.cons) ? side("cons", "Cons", "the con", plan.cons) : null));
   for (const m of list(plan.more)) parts.push(el("section", "more", heading(m.title), ...paragraphs(m.text, `“${plain(m.title)}”`), has(m.list) ? lines(m.list, `“${plain(m.title)}”`) : null, has(m.table) ? table(list(m.table), `“${plain(m.title)}”`) : null, has(m.mockups) ? mockups(list(m.mockups), m.title) : null));

@@ -42,15 +42,16 @@ const MORE = listOf("a further section", {
   may: HOLDS,
   also: (m, at) => (Object.keys(HOLDS).every((k) => nothing(m[k])) ? [`${at} holds nothing: give it ${Object.keys(HOLDS).join(", ")}`] : []),
 });
-// The three parts, needed whole unless the plan is only its choices.
-const THREE = { problem: prose, solution: prose, pros: texts, cons: texts };
+// The four parts, needed whole unless the plan is only its choices; pros and cons are one part. How it works today is one
+// short text, so it takes one comment.
+const PARTS = { problem: prose, today: word, solution: prose, pros: texts, cons: texts };
 
 // What's wrong with a plan (its plan.json parsed), each thing in a few words naming its field; empty when it's in the
 // format.
 export function planProblems(plan, files = []) {
   if (!isObject(plan)) return ["plan.json must be an object"];
-  const onlyChoices = !nothing(plan.choices) && [...Object.keys(THREE), "mockups"].every((k) => nothing(plan[k]));
-  return record(plan, "", files, "a plan", onlyChoices ? { need: { title: word, choices: CHOICES }, may: { ...THREE, mockups: MOCKUPS, more: MORE } } : { need: { title: word, ...THREE }, may: { choices: CHOICES, mockups: MOCKUPS, more: MORE } });
+  const onlyChoices = !nothing(plan.choices) && [...Object.keys(PARTS), "mockups"].every((k) => nothing(plan[k]));
+  return record(plan, "", files, "a plan", onlyChoices ? { need: { title: word, choices: CHOICES }, may: { ...PARTS, mockups: MOCKUPS, more: MORE } } : { need: { title: word, ...PARTS }, may: { choices: CHOICES, mockups: MOCKUPS, more: MORE } });
 }
 
 // Why a document can't be put before the user for approval, and what to do.

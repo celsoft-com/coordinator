@@ -4,6 +4,7 @@
 // the comments it names; Approve held back meanwhile.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, coord, node, placeOn, planIn, publishedBefore } from "./helpers.js";
@@ -16,6 +17,7 @@ const PLAN = {
     { question: "Which icon?", options: [{ label: "Box", src: "box.svg" }, { label: "Key", src: "key.svg" }], pick: "Key" },
   ],
   problem: "Every restart signs everyone out.",
+  today: "The server keeps who is signed in only in memory.",
   solution: ["Sessions are read back as the server starts.", "A session ends after `30` days."],
   mockups: [{ label: "Signed in", src: "in.html", text: "What you see first." }, { label: "Signed out", src: "out.html", text: "After 30 days." }],
   pros: ["Nobody signs in again.", "Deploys are quiet."],
@@ -30,6 +32,7 @@ const PLAN = {
 const PARTS = [
   ["the choice", "Where are sessions kept?"], ["the choice", "Which icon?"],
   ["the problem", "Every restart signs everyone out."],
+  ["how it works today", "The server keeps who is signed in only in memory."],
   ["the solution", "Sessions are read back as the server starts."], ["the solution", "A session ends after 30 days."],
   ["the mockup", "Signed in"],
   ["the pro", "Nobody signs in again."], ["the pro", "Deploys are quiet."],
@@ -38,7 +41,7 @@ const PARTS = [
   ["“Left out”", "Sign-in by phone."], ["“Left out”", "Passkeys."],
   ["the mockup", "Each with a button."],
 ];
-const LABELS = ["Sign-ins survive a restart", "The problem", "The solution", "Pros", "Cons", "Screens", "Left out", "One more look"];
+const LABELS = ["Sign-ins survive a restart", "The problem", "How it works today", "The solution", "Pros", "Cons", "Screens", "Left out", "One more look"];
 
 test("a comment on any part of a plan, never on its labels, goes to the agent at once; a version naming it clears it alone on the open page, with the scroll, the other comments and what's half typed left as they were; Approve waits for them", { skip: !chromePath() && "Google Chrome isn't installed" }, async (t) => {
   const home = scratch(t);
@@ -57,6 +60,8 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
   planIn(join(home, "three"), "", { ...next, title: "Sign-ins last" }, mock);
   publishedBefore(home, "older", "plan", { "index.html": '<h1>An older plan</h1><script>parent.postMessage({ "coord-plan-page": "rendered" }, "*")</script>' });
   coord(home, ["plan", "plan", "--issue", "older"]);
+  // One in the plan format as version 283 had it, three parts, on the page it was published on.
+  publishedBefore(home, "fix-login", "three-parts", { "index.html": readFileSync(new URL("fixtures/plan-page-283.html", import.meta.url), "utf8"), "plan.json": JSON.stringify({ title: "Three parts", problem: "It breaks.", solution: "Fix it.", pros: ["It works."], cons: ["It takes a day."] }) }, { plan: true });
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
       const { port: p } = probe.address();
@@ -205,6 +210,16 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
       out.approved = await b.until('document.getElementById("bar").dataset.state === "approved" && document.getElementById("approved-v").textContent');
       out.closed = await f.until('!document.body.classList.contains("open")');
 
+      await runbook({ add: { id: "three", kind: "wait", text: "Approve the plan.", with: { for: "document", document: "three-parts" } }, after: "write" });
+      await open("/docs/fix-login/three-parts/");
+      const three = await b.frame("/three-parts/v1/");
+      await three.until('document.body.classList.contains("open")');
+      out.three = { headings: await three.evaluate('[...document.querySelectorAll("h2")].map((x) => x.textContent)'), notice: await three.evaluate('document.getElementById("notice").hidden') };
+      await three.evaluate(clickOn("It breaks."));
+      await three.evaluate(type("Where?"));
+      await comment(three, "Where?");
+      Object.assign(out.three, { told: told().at(-1), said: await said(three), bar: await until(async () => { const x = await bar(); return x.hold && x; }) });
+
       await open("/docs/older/plan/");
       const older = await b.frame("/older/plan/v1/");
       out.older = { bar: await bar(), title: await older.until('document.querySelector("h1")?.textContent') };
@@ -212,7 +227,7 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
       out.olderApproved = await b.until('document.getElementById("bar").dataset.state === "approved"');
       // Approved, or an earlier version: nothing takes a comment.
       await b.send("Page.navigate", { url: made.url + "/docs/fix-login/plan/v1/" });
-      const first = await b.frame("/plan/v1/");
+      const first = await b.frame("/fix-login/plan/v1/");
       await first.until('document.getElementById("title")?.textContent');
       await new Promise((d) => setTimeout(d, 300));
       out.old = await first.evaluate('({ open: document.body.classList.contains("open"), hint: getComputedStyle(document.querySelector(".hint")).display })');
@@ -286,6 +301,10 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
   assert.ok(r.done.every((c) => !c.doc.open));
   assert.equal(r.approved, "3");
   assert.ok(r.closed, "an approved plan takes no more comments");
+
+  assert.deepEqual([r.three.headings, r.three.notice, r.three.said], [["The problem", "The solution", "Pros", "Cons"], true, ["Where?"]], "a plan published with three parts opens and takes a comment as it did");
+  assert.match(r.three.told, /^Changes requested on three-parts, version 1[\s\S]*On the problem, "It breaks\.":\nWhere\?/);
+  assert.equal(r.three.bar.approve.text, "Approve version 1");
 
   assert.equal(r.older.title, "An older plan");
   assert.deepEqual([r.older.bar.approve, r.older.bar.changes.text], [{ text: "Approve version 1", off: false }, "Request changes"], "a plan from before opens as it did");

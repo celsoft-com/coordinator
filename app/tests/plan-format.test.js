@@ -14,7 +14,7 @@ const runbook = (change) => ["user", ["feature", "runbook", SLOT, "--change", JS
 const doc = (body) => ["bus", "doc", { name: "store", ...body }];
 const step = (body) => ["bus", "step", body];
 const SKILL_PAGE = readFileSync(new URL("../../skills/default/skills/plan/assets/index.html", import.meta.url), "utf8");
-const PLAN = { title: "T", problem: "P.", solution: ["S.", "S2."], pros: ["Pro."], cons: ["Con."] };
+const PLAN = { title: "T", problem: "P.", today: "Now.", solution: ["S.", "S2."], pros: ["Pro."], cons: ["Con."] };
 
 test("what's wrong with a plan.json is said by field: one missing, one unknown, one of the wrong form", () => {
   const says = (more, files = []) => planProblems({ ...PLAN, ...more }, files);
@@ -25,6 +25,8 @@ test("what's wrong with a plan.json is said by field: one missing, one unknown, 
   for (const [more, said] of [
     [{ cons: undefined }, /cons is missing/],
     [{ title: "" }, /title is missing/],
+    [{ today: undefined }, /today is missing/],
+    [{ today: ["Now.", "And."] }, /today must be a text$/],
     [{ pros: [] }, /pros is missing/],
     [{ gist: "x" }, /gist isn't part of a plan/],
     [{ problem: { text: "x" } }, /problem must be a text, or a list of texts/],
@@ -39,6 +41,8 @@ test("what's wrong with a plan.json is said by field: one missing, one unknown, 
     [{ more: [{ title: "Sizes", table: [{ name: "Sandbox" }] }] }, /more\[0\]\.table\[0\]\.text is missing/],
   ]) assert.match(says(more, ["a.html"]).join("; "), said);
   assert.match(planProblems([], []).join(), /plan\.json must be an object/);
+  const choices = [{ question: "Which?", options: ["A", "B"], pick: "A" }];
+  assert.deepEqual(planProblems({ title: "T", choices, cons: ["Con."] }, []), ["problem", "today", "solution", "pros"].map((k) => `${k} is missing`), "a plan that's more than its choices has every part, in order");
 });
 
 test("a document headed for the user's approval is refused as it's published unless it's in the plan format, saying what's wrong and how to ask for what the format lacks; in it, it's published on Coordinator's own page", (t) => {
