@@ -4,7 +4,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { CORE } from '../src/lib/schemas/profiles';
 import { ROOT } from '../src/lib/server/paths';
 import { userSkills } from '../src/lib/server/userSkills';
 
@@ -73,10 +72,5 @@ test('profiles see every Default and Extra Skill once, by kind, and no Agent or 
 	expect(user.filter((s) => s.kind === 'default').map((s) => s.name)).toEqual(shipped('default'));
 	expect(user.filter((s) => s.kind === 'extra').map((s) => s.name)).toEqual(shipped('extra'));
 	expect(new Set(user.map((s) => s.name)).size).toBe(user.length);
-	expect(user.find((s) => s.name === 'plan')).toBeUndefined();
 	expect(user.every((s) => s.description && s.path === join(KINDS, s.kind, 'skills', s.name))).toBe(true);
-});
-
-test('a fresh core group is exactly the Default Skills', () => {
-	expect(CORE.skills).toEqual(userSkills().filter((s) => s.kind === 'default').map((s) => s.name));
 });

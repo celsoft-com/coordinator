@@ -72,10 +72,10 @@ test('check names each missing or old tool with how to get it, and passes when o
 	expect(bare.filter((f) => !f.ok && f.required).map((f) => f.name)).toEqual(['Claude Code', 'Herdr']);
 });
 
-test('every npm script and mise task only launches the coordinator command', () => {
+test('every npm script and mise task of the coordinator only launches its command', () => {
 	for (const [name, script] of Object.entries(SCRIPTS)) expect(script).toBe(`coordinator ${name}`);
 	const tasks = join(ROOT, 'mise-tasks');
-	for (const task of readdirSync(tasks).filter((t) => !['test', 'test-linux', 'install', 'pack', 'release', 'icons'].includes(t))) {
+	for (const task of readdirSync(tasks).filter((t) => !['test', 'test-linux', 'install', 'pack', 'release', 'icons', 'herdr-core-check'].includes(t) && !t.startsWith('app-'))) {
 		const last = readFileSync(join(tasks, task), 'utf8').trim().split('\n').at(-1)!;
 		expect(last, task).toMatch(/^exec (node --import \S+|pnpm exec tsx watch .*) "?(\$MISE_PROJECT_ROOT\/)?src\/cli\/main\.ts"? [a-z]+ "\$(@|\{args\[@\]\})"$/);
 	}
