@@ -50,7 +50,7 @@ Some installed skills assume `gh`; under Coordinator, this section wins over the
 - **gh-stack** (`github/gh-stack`): `gh stack push` and `submit` push and open PRs outside the bus. Don't build stacks; land through your Runbook, or `message` the user if the work needs one.
 - **setup-matt-pocock-skills, triage, to-tickets** (`mattpocock/skills`): their GitHub issue tracker is `gh issue create/edit/comment/close`. Use the hub's issues (`open`, `comment`, `edit`, `close`) instead.
 - **wizard** (`mattpocock/skills`): its `set_secret` runs `gh secret set`. Add the name with `secret`; the user fills it.
-- **seanodell-start-work**: reads a GitHub issue with `gh issue view`, which is allowed; its clone step yields to *Reading code in another repo* above.
+- **A skill that starts work from a GitHub issue**: reading it with `gh issue view` is allowed; its clone step yields to *Reading code in another repo* above.
 
 ## Everywhere else
 

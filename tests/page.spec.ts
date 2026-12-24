@@ -1566,8 +1566,8 @@ test("a repo's Secrets button opens its own Secrets view, apart from its Setting
 	await signed.locator('#repo-secrets').click();
 	const view = signed.locator('[data-secrets-of="acme/api"]');
 	await expect(signed.locator('span.here', { hasText: 'Secrets' })).toBeVisible();
-	await expect(view.locator('.sd-token code').first()).toHaveText(/a9F2$/);
-	await expect(view.locator('.sd-token code').first()).not.toHaveText(/51HfQ2nE8x/);
+	await expect(view.locator('.sd-token code').first()).toHaveText(/mple$/);
+	await expect(view.locator('.sd-token code').first()).not.toHaveText(/example/);
 	expect(reads).toEqual([JSON.stringify({ repo: 'acme/api' })]);
 	await view.getByRole('button', { name: 'Edit SENTRY_DSN' }).click();
 	await view.locator('.sd-input-masked').fill('https://k3y9@o1.ingest.sentry.io/42');
