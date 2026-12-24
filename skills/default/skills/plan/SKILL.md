@@ -55,6 +55,6 @@ Anything else is refused. If the format lacks something, `draft` and `open` an i
 
 ## Publishing
 
-- **On the bus:** send `doc` with the folder as `path`, a name such as `keep-sessions`, and the title. Close your Step with that name as its result. Your Runbook asks for approval: never ask as a prompt (AskUserQuestion).
+- **On the bus:** send `doc` with the folder as `path`, a name such as `keep-sessions`, and the title. Close your Step with that name as its result. Your Runbook asks the user to approve it, so never ask as a prompt (AskUserQuestion).
 - **Comments:** revise `plan.json` and publish under the same name, with `handled` naming those it answers: only they're cleared.
 - **Off the bus:** publish the folder's files as a Claude artifact, or write the same parts in an uncommitted `PLAN.md`. Change nothing else until it's approved.
