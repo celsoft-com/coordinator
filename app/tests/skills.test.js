@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { coord, json, node, hubHome, setHub, env, runningIn, MOD } from "./helpers.js";
 
@@ -30,6 +30,39 @@ test("every machine has the shipped Default and Extra skills, unpacked from coor
   assert.ok(v.shipped[0].skills.includes("git-workflow"));
   assert.ok(v.shipped[0].skills.includes("plan"), "planning, given to every agent (plans.test.js)");
   assert.ok(existsSync(join(home, ".local/state/coordinator/skills-shipped/default/git-workflow/SKILL.md")));
+});
+
+// What a strict YAML reader rejects in a value of a skill's front matter, or null: Claude Code is lenient, but other
+// agents skip a skill whose front matter they can't read.
+function yamlProblem(value) {
+  if (value.startsWith('"')) try { return JSON.parse(value) && null; } catch { return "a double-quoted value that isn't one string"; }
+  if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? null : "a single-quoted value that isn't one string";
+  if (/^[-?:,[\]{}#&*!|>%@`]/.test(value)) return "starts with a YAML indicator";
+  return value.includes(": ") || value.includes(" #") || value.endsWith(":") ? "holds ': ' or ' #' unquoted" : null;
+}
+
+test("every shipped skill has front matter a strict YAML reader takes, named for its folder", () => {
+  for (const bad of ["Owns it: the entry point", "- a list", "x #comment", '"unclosed', "'it's'"]) assert.ok(yamlProblem(bad), bad);
+  for (const good of ['"Owns it: the entry point"', "plain words, fine", "'it''s'"]) assert.equal(yamlProblem(good), null, good);
+  const seen = [];
+  for (const kind of ["default", "extra"]) {
+    const dir = join(MOD, "../../../skills", kind, "skills");
+    for (const name of readdirSync(dir)) {
+      const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(dir, name, "SKILL.md"), "utf8"));
+      assert.ok(front, `${name}: no front matter`);
+      const top = {};
+      for (const line of front[1].split("\n")) {
+        const m = /^( *)([A-Za-z_][\w-]*):(?: (.*))?$/.exec(line);
+        assert.ok(m, `${name}: not a "key: value" line: ${line}`);
+        if (m[3]) assert.equal(yamlProblem(m[3]), null, `${name}: ${m[2]}`);
+        if (!m[1]) top[m[2]] = m[3] ?? "";
+      }
+      assert.equal(top.name, name);
+      assert.ok(top.description, `${name}: no description`);
+      seen.push(name);
+    }
+  }
+  assert.equal(new Set(seen).size, seen.length, "no name shipped twice");
 });
 
 test("the shipped github skill tells an agent to read other repos from git and do GitHub work on the bus, never gh", (t) => {
