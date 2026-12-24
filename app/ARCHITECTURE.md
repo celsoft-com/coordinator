@@ -55,7 +55,7 @@ The mod draws only the hub's State. It holds one copy of it in memory, shared by
 
 Alongside the steps: the bus (each agent's Port with its one `send` tool, answered by the hub as its slot, every agent action a type of it), leads and followers, the hub's server answering quick requests itself, `coord` doing only each machine's local work, and a throttle per machine (all done).
 
-Each step works on its own and is committed as it's done; the rest of the rebuild keeps working meanwhile.
+Each step works on its own and is committed as it's done; everything else keeps working meanwhile.
 
 1. **One hub, reached by its API** (done): the hub's `coord` server answers HTTPS at its Tailscale name (Tailscale's certificate) with the user's token; the mod talks to the hub that way, and Settings has one hub.
 2. **Machines under the hub** (done): the hub adds each machine to its own herdr-core and keeps `coord` current there.

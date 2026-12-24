@@ -1,4 +1,4 @@
-// Skills, as the old coordinator had them: installed for Claude on every machine (npx skills sources and
+// Skills: installed for Claude on every machine (npx skills sources and
 // marketplace plugins), read from what Claude has installed as groups, and given to an agent only as its profiles
 // pick them. The hub keeps the list of installs and applies it to itself and every machine under it; each machine
 // also has the skills Coordinator ships (Default and Extra), unpacked from skills-bundle.json (beside coord) into its

@@ -1,6 +1,6 @@
 # Coordinator on the Herdr app
 
-A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old code in `src/`.
+Coordinator is a mod for the Herdr app, and the `coord` command it installs. [The repo's README](../README.md) says what it does and how to install it.
 
 - `mods/coordinator/`: the mod, as it goes into the app's `~/.config/herdr-app/mods/`, and `coord`, the command it installs on the hub and every machine.
 - `tests/`: every test (`mise run app-test`); `mise run app-check` parses every file and checks the shipped skills bundle; `mise run herdr-core-check` checks what Coordinator relies on from herdr-core against the real one, and app-check fails once herdr-core updates until it's run.

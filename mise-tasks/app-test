@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed or a process running"
+#MISE description="Every test of the Herdr app mods (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed or a process running"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
 if [ $# -eq 0 ]; then set -- "app/tests/*.test.js"; fi

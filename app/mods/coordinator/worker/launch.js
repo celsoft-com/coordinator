@@ -104,7 +104,7 @@ const GH_DENIES = [
 
 // Claude's arguments for an agent in `slot` (from cwd), resuming (true: its last conversation here; a session id:
 // that one) or not, with `first` as its first prompt.
-// An agent sees only what Coordinator gives it, as the old coordinator's did: no user-level settings, skills or
+// An agent sees only what Coordinator gives it: no user-level settings, skills or
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
