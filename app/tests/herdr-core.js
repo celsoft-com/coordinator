@@ -323,7 +323,7 @@ async function here() {
     return [...(r.code === 0 ? ["it typed into a finished terminal"] : []), ...(kind === "finished" ? [] : [`its refusal's kind is ${JSON.stringify(kind)}, not finished: ${r.err.trim()}`])];
   });
 
-  await check("hc rm", "coord.js serve", () => {
+  await check("hc rm", "server-link.js ready", () => {
     hc(["rm", t]);
     started.delete(t);
     return hc(["get", t, "--json"]).code === 0 ? ["still there after rm"] : [];
@@ -355,7 +355,7 @@ async function here() {
     return [...out, ...(ended === "finished" ? [] : [`hc kill left it ${ended}, not finished`])];
   });
 
-  await check("hc run --name, get and rm by name", "coord.js serve", async () => {
+  await check("hc run --name, get and rm by name", "server-link.js ready", async () => {
     const name = `coord-${ID}`;
     const r = hc(["run", "--bg", "--no-parent", "--no-notify", "--name", name, "--label", LABEL, "--", "sleep", "600"]);
     if (r.code !== 0) return [`run exited ${r.code}: ${(r.err || r.out).trim()}`];

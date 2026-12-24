@@ -1,4 +1,4 @@
-// The hub's server under its loop (coord.js SERVER_LOOP): restarted whenever it stops, from the current Version, and a
+// The hub's server under its loop (server-link.js SERVER_LOOP): restarted whenever it stops, from the current Version, and a
 // Version whose server can't stay up marked bad and rolled back from, with nobody calling a repair.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { scratch } from "./helpers.js";
-import { SERVER_LOOP, serverPath } from "../mods/coordinator/worker/coord.js";
+import { SERVER_LOOP, serverPath } from "../mods/coordinator/worker/server-link.js";
 import { HC } from "../mods/coordinator/worker/hc.js";
 
 // A Version whose `coord serve` logs its start, then stays up (`stays`) or exits at once.

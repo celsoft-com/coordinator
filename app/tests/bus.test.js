@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD, freePort, placeOn } from "./helpers.js";
@@ -232,29 +232,40 @@ test("coord does only system work: a hub command run as coord is refused, pointi
   assert.match(execFileSync("node", [join(MOD, "hub/hub-run.js"), "issue", "new", "t1", "A thing", "--repos", "demo"], { env: env(home), encoding: "utf8" }), /demo#t1: A thing/, "the hub's own process runs any command");
 });
 
-// Every command coord.js dispatches, as "command" or "command sub", read from its source.
-function hubCommands() {
-  const src = readFileSync(join(MOD, "worker/coord.js"), "utf8");
-  const out = new Set();
-  let current = null;
-  for (const line of src.split("\n")) {
-    const top = /^(?:\} else )?if \(command === "([\w-]+)"(?: && args\[0\] === "([\w-]+)")?/.exec(line) ?? /^\} else if \(command === "([\w-]+)"(?: && \(args\[0\] === "([\w-]+)")?/.exec(line);
-    if (top) {
-      current = top[1];
-      out.add(top[2] ? `${top[1]} ${top[2]}` : top[1]);
-      continue;
+// Every command coord.js dispatches, as "command" or "command sub", its subs read from its area's source: those its
+// function tests, or a function below it no other command names.
+async function hubCommands() {
+  const { COMMANDS } = await import(join(MOD, "worker/coord.js"));
+  const out = new Set(Object.keys(COMMANDS));
+  for (const dir of ["worker", "hub"])
+    for (const f of readdirSync(join(MOD, dir)).filter((f) => /^commands-.*\.js$/.test(f))) {
+      const { default: area } = await import(join(MOD, dir, f));
+      const commands = new Map(Object.entries(area).map(([name, fn]) => [fn.name, name.split(" ")[0]]));
+      let current = null;
+      for (const line of readFileSync(join(MOD, dir, f), "utf8").split("\n")) {
+        const fn = /^async function (\w+)\(/.exec(line);
+        if (fn) current = commands.get(fn[1]) ?? current;
+        for (const m of line.matchAll(/(?:sub|args\[0\]|f\.rest\[0\]) === "([\w-]+)"/g)) if (current) out.add(`${current} ${m[1]}`);
+      }
     }
-    const fn = /^async function (issue|group|errors)\(/.exec(line);
-    if (fn) current = fn[1];
-    for (const m of line.matchAll(/(?:sub|args\[0\]|f\.rest\[0\]) === "([\w-]+)"/g)) if (current) out.add(`${current} ${m[1]}`);
-  }
   return out;
 }
+
+test("every command coord.js dispatches is one of its area's, and every area's command is dispatched", async () => {
+  const { COMMANDS } = await import(join(MOD, "worker/coord.js"));
+  const areas = new Set();
+  for (const [name, load] of Object.entries(COMMANDS)) {
+    const { default: area } = await load();
+    assert.equal(typeof area[name], "function", name);
+    areas.add(area);
+  }
+  assert.deepEqual([...areas].flatMap((a) => Object.keys(a)).sort(), Object.keys(COMMANDS).sort());
+});
 
 test("agents do everything through the bus: every hub command has a bus type, except system work and those named as the user's or the server's own", async () => {
   const { TYPES, OFF_BUS } = await import(join(MOD, "hub/bus.js"));
   const { system } = await import(join(MOD, "worker/coord.js"));
-  const all = hubCommands();
+  const all = await hubCommands();
   const subs = new Set([...all].filter((c) => c.includes(" ")).map((c) => c.split(" ").join("\u0000")));
   const name = (args) => (subs.has(`${args[0]}\u0000${args[1]}`) ? `${args[0]} ${args[1]}` : args[0]);
   const sample = (s) => (s.type === "boolean" ? true : s.type === "integer" ? 1 : "x");
@@ -265,8 +276,8 @@ test("agents do everything through the bus: every hub command has a bus type, ex
     for (const body of [required, ...Object.entries(t.body).map(([k, s]) => ({ ...required, [k]: sample(s) }))]) covered.add(name(t.args(body, "demo@t1", "t1", "/tmp/f")));
   }
   covered.add("doc publish");
-  // doc takes a subcommand always: there's no plain doc.
-  all.delete("doc");
+  // These take a subcommand always: there's no plain doc, say.
+  for (const c of ["doc", "hub", "landings", "view"]) all.delete(c);
   const missing = [...all].filter((c) => !system(c.split(" ")) && !Object.hasOwn(OFF_BUS, c) && !covered.has(c));
   assert.deepEqual(missing, [], "hub commands an agent can't reach through the bus");
 });
