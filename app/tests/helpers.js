@@ -52,7 +52,7 @@ async function endHome(home) {
 
 // The pids of this user's processes whose HOME is `home`. A process's environment is read one way per platform:
 // ps -E on macOS, /proc on Linux.
-function runningIn(home) {
+export function runningIn(home) {
   const mark = `HOME=${home}`;
   if (process.platform === "linux") {
     return readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
@@ -125,8 +125,8 @@ esac
 const FAKE_NPX = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), H = process.env.HOME;
 fs.appendFileSync(path.join(H, ".installs.log"), "npx " + process.argv.slice(2).join(" ") + "\\n");
-if (fs.existsSync(path.join(H, ".refuse-installs"))) { console.error("npm error could not reach the registry"); process.exit(1); }
 while (fs.existsSync(path.join(H, ".hold-installs"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+if (fs.existsSync(path.join(H, ".refuse-installs"))) { console.error("npm error could not reach the registry"); process.exit(1); }
 if (!fs.existsSync(H)) { console.error("npm error home is gone"); process.exit(1); }
 const a = process.argv.slice(2).filter((x) => x !== "-y"), lockFile = path.join(H, ".agents/.skill-lock.json");
 const lock = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, "utf8")) : { skills: {} };

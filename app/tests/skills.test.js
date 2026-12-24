@@ -5,12 +5,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { coord, json, node, hubHome, setHub, env, MOD } from "./helpers.js";
+import { coord, json, node, hubHome, setHub, env, runningIn, MOD } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
 // The machines switched on for agents, the hub's own computer (hub) among them, as Settings writes them.
 const switchOn = (home, machines) => setHub(home, { self: "hub", machines });
 const view = (home) => json(home, ["skills"]);
+// Waits for what runs in the background there (the sync skills add starts) to end.
+const quiet = async (home) => { while (runningIn(home).length) await new Promise((r) => setTimeout(r, 20)); };
 
 test("an install is an npx skills source or plugin@org/marketplace-repo; anything else is refused", (t) => {
   const home = hubHome(t);
@@ -66,7 +68,7 @@ test("an install is made on the hub and on every machine under it, each machine'
   assert.match(readFileSync(join(home, ".installs.log"), "utf8"), /claude plugin install tools@market --scope user/);
 });
 
-test("a machine that can't install says why, and a machine switched on later gets every install at the next sync", (t) => {
+test("a machine that can't install says why, and a machine switched on later gets every install at the next sync", async (t) => {
   const home = hubHome(t);
   switchOn(home, ["hub"]);
   writeFileSync(join(home, ".refuse-installs"), "");
@@ -74,11 +76,56 @@ test("a machine that can't install says why, and a machine switched on later get
   coord(home, ["skills", "sync"]);
   const failed = Object.values(view(home).installs[0].machines)[0];
   assert.deepEqual([failed.state, failed.error], ["failed", "npm error could not reach the registry"]);
+  await quiet(home); // or it could install on late before it's read as missing
   coord(home, ["machine", "add", "late", "u@late"], home, KEYS);
   switchOn(home, ["hub", "late"]);
   assert.equal(view(home).installs[0].machines.late.state, "missing");
   coord(home, ["skills", "sync"]);
   assert.equal(view(home).installs[0].machines.late.state, "ok");
+});
+
+// How many times an install was tried on this machine.
+const tries = (home) => readFileSync(join(home, ".installs.log"), "utf8").split("\n").filter((l) => l.includes("skills add")).length;
+
+test("the sync an added install starts, running after another already tried it, leaves its failure as it is", async (t) => {
+  const home = hubHome(t);
+  switchOn(home, ["hub"]);
+  writeFileSync(join(home, ".refuse-installs"), "");
+  // The lock is held as it starts, so it can't run first, then it's stopped until the other has ended.
+  const lock = join(home, ".local/state/coordinator/hub/skills-sync.lock");
+  mkdirSync(lock);
+  json(home, ["skills", "add", "me/my-skills"]);
+  const background = runningIn(home);
+  assert.equal(background.length, 1, "the sync skills add started");
+  process.kill(background[0], "SIGSTOP");
+  rmSync(lock, { recursive: true });
+  coord(home, ["skills", "sync"]);
+  const failed = view(home).installs[0].machines.hub;
+  assert.equal(failed.state, "failed");
+  process.kill(background[0], "SIGCONT");
+  await quiet(home);
+  assert.equal(tries(home), 1, "not tried again");
+  assert.deepEqual(view(home).installs[0].machines.hub, failed);
+  rmSync(join(home, ".refuse-installs"));
+  coord(home, ["skills", "sync"]);
+  assert.equal(view(home).installs[0].machines.hub.state, "ok", "a sync asked for since tries it again");
+});
+
+test("a sync asked for while an install is being tried tries it again when that fails", async (t) => {
+  const home = hubHome(t);
+  switchOn(home, ["hub"]);
+  writeFileSync(join(home, ".hold-installs"), "");
+  json(home, ["skills", "add", "me/my-skills"]);
+  const log = join(home, ".installs.log");
+  while (!existsSync(log)) await new Promise((r) => setTimeout(r, 20));
+  const sync = spawn(process.execPath, [join(MOD, "hub/hub-run.js"), "skills", "sync"], { cwd: home, env: env(home), stdio: "ignore" });
+  const exited = new Promise((resolve) => sync.on("exit", resolve));
+  await new Promise((r) => setTimeout(r, 500));
+  writeFileSync(join(home, ".refuse-installs"), "");
+  rmSync(join(home, ".hold-installs"));
+  assert.equal(await exited, 0);
+  assert.equal(tries(home), 2);
+  assert.equal(view(home).installs[0].machines.hub.state, "failed");
 });
 
 test("removing an install takes it off the list and uninstalls it everywhere", async (t) => {

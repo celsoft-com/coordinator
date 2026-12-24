@@ -206,23 +206,26 @@ export function uninstallHere(install) {
 
 // Each install made on every machine that lacks it (through coord there; the hub's own computer directly), one sync at
 // a time: one that finds another running waits for it, then runs itself, since the other may have found nothing left
-// just before an install was added.
-export async function sync() {
+// just before an install was added. A failed try begun since this sync was asked for (`asked`, ms) already answers it, so
+// it isn't made again; one begun before that is.
+export async function sync(asked = Date.now()) {
   const lock = join(HUB, "skills-sync.lock");
   const work = async () => {
     const tried = new Set();
     for (;;) {
       const st = status();
-      const todo = everywhere().flatMap((m) => list().filter((i) => st[i.source]?.[m]?.state !== "ok" && !tried.has(`${m} ${i.source}`)).map((i) => [m, i]));
+      const settled = (s) => s?.state === "ok" || (s?.state === "failed" && s.began >= asked);
+      const todo = everywhere().flatMap((m) => list().filter((i) => !settled(st[i.source]?.[m]) && !tried.has(`${m} ${i.source}`)).map((i) => [m, i]));
       if (!todo.length) return;
       for (const [m, install] of todo) {
         tried.add(`${m} ${install.source}`);
+        const began = Date.now();
         setStatus(install.source, m, { state: "installing" });
         try {
           machines.coordOn(m, ["skills", "install-here", JSON.stringify(install)]);
           setStatus(install.source, m, { state: "ok" });
         } catch (e) {
-          setStatus(install.source, m, { state: "failed", error: String(e?.message ?? e) });
+          setStatus(install.source, m, { state: "failed", error: String(e?.message ?? e), began });
         }
       }
     }
@@ -240,7 +243,8 @@ export function uninstallEverywhere(install) {
   }
 }
 
-// sync() in a process of its own, so the call that asked returns at once; one at a time.
+// sync() in a process of its own, so the call that asked returns at once; one at a time. It's told when it was asked
+// for, since it may start, or get its turn, only after another sync has done its work.
 export function syncSoon() {
-  spawn(process.execPath, [live("hub/hub-run.js"), "skills", "sync"], { detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [live("hub/hub-run.js"), "skills", "sync", String(Date.now())], { detached: true, stdio: "ignore" }).unref();
 }

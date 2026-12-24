@@ -1233,7 +1233,7 @@ else if (command === "send") {
     if (!sub) print(JSON.stringify(skills.view(), null, 2));
     else if (sub === "add") print(JSON.stringify(skills.add(arg), null, 2));
     else if (sub === "rm") print(JSON.stringify(skills.remove(arg), null, 2));
-    else if (sub === "sync") await skills.sync();
+    else if (sub === "sync") await skills.sync(arg ? Number(arg) : undefined);
     else if (sub === "sync-soon") skills.syncSoon();
     else if (sub === "install-here") skills.installHere(JSON.parse(arg));
     else if (sub === "uninstall-here") skills.uninstallHere(JSON.parse(arg));
