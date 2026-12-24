@@ -140,7 +140,7 @@ test("the Slot view's Close, an issue's popup's Close and its dialog's Close ope
   const close = find(view.render(theme), "slot-close");
   assert.ok(close, "a slot with no space here, never started, has Close");
   await event({ type: "slot.set", slot: SLOT, fields: { machine: "mini" } });
-  assert.ok(!find(view.render(theme), "slot-close"), "one on a machine with no space here (its agent ended) has none: it's resumed, not closed");
+  assert.ok(!find(view.render(theme), "slot-close"), "one started on a machine, with no space here, has none");
   await event({ type: "slot.set", slot: SLOT, fields: { machine: null } });
   const paths = [];
   const walk = (n) => { if (typeof n.path === "string") paths.push(n.path); n.kids.forEach(walk); };

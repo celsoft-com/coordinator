@@ -202,6 +202,6 @@ export default {
   name: "close",
   dialogs: { close: CloseDialog },
   // Close, for a slot with its space open here, or one never started (on no machine, so it has none); never the Error
-  // Watcher's. A slot whose agent ended keeps its machine and has no Close here: it's resumed, not closed.
+  // Watcher's. One whose agent ended keeps its space, its shell there (hub/slot-tab.js), and so its Close.
   slotButtons: (t, slot) => ((slot.space || !hubState()?.slots?.[slot.name]?.machine) && hubState()?.errorWatch?.slot !== slot.name ? [iconAction(t, "slot-close", "mods/coordinator/trash.svg", "Close", () => openClose({ slot: slot.name }))] : []),
 };
