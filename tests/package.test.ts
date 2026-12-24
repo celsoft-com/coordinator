@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { beforeAll, expect, test } from 'vitest';
-import { allowed, check, FORBIDDEN, pack, packagesOf, REPOSITORY, SHIPPED, stage } from '../src/pack/package';
+import { allowed, check, FORBIDDEN, pack, packagesOf, privateNames, REPOSITORY, SHIPPED, stage } from '../src/pack/package';
 import { Folder } from '../src/cli/folder';
 import { ROOT } from '../src/lib/server/paths';
 import { tarballOf } from '../src/pack/release';
@@ -34,24 +34,50 @@ test('the package holds only the shipped files, no source map, test, or TypeScri
 });
 
 test('the package is safe to share: no forbidden name, no secret, and every bundled package noticed', () => {
-	expect(check(staged)).toEqual([]);
+	expect(check(staged, [])).toEqual([]);
 	const notices = readFileSync(join(staged, 'THIRD_PARTY_NOTICES.md'), 'utf8');
 	for (const name of ['zod', 'svelte', '@modelcontextprotocol/sdk', 'smol-toml', '@lucide/svelte']) expect(notices).toContain(`## ${name} `);
 });
 
-test('the checks catch a stray file, a forbidden name, a source map, and a secret', () => {
+test('the checks catch a stray file, a forbidden or private name, a source map, and a secret', () => {
 	const bad = join(tmp, 'bad');
 	mkdirSync(join(bad, 'dist'), { recursive: true });
 	writeFileSync(join(bad, 'notes.txt'), 'x');
-	writeFileSync(join(bad, 'dist', 'a.js'), 'const org = "Widgetco";');
+	writeFileSync(join(bad, 'dist', 'a.js'), 'const org = "SeanOdell";');
+	writeFileSync(join(bad, 'dist', 'c.js'), 'const org = "Widgetco";');
 	writeFileSync(join(bad, 'dist', 'a.js.map'), '{}');
 	writeFileSync(join(bad, 'dist', 'b.js'), `const key = "ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}";`);
-	const problems = check(bad).map((p) => `${p.check} ${p.file}`);
-	expect(problems).toEqual(expect.arrayContaining(['files notes.txt', 'names dist/a.js', 'files dist/a.js.map', expect.stringMatching(/^secrets dist\/b\.js$/)]));
+	const found = check(bad, privateNames('gadgetly\nwidgetco\n'));
+	const problems = found.map((p) => `${p.check} ${p.file}`);
+	expect(problems).toEqual(expect.arrayContaining(['files notes.txt', 'names dist/a.js', 'names dist/c.js', 'files dist/a.js.map', expect.stringMatching(/^secrets dist\/b\.js$/)]));
+	expect(problems.filter((p) => p.startsWith('names'))).toHaveLength(2);
+	expect(JSON.stringify(found)).not.toMatch(/widgetco|gadgetly/i);
 	expect(FORBIDDEN.some((w) => w.test('@celsoft/coordinator'))).toBe(false);
 	expect(FORBIDDEN.some((w) => w.test('celsoft-com/platform'))).toBe(true);
 	expect(FORBIDDEN.some((w) => w.test(REPOSITORY))).toBe(false);
 	expect(FORBIDDEN.some((w) => w.test('seanodell/coordinator'))).toBe(true);
+});
+
+test('the check fails without its list of private names, and no error shows one', () => {
+	const none = process.env.PRIVATE_NAMES;
+	try {
+		delete process.env.PRIVATE_NAMES;
+		expect(() => check(staged)).toThrow(/PRIVATE_NAMES is not set/);
+		process.env.PRIVATE_NAMES = '\n \n';
+		expect(() => check(staged)).toThrow(/PRIVATE_NAMES is not set/);
+		process.env.PRIVATE_NAMES = 'gadgetly\nwidgetco(';
+		expect(() => check(staged)).toThrow(/^PRIVATE_NAMES line 2 is not a regular expression$/);
+		process.env.PRIVATE_NAMES = 'gadgetly\n';
+		expect(check(staged)).toEqual([]);
+	} finally {
+		if (none === undefined) delete process.env.PRIVATE_NAMES;
+		else process.env.PRIVATE_NAMES = none;
+	}
+});
+
+test('a release gives the check its private names from the repo secret', () => {
+	const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
+	expect(workflow).toMatch(/run: mise run release\n(\s+#.*\n)*\s+env:\n\s+PRIVATE_NAMES: \$\{\{ secrets\.PRIVATE_NAMES \}\}/);
 });
 
 test('package folders are found from the files the bundles carry', () => {

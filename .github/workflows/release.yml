@@ -41,3 +41,6 @@ jobs:
         run: mise run test-linux
       - if: steps.commit.outputs.release == 'true' && github.ref == 'refs/heads/main'
         run: mise run release
+        # The names the package must not hold; pack fails without them.
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}

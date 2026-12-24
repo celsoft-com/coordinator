@@ -21,8 +21,25 @@ const COPIED = ['agents', 'skills', 'client'];
 /** Licenses that let the bundled code be passed on, with its notice. */
 export const ALLOWED_LICENSES = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'BlueOak-1.0.0', 'CC0-1.0', 'Unlicense'];
 
-/** What must never appear in a shipped file: the names of the people and places this coordinator was built by and for. */
-export const FORBIDDEN = [/widgetco/i, /celsoft(?!(-com)?\/coordinator)/i, /seanodell/i, /\/Users\/[A-Za-z]/, new RegExp(homedir().replace(/[/\\.]/g, '\\$&'))];
+/** What must never appear in a shipped file: the names of the person and places this coordinator was built by, and of a home
+ * folder. Names that may not even be listed here are in PRIVATE_NAMES (privateNames). */
+export const FORBIDDEN = [/celsoft(?!(-com)?\/coordinator)/i, /seanodell/i, /\/Users\/[A-Za-z]/, new RegExp(homedir().replace(/[/\\.]/g, '\\$&'))];
+
+/** The names no public file may hold, this one included, so they are listed outside the repo: a pattern a line, any case, in
+ * PRIVATE_NAMES, an Actions secret of the repo's. No list is an error, never a pass, and no error shows a pattern, since a
+ * release's log is public. */
+export function privateNames(list = process.env.PRIVATE_NAMES ?? ''): RegExp[] {
+	const lines = list.split('\n').map((l) => l.trim());
+	if (!lines.some(Boolean)) throw new Error('PRIVATE_NAMES is not set: the names the package must not hold, a pattern a line');
+	return lines.flatMap((line, i) => {
+		if (!line) return [];
+		try {
+			return [new RegExp(line, 'i')];
+		} catch {
+			throw new Error(`PRIVATE_NAMES line ${i + 1} is not a regular expression`);
+		}
+	});
+}
 
 const pkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; engines: Record<string, string> };
 
@@ -124,9 +141,10 @@ function files(dir: string): string[] {
 		.map((d) => relative(dir, join(d.parentPath, d.name)));
 }
 
-/** Whether the staging folder is safe to share: only the shipped names, none of the forbidden words in any file the user can
- * read (the notices only name their packages' own authors), and no secret, as gitleaks finds them. */
-export function check(stageDir: string, scan: (dir: string) => Problem[] = gitleaks): Problem[] {
+/** Whether the staging folder is safe to share: only the shipped names, none of the forbidden or private names in any file the
+ * user can read (the notices only name their packages' own authors), and no secret, as gitleaks finds them. A private name
+ * found is never shown, only its file. */
+export function check(stageDir: string, hidden = privateNames(), scan: (dir: string) => Problem[] = gitleaks): Problem[] {
 	const problems: Problem[] = [];
 	for (const top of readdirSync(stageDir)) if (!SHIPPED.includes(top)) problems.push({ check: 'files', file: top, detail: 'not one of the shipped files' });
 	for (const file of files(stageDir)) {
@@ -137,6 +155,7 @@ export function check(stageDir: string, scan: (dir: string) => Problem[] = gitle
 			const found = text.match(word);
 			if (found) problems.push({ check: 'names', file, detail: `names ${found[0]}` });
 		}
+		if (hidden.some((name) => name.test(text))) problems.push({ check: 'names', file, detail: 'holds a private name' });
 	}
 	return [...problems, ...scan(stageDir)];
 }
