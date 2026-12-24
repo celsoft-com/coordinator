@@ -353,14 +353,15 @@ class TaskDialog {
     const x = this.item();
     this.text = fieldState(`runbook.task:${this.slot}:${this.address ?? "new"}`, TextareaState, { rows: 8 });
     const text = x?.item?.text ?? "";
-    const known = typesKnown().length;
     this.text.set_value(tokenized(text, refLabel, typesKnown().map((k) => k.type)));
     // What a Feature's own kind of Wait has the user fill in, made once for this popup, though the task may begin later.
     const Fields = x && !FINISHED.includes(x.state) ? waitUi(x)?.fields : null;
     this.fields = Fields ? new Fields({ slot: this.slot, step: x }) : null;
-    if (!this.fields || !asksUser(hubState(), this.slot, x)) this.text.focus();
-    // Bus types named in its text become code once they're known, unless it's been typed in since.
-    if (!known) cx.spawn(async (cx) => {
+    const asks = Boolean(x) && asksUser(hubState(), this.slot, x);
+    if (!this.fields || !asks) this.text.focus();
+    // Bus types named in text it edits become code once they're known, unless it's been typed in since.
+    const edits = !asks && !FINISHED.includes(x?.state);
+    if (edits && !typesKnown().length) cx.spawn(async (cx) => {
       const names = (await knownTypes()).map((k) => k.type);
       if (names.length && this.text.value() === text) this.text.set_value(tokenized(text, refLabel, names));
       cx.notify();
