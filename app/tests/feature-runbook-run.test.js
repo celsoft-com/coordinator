@@ -387,7 +387,7 @@ test("on a gated issue a Runbook lands only after the user approved it: an Actio
 
 test("on a gated issue the user's approval of its plan, by a Wait on that document earlier in the slot's Runbooks, lets a later Action Step land with no Wait of its own; one the agent skipped, or a plan republished since, doesn't", (t) => {
   const once = { ...SHIPPED, once: { items: [{ id: "plan", include: ["plan"] }, { id: "build", kind: "work", text: "Build it." }, { id: "go", kind: "action", text: "Land.", with: { action: "land", summary: "Built it." } }] } };
-  const doc = (text) => ["bus", "doc", { name: "model", title: "Model", html: `<!DOCTYPE html><p>${text}</p>` }];
+  const doc = (text) => ["bus", "doc", { name: "model", title: "Model", path: planAt(text) }];
   const start = [use("once"), doc("The model."), ["user", ["plan", "model", "--issue", "demo#t1"]]];
   const approved = drive(t, once, [...start, ["agent", { close: true, result: "model" }], ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]], ["watch"], ["agent", { close: true }], ["run", SLOT, "once/go"]], { work: "hello" });
   assert.equal(stateOf(approved, "once/plan/approve").state, "done");
