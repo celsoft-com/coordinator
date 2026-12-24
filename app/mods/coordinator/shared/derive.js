@@ -202,6 +202,10 @@ export function issuesOf(state, { all = false } = {}) {
 // One repo's issues, its own list, in the same order (all: closed ones too).
 export const repoIssuesOf = (state, repo, { all = false } = {}) => issuesWorkedOut(state, all, Object.keys(state.issues?.[repo] ?? {}).map((slug) => issueId(repo, slug)));
 
+// How many open issues `repo` has (repoIssuesOf's count), working out none of them: the Slot view draws it after every
+// Event, and a repo holds hundreds of issues.
+export const openIssueCount = perState((state, repo) => Object.values(state.issues?.[repo] ?? {}).filter((i) => i && typeof i === "object" && "title" in i && i.state !== "closed").length);
+
 function issuesWorkedOut(state, all, ids = issueIds(state)) {
   const rank = { held: 0, open: 1, closed: 2 };
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");

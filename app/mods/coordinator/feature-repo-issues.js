@@ -6,7 +6,7 @@
 import { v_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubState } from "./hub-state.js";
-import { repoIssuesOf } from "./shared/derive.js";
+import { repoIssuesOf, openIssueCount } from "./shared/derive.js";
 import { PRIORITIES } from "./shared/shared.js";
 import { typeChip, priorityWords, iconButton } from "./ui-controls.js";
 import { dialogFrame, sidebarHeader, panelRow, note, iconAction } from "./ui.js";
@@ -46,6 +46,6 @@ class RepoIssuesDialog {
 }
 
 export default {
-  slotButtons: (t, slot) => [iconAction(t, "slot-repo-issues", "mods/coordinator/issues.svg", `Issues for ${slot.repo}`, () => open(slot.name, slot.repo), { count: repoIssuesOf(hubState() ?? {}, slot.repo).length })],
+  slotButtons: (t, slot) => [iconAction(t, "slot-repo-issues", "mods/coordinator/issues.svg", `Issues for ${slot.repo}`, () => open(slot.name, slot.repo), { count: openIssueCount(hubState() ?? {}, slot.repo) })],
   dialogs: { "repo-issues": RepoIssuesDialog },
 };

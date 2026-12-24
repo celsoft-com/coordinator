@@ -38,7 +38,7 @@ each view, each dialog), each a copy of the mod, all running from one loaded mod
     garbage collection included; an event handler or task gets 500ms), with an error nothing catches (`errors.js`
     reports it as `interrupted`). QuickJS runs far slower than Node, so a draw that takes a millisecond under test is
     near the limit there. A draw works out only what it shows (an issue by `issueOf`, never every issue), and what it
-    counts once per State (a `WeakMap` on State), never on every draw. What costs most (a slot's resolved Runbook,
+    counts once per State (a `WeakMap` on State), never on every draw, and a count works out none of what it counts (`derive.js` `openIssueCount`, never `repoIssuesOf(...).length`). What costs most (a slot's resolved Runbook,
     `treeOf`) is kept until what it's made from changes, since State keeps what an Event doesn't touch. And what a view
     draws from State that still costs (every slot's Runbook, the user's messages) is worked out as State arrives
     (`hub-state.js` `prepare`, in the task bringing it, which has 500ms), so the draw after an Event only lays out.

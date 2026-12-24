@@ -35,6 +35,23 @@ test("New issue from the Slot view's Issues fires created for that slot, from Ne
   assert.ok(calls.some((c) => c.join(" ").includes("issue new")) && !calls.some(created), "made from no slot: nothing fired");
 });
 
+// Herdr interrupts a draw past 50ms, and a repo holds hundreds of issues: the Issues icon's count works out no issue
+// (its slots, its state among them), so the Slot view's draw after an Event never works out every issue of its repo.
+test("the Slot view's draw after an Event counts its repo's open issues without working out any of them", async () => {
+  const { view, event, theme } = await slotView({}, { state: { issues: ISSUES } });
+  const { hubState } = await import("../mods/coordinator/hub-state.js");
+  view.render(theme);
+  await event({ type: "stats.read", machine: "mini", stats: { reading: { memory: { total: 8, available: 4 } } } });
+  let reads = 0;
+  for (const issue of Object.values(hubState().issues.demo)) {
+    const body = issue.body;
+    Object.defineProperty(issue, "body", { enumerable: true, get: () => (reads++, body) });
+  }
+  const tree = view.render(theme);
+  assert.equal(textOf(find(tree, "slot-repo-issues-count")), "2", "its repo's open issues, closed ones left out");
+  assert.equal(reads, 0, "no issue worked out to count them");
+});
+
 test("the Slot view's one Issues icon, with its repo's open issues' count, opens them by priority; + adds the default Runbook for issues to the slot for it; a row opens the issue's popup; the header's + files one through Feedback", async () => {
   const { view, cx, calls, popup, fake, theme } = await slotView({}, { state: { issues: ISSUES } });
   const tree = view.render(theme);
