@@ -327,9 +327,9 @@ if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines
 // one named is refused until it's back.
 const away = (address) => state.machines.find((m) => m.state && m.state !== "connected" && String(address).startsWith(m.name + "/"));
 // One whose link stalls (a test's stalled: true) is still listed as connected, its terminals left out, and what names one
-// waits for it.
+// waits for it. A test's unlisted: true is a terminal hc get still knows and the listing leaves out, as one that finished.
 const stalled = (address) => state.machines.find((m) => m.stalled && String(address).startsWith(m.name + "/"));
-if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => t.state !== "finished" && !away(t.address) && !stalled(t.address)) })); process.exit(0); }
+if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => !t.unlisted && !away(t.address) && !stalled(t.address)) })); process.exit(0); }
 const named = ["send", "label", "get", "read", "kill"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
 if (named && stalled(named)) { fs.rmdirSync(lock); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
 const lost = named && away(named);
