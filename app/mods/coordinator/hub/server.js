@@ -160,13 +160,28 @@ export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMac
   return out;
 }
 
-// The agents State has (`before`) on machines herdr-core lists but can't reach now: it leaves their terminals out of its
-// listing until they're back, at the same addresses, so each is kept as it was, its status unknown, never taken as ended
-// and then as a new agent.
-export function awayAgents(before, machines) {
+// The agents State has (`before`) on machines herdr-core lists but can't reach now, and those at a `silent` address
+// (silentAgents, its machine not answering): it leaves their terminals out of its listing until they're back, at the same addresses, so
+// each is kept as it was, its status unknown, never taken as ended and then as a new agent.
+export function awayAgents(before, machines, silent = new Set()) {
   const away = new Set((machines ?? []).filter((m) => m.state !== "connected").map((m) => m.name));
-  return Object.fromEntries(Object.entries(before ?? {}).filter(([, a]) => away.has(a.machine)).map(([slot, a]) => [slot, { ...a, status: UNREACHABLE }]));
+  return Object.fromEntries(Object.entries(before ?? {}).filter(([, a]) => away.has(a.machine) || silent.has(a.address)).map(([slot, a]) => [slot, { ...a, status: UNREACHABLE }]));
 }
+
+// The addresses of the agents State has (`before`) that a listing leaves out on another machine it calls connected. That's
+// one that ended, or one whose machine's link stalls: herdr-core goes on calling it connected for 45 seconds, waits 3 for
+// its terminals, then lists none of them. Only the machine itself can say which (hasEnded).
+export function silentAgents(before, { terminals, machines }) {
+  const listed = new Set((terminals ?? []).map((t) => t.address));
+  const connected = new Set((machines ?? []).filter((m) => m.state === "connected").map((m) => m.name));
+  return Object.values(before ?? {}).filter((a) => String(a.address).includes("/") && connected.has(a.machine) && !listed.has(a.address)).map((a) => a.address);
+}
+
+// Whether the terminal's machine answers that its program ended or that it isn't there (done(true)); a stalled link
+// answers nothing, a working one within milliseconds.
+const ANSWER_MS = 2000;
+const hasEnded = (address, done) =>
+  execFile(HC, ["get", address, "--json"], { encoding: "utf8", timeout: ANSWER_MS }, (e, out, err) => done(e ? refusalKind(err) === "not_found" : JSON.parse(out).state === "finished"));
 
 // This machine's own agents, and on the hub, those on every machine agents run on.
 const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)));
@@ -220,33 +235,52 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
     if (reading) return void (again = true);
     reading = true;
     list((out) => {
+      let listed = null;
+      let asked = [];
       try {
         if (out) {
-          const listed = JSON.parse(out);
-          const terminals = (listed.terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
-          const now = { ...awayAgents(log.state().agents, listed.machines), ...slotAgents(terminals, () => true) };
-          for (const address of unlabelled(terminals)) label(address);
-          const gone = lostAgents(log.state().agents, terminals, now);
-          if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
-          if (gone.length) lost(gone);
-          for (const hook of after) {
-            try {
-              hook();
-            } catch (e) {
-              report("agents", e);
-            }
-          }
+          listed = JSON.parse(out);
+          asked = silentAgents(log.state().agents, listed);
         }
       } catch (e) {
         report("agents", e);
-      } finally {
-        reading = false;
-        if (again) {
-          again = false;
-          read();
+      }
+      if (!asked.length) return record(listed);
+      const silent = new Set(asked);
+      let left = asked.length;
+      for (const address of asked)
+        hasEnded(address, (ended) => {
+          if (ended) silent.delete(address);
+          if (!--left) record(listed, silent);
+        });
+    });
+  };
+  const record = (listed, silent) => {
+    try {
+      if (listed) {
+        const terminals = (listed.terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
+        const now = { ...awayAgents(log.state().agents, listed.machines, silent), ...slotAgents(terminals, () => true) };
+        for (const address of unlabelled(terminals)) label(address);
+        const gone = lostAgents(log.state().agents, terminals, now);
+        if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
+        if (gone.length) lost(gone);
+        for (const hook of after) {
+          try {
+            hook();
+          } catch (e) {
+            report("agents", e);
+          }
         }
       }
-    });
+    } catch (e) {
+      report("agents", e);
+    } finally {
+      reading = false;
+      if (again) {
+        again = false;
+        read();
+      }
+    }
   };
   const soon = () => {
     if (timer) return;

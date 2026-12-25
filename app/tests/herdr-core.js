@@ -422,7 +422,8 @@ async function on(machine, target) {
 }
 
 // A machine whose link drops: its terminals leave the listing and what names them is refused as unavailable, then they're
-// back at the same addresses. Between two cores of this check's own, each with a home and session in a scratch folder.
+// back at the same addresses. One whose link stalls (its process stopped, not ended) is still listed as connected, its
+// terminals left out, and nothing asked of it is answered until it moves again. Between two cores of this check's own, each with a home and session in a scratch folder.
 async function link() {
   const dir = mkdtempSync(join(tmpdir(), "hcl-"));
   const core = (name) => {
@@ -439,7 +440,7 @@ async function link() {
   writeFileSync(via, `#!/bin/sh\n[ -e '${down}' ] && exit 255\necho $$ >> '${pids}'\nunset HC_TERMINAL_ID HC_SOCKET\nexport ${set}\nexec sh -c "$1"\n`);
   chmodSync(via, 0o755);
   try {
-    await check("hc (no command), send: a machine whose link drops and returns", "server.js awayAgents, messages.js", async () => {
+    await check("hc (no command), send, get: a machine whose link drops and returns, then stalls", "server.js awayAgents, silentAgents, hasEnded, messages.js", async () => {
       const t = JSON.parse(far.run("run", "--json", "--bg", "--keep", "--", ...REPORTER).stdout).address;
       const added = near.run("machine", "add", "--via", via, "--name", "far", "--install");
       if (added.status !== 0) return [`machine add exited ${added.status}: ${added.stderr.trim()}`];
@@ -464,7 +465,24 @@ async function link() {
       const kind = JSON.parse(near.run("send", address, "hello").stderr || "{}").error?.kind;
       if (kind !== "unavailable") out.push(`send while dropped: ${kind}, not unavailable`);
       rmSync(down);
-      return [...out, ...is("back", await until("connected"), "connected", true)];
+      out.push(...is("back", await until("connected"), "connected", true));
+      const line = Number(readFileSync(pids, "utf8").trim().split("\n").pop());
+      const get = (at) => {
+        const r = spawnSync(HC, ["get", at, "--json"], { encoding: "utf8", env: near.env, timeout: 2000 });
+        return r.error?.code === "ETIMEDOUT" ? "no answer" : r.status === 0 ? JSON.parse(r.stdout).state : JSON.parse(r.stderr).error?.kind;
+      };
+      const says = (at, got, want) => (got === want ? [] : [`hc get, ${at}: ${got}, not ${want}`]);
+      process.kill(line, "SIGSTOP");
+      try {
+        out.push(...is("stalled", now(), "connected", false), ...says("stalled", get(address), "no answer"));
+      } finally {
+        process.kill(line, "SIGCONT");
+      }
+      await pause(500);
+      out.push(...is("moving again", now(), "connected", true), ...says("moving again", get(address), "live"), ...says("one that isn't there", get("far/tzzz"), "not_found"));
+      far.run("kill", t);
+      await pause(500);
+      return [...out, ...is("ended", now(), "connected", false), ...says("ended", get(address), "finished")];
     });
   } finally {
     near.run("machine", "rm", "far");
