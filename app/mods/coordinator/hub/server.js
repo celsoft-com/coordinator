@@ -161,8 +161,8 @@ export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMac
 }
 
 // The agents State has (`before`) on machines herdr-core lists but can't reach now, and those at a `silent` address
-// (silentAgents, its machine not answering): it leaves their terminals out of its listing until they're back, at the same addresses, so
-// each is kept as it was, its status unknown, never taken as ended and then as a new agent.
+// (silentAgents, its machine not answering): it leaves their terminals out of its listing until they're back, at the
+// same addresses, so each is kept as it was, its status unknown, never taken as ended and then as a new agent.
 export function awayAgents(before, machines, silent = new Set()) {
   const away = new Set((machines ?? []).filter((m) => m.state !== "connected").map((m) => m.name));
   return Object.fromEntries(Object.entries(before ?? {}).filter(([, a]) => away.has(a.machine) || silent.has(a.address)).map(([slot, a]) => [slot, { ...a, status: UNREACHABLE }]));
