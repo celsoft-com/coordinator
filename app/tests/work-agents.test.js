@@ -164,6 +164,40 @@ test("a slot parked on a plan's approval keeps its agent while its machine is ou
   assert.deepEqual(r.resumed, { address: "mini/t90", asked: [["demo@t1", { use: "orient", next: true }]] });
 });
 
+test("a slot parked on a plan's approval keeps its agent while its machine's link stalls: listed as connected with its terminals left out, it gets no orient as they return, and an agent its machine says ended is let go", async (t) => {
+  const home = await parked(t);
+  const r = onHub(home, `${PARKED}
+    const stall = (on) => { hcEdit((k) => { k.machines.find((m) => m.name === "mini").stalled = on; }); keep(); };
+    const out = { before: agent() };
+    for (let i = 0; i < 2; i++) {
+      stall(true);
+      await until(() => agent()?.status !== "idle");
+      out.away = agent();
+      stall(false);
+      await until(() => agent()?.status === "idle");
+    }
+    out.back = agent();
+    out.asked = asked.splice(0);
+    // Its machine answers that it's no longer there, or finished there: ended, and the slot's next agent is new.
+    const first = JSON.parse(listed()).terminals.find((x) => x.address === out.before.address);
+    const put = (now) => { hcEdit((k) => { k.terminals = [...k.terminals.filter((x) => x.labels["coord.slot"] !== "demo@t1" || x.labels["coord.shell"]), ...now]; }); keep(); };
+    put([]);
+    await until(() => !agent());
+    put([{ ...first, address: "mini/t90" }]);
+    out.afterGone = { address: agent().address, asked: asked.splice(0) };
+    put([{ ...first, address: "mini/t90", state: "finished", status: null }]);
+    await until(() => !agent());
+    put([{ ...first, address: "mini/t91" }]);
+    out.afterFinished = { address: agent().address, asked: asked.splice(0) };
+    console.log(JSON.stringify(out));`);
+  assert.equal(r.before.status, "idle");
+  assert.deepEqual(r.away, { ...r.before, status: "unreachable" }, "still its agent, its status unknown");
+  assert.deepEqual(r.back, r.before);
+  assert.deepEqual(r.asked, [], "the same agent all along");
+  assert.deepEqual(r.afterGone, { address: "mini/t90", asked: [["demo@t1", { use: "orient", next: true }]] });
+  assert.deepEqual(r.afterFinished, { address: "mini/t91", asked: [["demo@t1", { use: "orient", next: true }]] });
+});
+
 test("a program reporting a status in a slot's worktree, not started as its agent, is never taken for it: no orient, and messages reach the agent alone", async (t) => {
   const home = await parked(t);
   const r = onHub(home, `${PARKED}

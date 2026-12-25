@@ -326,8 +326,13 @@ if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines
 // As herdr-core: a machine whose link dropped (a test's state: "unreachable") is still listed, its terminals aren't, and
 // one named is refused until it's back.
 const away = (address) => state.machines.find((m) => m.state && m.state !== "connected" && String(address).startsWith(m.name + "/"));
-if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map((m) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => !away(t.address)) })); process.exit(0); }
-const lost = ["send", "label", "get", "read", "kill"].includes(a[0]) && away(a[0] === "send" && a[1] === "--if" ? a[3] : a[1]);
+// One whose link stalls (a test's stalled: true) is still listed as connected, its terminals left out, and what names one
+// waits for it.
+const stalled = (address) => state.machines.find((m) => m.stalled && String(address).startsWith(m.name + "/"));
+if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => t.state !== "finished" && !away(t.address) && !stalled(t.address)) })); process.exit(0); }
+const named = ["send", "label", "get", "read", "kill"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
+if (named && stalled(named)) { fs.rmdirSync(lock); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
+const lost = named && away(named);
 if (lost) { console.error(JSON.stringify({ error: { hint: "hc machine ls shows when it comes back", kind: "unavailable", message: lost.name + " is unreachable" } })); process.exit(5); }
 if (a[0] === "ls") { console.log(JSON.stringify({ terminals: state.terminals.map(({ address, cwd, state, status, turn }) => ({ address, cwd, state, status, turn })) })); process.exit(0); }
 if (a[0] === "run") {
@@ -346,7 +351,7 @@ if (a[0] === "run") {
   console.log(JSON.stringify({ address: t.address }));
   process.exit(0);
 }
-if (a[0] === "get") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify(t)); process.exit(0); }
+if (a[0] === "get") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) { console.error(JSON.stringify({ error: { hint: "see hc ls --all", kind: "not_found", message: "no terminal " + JSON.stringify(a[1]) } })); process.exit(3); } console.log(JSON.stringify(t)); process.exit(0); }
 if (a[0] === "read") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); console.log(JSON.stringify({ text: t.screen ?? "" })); process.exit(0); }
 // As herdr-core: typed in (kept as the terminal's typed), refused while its program is blocked on a prompt, while it's
 // just started and its output hasn't settled (a test's starting), or isn't --if's.
