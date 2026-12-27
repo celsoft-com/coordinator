@@ -1,9 +1,9 @@
 {
-  "version": 300,
+  "version": 301,
   "hashes": {
     "mod": "ac83f5aec54357bf",
     "shared": "e867291257b524c2",
     "worker": "867a0ff126b9ceaa",
-    "hub": "a82619e8309916d3"
+    "hub": "9c6bc09d8586d809"
   }
 }
