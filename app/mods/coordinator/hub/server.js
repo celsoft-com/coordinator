@@ -146,18 +146,19 @@ const onAgentMachine = (t) => isHub() && agentMachines().includes(String(t.addre
 export const inSlots = (terminals) =>
   terminals.filter((t) => t.status && agentSlotOf(t)).map((t) => {
     const s = agentSlotOf(t);
-    return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0, ...(t.status?.msg ? { said: t.status.msg } : {}) };
+    return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0, ...(Object.values(t.records ?? {}).some((r) => r.state === "working") ? { running: true } : {}), ...(t.status?.msg ? { said: t.status.msg } : {}) };
   });
 
 // Each slot's agent running now, from herdr-core's terminals (those of this machine and the machines agents run on):
 // { slot: { machine, address, status, turn } }, the machine named as the hub's settings name it, `turn` herdr-core's count
-// of the turns its agent has ended (none before its first),
+// of the turns its agent has ended (none before its first), `running` true while one at rest has a program of its own
+// still going (a command or subagent in the background, which Claude Code reports as a record of its own),
 // `said` and `at` what one whose turn failed (status error) says of it and since when.
 export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMachine(t), self = selfName()) {
   const out = {};
   for (const a of inSlots(terminals.filter(mine))) {
     const at = String(a.address);
-    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status, ...(a.turn ? { turn: a.turn } : {}), ...(a.status === "error" ? { said: String(a.said ?? "").slice(0, 200), at: a.idleSince } : {}) };
+    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status, ...(a.turn ? { turn: a.turn } : {}), ...(a.running && ["idle", "done"].includes(a.status) ? { running: true } : {}), ...(a.status === "error" ? { said: String(a.said ?? "").slice(0, 200), at: a.idleSince } : {}) };
   }
   return out;
 }

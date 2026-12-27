@@ -205,6 +205,8 @@ export const DATA = [
   "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status", "agents.*.turn",
+  // Whether one at rest has a program of its own still running.
+  "agents.*.running",
   // What an agent whose turn failed (status error) says of it, and since when.
   "agents.*.said", "agents.*.at",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",

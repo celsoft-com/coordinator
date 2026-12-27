@@ -190,8 +190,9 @@ const landedFor = (r, id) => r.landing?.state === "landed" && !r.landing.more &&
 // neither landed for nor done with. `needs`: what keeps it from going on by itself, each { key, why }, the same key as
 // long as it's the same thing: a landing that failed, a start that did, a prompt its agent is blocked on, a Wait for the
 // user while its agent rests or is gone, a task its agent rests on, or an open issue nobody is on once its tasks are done
-// without landing. A task rested on also has `same`, how its key starts however often the agent rests on it; one no agent
-// runs for has `later`, since one may be starting. What Coordinator runs or waits on itself needs nothing.
+// without landing. One that may only be on its way has `later`, what it may be: "starting", a task no agent runs for;
+// "resting", one its agent rests on, between two turns; "running", one it rests on while a program of its own runs, whose
+// end wakes it. What Coordinator runs or waits on itself needs nothing.
 export function standingOf(state, slot) {
   const r = state.slots?.[slot];
   if (!r?.machine || r.closed) return { working: false, needs: [] };
@@ -221,8 +222,8 @@ export function standingOf(state, slot) {
   const asks = now.running.filter((x) => (askOf(x) ? !askOf(x).quiet && asksUser(state, slot, x) : x.kind === "wait" && byUser(x)));
   const on = now.running.find(agentsStep);
   if (asks.length) needs.push(...asks.map((x) => ({ key: `wait ${x.address} ${x.at}`, why: `waits for the user to ${asked(x)}: ${step(x)}` })));
-  else if (on && agent) needs.push({ key: `rests ${on.address} ${on.at} ${agent.address} ${agent.turn}`, same: `rests ${on.address} ${on.at} `, why: `its agent stopped with its task unfinished: ${step(on)}` });
-  else if (on) needs.push({ key: `stopped ${on.address} ${on.at}`, later: true, why: `no agent runs for its task: ${step(on)}` });
+  else if (on && agent) needs.push({ key: `rests ${on.address} ${on.at} ${agent.address} ${agent.turn}`, later: agent.running ? "running" : "resting", why: `its agent stopped with its task unfinished${agent.running ? ", a program it started still running" : ""}: ${step(on)}` });
+  else if (on) needs.push({ key: `stopped ${on.address} ${on.at}`, later: "starting", why: `no agent runs for its task: ${step(on)}` });
   else if (!now.done && !now.running.length && !now.ready.length) needs.push({ key: "undecided", why: "its next task waits on a value nobody has given yet" });
   else if (now.done && open && !Object.entries(state.slots).some(([s, q]) => s !== slot && q.issue === id && !landedFor(q, id) && !endedOn(state, s, id)))
     needs.push({ key: `idle ${id}`, why: `its tasks are done, but it hasn't landed ${id}, which is still open` });
@@ -246,7 +247,7 @@ export const needText = ({ slot, issue }, needs) => `- ${slot}${issue ? ` (${iss
 export const SEE_TO = "See to each: make the calls you can make, `message` it to get it going, close one that's finished with `close_follower`, and leave the user only what only they can decide. Coordinator tells you as soon as a follower needs you, starting you if you've rested, so set no wake-up for it.";
 
 // A lead with followers at work told how they stand, in place of there being nothing to do; empty for any other slot.
-// One with no agent may be starting, so it's only counted among those at work.
+// One that may only be on its way (`later`) is counted among those at work.
 function followersText(state, slot) {
   const at = followersAtWork(state, slot);
   if (!at.length) return "";

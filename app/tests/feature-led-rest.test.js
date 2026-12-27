@@ -28,7 +28,7 @@ test("closing its last task answers a lead with how its followers stand, not to 
 
 test("a lead asked for its handoff is told only once it's shut down, by a message that starts it, tried again until it comes up; its issue closed or not", (t) => {
   const home = group(t, ["a"]);
-  change(home, ["demo@a", work("build")], [LEAD, { ask: "rested 55 minutes" }, "rest"]);
+  change(home, ["demo@a", wait("build")], [LEAD, { ask: "rested 55 minutes" }, "rest"]);
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const i = await import(mod + "/worker/issues.js"); i.close("demo#lead", {}); console.log("{}");`);
   const r = steps(home, [
     { at: 0, agents: { [LEAD]: "done", "demo@a": "idle" } },
@@ -45,7 +45,7 @@ test("a lead asked for its handoff is told only once it's shut down, by a messag
 
 test("a lead with something it hasn't been told isn't asked for its handoff", (t) => {
   const home = group(t, ["a"]);
-  change(home, ["demo@a", work("build")]);
+  change(home, ["demo@a", wait("build")]);
   const r = node(home, `
     const { rester } = await import(mod + "/hub/feature-rest.js"); const { hubLog } = await import(mod + "/worker/hub-log.js"); const { changeFeature } = await import(mod + "/worker/records.js");
     const log = hubLog(); const typed = []; const rest = rester();

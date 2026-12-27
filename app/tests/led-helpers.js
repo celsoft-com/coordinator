@@ -38,8 +38,8 @@ export function group(t, names, ...changes) {
   return home;
 }
 
-// The hub's watcher through `steps`, each { at (seconds), agents (each slot's status, or [status, turn]; those left out
-// have none), before (a list of [slot, change, feature?] made first), landing ([slot, record]), js (code run first) }:
+// The hub's watcher through `steps`, each { at (seconds), agents (each slot's status, or [status, turn, whether a
+// program of its own runs]; those left out have none), before (a list of [slot, change, feature?] made first), landing ([slot, record]), js (code run first) }:
 // what each step had it tell the lead, run as its process would, and whether it started it for messages kept.
 export const steps = (home, list) => node(home, `
   const { watcher } = await import(mod + "/hub/feature-led.js");
@@ -51,18 +51,18 @@ export const steps = (home, list) => node(home, `
   const agents = () => Object.entries(log.state().agents ?? {}).map(([slot, a]) => ({ slot, ...a }));
   const mail = messages({ log, agents, hc: () => "" });
   const asked = [], started = [];
-  const watch = watcher((lead, slots) => asked.push([lead, slots]), (lead, again) => started.push([lead, again]));
+  const watch = watcher((lead, due) => asked.push([lead, due]), (lead, again) => started.push([lead, again]));
   const out = [];
   for (const { at, agents: now, before = [], landing, js } of ${JSON.stringify(list)}) {
     for (const [slot, c, feature = "runbook"] of before) changeFeature(slot, feature, c);
     if (landing) writeSlot(landing[0], { landing: landing[1] });
     if (js) await new (Object.getPrototypeOf(async () => {}).constructor)("log", "mod", js)(log, mod);
-    if (now) log.append({ type: "agents.read", agents: Object.fromEntries(Object.entries(now).map(([slot, s]) => [slot, { machine: "m", address: "t-" + slot, status: [s].flat()[0], turn: [s].flat()[1] ?? 1 }])) });
+    if (now) log.append({ type: "agents.read", agents: Object.fromEntries(Object.entries(now).map(([slot, s]) => [slot, { machine: "m", address: "t-" + slot, status: [s].flat()[0], turn: [s].flat()[1] ?? 1, ...([s].flat()[2] ? { running: true } : {}) }])) });
     watch({ state: log.state(), now: at * 1000 });
     const sent = [];
     const seen = log.state().messages.length;
-    for (const [lead, slots] of asked.splice(0)) {
-      const r = await runHere(["feature", "led", lead, "--action", "tell"], { input: JSON.stringify({ slots }), methods: { send: (m) => mail.send(m) } });
+    for (const [lead, due] of asked.splice(0)) {
+      const r = await runHere(["feature", "led", lead, "--action", "tell"], { input: JSON.stringify({ due }), methods: { send: (m) => mail.send(m) } });
       if (r.code) throw new Error(r.stderr);
     }
     for (const m of log.state().messages.slice(seen)) sent.push({ from: m.from.name ?? m.from.slot, to: m.to, state: m.state, text: m.message });

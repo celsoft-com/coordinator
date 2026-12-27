@@ -211,6 +211,16 @@ test("the hub knows a terminal's slot by the label its agent's start gave it alo
   ], "a program with no label is no slot's agent, in its worktree or not; a terminal with no agent is none");
 });
 
+test("a resting agent's own programs still running, which Claude Code reports as records of its terminal, are kept on its slot's agent; none while it works", async () => {
+  const { slotAgents } = await import(join(MOD, "hub/server.js"));
+  const running = { bsyehijjr: { app: "claude-code", state: "working", title: "mise run app-test" } };
+  const agents = (status, records) => slotAgents([{ address: "t51", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: status }, records, turn: 1 }], () => true, "mini")["coordinator@herdr-mod"];
+  assert.deepEqual(agents("done", running), { machine: "mini", address: "t51", status: "done", turn: 1, running: true });
+  assert.deepEqual(agents("done", { bsyehijjr: { app: "claude-code", state: "done" } }), { machine: "mini", address: "t51", status: "done", turn: 1 });
+  assert.deepEqual(agents("idle", undefined), { machine: "mini", address: "t51", status: "idle", turn: 1 });
+  assert.deepEqual(agents("working", running), { machine: "mini", address: "t51", status: "working", turn: 1 });
+});
+
 test("a request on the bus reaches its slot's agent's terminal: its stage and messages label it", async () => {
   const { addressed } = await import(join(MOD, "hub/server.js"));
   const agents = () => [{ slot: "api@fix", address: "box/t4" }];

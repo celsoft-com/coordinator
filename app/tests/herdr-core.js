@@ -243,6 +243,13 @@ async function here() {
     return [...(mine?.turn === 1 ? [] : [`turn is ${mine?.turn}, not 1`]), ...(mine?.status?.state === "done" ? [] : [`status is ${JSON.stringify(mine?.status)}, not done`])];
   });
 
+  await check("hc (no command): records, a program's reports by id", "server.js inSlots: what an agent at rest still runs", async () => {
+    const r = startScratch(null, ["sh", "-c", "printf '\\033]7501;state=done:app=check\\007\\033]7501;state=working:app=check:id=job1\\007'; sleep 60"]);
+    await pause(500);
+    const mine = listed(r.address);
+    return shape(mine, { status: { state: "string" }, records: { job1: { state: "string" } } }).concat(mine?.status?.state === "done" && mine.records?.job1?.state === "working" ? [] : [`status ${JSON.stringify(mine?.status)}, records ${JSON.stringify(mine?.records)}`]);
+  });
+
   await check("hc send --if working (not working)", "messages.js sendArgs: nothing typed outside a working turn", () => {
     const r = hc(["send", "--if", "working", t, `not-typed-${ID}`]);
     const text = json(["read", t, "--json"]).text ?? "";

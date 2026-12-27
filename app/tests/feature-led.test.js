@@ -32,30 +32,52 @@ test("a resting lead is told within seconds which follower stopped and what it w
 
 test("several followers that need a lead go in one message; what comes later is told on its own", (t) => {
   const home = group(t, ["a", "b", "c", "d"]);
-  change(home, ...["a", "b", "d"].map((s) => [`demo@${s}`, work("build")]));
-  change(home, ["demo@c", work("build")], ["demo@c", { hold: true }]);
+  change(home, ...["b", "d"].map((s) => [`demo@${s}`, work("build")]));
+  change(home, ["demo@a", wait("sites")], ["demo@c", work("build")], ["demo@c", { hold: true }]);
   const agents = { [LEAD]: "done", "demo@a": "idle", "demo@b": "blocked", "demo@c": "idle", "demo@d": "working" };
-  const r = texts(steps(home, [{ at: 0, agents }, { at: 10 }, { at: 20 }, { at: 30, agents: { ...agents, "demo@d": ["idle", 2] } }, { at: 40 }]));
+  const r = texts(steps(home, [{ at: 0, agents }, { at: 10 }, { at: 20 }, { at: 30, agents: { ...agents, "demo@d": ["blocked", 2] } }, { at: 40 }]));
   assert.deepEqual(r.map((x) => x.length), [0, 1, 0, 0, 1]);
   assert.match(r[1][0], /^Followers need you:/);
-  assert.match(r[1][0], /- demo@a \(demo#a\): its agent stopped with its task unfinished: build \(Do build\.\)/);
+  assert.match(r[1][0], /- demo@a \(demo#a\): waits for the user to press Approve: sites \(Update sites\.\)/);
   assert.match(r[1][0], /- demo@b \(demo#b\): its agent is blocked on a prompt in its terminal/);
   assert.match(r[1][0], /- demo@c \(demo#c\): waits for the user to approve its Runbook/);
   assert.doesNotMatch(r[1][0], /demo@d/);
   assert.match(r[4][0], /^A follower needs you:\n- demo@d /);
 });
 
-test("a follower that rests on the same task again is told only once it has stood a while; on its next task, at once", (t) => {
+test("a follower resting on its task is told once, after 15 minutes with nothing of its own running, and again only after another turn left it so as long", (t) => {
   const home = group(t, ["a"]);
-  change(home, ["demo@a", work("one")], ["demo@a", work("two")]);
+  change(home, ["demo@a", work("one")]);
   const at = (s, turn) => ({ [LEAD]: "idle", "demo@a": [s, turn] });
   const r = texts(steps(home, [
-    { at: 0, agents: at("done", 1) }, { at: 10 },
-    { at: 20, agents: at("working", 1) }, { at: 30, agents: at("done", 2) }, { at: 60 }, { at: 640 },
-    { at: 650, agents: at("working", 2) }, { at: 660, before: [["demo@a", { close: "one" }], ["demo@a", { begin: "two" }]], agents: at("done", 3) }, { at: 670 },
+    { at: 0, agents: at("done", 1) }, { at: 60 }, { at: 890 }, { at: 900 }, { at: 2000 }, { at: 9000 },
+    { at: 9010, agents: at("working", 1) }, { at: 9020, agents: at("done", 2) }, { at: 9900 }, { at: 9920 }, { at: 20000 },
   ]));
-  assert.deepEqual(r.map((x) => x.length), [0, 1, 0, 0, 0, 1, 0, 0, 1]);
-  assert.match(r[8][0], /two \(Do two\.\)/);
+  assert.deepEqual(r.map((x) => x.length), [0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+  assert.match(r[3][0], /^A follower needs you:\n- demo@a \(demo#a\): its agent stopped with its task unfinished: one \(Do one\.\)\n/);
+});
+
+test("a follower resting while its own command still runs isn't told, nor as the command ends and wakes it; one whose command never ends is told after an hour", (t) => {
+  const home = group(t, ["a"]);
+  change(home, ["demo@a", work("one")]);
+  const at = (...a) => ({ [LEAD]: "idle", "demo@a": a });
+  const r = texts(steps(home, [
+    { at: 0, agents: at("done", 1, true) }, { at: 1200 }, { at: 2400 },
+    { at: 2410, agents: at("done", 1) }, { at: 2420 }, { at: 2430, agents: at("working", 1) },
+    { at: 2440, agents: at("done", 2, true) }, { at: 6000 }, { at: 6050 }, { at: 9000 },
+  ]));
+  assert.deepEqual(r.map((x) => x.length), [0, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+  assert.match(r[8][0], /its agent stopped with its task unfinished, a program it started still running: one /);
+});
+
+test("what's told at once of a follower leaves its resting for later, and what it was told before isn't told again", (t) => {
+  const home = group(t, ["a"]);
+  // Failed as the hub fails it, with no landing really run.
+  const failed = [["demo@a", { add: { id: "go", kind: "action", text: "Land it.", with: { action: "land" } } }], ["demo@a", { begin: "go" }], ["demo@a", { fail: "go", why: "2 tests fail" }], ["demo@a", { begin: "fix-2" }]];
+  const r = texts(steps(home, [{ at: 0, before: failed, agents: { [LEAD]: "idle", "demo@a": "done" } }, { at: 10 }, { at: 100 }, { at: 910 }, { at: 2000 }]));
+  assert.deepEqual(r.map((x) => x.length), [0, 1, 0, 1, 0]);
+  assert.match(r[1][0], /- demo@a \(demo#a\): its landing failed: 2 tests fail\n/);
+  assert.match(r[3][0], /- demo@a \(demo#a\): its agent stopped with its task unfinished: fix-2 /);
 });
 
 test("a landing that failed is told with why; one waiting its turn, a rebase, a follower whose agent is starting, or one out of reach isn't", (t) => {
@@ -81,7 +103,7 @@ test("a landing that failed is told with why; one waiting its turn, a rebase, a 
 test("a lead whose followers are all closed, or that leads none, is left to rest; a new lead is told what the last one was", (t) => {
   const home = group(t, ["a", "b"]);
   change(home, ...["a", "b"].map((s) => [`demo@${s}`, work("build")]));
-  const agents = { [LEAD]: "idle", "demo@a": "idle", "demo@b": "idle" };
+  const agents = { [LEAD]: "idle", "demo@a": "blocked", "demo@b": "idle" };
   const lead = (slot) => `log.append({ type: "group.saved", name: "team", group: { ...log.state().groups.team, lead: ${JSON.stringify(slot)} } });`;
   const r = steps(home, [{ at: 0, agents }, { at: 10 }, { at: 20, js: lead("demo@b") }, { at: 30 }, { at: 40, js: lead(null) }, { at: 60 }]);
   assert.deepEqual(r.map((x) => x.sent.map((m) => m.to)), [[], [LEAD], [], ["demo@b"], [], []]);

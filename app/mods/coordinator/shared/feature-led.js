@@ -5,13 +5,17 @@
 
 import { followersAtWork } from "./feature-runbook.js";
 
-// What `lead` hasn't been told of its followers: [follower, needs] for each with some (followersAtWork's), a task one
-// rests on again after its lead was told of it marked `again`.
+// The keys of what `lead` was told a follower needs.
+export function toldOf(state, lead, slot) {
+  const told = state.slots[slot]?.plugins?.led;
+  return told?.lead === lead ? told.keys ?? [] : [];
+}
+
+// What `lead` hasn't been told of its followers: [follower, needs] for each with some (followersAtWork's).
 export function untold(state, lead) {
   return followersAtWork(state, lead).flatMap((f) => {
-    const told = state.slots[f.slot].plugins?.led;
-    const keys = told?.lead === lead ? told.keys ?? [] : [];
-    const needs = f.needs.filter((n) => !keys.includes(n.key)).map((n) => (n.same && keys.some((k) => k.startsWith(n.same)) ? { ...n, again: true } : n));
+    const keys = toldOf(state, lead, f.slot);
+    const needs = f.needs.filter((n) => !keys.includes(n.key));
     return needs.length ? [[f, needs]] : [];
   });
 }

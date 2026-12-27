@@ -19,7 +19,7 @@ const until = async (what, ms = 45_000) => {
   return null;
 };
 
-test("through the hub's server: a resting lead is typed what its follower waits for, and one shut down for resting, its issue closed, comes back by itself for the next, each time", async (t) => {
+test("through the hub's server: a resting lead is typed what its follower needs, and one shut down for resting, its issue closed, comes back by itself for the next, each time", async (t) => {
   // The server's socket is a file whose whole path the system keeps to about 100 characters.
   const was = process.env.TMPDIR;
   process.env.TMPDIR = "/tmp";
@@ -48,8 +48,8 @@ test("through the hub's server: a resting lead is typed what its follower waits 
   const leads = () => agentTerminals(home).filter((x) => x.labels["coord.slot"] === LEAD);
   const typed = (x, words) => (x?.typed ?? []).filter((m) => words.test(m));
 
-  set("x2", { status: "done", turn: 2 });
-  assert.ok(await until(() => typed(leads()[0], /demo@a \(demo#a\): its agent stopped with its task unfinished: build/).length), `told: ${JSON.stringify(leads())} ${err}`);
+  set("x2", { status: "blocked", turn: 2 });
+  assert.ok(await until(() => typed(leads()[0], /demo@a \(demo#a\): its agent is blocked on a prompt/).length), `told: ${JSON.stringify(leads())} ${err}`);
   node(home, `const i = await import(mod + "/worker/issues.js"); i.close("demo#lead", {}); console.log("{}");`);
 
   let last = "x1";
@@ -58,7 +58,7 @@ test("through the hub's server: a resting lead is typed what its follower waits 
     change(home, [LEAD, { ask: "rested 55 minutes" }, "rest"]);
     hubRunIn(home, { address: last });
     assert.ok(await until(() => !leads().length), "its agent ended");
-    set(address, { status: "done", turn: 2 });
+    set(address, { status: "blocked", turn: 2 });
     const back = await until(() => leads()[0]);
     assert.ok(back, `the lead came back by itself for ${slot}: ${err}`);
     assert.notEqual(back.address, last);
