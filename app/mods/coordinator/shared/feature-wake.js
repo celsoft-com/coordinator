@@ -27,7 +27,7 @@ export default {
       : "The user turned off your wake-up.",
   bus: {
     type: "wake",
-    about: `Your wake-up: while it's on, the hub wakes you each time you've rested (idle or done, never working or blocked on a prompt) for every minutes (${EVERY.least} to ${EVERY.most}, ${EVERY.default} by default), typing your note to yourself, such as what to check. Sending it again replaces it; off true turns it off. Use it to keep work moving while you wait on others (a lead on its followers, say), and turn it off once there's nothing to wait on.`,
+    about: `Your wake-up: while it's on, the hub wakes you each time you've rested (idle or done, never working or blocked on a prompt) for every minutes (${EVERY.least} to ${EVERY.most}, ${EVERY.default} by default), typing your note to yourself, such as what to check. Sending it again replaces it; off true turns it off. Use it to keep work moving while you wait on something outside Coordinator, and turn it off once there's nothing to wait on. A lead needs none for its followers: it's told as one needs it.`,
     short: "wake yourself after resting every minutes, or stop",
     body: {
       every: { type: "integer", description: `minutes resting before each wake-up (optional, ${EVERY.default})` },

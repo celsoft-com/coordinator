@@ -23,7 +23,7 @@ import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
 import { followGoal, handOver } from "./feature-runbook.js";
-import { queuedText, stepText } from "../shared/feature-runbook.js";
+import { followersAtWork, queuedText, stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
 import { SPACE, agentIn, atRest, busy, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
@@ -328,7 +328,11 @@ export function issueFor(slot, state = hubLog().state()) {
   return i && i.state !== "closed" && i.slots.find((x) => x.slot === slot)?.status !== "landed" ? i : null;
 }
 
-// What the hub does for a message kept for `slot` of an open issue, with no agent running and not landed: { how:
+// Whether the hub starts `slot` by itself when it has no agent: it's for an open issue (issueFor), or it leads followers
+// with work, whatever became of its own issue, so a lead always comes back for them.
+export const startable = (slot, state = hubLog().state()) => Boolean(issueFor(slot, state)) || followersAtWork(state, slot).length > 0;
+
+// What the hub does for a message kept for `slot` of an open issue, or leading followers with work (startable), with no agent running and not landed: { how:
 // "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (the
 // repo Mod sync syncs from on Mod sync's machine, else on its lead's machine, else the only machine that runs agents),
 // { why } when it waits for something else (with several machines, the user says which), or null when nothing
@@ -336,14 +340,15 @@ export function issueFor(slot, state = hubLog().state()) {
 export function wakeFor(slot, state = hubLog().state()) {
   const s = parseSlot(slot);
   if (!s || state.agents?.[slot]) return null;
+  if (!startable(slot, state)) return null;
   const issue = issueFor(slot, state);
-  if (!issue) return null;
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.away ?? []).some((a) => a.slot === slot)))
     return { why: "memory is short on its machine, so it comes back once that clears" };
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.ready ?? []).some((a) => a.slot === slot)))
     return { why: "memory is clear on its machine, and the hub is bringing it back" };
   const machine = state.slots?.[slot]?.machine;
-  if (machine) return agentMachines().includes(machine) ? { how: "resume", on: machine, issue: issue.id } : { why: `${machine} doesn't run agents now: start it from its Slot view on another machine` };
+  if (machine) return agentMachines().includes(machine) ? { how: "resume", on: machine, ...(issue ? { issue: issue.id } : {}) } : { why: `${machine} doesn't run agents now: start it from its Slot view on another machine` };
+  if (!issue) return null;
   if (issue.blocked.length) return { why: `${issue.id} waits on ${issue.blocked.join(", ")}, so it starts once that has landed` };
   const sync = modSyncMachine(state, s.repo);
   if (sync && agentMachines().includes(sync)) return { how: "start", on: sync, issue: issue.id };
@@ -365,7 +370,7 @@ export async function wake(slot, { kept, admit }) {
 
 // What the hub does for the throttle's ready entry for `slot` (closed or paused for memory, or a start held): { how:
 // "resume" } for a slot on its machine, { how: "start", start } for a held start, or null when there's nothing to
-// bring back (its issue closed, the slot closed or landed).
+// bring back (its issue closed, the slot closed or landed, and no followers of its own with work).
 export function bringFor(slot, state = hubLog().state()) {
   const r = Object.values(state.throttle?.machines ?? {}).flatMap((m) => m.ready ?? []).find((x) => x.slot === slot);
   if (!r) return null;
@@ -376,8 +381,7 @@ export function bringFor(slot, state = hubLog().state()) {
     const issue = issueOf(state, r.start.issue);
     return issue && issue.state !== "closed" ? { how: "start", start: r.start } : null;
   }
-  const issue = s ? issueFor(slot, state) : null;
-  return issue && state.slots?.[slot]?.machine ? { how: "resume" } : null;
+  return s && startable(slot, state) && state.slots?.[slot]?.machine ? { how: "resume" } : null;
 }
 
 // The throttle's ready entry for `slot` brought back (bringFor): resumed or started. Says what happened, or null when
@@ -404,17 +408,17 @@ export async function resume(slot, { kept }) {
 }
 
 // A Lost Agent's slot (server.js lostAgents: herdr-core lost its program and left the machine's shell in its terminal,
-// `shell`) brought back on its own machine as Resume brings it, for the open issue it's for (issueFor), told first why (`say`, a message from the coordinator
+// `shell`) brought back on its own machine as Resume brings it, for the open issue it's for or the followers it leads (startable), told first why (`say`, a message from the coordinator
 // kept for its start), held by the throttle like any start when memory is short there (`admit`), the shell ended once
-// the new agent can run unless something else runs in it. A slot with no open issue it hasn't landed for is left as it
+// the new agent can run unless something else runs in it. Any other slot is left as it
 // is (null). One that can't come back is flagged instead: the `lost` badge saying why, which its next start clears.
 // Says what happened: { slot, said } or { slot, lost: why }.
 export const LOST = "lost";
 export const LOST_TOLD = "Your agent was lost mid-session (its machine restarted, or its Claude was killed), and the hub resumed this conversation: check where your work stood, then carry on.";
 export async function recover(slot, shell, { kept, admit, say }) {
   const s = parseSlot(slot);
-  const issue = s ? issueFor(slot) : null;
-  if (!issue) return null;
+  if (!s || !startable(slot)) return null;
+  const issue = issueFor(slot);
   const on = readSlot(slot)?.machine;
   const flag = (why) => {
     setBadge(slot, { name: LOST, label: why, tone: "warning" });
@@ -423,7 +427,7 @@ export async function recover(slot, shell, { kept, admit, say }) {
   if (!on || !agentMachines().includes(on)) return flag(`${on ?? "its machine"} doesn't run agents now: start it from Issues`);
   const all = listing();
   if (agentRunning(slot, on, all)) return { slot, said: "running" };
-  if ((await admit({ slot, issue: issue.id, on })).held) return { slot, said: `held until memory clears on ${on}` };
+  if ((await admit({ slot, ...(issue ? { issue: issue.id } : {}), on })).held) return { slot, said: `held until memory clears on ${on}` };
   const t = all.find((x) => x.address === shell);
   const idle = t && atRest(t);
   await say(slot, LOST_TOLD);

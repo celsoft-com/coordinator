@@ -59,9 +59,10 @@ import repoRunbooks from "./feature-repo-runbooks.js";
 import rest from "./feature-rest.js";
 import prUpdate from "./feature-pr-update.js";
 import questions from "./feature-questions.js";
+import led from "./feature-led.js";
 import { declareWait } from "./waits.js";
 
-export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook, repoRunbooks, rest, prUpdate, questions];
+export const FEATURES = [tasks, properties, followerAsks, wake, scripts, tenets, templates, runbook, repoRunbooks, rest, prUpdate, questions, led];
 for (const f of FEATURES) if (f.wait) declareWait(f.wait);
 
 export const featureOf = (name) => FEATURES.find((f) => f.name === name) ?? null;

@@ -151,12 +151,13 @@ export const inSlots = (terminals) =>
   });
 
 // Each slot's agent running now, from herdr-core's terminals (those of this machine and the machines agents run on):
-// { slot: { machine, address, status } }, the machine named as the hub's settings name it.
+// { slot: { machine, address, status, turn } }, the machine named as the hub's settings name it, `turn` herdr-core's count
+// of the turns its agent has ended (none before its first).
 export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMachine(t), self = selfName()) {
   const out = {};
   for (const a of inSlots(terminals.filter(mine))) {
     const at = String(a.address);
-    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status };
+    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status, ...(a.turn ? { turn: a.turn } : {}) };
   }
   return out;
 }

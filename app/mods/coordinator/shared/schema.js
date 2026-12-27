@@ -202,7 +202,7 @@ export const DATA = [
   // The code the hub's server runs: its version.json.
   "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
-  "agents.*.address", "agents.*.status",
+  "agents.*.address", "agents.*.status", "agents.*.turn",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
   // Each Feature's data on its records, as it declares it (shared/features.js).

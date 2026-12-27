@@ -28,6 +28,7 @@ import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf, landingEnded, roleOf, factsOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
+import { listed } from "./feature-led.js";
 
 const runbookOf = (state, slot) => state.slots?.[slot]?.plugins?.runbook;
 const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
@@ -393,10 +394,13 @@ export default {
     const open = landingEnded(before, runbookOf(now, slot), now, slot) ? leftOpen(now, slot) : null;
     const role = roleOf(now, slot);
     if (open && role !== "lead") await tell(role === "alone" ? "user" : factsOf(now, slot).lead, `${slot} landed ${open} for good, but it's still open: no Step of its Runbook settled it. Close it if it's done.`);
-    if (by === slot) return;
+    // With nothing its own to do, a lead is told how its followers stand (stepText), in its answer or below.
+    const lists = () => currentOf(runbookOf(now, slot), now, slot) || listed(slot);
+    if (by === slot) return void lists();
     // Every task finished by what Coordinator ran (a landing) or by the user is told to its agent, with where its
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);
+    if (handed || finished) lists();
     if (handed || finished) return (answered(before, runbookOf(now, slot), now, slot, handed) ? message : send)(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
     // What was added waiting its turn is told as it is, but a new agent's Runbook put next, which is the watcher's own.
     const queued = asked.next ? "" : queuedText(before, after, now, slot);

@@ -6,7 +6,7 @@
 
 import { adding, change, resolve, withSkipped, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm, finished } from "./runbook.js";
 import { waitOf, askOf, asksUser } from "./waits.js";
-import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
+import { parseIssue, parseSlot, slotGroupOf, UNREACHABLE, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
 import { leftOpen } from "./derive.js";
 
@@ -163,14 +163,100 @@ export function stepText(runbook, state, slot, { last = true } = {}) {
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
     ].join("\n");
   }
-  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}${openText(state, slot)}\n${AFTER_DONE}`;
+  const led = followersText(state, slot);
+  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}${openText(state, slot)}\n${led ? `${led}\n${LEFT}` : AFTER_DONE}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
   const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map((x) => standing(state, slot, x));
   const undecided = !now.length && next(tree).ready.length === 0;
   return [
     "Nothing in your Runbook is yours to do now. Where it stands:",
     ...(now.length ? now.map((x) => `- ${x}`) : [undecided ? "- its next task waits on a value not known yet (an Option or an earlier result its `if` names)." : "- Coordinator is about to begin its next task."]),
-    "End your turn: you'll be sent your next Step, or told once your Runbook is done. Tell the user only this, never a guess.",
+    ...(led ? [led] : []),
+    `${led ? "Then end" : "End"} your turn: you'll be sent your next Step, or told once your Runbook is done. Tell the user only this, never a guess.`,
+  ].join("\n");
+}
+
+// The slots following `lead` in the group it leads; none for a slot that leads none.
+export function followersOf(state, lead) {
+  const group = slotGroupOf(state, lead);
+  if (!lead || state.groups?.[group]?.lead !== lead) return [];
+  return Object.keys(state.slots ?? {}).filter((s) => s !== lead && slotGroupOf(state, s) === group).sort();
+}
+
+// Whether a slot landed for the issue `id` (repo#slug), with no more to do for it.
+const landedFor = (r, id) => r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue) === id;
+
+// How a started slot stands for its lead: { working, needs }. `working`: it has unfinished tasks, or an open issue it's
+// neither landed for nor done with. `needs`: what keeps it from going on by itself, each { key, why }, the same key as
+// long as it's the same thing: a landing that failed, a start that did, a prompt its agent is blocked on, a Wait for the
+// user while its agent rests or is gone, a task its agent rests on, or an open issue nobody is on once its tasks are done
+// without landing. A task rested on also has `same`, how its key starts however often the agent rests on it; one no agent
+// runs for has `later`, since one may be starting. What Coordinator runs or waits on itself needs nothing.
+export function standingOf(state, slot) {
+  const r = state.slots?.[slot];
+  if (!r?.machine || r.closed) return { working: false, needs: [] };
+  const runbook = r.plugins?.runbook;
+  let tree = null;
+  try {
+    tree = onRunbook(runbook) ? treeOf(runbook, state, slot) : null;
+  } catch {}
+  const now = tree ? next(tree) : { running: [], ready: [], done: true };
+  const id = r.issue ?? null;
+  const issue = parseIssue(id);
+  const kept = issue ? state.issues?.[issue.repo]?.[issue.slug] : null;
+  const open = Boolean(kept) && kept.state !== "closed" && !landedFor(r, id);
+  const working = !now.done || (open && !endedOn(state, slot, id));
+  const agent = state.agents?.[slot] ?? null;
+  if (agent?.status === UNREACHABLE) return { working, needs: [] };
+  const needs = [];
+  const step = (x) => `${x.address}${x.text ? ` (${brief(x.text)})` : ""}`;
+  // A landing taken out of its queue, or waiting on a rebase, is on its way; any other that failed isn't.
+  if (!["withdrawn", ...LANDING].includes(r.landing?.state))
+    for (const x of stepsIn(tree?.items).filter((s) => s.kind === "action" && s.with?.action === "land" && !finished(s) && s.failed?.length))
+      needs.push({ key: `landing ${x.address} ${x.failed.at(-1).at}`, why: `its landing failed: ${brief(x.failed.at(-1).why)}` });
+  if (agent?.status === "blocked") return { working, needs: [...needs, { key: `blocked ${agent.address} ${agent.turn}`, why: "its agent is blocked on a prompt in its terminal" }] };
+  if (agent && agent.status !== "idle" && agent.status !== "done") return { working, needs };
+  if (!agent && r.failed) return { working, needs: working ? [...needs, { key: `failed ${r.failed.at}`, why: `its agent couldn't start: ${brief(r.failed.why)}` }] : needs };
+  if (tree?.held) return { working, needs: [...needs, { key: "held", why: "waits for the user to approve its Runbook" }] };
+  const asks = now.running.filter((x) => (askOf(x) ? !askOf(x).quiet && asksUser(state, slot, x) : x.kind === "wait" && byUser(x)));
+  const on = now.running.find(agentsStep);
+  if (asks.length) needs.push(...asks.map((x) => ({ key: `wait ${x.address} ${x.at}`, why: `waits for the user to ${asked(x)}: ${step(x)}` })));
+  else if (on && agent) needs.push({ key: `rests ${on.address} ${on.at} ${agent.address} ${agent.turn}`, same: `rests ${on.address} ${on.at} `, why: `its agent stopped with its task unfinished: ${step(on)}` });
+  else if (on) needs.push({ key: `stopped ${on.address} ${on.at}`, later: true, why: `no agent runs for its task: ${step(on)}` });
+  else if (!now.done && !now.running.length && !now.ready.length) needs.push({ key: "undecided", why: "its next task waits on a value nobody has given yet" });
+  else if (now.done && open && !Object.entries(state.slots).some(([s, q]) => s !== slot && q.issue === id && !landedFor(q, id) && !endedOn(state, s, id)))
+    needs.push({ key: `idle ${id}`, why: `its tasks are done, but it hasn't landed ${id}, which is still open` });
+  return { working, needs };
+}
+
+// A task's text, or a reason, as one short line.
+const brief = (text) => {
+  const line = String(text ?? "").trim().split("\n")[0];
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+};
+
+// Each follower of `lead` that has work or needs something: { slot, issue, working, needs }.
+export const followersAtWork = (state, lead) =>
+  followersOf(state, lead).map((slot) => ({ slot, issue: state.slots[slot].issue ?? null, ...standingOf(state, slot) })).filter((f) => f.working || f.needs.length);
+
+// A follower and what it needs, as its lead is told it.
+export const needText = ({ slot, issue }, needs) => `- ${slot}${issue ? ` (${issue})` : ""}: ${needs.map((n) => n.why).join("; ")}`;
+
+// What a lead does about a follower that needs it, and that it's told of the next by itself.
+export const SEE_TO = "See to each: make the calls you can make, `message` it to get it going, close one that's finished with `close_follower`, and leave the user only what only they can decide. Coordinator tells you as soon as a follower needs you, starting you if you've rested, so set no wake-up for it.";
+
+// A lead with followers at work told how they stand, in place of there being nothing to do; empty for any other slot.
+// One with no agent may be starting, so it's only counted among those at work.
+function followersText(state, slot) {
+  const at = followersAtWork(state, slot);
+  if (!at.length) return "";
+  const need = at.map((f) => [f, f.needs.filter((n) => !n.later)]).filter(([, needs]) => needs.length);
+  const rest = at.filter((f) => !need.some(([n]) => n === f)).map((f) => f.slot);
+  return [
+    `You lead ${at.length} follower${at.length > 1 ? "s" : ""} with work open, so look after them before you end your turn.`,
+    ...(need.length ? ["These need you:", ...need.map(([f, needs]) => needText(f, needs))] : ["None needs you now."]),
+    ...(rest.length ? [`At work: ${rest.join(", ")}.`] : []),
+    SEE_TO,
   ].join("\n");
 }
 
@@ -218,10 +304,21 @@ export function queuedText(before, after, state, slot) {
 }
 
 // What an agent whose Runbook is done is told to do with what's left, so it never asks the user in chat.
-export const AFTER_DONE = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\", goal: what this landing is for, in a few words }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat. With nothing left, end your turn.";
+const LEFT = "Anything left goes in your Runbook, never a question in chat: committed work not landed yet is the land Runbook (`step` with change { use: \"land\", goal: what this landing is for, in a few words }), which asks the user to Land; what you'd ask the user is a Wait for them (`step` with change { add: { kind: \"wait\", text, with } }, whose forms `catalog` for `step` gives: a question they answer, or their go-ahead), its text or document saying everything they need, never what's only in chat.";
+export const AFTER_DONE = `${LEFT} With nothing left, end your turn.`;
 
 // How an agent records an approval the user gives in its own session, told while a Wait waits on one.
 const IN_WORDS = " If the user approves it in your own session, in words, record it with `approved` (the document, the version they read, their words), asking first when their reply is ambiguous; never build on what the hub hasn't recorded approved.";
+
+// Whether a Wait of the Runbook Feature's own waits on the user, and what one that does, or a Feature's kind, asks of
+// them, as words after "to".
+const byUser = (x) => ["user", "document", "plan"].includes(x.with?.for ?? "user");
+function asked(x) {
+  const w = x.with ?? {};
+  if (askOf(x)) return askOf(x).says(x);
+  if (w.for === "document") return `approve the document ${w.document}`;
+  return w.for === "plan" ? "approve the issue's plan" : `press ${w.label || "Approve"}`;
+}
 
 // What a task Coordinator runs or waits on is doing now, in words.
 function standing(state, slot, x) {
@@ -236,9 +333,7 @@ function standing(state, slot, x) {
   if (x.kind === "script") return `Coordinator is running ${at}: the script ${w.script}.`;
   if (x.kind === "action") return `Coordinator is running ${at}: ${w.action}${w.action === "land" ? ", landing your branch" : ""}.`;
   if (waitOf(x)) return `${at} is decided, and Coordinator is carrying it out now.`;
-  if (w.for === "user") return `${at} waits for the user to press ${w.label || "Approve"}.`;
-  if (w.for === "document") return `${at} waits for the user to approve the document ${w.document}.${IN_WORDS}`;
-  if (w.for === "plan") return `${at} waits for the user to approve your issue's plan.${IN_WORDS}`;
+  if (byUser(x)) return `${at} waits for the user to ${asked(x)}.${["document", "plan"].includes(w.for) ? IN_WORDS : ""}`;
   if (w.for === "step") return `${at} waits for ${w.slot} to finish ${w.step}.`;
   return `${at} is running.`;
 }

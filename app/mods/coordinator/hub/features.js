@@ -6,7 +6,8 @@
 // (JSON), `change(feature, change, at?)`, which changes a Feature's data on that record (or the one `at` names) as `--change`
 // does (told as that Feature says), `changes([{ feature, change, at? }])`, several on records of their own made together
 // or none, `bus(slot, type, body)`, a bus type run as that slot, `send(to, message)`, a message from whoever runs it, `message(to, text)`, one sent as `coord send` sends it
-// (a slot with no agent started or resumed for it, answering { m, wake }), and `by`, the agent's slot running it (null for
+// (a slot with no agent started or resumed for it, answering { m, wake }), `tell(to, message)`, the same from the
+// coordinator itself, whoever runs it, and `by`, the agent's slot running it (null for
 // the user), and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its
 // input on stdin. Optionally `bus`, a bus type (or a list of them) for agents running one of its actions for their own slot (or their
 // group, `on: "groups"`): `{ type, action, about, short, body, required }`, the body its input (bus.js). Optionally
@@ -31,8 +32,9 @@ import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
 import rest from "./feature-rest.js";
 import prUpdate from "./feature-pr-update.js";
+import led from "./feature-led.js";
 
-export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, prUpdate];
+export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, prUpdate, led];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

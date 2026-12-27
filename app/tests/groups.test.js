@@ -277,7 +277,7 @@ test("a lead, told in each slot's brief; a message to a slot not started yet is 
   assert.match(lead, /Start every ready task at once with `start`, naming no slot and no group: each gets a one-off follower of its own in your group/, "each ready task to a new slot in the lead's group, in parallel");
   assert.match(lead, /one for each follower pending or working, naming its issue \(a hint of up to three words, then its slug/, "a task per follower at work");
   assert.match(lead, /Close each task once its follower lands or is closed/);
-  assert.equal(SHIPPED.lead.items.at(-1).with.action, "wake", "its wake-up turned on while followers work");
+  assert.ok(!SHIPPED.lead.items.some((x) => x.with?.action === "wake"), "no wake-up: the hub tells it as a follower needs it");
   assert.doesNotMatch(r.prompt, /at most one follower/, "no cap on followers of a repo");
   assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
   assert.doesNotMatch(r.prompt, OLD, "no brief speaks of the old concept");

@@ -2,8 +2,8 @@
 // the hub's rest_after minutes, or been woken wake_limit times in a row with nothing new (hub/feature-wake.js), is
 // asked for its handoff while its prompt cache is still warm; once it rests again after sending it, or REST_WAIT after
 // the ask with none, its terminal is ended and its slot marked rested, so its next start is fresh (work.js startSlot).
-// Never while it works or is blocked on a prompt, never the Error Watcher's slot, never a slot on no open issue (no
-// message would bring it back). Counted in memory from the first read that sees it resting, as Wake-up is. Run by Node
+// Never while it works or is blocked on a prompt, never the Error Watcher's slot, never a slot nothing
+// would bring back (work.js startable: on no open issue, and leading no followers with work). Counted in memory from the first read that sees it resting, as Wake-up is. Run by Node
 // on the hub.
 
 import { spawn } from "node:child_process";
@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { askText, REST_AFTER, WAKE_LIMIT } from "../shared/feature-rest.js";
 import { parseSlot } from "../shared/shared.js";
 import { hc } from "../worker/hc.js";
-import { issueFor } from "./work.js";
+import { startable } from "./work.js";
+import { untold } from "../shared/feature-led.js";
 import { GROUP as WATCH_GROUP } from "./watcher.js";
 
 // How long an agent asked for its handoff has to send one before it's shut down anyway.
@@ -29,7 +30,9 @@ const asked = new Map();
 export const askedOf = (slot) => asked.has(slot);
 
 // Whether a slot's agent may be rested at all.
-export const restable = (state, slot) => parseSlot(slot)?.group !== WATCH_GROUP && Boolean(issueFor(slot, state));
+export const restable = (state, slot) => parseSlot(slot)?.group !== WATCH_GROUP && startable(slot, state);
+// Whether a slot's agent has something to be told of a follower (hub/feature-led.js), so it isn't asked to end first.
+export const owed = (state, slot) => untold(state, slot).length > 0;
 
 const feature = (slot, args, input) => {
   const p = spawn(process.execPath, [RUN, "feature", "rest", slot, ...args], { detached: true, stdio: [input ? "pipe" : "ignore", "ignore", "ignore"], env: AS_USER });
@@ -74,7 +77,7 @@ export function rester() {
         continue;
       }
       const after = restAfter(state);
-      if (after && now - was.at >= after * 60_000) askRest(slot, a, `rested ${after} minutes`, { deliver, now });
+      if (after && now - was.at >= after * 60_000 && !owed(state, slot)) askRest(slot, a, `rested ${after} minutes`, { deliver, now });
     }
   };
 }

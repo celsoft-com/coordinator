@@ -6,7 +6,7 @@
 // handoff instead, and it rests (hub/feature-rest.js). Run by Node on the hub.
 
 import { wakeText } from "../shared/feature-wake.js";
-import { askRest, askedOf, restable, wakeLimit } from "./feature-rest.js";
+import { askRest, askedOf, owed, restable, wakeLimit } from "./feature-rest.js";
 
 const resting = (status) => status === "idle" || status === "done";
 
@@ -32,7 +32,7 @@ export function waker() {
       const woken = news === was.news ? (was.woken ?? 0) + 1 : 1;
       rest.set(slot, { address: a.address, since: now, news, woken });
       const limit = wakeLimit(state);
-      if (limit && woken > limit && restable(state, slot)) {
+      if (limit && woken > limit && restable(state, slot) && !owed(state, slot)) {
         askRest(slot, a, `been woken ${limit} times in a row with nothing new`, { deliver, now });
         continue;
       }

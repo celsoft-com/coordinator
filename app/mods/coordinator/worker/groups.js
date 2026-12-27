@@ -248,7 +248,7 @@ export function leadBrief(id, repo) {
       `- Leaders decide: make the calls your followers would otherwise wait on, and ask the user, in your Runbook, only what only the user can decide.`,
       `- Leaders move their followers forward, proactively: you keep the group's work as tasks and hand it out; never build, fix or plan a task yourself.`,
       `- Leaders keep things clean: a finished follower's slot goes completely, a repo never has more than one follower sitting idle, and a problem you find gets an issue (\`open\`).`,
-      `A one-off follower tells you as it lands for good and is closed. Read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`,
+      `Coordinator tells you as soon as a follower needs you (it stopped, waits for the user, is blocked, or failed to land), starting you if you've rested. A one-off follower tells you as it lands for good and is closed. Read \`group\` for who follows you, and \`issue\` for how its slots stand, when you need to know.`,
     ].join("\n");
   return `${g.lead} leads the group ${g.name}: you follow it. Take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
 }
