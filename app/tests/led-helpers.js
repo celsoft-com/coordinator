@@ -7,11 +7,13 @@ export const LEAD = "demo@lead";
 export const work = (id) => ({ add: { id, kind: "work", text: `Do ${id}.` } });
 export const wait = (id, w = {}) => ({ add: { id, kind: "wait", text: `Update ${id}.`, with: { for: "user", ...w } } });
 
-// Each [slot, change, feature?] ("runbook" by default) made in turn by the user, in one process.
+// Each [slot, change, feature?] ("runbook" by default) made in turn by the user, in one process, each message it sends
+// taken as told, as the hub's server notes it, but kept among no slot's messages.
 export const change = (home, ...list) => node(home, `
-  const { runHere } = await import(mod + "/worker/coord.js");
+  const { runHere } = await import(mod + "/worker/coord.js"); const { changeFeature } = await import(mod + "/worker/records.js");
+  const send = ({ to, given }) => (given && changeFeature(to, "runbook", { given }), { state: "delivered" });
   for (const [slot, c, feature = "runbook"] of ${JSON.stringify(list)}) {
-    const r = await runHere(["feature", feature, slot, "--change", JSON.stringify(c)], { methods: { send: () => ({ state: "delivered" }) } });
+    const r = await runHere(["feature", feature, slot, "--change", JSON.stringify(c)], { methods: { send } });
     if (r.code) throw new Error(r.stderr);
   }
   console.log("{}");`);
