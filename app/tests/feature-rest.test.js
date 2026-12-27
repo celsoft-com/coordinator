@@ -4,7 +4,7 @@
 // cleared. On a real hub, its agents' status from the stand-in herdr-core.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { hubHome, node, putTerminal, agentTerminals, MOD, env } from "./helpers.js";
@@ -59,10 +59,9 @@ function resting(t, hub) {
   return home;
 }
 
-// The server's own pieces, as feature-wake.test.js runs them: each step [minutes, status, then?], `then` "handoff" (its
-// agent sends one after that read) or "news" (its Runbook changed). Says, per step, what was typed into the agent and
-// whether its terminal is still there.
-const run = (home, steps) => node(home, `
+// The server's own pieces, as feature-wake.test.js runs them: `keeper` reads the agents' status at `now`, and what it
+// starts lands in processes of their own, `until` waiting for what one of them does.
+const PIECES = `
   const { agentKeeper, agentWatchers, deliver } = await import(mod + "/hub/server.js");
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { readFileSync, writeFileSync } = await import("node:fs");
@@ -75,6 +74,16 @@ const run = (home, steps) => node(home, `
   const watch = agentWatchers(undefined, deliver, () => now);
   const log = hubLog();
   const keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]);
+  const restNow = () => log.state().slots[${JSON.stringify(SLOT)}].plugins?.rest ?? {};
+  const until = async (what, ok) => {
+    for (const end = Date.now() + 60_000; !ok(); await new Promise((d) => setTimeout(d, 50))) if (Date.now() > end) throw new Error("never " + what);
+  };
+`;
+
+// Each step [minutes, status, then?], `then` "asked" (its ask is in State before the next step), "handoff" (so, and its
+// agent sends one after that read), "ended" (its terminal is ended before the next) or "news" (its Runbook changed).
+// Says, per step, what was typed into the agent and whether its terminal is still there.
+const run = (home, steps) => node(home, `${PIECES}
   const out = [];
   const as = (args, slot) => execFileSync(process.execPath, [mod + "/hub/hub-run.js", ...args], { encoding: "utf8", env: { ...process.env, ...(slot ? { COORD_AS_SLOT: slot } : {}) } });
   for (const [minutes, status, then] of ${JSON.stringify(steps)}) {
@@ -84,6 +93,8 @@ const run = (home, steps) => node(home, `
     keeper.read();
     // What it does is sent on its own (hc send and kill, never waiting): given a moment to land.
     for (let i = 0; i < 20 && term() && typed().length === before.length; i++) await new Promise((d) => setTimeout(d, 50));
+    if (then === "asked" || then === "handoff") await until("asked", () => restNow().asked);
+    if (then === "ended") await until("ended", () => !term());
     out.push([term() ? typed().slice(before.length) : "ended"]);
     if (then === "handoff") as(["feature", "rest", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ text: "Done: the tests. Next: the build." })], ${JSON.stringify(SLOT)});
     if (then === "news") as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ hold: true })]);
@@ -92,7 +103,7 @@ const run = (home, steps) => node(home, `
 
 test("an agent resting past rest_after is asked for its handoff, which is kept; once it rests again it's shut down and its slot marked rested; never while it works or is blocked", (t) => {
   const home = resting(t, { rest_after: 30 });
-  const out = run(home, [[0, "idle"], [20, "working"], [25, "blocked"], [50, "blocked"], [51, "idle"], [80, "idle"], [81, "idle", "handoff"], [82, "working"], [83, "idle"]]);
+  const out = run(home, [[0, "idle"], [20, "working"], [25, "blocked"], [50, "blocked"], [51, "idle"], [80, "idle"], [81, "idle", "handoff"], [82, "working"], [83, "idle", "ended"]]);
   const asked = out.map(([x]) => x).filter((x) => x !== "ended" && x.length);
   assert.deepEqual(out.slice(0, 5).map(([x]) => x.length), [0, 0, 0, 0, 0], "counted afresh after working or blocked");
   assert.equal(asked.length, 1, "asked once");
@@ -105,10 +116,40 @@ test("an agent resting past rest_after is asked for its handoff, which is kept; 
 
 test("an agent asked for its handoff that gives none is shut down 10 minutes after the ask", (t) => {
   const home = resting(t, { rest_after: 30 });
-  const out = run(home, [[0, "idle"], [30, "idle"], [39, "idle"], [40, "idle"]]);
+  const out = run(home, [[0, "idle"], [30, "idle", "asked"], [39, "idle"], [40, "idle", "ended"]]);
   assert.deepEqual(out.map(([x]) => (x === "ended" ? x : x.length)), [0, 1, 0, "ended"]);
   const r = restOf(home);
   assert.ok(r.rested && !r.handoff, "rested with no handoff");
+});
+
+test("its slot is marked rested before its agent's terminal is ended, so one starting it as its agent goes finds it rested", (t) => {
+  const home = resting(t, { rest_after: 30 });
+  // herdr-core told to end a terminal first keeps what State says of the slot's rest at that moment.
+  const bin = join(home, ".test-bin");
+  renameSync(join(bin, "hc"), join(bin, "hc-real"));
+  writeFileSync(join(bin, "hc"), `#!/bin/sh
+if [ "$1" = kill ]; then "${process.execPath}" --input-type=module -e 'const { hubLog } = await import("${MOD}/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state().slots["${SLOT}"].plugins?.rest ?? {}));' > "$HOME/at-kill.json"; fi
+exec "$(dirname "$0")/hc-real" "$@"
+`);
+  chmodSync(join(bin, "hc"), 0o755);
+  hubRun(home, "feature", "rest", SLOT, "--change", JSON.stringify({ ask: "rested 30 minutes" }));
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "feature", "rest", SLOT, "--action", "shut"], { cwd: home, env: env(home), input: JSON.stringify({ address: "t1" }) });
+  assert.ok(JSON.parse(readFileSync(join(home, "at-kill.json"), "utf8")).rested, "rested as its terminal is ended");
+});
+
+test("an agent whose ask isn't in State yet isn't shut down until it is, so the ask never lands after rested", (t) => {
+  const home = resting(t, { rest_after: 30 });
+  const r = node(home, `${PIECES}
+    const { askedOf } = await import(mod + "/hub/feature-rest.js");
+    const at = (minutes) => { now = minutes * 60_000; keeper.read(); return askedOf(${JSON.stringify(SLOT)}); };
+    // The log held, so the ask's own process can't write it while the next reads run.
+    const held = log.locked(() => [at(0), at(30), at(40)]);
+    await until("asked", () => restNow().asked);
+    const then = at(41);
+    await until("ended", () => !term());
+    console.log(JSON.stringify({ held, then, rest: restNow() }));`);
+  assert.deepEqual([r.held, r.then], [[false, true, true], false], "still waiting to shut it down while its ask isn't in State");
+  assert.ok(r.rest.asked && r.rest.rested, "asked, then rested");
 });
 
 test("Wake-ups in a row with nothing new: at wake_limit the next one asks for the handoff instead; news between them counts afresh", (t) => {

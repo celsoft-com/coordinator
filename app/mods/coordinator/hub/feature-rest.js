@@ -65,7 +65,8 @@ export function rester() {
       // An ask State has that this server didn't make (it restarted since): counted from now.
       if (r.asked && !r.rested && !asked.has(slot)) asked.set(slot, now);
       if (asked.has(slot)) {
-        if (r.handoff?.at >= r.asked || now - asked.get(slot) >= REST_WAIT) {
+        // Only once its ask, written in a process of its own, is in State: landing later, it would replace rested.
+        if (r.asked && (r.handoff?.at >= r.asked || now - asked.get(slot) >= REST_WAIT)) {
           asked.delete(slot);
           since.delete(slot);
           feature(slot, ["--action", "shut"], { address: a.address });
@@ -84,8 +85,8 @@ export default {
     // The slot marked rested, then its agent's terminal ended, so the slot is rested by the time its agent is gone.
     shut: {
       writers: "user",
-      run: (slot, { address }, { change }) => {
-        change("rest", { rested: true });
+      run: async (slot, { address }, { change }) => {
+        await change("rest", { rested: true });
         try {
           hc("kill", address);
         } catch {}
