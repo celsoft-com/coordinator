@@ -1,13 +1,13 @@
 ---
 name: secrets
-description: MUST READ before touching any secret, credential, .env file, or API key. Covers where a repo's secrets live (Coordinator's hub keeps them, and no agent is ever given a value), the only way work uses them (a managed script the user reviewed and approved, run with `script`), proposing one, the rules that keep a value out of git and out of the transcript, adding a secret your work needs, and what to do when one is exposed.
+description: MUST READ before touching any secret, credential, .env file, or API key. Covers where secrets live (Coordinator's hub keeps them, and no agent is ever given a value), the only way work uses them (a managed script the user reviewed and approved, run with `script`), proposing one, the rules that keep a value out of git and out of the transcript, adding a secret your work needs, and what to do when one is exposed.
 ---
 
 # Secrets
 
-A repo's secrets are kept by Coordinator's hub, one set per repo, never in the repo, your
-worktree or your machine. The user gives each value once, in Coordinator (the repo's Configure,
-or any of its slots' Slot view, Secrets). You never see a value and never choose who does: a value
+Secrets are kept by Coordinator's hub, one list for every repo, never in a repo, your worktree or
+your machine. The user gives each value once, in Coordinator (Secrets, in the panel's header). You
+never see a value and never choose who does: a value
 is used only inside Coordinator's own commands, and by a managed script whose exact content the
 user reviewed and approved.
 
@@ -21,9 +21,10 @@ user reviewed and approved.
    lists. A script reads it from its environment.
 4. **Never commit a secret.** Only names (`secrets.tmpl`) go in git.
 
-## Which secrets a repo has
+## Which secrets there are
 
-`secrets` on the bus lists your repo's names and whether each is filled. A repo may commit a
+`secrets` on the bus lists every name and whether it's filled; one that `differs` has several values
+from before there was one list, and no script gets it until the user picks one. A repo may commit a
 `secrets.tmpl` naming the secrets it needs (names only, values never); a name it declares that the
 hub has no value for shows as missing.
 
@@ -35,22 +36,21 @@ STRIPE_KEY=
 
 ## A secret your work needs
 
-Send `secret` on the bus with its name. It is added to your repo's secrets, and the user is told
-to give it a value only when it has none. Then carry on with what doesn't need it; you are told,
-by name, once the user gives it a value (every slot of your repo is), so never poll or ask for the
-value.
+Send `secret` on the bus with its name. It is added to the list, and the user is told to give it
+a value only when it has none. Then carry on with what doesn't need it; you are told, by name, once
+the user gives it a value, so never poll or ask for the value.
 
 ## Running work that needs them: managed scripts
 
 Work that needs a secret runs only as a **managed script**: a named, self-contained script the
 user read and approved, exactly as it is. Every repo's approved scripts are one pool any slot may
-run; the approval is about the code, and the secrets always come from the slot that runs it.
+run; the user approves the code, and it gets the secrets it names and no other.
 
 - **Run one:** `script` on the bus, with its `name` (`repo/name`, or a bare name for your own
   repo's) and optional `args` (a list of words). The hub runs the exact content the user approved
   (never a file of a checkout or your worktree) in a private folder of its own on your machine,
-  with **your repo's** secrets in that one process's environment, never the script's repo's, and
-  answers its exit status and output with each value replaced by its name (`[API_KEY]`).
+  with the secrets **its content names** in that one process's environment, and answers its exit
+  status and output with each value replaced by its name (`[API_KEY]`).
 - **Just run the script you need.** Never hold back because it isn't approved, and never ask the
   user yourself: `script` on one that waits for their review (only proposed, or a file of your
   worktree named with `path`, which the hub reads and proposes as you run it, a change to an
@@ -58,13 +58,15 @@ run; the approval is about the code, and the secrets always come from the slot t
   the one you're on, holding up nothing. Once they decide, its result, or their decline, is that
   task's, and you're told. It's the only way to ask. Take back an ask you no longer need with
   `step` and change `{ skip: its address, why }`.
-- **A secret your repo lacks:** a secret the script uses that your repo doesn't have (or has
-  empty) is simply absent, so the script fails on its own; the answer names those in `missing`.
+- **Name every secret it needs in the script:** one it only passes on to a program it runs (such as
+  `wrangler` reading `CLOUDFLARE_API_TOKEN`) isn't given unless the script's text holds its name.
+- **A secret with no value** that the script uses is simply absent, so the script fails on its own;
+  the answer names those in `missing`.
   Add each with `secret`, and the user gives its value. Never ask for a value.
 - **Find one before writing one:** `scripts` lists your repo's scripts and those on its visible
   list, each with what it does, its arguments and the secret names it uses; `scripts` with `find`
   searches every repo's by name, description and secret names. A script another repo has runs for
-  you with your repo's secrets, so search before proposing.
+  you too, so search before proposing.
 - **Keep the visible list minimal:** `script_list` with a `repo/name` puts another repo's script
   on your repo's visible list (no approval), and with `remove` takes it off. Put scripts used often
   there; find rare ones with `find`.
@@ -82,14 +84,14 @@ run; the approval is about the code, and the secrets always come from the slot t
 
 ## Naming a secret a script needs
 
-Name it so other repos' scripts can share it, in this order of preference:
+Name it so every repo's scripts can share it, in this order of preference:
 
 1. The tool's own standard environment variable: `AWS_ACCESS_KEY_ID`, `CLOUDFLARE_API_TOKEN`,
    `TF_VAR_<name>`, `GITHUB_TOKEN`.
-2. A name other repos already use for the same thing (search the pool with `scripts` and `find`).
-3. Only then a new name, in that style.
+2. The name `secrets` already lists for the same thing.
+3. Only then a new name, in that style. A repo needing a value of its own needs a name of its own.
 
-Landing scripts (Before, During and After landing) get their own repo's secrets, only while the
+Landing scripts (Before, During and After landing) get the secrets they name, only while the
 user has approved their content as a managed script of that repo at the same path.
 
 ## If a secret is exposed

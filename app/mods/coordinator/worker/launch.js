@@ -108,7 +108,7 @@ const GH_DENIES = [
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed. Its work reaches GitHub only through the bus (land, push, pr): git
 // push and gh's writes are refused it, gh's reads (runs and their logs, checks, PRs, issues) left to it; a secrets
-// file (anywhere, "//": a pattern without it covers only the agent's worktree), or the hub's store of Repo Secrets, is
+// file (anywhere, "//": a pattern without it covers only the agent's worktree), or the hub's store of secrets, is
 // never read or written with its own tools (only a managed script the user approved runs with them, `script`). A deny
 // stops honest mistakes, not a determined agent. Every send on the bus is allowed outright. A plan is only ever a
 // document of its issue, so Claude's own ways to plan are off: its plan mode, and its built-in plan sidebar, whose note
