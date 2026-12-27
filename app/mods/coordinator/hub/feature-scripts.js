@@ -84,6 +84,7 @@ function list(slot, { find = null } = {}) {
 function visible(slot, { name, remove = false }) {
   const repo = parseSlot(slot).repo;
   const s = remove && typeof name === "string" && name.includes("/") ? { repo: name.split("/")[0], name: name.split("/")[1] } : resolve(repo, name);
+  if (remove && s.repo === repo) throw new Refusal(`${idOf(s)} is ${repo}'s own script, and a repo's own scripts are always listed: only another repo's is taken off its visible list.`, 2);
   changeFeature(repo, "scripts", { [remove ? "hide" : "show"]: { repo: s.repo, name: s.name } }, null);
   return { script: idOf(s), visible: !remove, said: remove ? `${idOf(s)} is off ${repo}'s visible list.` : `${idOf(s)} is on ${repo}'s visible list: \`scripts\` lists it for every slot of ${repo}.` };
 }
@@ -313,7 +314,7 @@ export default {
     {
       type: "script_list",
       action: "visible",
-      about: "Puts another repo's managed script on your repo's visible list, so `scripts` lists it for every slot of your repo, or takes it off (remove). No approval: it only changes what's listed. Keep the list to scripts used often; find the rest with `scripts` and `find`.",
+      about: "Puts another repo's managed script on your repo's visible list, so `scripts` lists it for every slot of your repo, or takes it off (remove); your repo's own are always listed. No approval: it only changes what's listed. Keep the list to scripts used often; find the rest with `scripts` and `find`.",
       short: "put a script on your repo's visible list, or take it off",
       body: { name: { type: "string", description: "repo/name" }, remove: { type: "boolean", description: "take it off (optional)" } },
       required: ["name"],

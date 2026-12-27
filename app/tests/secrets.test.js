@@ -154,6 +154,15 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   assert.equal(visible(b, { name: "demo/show", remove: true }).code, 0);
   assert.deepEqual(list(b).scripts, []);
   assert.match(visible(b, { name: "demo/nope" }).err, /no managed script nope of demo/);
+  // A repo's own are always listed: taking one off, by either name, is refused, and nothing changes.
+  const before = scriptsOf(home);
+  for (const name of ["demo/show", "show"]) {
+    const no = visible(follower, { name, remove: true });
+    assert.notEqual(no.code, 0, name);
+    assert.match(no.err, /demo\/show is demo's own script, and a repo's own scripts are always listed/, name);
+  }
+  assert.deepEqual(scriptsOf(home), before);
+  assert.deepEqual(list(follower).scripts.map((x) => x.script), ["demo/show"]);
   // An approved script's content proposed again, under another name or repo, is refused, naming it.
   writeFileSync(join(bTree, "dup.mjs"), content);
   assert.match(propose(home, b, { name: "dup", path: "dup.mjs", description: "x" }).err, /same content as demo\/show, approved already/);
