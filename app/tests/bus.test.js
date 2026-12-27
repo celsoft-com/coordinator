@@ -170,7 +170,10 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
     console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "resume"])] }));`], { env: { ...env(home), COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(r.msg.code, 0, r.msg.stderr);
   assert.match(r.msg.stdout, /has no agent running|Sent to the user/);
-  assert.deepEqual(r.seen.map((p) => [p.from.slot, p.to, p.message]), [["api@fix", "user", "Done."], ["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");
+  // The two at once come on connections of their own, so either may arrive first.
+  const [first, ...atOnce] = r.seen.map((p) => [p.from.slot, p.to, p.message]);
+  assert.deepEqual(first, ["api@fix", "user", "Done."]);
+  assert.deepEqual(atOnce.sort((a, b) => a[2].localeCompare(b[2])), [["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");
   assert.equal(r.slow.code, 0, "a slow command in a process of its own");
   assert.deepEqual(r.quick, [true, false, false, false]);
 });
