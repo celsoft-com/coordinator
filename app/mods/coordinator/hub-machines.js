@@ -9,12 +9,14 @@ import { coord, coordJson } from "./install.js";
 import { hub } from "./store.js";
 import { knownTargets, enroll } from "./bootstrap.js";
 import { reportError } from "./errors.js";
+import { isBug } from "./shared/errors.js";
 
 // The machines under the hub, from the hub: [{ name, target }].
 export const underHub = async () => (await coordJson(["machine", "ls"])).machines ?? [];
 
 // Each machine switched on (wanted: names) and ready in the user's Herdr brought under the hub, or coord made
-// current there when it is already. { [name]: { added, version, changed } | { error } }.
+// current there when it is already. { [name]: { added, version, changed } | { error } }. Only a bug in our own code
+// goes to the hub's log, never a line to a machine lost, a refusal or a failed command, as upkeep does.
 export async function bringUnder(wanted) {
   const want = new Set(wanted ?? []);
   const ready = machines().filter((m) => m.name && want.has(m.name) && !sameMachine(m.name, hub()?.machine) && m.layout === "ready").map((m) => m.name);
@@ -24,7 +26,10 @@ export async function bringUnder(wanted) {
   const out = {};
   for (const name of ready) {
     out[name] = await (there.has(name) ? coordJson(["machine", "update", name]).then((r) => r[name]) : bring(name, known.find((k) => k.name === name)))
-      .catch((e) => (reportError("machines", e), { error: String(e?.message ?? e) }));
+      .catch((e) => {
+        if (isBug(e)) reportError("machines", e);
+        return { error: String(e?.message ?? e) };
+      });
   }
   return out;
 }

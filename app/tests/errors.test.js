@@ -281,6 +281,38 @@ test("the panel's upkeep reports only a bug in its own code to the hub's log: a 
   assert.deepEqual(lines(join(home, LOG)), [], "the lost line not reported");
 });
 
+test("bringing machines under the hub reports only a bug in its own code to the hub's log: a line to a machine lost mid-call is only said in that machine's state", async (t) => {
+  const home = realpathSync(scratch(t));
+  makeHub(home);
+  setHub(home, { self: "m", machines: ["m", "far", "box"] });
+  fake.homes = { m: home };
+  fakeHubApi(fake);
+  fake.shared = { "coordinator.settings": { hub: "m", seen: { machine: "m", development: "~/Development", online: true }, api: { m: API("m") } } };
+  fake.coordCurrent = ["m"];
+  fake.appHome = scratch(t);
+  execFileSync("ln", ["-s", appMods(), join(fake.appHome, "mods")]);
+  fake.bin = standIns(home);
+  const before = fake.machines;
+  fake.machines = [{ name: null, layout: "ready" }, ...["m", "far", "box"].map((name) => ({ name, layout: "ready" }))];
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: ["m", "far", "box"].map((name) => ({ name, target: `u@${name}` })) }), stderr: "" });
+  // Herdr's exec on far, its line cut mid-call: rejected as Herdr rejects it, a plain Error. On box it answers nothing,
+  // which the mod's own code then trips over: a bug.
+  const rest = fake.exec;
+  fake.exec = async (cmd, args, opts) => {
+    if (opts?.on === "far") throw new Error("`herdr.exec`: lost the line to far during the call");
+    if (opts?.on === "box") return undefined;
+    return (rest ?? realExec)(cmd, args, opts);
+  };
+  t.after(() => Object.assign(fake, { exec: rest, hc: null, bin: null, machines: before }));
+  const { bringUnder } = await import(join(MOD, "hub-machines.js"));
+  const brought = await bringUnder(["m", "far", "box"]);
+  assert.match(brought.far.error, /lost the line to far/, "said in far's state");
+  assert.match(brought.box.error, /^Cannot read properties of undefined/, "said in box's state");
+  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" (")[0]]), [["machines", "Cannot read properties of undefined"]], "the bug reported; the lost line not");
+});
+
 test("the hub's State reports what's wrong with it to the hub's log, never the hub out of reach: the panel says it's behind, and the next step tries again", async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
