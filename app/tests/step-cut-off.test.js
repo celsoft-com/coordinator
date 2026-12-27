@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { scratch, makeHub, makeRepo, startSlot, json, env, MOD } from "./helpers.js";
+import { UNTIL } from "./until.js";
 
 const SLOT = "demo@t1";
 const LEAD = "demo@lead";
@@ -57,12 +58,13 @@ async function cutOff(t, items, code) {
       say({ state: "delivered", to: params?.to });
     }); });
     await new Promise((r) => socket.listen(SOCKET, r));
+    const { until: came } = await import(${JSON.stringify(UNTIL)});
     const procs = [];
     const launch = (slot, address) => {
       const p = spawn(process.execPath, [mod + "/hub/hub-run.js", "feature", "runbook", slot, "--action", "run"], { stdio: ["pipe", "ignore", "pipe"], env: { ...process.env, COORD_AS_SLOT: "" } });
       p.err = ""; p.stderr.on("data", (d) => (p.err += d));
       p.stdin.end(JSON.stringify({ address }));
-      p.ended = Promise.race([new Promise((r) => p.on("exit", (code, signal) => r({ code, signal }))), new Promise((r) => setTimeout(() => r({ code: "still running" }), 15000).unref())]);
+      p.ended = came(() => p.exitCode !== null || p.signalCode !== null, "a Step's process ending").then(() => ({ code: p.exitCode, signal: p.signalCode }));
       procs.push(p);
     };
     runbook.setLaunch(launch);
@@ -71,7 +73,7 @@ async function cutOff(t, items, code) {
     const change = (c) => as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c)]);
     const all = () => hubLog().state().slots[${JSON.stringify(SLOT)}].plugins.runbook;
     const step = (id) => all().states["demo/" + id] ?? {};
-    const until = async (what) => { for (const end = Date.now() + 15000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await what()) return true; throw new Error("never: " + what + " " + JSON.stringify(all().states) + procs.map((p) => p.err)); };
+    const until = (what) => came(what, () => what + " " + JSON.stringify(all().states) + procs.map((p) => p.err));
     let look = runbook.watcher();
     const watch = (ms = 0) => look({ state: hubLog().state(), now: Date.now() + ms });
     // A hub restarted: its new server's watch remembers nothing.
