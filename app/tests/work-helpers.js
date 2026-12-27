@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, appMods, API, fakeHubApi, setHub, standIns, fakeTerminals, putTerminal, putMachine, node, placeOn } from "./helpers.js";
+import { until, UNTIL } from "./until.js";
 
 export const resetFake = () => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [], bin: null });
@@ -106,16 +107,14 @@ export async function wakeWhileHerdrRuns(t, home, login) {
     const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? "Messages came for this slot while no agent was running here:\\n\\nFrom web@t1: Please look at the login page." : k === "admit" ? { held: false } : {});
     const out = await runHere(["slot", "wake", "demo@t1", "--from", "web@t1"], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
     console.log(JSON.stringify({ ...out, calls }));`;
-  const proc = spawn("node", ["--input-type=module", "-e", script], { env: { ...env(home), COORD_START_WAIT_MS: "30000" } });
+  const proc = spawn("node", ["--input-type=module", "-e", script], { env: { ...env(home), COORD_START_WAIT_MS: "Infinity" } });
   t.after(() => proc.kill("SIGKILL"));
   let stdout = "";
   proc.stdout.on("data", (d) => (stdout += d));
   const exited = new Promise((resolve) => proc.on("exit", resolve));
-  let term = null;
-  for (let i = 0; i < 200 && !term; i++) {
-    await new Promise((res) => setTimeout(res, 100));
-    term = fakeTerminals(home).find((x) => x.labels["coord.slot"] === "demo@t1") ?? null;
-  }
+  const opened = () => fakeTerminals(home).find((x) => x.labels["coord.slot"] === "demo@t1");
+  await until(() => opened() || proc.exitCode !== null, "the slot's terminal, or the wake's end");
+  const term = opened();
   assert.ok(term, "the hub opened the slot's terminal");
   const tab = await herdrRuns(t, home, term, login);
   await exited;
@@ -129,7 +128,7 @@ export function handStarted(t, home) {
   placeOn(home, "demo", "t5");
   const worktree = join(home, ".herdr/worktrees/demo/t5");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t5", worktree], { env: env(home) });
-  const old = spawn("sleep", ["30"]);
+  const old = spawn("sleep", ["600"]);
   t.after(() => old.kill());
   execFileSync("mkdir", ["-p", join(home, ".claude/sessions")]);
   writeFileSync(join(home, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));
@@ -195,10 +194,7 @@ export const onHub = (home, code, more) => node(home, `
   const hooks = [() => mail.release()];
   const keep = () => agentKeeper(hubLog(), (done) => done(hc()), hooks).read();
   const typed = () => JSON.parse(listed()).terminals.flatMap((t) => t.typed ?? []);
-  const until = async (ok) => {
-    for (let i = 0; i < 600; i++) if (ok()) return; else await new Promise((d) => setTimeout(d, 50));
-    throw new Error("Waited 30 seconds for " + ok);
-  };
+  const { until } = await import(${JSON.stringify(UNTIL)});
   const sent = (to) => hubLog().state().messages.filter((m) => m.to === to).map((m) => [m.message.replace(/ on .*$/, ""), m.state]);
   ${code}`, more);
 

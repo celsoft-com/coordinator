@@ -580,7 +580,7 @@ function syncingCoordinator(t, rest, rsync) {
   };
 }
 
-test("a Mod sync cut off by the reload it causes never holds the hub's update: coord is copied there at once, in seconds", async (t) => {
+test("a Mod sync cut off by the reload it causes never holds the hub's update: coord is copied there at once", async (t) => {
   const { Syncer } = await import(join(MOD, "sync.js"));
   const { coord } = await import(join(MOD, "install.js"));
   const hub = scratch(t);
@@ -595,12 +595,11 @@ test("a Mod sync cut off by the reload it causes never holds the hub's update: c
   t.after(() => cut({ code: 1, stdout: "", stderr: "cut off" }));
   new Syncer().tick({ machine: "dev", folder: "~/m" });
   await started;
-  const at = Date.now();
+  // The clock stands still meanwhile, so a hold that ends with time would never end.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   await coord(["repos"]);
-  const took = Date.now() - at;
   assert.deepEqual(order, ["version", "install", "status", "api repos"], "copied and installed while the sync's mark would have held it");
   assert.equal(readFileSync(join(hubCoord(hub), "current/worker/coord.js"), "utf8"), readFileSync(join(MOD, "worker/coord.js"), "utf8"));
-  assert.ok(took < 10_000, `the hub's update took ${took}ms`);
 });
 
 test("a copy read while Mod sync writes it, part old and part new, is refused by the hub's installer, and the next call copies it whole", async (t) => {

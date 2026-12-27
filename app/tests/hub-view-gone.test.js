@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fake } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
+import { until } from "./until.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -47,10 +48,11 @@ test("a view closed with its request to the hub out has another view ask again w
   await dialog.settle();
   assert.equal(hubStatus().ready, true);
   // The dialog asks for Events, then closes before they come: its timer stops and its request never settles.
+  const open = asked;
   orphan = true;
   now += 1000;
   dialog.tick();
-  await pause(50);
+  await until(() => asked > open, "the request the dialog closes on");
   orphan = false;
   dialog.timers.length = 0;
   const panel = fakeCx();
@@ -59,13 +61,14 @@ test("a view closed with its request to the hub out has another view ask again w
   for (let i = 0; i < 12; i++) {
     now += 1000;
     panel.tick();
-    await pause(20);
   }
+  const answered = () => until(() => hubStatus().at === now, "the hub's answer to this tick");
+  await answered();
   assert.ok(asked > before, "the panel asked the hub again once the dialog's timer had stopped");
   for (let i = 0; i < 70; i++) {
     now += 1000;
     panel.tick();
-    await pause(5);
+    await answered();
   }
   await pause(200);
   assert.equal(hubStatus().behind, false, "never behind: the hub answered all along");

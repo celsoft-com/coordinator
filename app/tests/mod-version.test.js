@@ -9,6 +9,7 @@ import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { scratch, makeHub, makeRepo, startSlot, sh, env, MOD, node } from "./helpers.js";
+import { until } from "./until.js";
 
 const APP = join(MOD, "../..");
 const FILE = "app/mods/coordinator/shared/version.json";
@@ -19,14 +20,10 @@ const landAs = (home, slot) =>
   new Promise((resolve) =>
     execFile("node", [join(MOD, "hub/hub-run.js"), "land", "--summary", `lands ${slot}`], { cwd: home, env: { ...env(home), COORD_AS_SLOT: slot } }, (e, out, err) =>
       resolve({ code: e ? e.code : 0, out, err })));
-async function until(home, done, what) {
-  for (let i = 0; i < 300; i++) {
-    const s = stateOf(home);
-    if (done(s)) return s;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`timed out waiting for ${what}: ${JSON.stringify(stateOf(home).queues)}`);
-}
+const queued = (home, done, what) => until(() => {
+  const s = stateOf(home);
+  return done(s) && s;
+}, () => `${what}: ${JSON.stringify(stateOf(home).queues)}`);
 
 // A push repo holding a copy of the mod, its version recorded, with app/pre-land.mjs as its Before landing script.
 function modRepo(home) {
@@ -66,7 +63,7 @@ test("two branches that each change the mod rebase onto each other without touch
 
   // b is behind: it holds the Turn to rebase, which git does with no clash, since only a's landing changed version.json.
   await landAs(home, "coordinator@vb");
-  await until(home, (s) => s.queues?.coordinator?.turn?.step === "rebase", "b's rebase Turn");
+  await queued(home, (s) => s.queues?.coordinator?.turn?.step === "rebase", "b's rebase Turn");
   sh(home, "git fetch -q origin", b);
   const rebase = spawnSync("git", ["rebase", "-q", "origin/main"], { cwd: b, env: env(home), encoding: "utf8" });
   assert.equal(rebase.status, 0, `the rebase clashed: ${rebase.stdout}${rebase.stderr}`);

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fake } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
+import { until } from "./until.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -43,46 +44,42 @@ test("a request to the hub out for a minute of the views' ticks marks the view b
   follow(cx, () => {});
   await cx.settle();
   assert.equal(hubStatus().ready, true);
+  // The next step, and everything it and those before it started, over.
+  const step = async () => {
+    now += 1000;
+    cx.tick();
+    await cx.settle();
+  };
+  const out = () => until(() => drops.length > 0, "a request out");
   hang = true;
   cx.tick();
-  await new Promise((r) => setTimeout(r, 100));
+  await out();
   assert.equal(hubStatus().behind, false, "a request out for less than a minute is waited on");
   // The computer sleeps six minutes with the request out; on waking its connection fails, and the next step answers.
   now += 360_000;
   cx.tick();
-  await new Promise((r) => setTimeout(r, 50));
   assert.equal(hubStatus().behind, false, "time asleep isn't time the hub didn't answer");
   hang = false;
   drop();
-  for (let i = 0; i < 5; i++) {
-    now += 1000;
-    cx.tick();
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await cx.settle();
+  await step();
+  assert.equal(hubStatus().behind, false, "answered after the sleep");
   assert.equal(lines(join(home, LOG)).filter((l) => l.source === "hub State").length, 0, "no stall logged for a sleep");
   // A minute of ticks with the request out marks the view behind, and the request is asked again.
   hang = true;
-  for (let i = 0; i < 2; i++) {
-    now += 1000;
-    cx.tick();
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  assert.ok(drops.length > 0, "a slow request is out");
+  now += 1000;
+  cx.tick();
+  await out();
   for (let i = 0; i < 31; i++) {
     now += 2000;
     cx.tick();
   }
-  await new Promise((r) => setTimeout(r, 50));
   assert.equal(hubStatus().behind, true, "behind while no answer came for a minute");
   // The requests out fail as Herdr's timeout ends them, and the next step is answered.
   hang = false;
   drop();
-  for (let i = 0; i < 5; i++) {
-    now += 1000;
-    cx.tick();
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  for (let i = 0; i < 40 && hubStatus().behind; i++) await new Promise((r) => setTimeout(r, 25));
+  await cx.settle();
+  await step();
   assert.equal(hubStatus().behind, false, "caught up from the hub once it answered");
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(lines(join(home, LOG)).filter((l) => l.source === "hub State").length, 0, "the hub out of reach is never logged");

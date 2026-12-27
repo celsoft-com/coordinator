@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hubHome, makeRepo, setHub, env, node, MOD, freePort, placeOn, slotRecord } from "./helpers.js";
+import { until } from "./until.js";
 
 const STARTS = 12;
 const ROUNDS = 3;
@@ -21,10 +22,6 @@ const run = (t, home, code, more = {}) => {
   p.stdout.on("data", (d) => (out += d));
   p.stderr.on("data", (d) => (err += d));
   return new Promise((resolve, reject) => p.on("close", (c) => (c === 0 ? resolve(JSON.parse(out.trim().split("\n").pop())) : reject(new Error(err)))));
-};
-const until = async (ok) => {
-  for (let i = 0; i < 3000; i++) if (ok()) return; else await new Promise((r) => setTimeout(r, 10));
-  throw new Error("Waited 30 seconds for the processes to be ready");
 };
 
 test("many slots prepared at once, each in a process of its own: every agent's token answers as its own slot, and an agent already running is never refused meanwhile", async (t) => {

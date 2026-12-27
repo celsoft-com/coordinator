@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, hubHome, node, coord, json, setHub, putMachine, standIns, fakeHubApi, API, MOD, appMods, env } from "./helpers.js";
+import { until } from "./until.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -157,13 +158,9 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   await cx.settle();
   assert.equal(dialog.error, "There's no repo api on the hub's list.", "still shown in the dialog");
   // Reports go to the hub without being waited on.
-  let got = [];
-  for (let i = 0; i < 100 && got.length < 4; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-    got = lines(join(home, LOG));
-  }
+  await until(() => lines(join(home, LOG)).length >= 4, "the four reports");
   await new Promise((r) => setTimeout(r, 200));
-  got = lines(join(home, LOG));
+  const got = lines(join(home, LOG));
   assert.deepEqual(got.map((l) => [l.place, l.source]).sort(), [["mod", "click gd-create"], ["mod", "group dialog"], ["mod", "notice"], ["mod", "panel: draw"]], "the draw that failed three times reported once; the info notice not at all");
   assert.match(got.find((l) => l.source === "panel: draw").message, /Cannot read properties of null \(reading 'repos'\)/);
   assert.match(got.find((l) => l.source === "panel: draw").version, /^\d+-/);
@@ -173,11 +170,11 @@ test("the mod reports what throws in a view's draw or a click, an error a view s
   fake.hubState = null;
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {});
-  for (let i = 0; i < 100 && !lines(join(home, LOG)).some((l) => l.source === "hub State"); i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => lines(join(home, LOG)).some((l) => l.source === "hub State"));
   assert.match(lines(join(home, LOG)).find((l) => l.source === "hub State")?.message ?? "", /the hub's API answered 503/);
   // What it sees goes to the hub as State's replication steps: no State, and Herdr's own spaces and agents here.
   const views = join(home, ".local/state/coordinator/hub/mod-views.json");
-  for (let i = 0; i < 100 && !existsSync(views); i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => existsSync(views));
   const [seen] = JSON.parse(readFileSync(views, "utf8"));
   assert.equal(seen.state, null);
   assert.deepEqual(seen.hub, { machine: "m", online: true });
@@ -212,11 +209,8 @@ test("a draw Herdr interrupts, which nothing catches, is reported by the next ti
   assert.ok(!lines(join(home, LOG)).length, "nothing could report it as it was stopped");
   view.shown = { render: () => "drawn" };
   assert.equal(view.render({}), "drawn", "the next draw draws");
-  let got = [];
-  for (let i = 0; i < 100 && !got.length; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-    got = lines(join(home, LOG));
-  }
+  await until(() => lines(join(home, LOG)).length, "the draw's report");
+  const got = lines(join(home, LOG));
   assert.deepEqual(got.map((l) => [l.place, l.source]), [["mod", "panel: draw"]]);
   assert.match(got[0].message, /^interrupted: Herdr stopped it before it finished/);
   assert.match(got[0].message, /\n(State from the hub, Event \d+: \d+ slots|no State yet)/);
@@ -247,7 +241,7 @@ test("Mod sync reports only a bug in its own code to the hub's log: a line to it
   // A bug: herdr-core's machines read back as JSON that isn't.
   fake.hc = async () => ({ code: 0, stdout: "{", stderr: "" });
   assert.ok((await new Syncer().tick({ machine: "dev", folder: "~/app/mods" })).error);
-  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => lines(join(home, LOG)).length);
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" ")[0]]), [["mod sync", "Expected"]], "the bug reported; the lost line not");
 });
@@ -308,7 +302,7 @@ test("bringing machines under the hub reports only a bug in its own code to the 
   const brought = await bringUnder(["m", "far", "box"]);
   assert.match(brought.far.error, /lost the line to far/, "said in far's state");
   assert.match(brought.box.error, /^Cannot read properties of undefined/, "said in box's state");
-  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => lines(join(home, LOG)).length);
   await new Promise((r) => setTimeout(r, 500));
   assert.deepEqual(lines(join(home, LOG)).map((l) => [l.source, l.message.split(" (")[0]]), [["machines", "Cannot read properties of undefined"]], "the bug reported; the lost line not");
 });
@@ -346,7 +340,7 @@ test("the hub's State reports what's wrong with it to the hub's log, never the h
   fake.hubEvents = [{ seq: 501, type: "no.such.event" }];
   await followHub(() => {});
   const reported = () => lines(join(home, LOG)).filter((l) => l.source === "hub State");
-  for (let i = 0; i < 100 && !reported().length; i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => reported().length);
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(reported().map((l) => l.message.split(":")[0]), ["There's no Event no.such.event in this code"], "the unknown Event reported; the hub out of reach not");
 });
@@ -377,7 +371,7 @@ test("State the mod can't load because Herdr's mods ran out of memory is reporte
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {});
   const reported = () => lines(join(home, LOG)).filter((l) => l.source === "hub State");
-  for (let i = 0; i < 100 && !reported().length; i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => reported().length);
   assert.match(reported()[0]?.message ?? "", /^Herdr's mods ran out of memory/);
   // The same out of memory as the engine's own error is that one error, reported once in its 10 minutes.
   thrown = Object.assign(new Error("out of memory"), { name: "InternalError" });
@@ -403,7 +397,7 @@ test("a refusal the hub answers a view's action with is shown there and never re
   assert.ok(refused?.message, "the hub refused the Update");
   reportError("slot view", refused);
   reportError("slot view", new TypeError("a bug after it"));
-  for (let i = 0; i < 100 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => lines(join(home, LOG)).length);
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(lines(join(home, LOG)).map((l) => l.message), ["a bug after it"], "the refusal not reported; the bug is");
 });
@@ -439,7 +433,6 @@ test("a draw Mod sync's reload of the mod stops isn't reported; one Herdr stops 
   };
   const logged = async () => {
     await new Promise((r) => setTimeout(r, 300));
-    for (let i = 0; i < 40 && !lines(join(home, LOG)).length; i++) await new Promise((r) => setTimeout(r, 50));
     return lines(join(home, LOG)).map((l) => l.source);
   };
 
@@ -453,5 +446,6 @@ test("a draw Mod sync's reload of the mod stops isn't reported; one Herdr stops 
   assert.equal((await new Syncer().tick({ machine: "dev", folder: "~/m" })).error, null);
   stopped("too long test: draw");
   marked("too long test: next draw", () => "drawn");
+  await until(() => lines(join(home, LOG)).length, "the draw's report");
   assert.deepEqual(await logged(), ["too long test: draw"]);
 });

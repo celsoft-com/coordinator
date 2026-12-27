@@ -28,7 +28,7 @@ async function relogged(t, { shell }) {
   kept.terminals = kept.terminals.filter((x) => x.address !== "mini/t5");
   writeFileSync(file, JSON.stringify(kept));
   if (shell) putTerminal(home, { address: "mini/t9", cwd: join(home, "m/mini") });
-  const old = spawn("sleep", ["30"]);
+  const old = spawn("sleep", ["600"]);
   t.after(() => old.kill());
   const mini = join(home, "m/mini");
   mkdirSync(join(mini, ".claude/sessions"), { recursive: true });

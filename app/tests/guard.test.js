@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOD, env, runningIn, scratch } from "./helpers.js";
 import { slotView } from "./feature-helpers.js";
+import { until } from "./until.js";
 
 const REAL = process.env.COORD_TEST_REAL_HOME;
 
@@ -39,10 +40,9 @@ test("what a test left running in its scratch home, started with the home's real
   const real = realpathSync(home);
   const left = spawn(process.execPath, ["-e", "console.log('up'); setInterval(() => {}, 1000)"], { detached: true, stdio: ["ignore", "pipe", "ignore"], env: env(real) });
   t.after(() => left.kill("SIGKILL"));
-  const ended = new Promise((resolve) => left.on("exit", (_code, signal) => resolve(signal)));
   await new Promise((resolve) => left.stdout.once("data", resolve));
   for (const end of ends) await end();
-  assert.equal(await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 2000, "still running"))]), "SIGKILL");
+  assert.equal(await until(() => left.signalCode, "its end"), "SIGKILL");
   assert.equal(existsSync(home), false);
 });
 

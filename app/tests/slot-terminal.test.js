@@ -145,7 +145,7 @@ test("a Claude the user runs in a slot's shell isn't its agent; taken on, it's t
   const home = await started(t);
   const { agent, shell } = both(home);
   change(home, (s) => (s.terminals = s.terminals.filter((x) => x.address !== agent.address)));
-  const old = spawn("sleep", ["30"]);
+  const old = spawn("sleep", ["600"]);
   t.after(() => old.kill());
   mkdirSync(join(home, ".claude/sessions"), { recursive: true });
   writeFileSync(join(home, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));

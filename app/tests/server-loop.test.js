@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { scratch } from "./helpers.js";
+import { until } from "./until.js";
 import { SERVER_LOOP, serverPath } from "../mods/coordinator/worker/server-link.js";
 import { HC } from "../mods/coordinator/worker/hc.js";
 
@@ -17,15 +18,10 @@ function version(home, name, stays) {
 ${stays ? "setInterval(() => {}, 1000);" : "process.exit(1);"}`);
 }
 const starts = (home) => (existsSync(join(home, "starts.log")) ? readFileSync(join(home, "starts.log"), "utf8").trim().split("\n").filter(Boolean) : []);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(check, ms = 20000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (check()) return true;
-  return false;
-}
 
-// The loop started on a coord home with a short "stayed up" time; ended with everything it started.
-function loop(t, home) {
-  const child = spawn("sh", ["-c", SERVER_LOOP, "sh", home, process.env.PATH, "1"], { detached: true, stdio: "ignore" });
+// The loop started on a coord home, a server up for `up` seconds counted as staying up; ended with everything it started.
+function loop(t, home, up) {
+  const child = spawn("sh", ["-c", SERVER_LOOP, "sh", home, process.env.PATH, String(up)], { detached: true, stdio: "ignore" });
   t.after(() => {
     try {
       process.kill(-child.pid, "SIGKILL");
@@ -43,7 +39,7 @@ test("a server that stops is started again from the current Version, which is th
   const home = scratch(t);
   version(home, "1-good", true);
   symlinkSync("versions/1-good", join(home, "current"));
-  loop(t, home);
+  loop(t, home, 1);
   assert.ok(await until(() => starts(home).length === 1), "started");
   assert.ok(await until(() => existsSync(join(home, "last-good")) && readlinkSync(join(home, "last-good")) === "versions/1-good"), "last good once it stayed up");
   process.kill(Number(starts(home)[0].split(" ")[1]), "SIGKILL");
@@ -57,7 +53,8 @@ test("a Version whose server can't stay up is marked bad, and the loop goes back
   version(home, "2-bad", false);
   symlinkSync("versions/1-good", join(home, "last-good"));
   symlinkSync("versions/2-bad", join(home, "current"));
-  loop(t, home);
+  // So long that however slowly a server starts and exits, it never counts as staying up.
+  loop(t, home, 3600);
   assert.ok(await until(() => readlinkSync(join(home, "current")) === "versions/1-good"), "current back on the last good Version");
   assert.ok(existsSync(join(home, "versions/2-bad.bad")), "the bad one marked, so it's never installed again");
   assert.deepEqual(starts(home).map((l) => l.split(" ")[0]).slice(0, 3), ["2-bad", "2-bad", "2-bad"]);

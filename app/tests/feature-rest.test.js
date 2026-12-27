@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { hubHome, node, putTerminal, agentTerminals, MOD, env } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub } from "./work-helpers.js";
 import { hubCalls } from "./feature-helpers.js";
+import { UNTIL } from "./until.js";
 
 beforeEach(resetFake);
 
@@ -71,13 +72,17 @@ const PIECES = `
   const term = () => JSON.parse(listed()).terminals.find((x) => x.address === "t1" && x.state !== "finished") ?? null;
   const typed = () => term()?.typed ?? [];
   let now = 0;
-  const watch = agentWatchers(undefined, deliver, () => now);
+  // Its deliveries (hc send, never waited on by the server) still under way.
+  let sending = 0;
+  const send = (address, text, failed, more) => {
+    sending++;
+    deliver(address, text, () => { sending--; failed(); }, { ...more, sent: () => sending-- });
+  };
+  const watch = agentWatchers(undefined, send, () => now);
   const log = hubLog();
   const keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]);
   const restNow = () => log.state().slots[${JSON.stringify(SLOT)}].plugins?.rest ?? {};
-  const until = async (what, ok) => {
-    for (const end = Date.now() + 60_000; !ok(); await new Promise((d) => setTimeout(d, 50))) if (Date.now() > end) throw new Error("never " + what);
-  };
+  const { until } = await import(${JSON.stringify(UNTIL)});
 `;
 
 // Each step [minutes, status, then?], `then` "asked" (its ask is in State before the next step), "handoff" (so, and its
@@ -91,10 +96,9 @@ const run = (home, steps) => node(home, `${PIECES}
     now = minutes * 60_000;
     const before = typed();
     keeper.read();
-    // What it does is sent on its own (hc send and kill, never waiting): given a moment to land.
-    for (let i = 0; i < 20 && term() && typed().length === before.length; i++) await new Promise((d) => setTimeout(d, 50));
-    if (then === "asked" || then === "handoff") await until("asked", () => restNow().asked);
-    if (then === "ended") await until("ended", () => !term());
+    await until(() => !sending, "what it sent landing");
+    if (then === "asked" || then === "handoff") await until(() => restNow().asked, "asked");
+    if (then === "ended") await until(() => !term(), "ended");
     out.push([term() ? typed().slice(before.length) : "ended"]);
     if (then === "handoff") as(["feature", "rest", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ text: "Done: the tests. Next: the build." })], ${JSON.stringify(SLOT)});
     if (then === "news") as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ hold: true })]);
@@ -144,9 +148,9 @@ test("an agent whose ask isn't in State yet isn't shut down until it is, so the 
     const at = (minutes) => { now = minutes * 60_000; keeper.read(); return askedOf(${JSON.stringify(SLOT)}); };
     // The log held, so the ask's own process can't write it while the next reads run.
     const held = log.locked(() => [at(0), at(30), at(40)]);
-    await until("asked", () => restNow().asked);
+    await until(() => restNow().asked, "asked");
     const then = at(41);
-    await until("ended", () => !term());
+    await until(() => !term(), "ended");
     console.log(JSON.stringify({ held, then, rest: restNow() }));`);
   assert.deepEqual([r.held, r.then], [[false, true, true], false], "still waiting to shut it down while its ask isn't in State");
   assert.ok(r.rest.asked && r.rest.rested, "asked, then rested");

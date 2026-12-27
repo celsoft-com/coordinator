@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { textOf, find } from "gpui-kit";
 import { hubHome, node, putTerminal } from "./helpers.js";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
+import { UNTIL } from "./until.js";
 
 test("an agent turns its own wake-up on, changes it and turns it off through its bus; bad values and another slot's agent are refused; the user's change is told to the agent", (t) => {
   const r = hubCalls(t, [
@@ -51,7 +52,14 @@ test("the hub's server wakes a resting agent whose wake-up is on, each time it h
     const listed = () => readFileSync(file, "utf8");
     const typed = () => JSON.parse(listed()).terminals[0].typed ?? [];
     let now = 0;
-    const watch = agentWatchers(undefined, deliver, () => now);
+    // Its deliveries (hc send, never waited on by the server) still under way.
+    let sending = 0;
+    const send = (address, text, failed, more) => {
+      sending++;
+      deliver(address, text, () => { sending--; failed(); }, { ...more, sent: () => sending-- });
+    };
+    const { until } = await import(${JSON.stringify(UNTIL)});
+    const watch = agentWatchers(undefined, send, () => now);
     const log = hubLog();
     const keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]);
     const out = [];
@@ -60,8 +68,7 @@ test("the hub's server wakes a resting agent whose wake-up is on, each time it h
       now = minutes * 60_000;
       const before = typed().length;
       keeper.read();
-      // A wake-up is delivered on its own (hc send, never waiting): given a moment to land.
-      for (let i = 0; i < 20 && typed().length === before; i++) await new Promise((d) => setTimeout(d, 50));
+      await until(() => !sending, "what it sent landing");
       out.push(typed().length - before);
     }
     console.log(JSON.stringify({ out, typed: typed() }));`);

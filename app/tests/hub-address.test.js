@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { scratch, makeHub, hubHome, makeRepo, setHub, env, node, coord, renewCert, MOD, placeOn } from "./helpers.js";
+import { UNTIL } from "./until.js";
 
 const HUB = (home) => join(home, ".local/state/coordinator/hub");
 const freePort = () => new Promise((done) => {
@@ -112,6 +113,7 @@ test("when the hub's address moves, it's recorded, paired browsers are forgotten
   const port = await freePort();
   const r = node(home, `
     const { spawn } = await import("node:child_process");
+    const { until } = await import(${JSON.stringify(UNTIL)});
     const { runHere } = await import(mod + "/worker/coord.js");
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
     const s = await a.listen(() => {}, () => true, () => ({}));
@@ -119,7 +121,7 @@ test("when the hub's address moves, it's recorded, paired browsers are forgotten
     const port = spawn(process.execPath, [mod + "/worker/port.js", ${JSON.stringify(launch)}], { stdio: ["pipe", "pipe", "inherit"] });
     const lines = []; let buf = "";
     port.stdout.on("data", (c) => { buf += c; for (let i; (i = buf.indexOf("\\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i))); });
-    const ask = async (id, method, params) => { port.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n"); for (let n = 0; n < 500 && !lines.some((l) => l.id === id); n++) await new Promise((d) => setTimeout(d, 10)); return lines.find((l) => l.id === id); };
+    const ask = async (id, method, params) => { port.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\\n"); return until(() => lines.find((l) => l.id === id), "the Port's answer to " + method); };
     await ask(1, "initialize", { protocolVersion: "2025-06-18" });
     const call = async (id) => (await ask(id, "tools/call", { name: "send", arguments: { type: "issues", body: {} } })).result;
     const out = { before: await call(2) };

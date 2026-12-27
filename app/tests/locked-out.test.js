@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from "
 import { join } from "node:path";
 import { env, fakeTerminals, freePort, MOD, node, placeOn, putMachine, putTerminal, setHub, slotRecord } from "./helpers.js";
 import { hubRun, keeperRead, resetFake, runningAgent, stateOf, workHub } from "./work-helpers.js";
+import { until } from "./until.js";
 
 test.beforeEach(resetFake);
 
@@ -37,15 +38,6 @@ function setTerminal(home, address, fields) {
   Object.assign(kept.terminals.find((x) => x.address === address), fields);
   writeFileSync(file, JSON.stringify(kept));
 }
-
-const until = async (what, ok) => {
-  for (let i = 0; i < 300; i++) {
-    const r = await ok();
-    if (r) return r;
-    await new Promise((d) => setTimeout(d, 100));
-  }
-  assert.fail(`Waited 30 seconds for ${what}`);
-};
 
 // Everything the hub and herdr-core wrote, but the two files that hold a token or its hash by design.
 function written(home) {
@@ -77,7 +69,7 @@ function port(t, home, slot) {
   return async (type, body = {}) => {
     const n = ++id;
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: "send", arguments: { type, body } } })}\n`);
-    const line = await until(`the Port's answer to ${type}`, () => buf.split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((l) => l.id === n));
+    const line = await until(() => buf.split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((l) => l.id === n), `the Port's answer to ${type}`);
     return { text: line.result.content[0].text, isError: line.result.isError };
   };
 }
@@ -96,7 +88,7 @@ test("a running agent the hub refuses is given a fresh token where it runs: its 
   server.stdout.on("data", (d) => (said += d));
   server.stderr.on("data", (d) => (said += d));
   const ask = port(t, home, "demo@t30");
-  await until("the hub's API", async () => !(await ask("stage", { name: "building" })).isError);
+  await until(async () => !(await ask("stage", { name: "building" })).isError, "the hub's API");
 
   lose(home, "demo@t30");
   setTerminal(home, term.address, { status: "done" });
@@ -105,7 +97,7 @@ test("a running agent the hub refuses is given a fresh token where it runs: its 
   assert.match(refused.text, /The hub doesn't know this agent's token/);
   assert.match(refused.text, /gives it a fresh one/, "says what happens now");
 
-  await until("the agent told", () => fakeTerminals(home).find((x) => x.address === term.address)?.typed?.some((x) => /fresh one/.test(x)));
+  await until(() => fakeTerminals(home).find((x) => x.address === term.address)?.typed?.some((x) => /fresh one/.test(x)), "the agent told");
   const again = await ask("stage", { name: "testing" });
   assert.equal(again.isError, false, again.text);
   assert.equal(slotRecord(home, "demo@t30").stage.name, "testing", "the same Port, its slot's again");
@@ -208,9 +200,9 @@ test("however many requests are refused, the hub looks once at a time and not ag
   await wait(300);
   assert.equal(looks.length, 1, "none beside one still looking");
   looks[0](false);
-  await until("the look asked for meanwhile", () => looks.length === 2);
+  await until(() => looks.length === 2, "the look asked for meanwhile");
   looks[1](true);
-  await until("another try", () => looks.length === 3);
+  await until(() => looks.length === 3, "another try");
   looks[2](false);
   await wait(600);
   assert.equal(looks.length, 3, "nothing left, nothing asked: no look");

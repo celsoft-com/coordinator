@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn, planIn, slotRecord } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE, ledTeam } from "./work-helpers.js";
+import { until } from "./until.js";
 
 beforeEach(resetFake);
 
@@ -67,7 +68,7 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     const html = await (await fetch(made.url + "/docs/t1/plan/", { headers: { cookie } })).text();
     const seen = { version: Number(/version: (\\d+), at/.exec(html)[1]), at: /at: "([^"]+)"/.exec(html)[1] };
     out.click = (await fetch(made.url + "/docs/t1/plan/approve", { method: "POST", headers: { cookie, origin: made.url, "content-type": "application/json" }, body: JSON.stringify(seen) })).status;
-    await until(() => typed().length === 1);
+    await until(() => typed().length === 1 && sent("demo@t1").every(([, st]) => st === "delivered"));
     out.idle = { typed: typed(), sent: sent("demo@t1") };
     // Approved from the bus while the agent is blocked on a prompt: hc send refuses it, so it's held for that
     // agent, and a message after it waits behind it.
@@ -75,12 +76,13 @@ test("the user's approval reaches the agent: typed in when it can take it, held 
     await runHere(["plan", "approve", "Next", "--issue", "t1", "--json"], { methods });
     await until(() => sent("demo@t1").some(([, st]) => st === "held"));
     mail.send({ from: { name: "the user" }, to: "demo@t1", message: "and this" });
+    await until(() => sent("demo@t1").filter(([, st]) => st === "held").length === 2);
     keep();
     await new Promise((d) => setTimeout(d, 300));
     out.blocked = { typed: typed().length, sent: sent("demo@t1"), peek: mail.peek({ slot: "demo@t1" }) };
     // The prompt closed: typed in, in order, once each.
     status("idle");
-    await until(() => typed().length === 3);
+    await until(() => typed().length === 3 && sent("demo@t1").every(([, st]) => st === "delivered"));
     keep();
     await new Promise((d) => setTimeout(d, 300));
     out.released = { typed: typed(), sent: sent("demo@t1") };
@@ -308,7 +310,7 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
     console.log(JSON.stringify(out));`);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout.trim(), "demo@t1 has no agent running: the hub is starting it on m, and its agent opens with your message; you're told if it fails to start.");
-  for (let i = 0; i < 100 && !agentTerminals(home).length; i++) await new Promise((res) => setTimeout(res, 100));
+  await until(() => agentTerminals(home).length, "the agent the hub starts");
   assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t1", "the hub started it");
   setHub(home, { machines: ["m", "mini"] });
   // The kept message goes first, as its start takes it (slot wake, as the server's process runs it).

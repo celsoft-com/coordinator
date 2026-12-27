@@ -10,6 +10,7 @@ import { fake } from "herdr";
 import { textOf, find } from "gpui-kit";
 import { scratch, makeHub, makeRepo, json, node, env, MOD, fakeClaude, placeOn } from "./helpers.js";
 import { slotView, openedAsAnotherCloses } from "./feature-helpers.js";
+import { until } from "./until.js";
 
 const { NOTICES } = await import(join(MOD, "notices.js"));
 // Coordinator's Runbooks put in the hub's State, as its server does as it starts.
@@ -214,8 +215,7 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   // One taken out with its ×, the others kept; its file gone.
   find(dialog.render(theme), "fb-shot-2-remove").handlers.on_click(null, cx);
   assert.deepEqual(shown(), ["shot-1", "shot-3"]);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.ok(!existsSync(join(app, paths[1])), "a removed image taken out of the app's folder");
+  await until(() => !existsSync(join(app, paths[1])), "a removed image taken out of the app's folder");
   assert.ok(existsSync(join(app, paths[0])) && existsSync(join(app, paths[2])));
   // A paste with the clipboard holding none leaves them, saying so.
   clipboard = null;
@@ -246,8 +246,7 @@ test("Feedback in the Slot view: a popup with what it's about and screenshots, t
   assert.deepEqual(sent[0].input, { text: "Save does nothing", images: [{ type: "png", b64: b64("shot-4") }, { type: "png", b64: b64("shot-5") }] });
   assert.equal(fake.closed.at(-1), "ov-fb", "closed once sent");
   assert.ok(!notes().some((n) => /Filed/.test(n.title)), "filed is routine: no notice");
-  await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(readdirSync(folder).filter((f) => !f.startsWith(".")), [], "nothing left in the app's folder once sent");
+  await until(() => !readdirSync(folder).some((f) => !f.startsWith(".")), "nothing left in the app's folder once sent");
 });
 
 test("a Send that settles after Mod sync reloaded the mod still closes the dialog it was sent from, so the user never sends it twice", async () => {

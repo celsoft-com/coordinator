@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD, freePort, placeOn, planIn, publishedBefore } from "./helpers.js";
 import { chromePath } from "./chrome.js";
+import { UNTIL } from "./until.js";
 
 function hubWithIssue(t) {
   const home = scratch(t);
@@ -469,7 +470,7 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
   });
   const r = node(home, `
     const a = await import(mod + "/hub/api.js"); const made = a.newToken();
-    const { chrome } = await import(${JSON.stringify(new URL("./chrome.js", import.meta.url).href)});
+    const { chrome } = await import(${JSON.stringify(new URL("./chrome.js", import.meta.url).href)}); const { until } = await import(${JSON.stringify(UNTIL)});
     const methods = { send: async () => ({}) };
     const s = await a.listen(() => {}, () => true, () => methods);
     await new Promise((done) => s[0].listening ? done() : s[0].once("listening", done));
@@ -507,16 +508,16 @@ test("a plan's page renders its plan.json in real Chrome and only then offers Ap
       out.kept = await b.until('getComputedStyle(document.querySelector("#bar .kept")).display !== "none" && document.querySelector("#bar .kept").textContent');
       // Opened in a tab of its own, as Coordinator opens a plan's page: approving it closes the tab.
       const fresh = await b.tab(made.url + "/docs/fix-quiet/plan/");
-      await fresh.until('document.readyState === "complete" && getComputedStyle(document.getElementById("approve")).display !== "none"');
+      await fresh.until('document.readyState === "complete" && !!document.getElementById("approve")');
       await fresh.evaluate('document.getElementById("approve").click()');
-      for (const end = Date.now() + 5000; Date.now() < end && (await fresh.open()); ) await new Promise((d) => setTimeout(d, 50));
+      await until(async () => !(await fresh.open()), "the approved tab closed");
       out.freshOpen = await fresh.open();
       // Opened twice, as Coordinator's Open does each time: the older tab closes, so one tab shows it.
       const first = await b.tab(made.url + "/docs/fix-twin/plan/");
       await first.until('document.readyState === "complete"');
       const second = await b.tab(made.url + "/docs/fix-twin/plan/");
       await second.until('document.readyState === "complete"');
-      for (const end = Date.now() + 5000; Date.now() < end && (await first.open()); ) await new Promise((d) => setTimeout(d, 50));
+      await until(async () => !(await first.open()), "the older tab closed");
       out.twice = { first: await first.open(), second: await second.open() };
       // A tab the browser keeps (one with history, as the user's own navigation makes) says where it went.
       await b.send("Page.navigate", { url: made.url + "/docs/fix-twin/plan/" });

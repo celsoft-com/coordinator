@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { until } from "./until.js";
 
 const BINARIES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
 export const chromePath = () => BINARIES.find((b) => existsSync(b)) ?? null;
@@ -41,13 +42,8 @@ async function drive(url) {
     ws.send(JSON.stringify({ id, method, params }));
   });
   const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
-  // The expression's value once it's truthy, or its last value after the time given.
-  const until = async (expression, ms = 5000) => {
-    let value;
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((d) => setTimeout(d, 50))) if ((value = await evaluate(expression))) return value;
-    return value;
-  };
-  return { ws, send, evaluate, until };
+  // The expression's value once it's truthy.
+  return { ws, send, evaluate, until: (expression) => until(() => evaluate(expression), expression) };
 }
 
 // A headless Chrome with one page: { send(method, params), evaluate(expression), until(expression), tab(url),
@@ -60,8 +56,7 @@ export async function chrome({ spki } = {}) {
   const profile = mkdtempSync(join(tmpdir(), "coord-chrome-"));
   const proc = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []), "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((d) => setTimeout(d, 50));
-  const port = readFileSync(portFile, "utf8").split("\n")[0];
+  const port = await until(() => existsSync(portFile) && readFileSync(portFile, "utf8").split("\n")[0], "Chrome's port");
   const pages = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((t) => t.type === "page");
   const first = await drive((await pages())[0].webSocketDebuggerUrl);
   const tabs = [first];
@@ -72,14 +67,10 @@ export async function chrome({ spki } = {}) {
     return { ...page, open: async () => (await pages()).some((t) => t.id === target.id) };
   };
   const frame = async (path) => {
-    for (const end = Date.now() + 5000; Date.now() < end; await new Promise((d) => setTimeout(d, 50))) {
-      const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "iframe" && t.url.endsWith(path));
-      if (!target) continue;
-      const page = await drive(target.webSocketDebuggerUrl);
-      tabs.push(page);
-      return page;
-    }
-    throw new Error(`no frame at ${path}`);
+    const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === "iframe" && t.url.endsWith(path)), `a frame at ${path}`);
+    const page = await drive(target.webSocketDebuggerUrl);
+    tabs.push(page);
+    return page;
   };
   const close = async () => {
     for (const page of tabs) page.ws.close();

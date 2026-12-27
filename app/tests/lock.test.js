@@ -1,7 +1,7 @@
 // One restart of a hub's server at a time, and none while coord's files are being installed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, utimesSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, MOD } from "./helpers.js";
 
@@ -36,16 +36,14 @@ test("coord waits while an install is marked, and not for a stale mark", async (
   writeFileSync(mark, "");
   const old = (Date.now() - 120000) / 1000;
   utimesSync(mark, old, old);
-  const again = Date.now();
-  await waitWhile(mark);
-  assert.ok(Date.now() - again < 100);
+  await waitWhile(mark, { max: Infinity });
+  assert.ok(existsSync(mark), "back while it's still there");
 });
 
 test("a lock whose folder is gone is an error at once, never waited on", async (t) => {
   const gone = join(scratch(t), "gone", "log", ".lock");
-  const started = Date.now();
+  // One waited on ends with "Gave up", never this.
   assert.throws(() => lockedSync(gone, () => "ran"), /Can't take the lock .*gone\/log\/\.lock: ENOENT/);
-  assert.ok(Date.now() - started < 1000, "at once");
   await assert.rejects(exclusive(gone, {}, async () => {}, async () => {}), /ENOENT/);
 });
 

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fake } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
+import { until } from "./until.js";
 
 const LOG = ".local/state/coordinator/errors.log";
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -46,21 +47,24 @@ test("a request to the hub out while the computer slept is asked again as it wak
   follow(cx, () => {});
   await cx.settle();
   assert.equal(hubStatus().ready, true);
+  // The hub's answer to the tick just made, which every step after waits on.
+  const answered = () => until(() => hubStatus().at === now, "the hub's answer to this tick");
+  const awake = asked;
   dead = true;
   now += 1000;
   cx.tick();
-  await pause(50);
+  await until(() => asked > awake, "the request the sleep loses");
   dead = false;
   // Asleep for a quarter of an hour, then its view ticks again.
   now += 15 * 60_000;
   const before = asked;
   cx.tick();
-  await pause(50);
+  await answered();
   assert.ok(asked > before, "asked again at the first tick after waking");
   for (let i = 0; i < 70; i++) {
     now += 1000;
     cx.tick();
-    await pause(5);
+    await answered();
   }
   await pause(200);
   assert.equal(hubStatus().behind, false, "never behind: the hub answered as soon as it was asked again");

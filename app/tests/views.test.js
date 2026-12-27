@@ -7,6 +7,7 @@ import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
 import { MOD, appMods, API, fakeHubApi, scratch } from "./helpers.js";
 import { readFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import { until } from "./until.js";
 import { execFileSync } from "node:child_process";
 
 const theme = (await import("herdr")).theme();
@@ -651,7 +652,7 @@ test("the console is always first in the panel: stopped, a placeholder whose cli
   assert.ok(!find(tree, "console-start") && !find(tree, "console-shut"), "no button on its row, hovered or not");
   // Started by its click: its space opened on this computer with its Claude in it.
   find(tree, "console").handlers.on_click();
-  for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => fake.runs.some(([n]) => n === "space.new"), "the console's space opened");
   assert.deepEqual(notes(), [], "started without a complaint");
   const [name, args] = fake.runs.at(-1);
   assert.deepEqual([name, args.folder, args.machine], ["space.new", folder(), ""], "a real space, in its folder on this computer");
@@ -734,6 +735,7 @@ test("the hub's API answering again after it didn't: a running console's bus is 
   assert.deepEqual(sends, [], "not typed while the console works");
   fake.agents = fake.agents.map((a) => (a.space === "sp-c" ? { ...a, status: "done" } : a));
   await settle();
+  await until(() => sends.length, "the reconnect typed in");
   assert.deepEqual(sends.map((x) => x.slice(1)), [["t9", "/mcp reconnect bus"]], "typed in once it isn't working");
   await settle();
   assert.equal(sends.length, 1, "once");
@@ -808,6 +810,7 @@ test("a machine switched on while the user's Herdr couldn't reach it, or the hub
   await step({ box: "ready" });
   assert.equal(added(), 0, "Herdr reaches box, but not the hub, which can't be checked");
   await step({ mini: "ready" });
+  await until(added, "box brought under the hub");
   assert.equal(added(), 1, "brought under the hub once Herdr reaches both");
   await step({});
   assert.equal(added(), 1, "once: nothing changed since");
@@ -838,7 +841,7 @@ test("the hub's address moved: a running console whose MCP config names the old 
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
-  for (let i = 0; i < 100 && !fake.runs.some(([n]) => n === "space.new"); i++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => fake.runs.some(([n]) => n === "space.new"), "the console's space opened");
   await cx.settle();
   assert.deepEqual(notes(), [], "without a complaint");
   const spaces = fake.runs.filter(([n]) => n.startsWith("space."));
@@ -1017,7 +1020,7 @@ test("clicking a slot with only its shell brings that shell to the front; one wh
   assert.deepEqual([focuses(), fake.overlays, asked()], [[["space.select", { id: "sp2" }]], [], []]);
   fake.runs = [];
   find(view.render(cx), ROW_ID).handlers.on_click();
-  await new Promise((r) => setTimeout(r, 20));
+  await until(() => asked().length, "the hub asked for the shell");
   assert.deepEqual([focuses(), fake.overlays, asked()], [[["pane.focus", { pane: "p1" }]], [], ["coordinator@herdr-mod"]]);
   // A Claude of the user's own in its shell, listed first: a click still goes to its agent, and Restart restarts that.
   fake.agents = [{ address: "mini/t6", space: "sp1", pane: "p6", status: "idle", program: null }, AGENT];
@@ -1306,9 +1309,6 @@ const counting = () => {
   cx.redrawn = 0;
   cx.notify = () => cx.redrawn++;
   return cx;
-};
-const until = async (ok) => {
-  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
 };
 
 test("views draw the hub's State the moment it loads, with no Event and no tick: the panel its slots, an issue's popup the issue; a view opened after draws it at once", async (t) => {
@@ -1757,7 +1757,7 @@ test("the Slot view of a slot on a machine that isn't the hub asks the hub for e
   // Its document, opened from its issue's popup.
   const popup = issuePopup("herdr-mod", cx);
   find(popup.render(theme), "iv-plan-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => opened.length, "the document opened");
   await cx.settle();
   assert.equal(view.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/coordinator%23herdr-mod/doc-plan/"]);
@@ -1797,7 +1797,7 @@ test("a hub page newly asking for a pairing code pops up a notification once, ne
   new Coordinator().init({}, bcx);
   await new Promise((r) => setTimeout(r, 0));
   fake.command("pair-browser");
-  for (let n = 0; n < 100 && !bcx.clipboard; n++) await new Promise((r) => setTimeout(r, 5));
+  await until(() => bcx.clipboard, "the code on the clipboard");
   assert.equal(bcx.clipboard, "ABCD-2345");
   assert.deepEqual(notes().at(-1), { title: "Pair this browser", body: "ABCD-2345 is on the clipboard: paste it on the hub's page. It works once, for 10 minutes.", level: "info" });
   assert.ok(calls.some((c) => c.includes("hub pair")), "the code made by the hub, through its API");

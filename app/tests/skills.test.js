@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { coord, json, node, hubHome, setHub, env, runningIn, MOD } from "./helpers.js";
+import { until } from "./until.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
 // The machines switched on for agents, the hub's own computer (hub) among them, as Settings writes them.
@@ -190,7 +191,7 @@ test("a skills sync whose hub is removed under it ends with an error at once, ne
   sync.stderr.on("data", (d) => (err += d));
   const exited = new Promise((resolve) => sync.on("exit", resolve));
   const log = join(home, ".installs.log");
-  for (let i = 0; i < 200 && !(existsSync(log) && readFileSync(log, "utf8").includes("skills add")); i++) await new Promise((r) => setTimeout(r, 50));
+  await until(() => existsSync(log) && readFileSync(log, "utf8").includes("skills add"), "the install held");
   assert.match(readFileSync(log, "utf8"), /skills add me\/my-skills/, "held mid-install");
   // Its hold file goes first, so the held install can wake and finish into the home as it's removed: removed again
   // until it's gone (rmSync's maxRetries only retries the last rmdir, never what was written after its listing).
@@ -202,8 +203,8 @@ test("a skills sync whose hub is removed under it ends with an error at once, ne
       if (e.code !== "ENOTEMPTY") throw e;
     }
   }
-  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 5000))]);
-  assert.notEqual(code, "still running", "ended within 5 seconds");
+  await until(() => sync.exitCode !== null || sync.signalCode !== null, "the sync's end");
+  const code = await exited;
   assert.notEqual(code, 0);
   assert.match(err, /Can't take the lock .*\.lock: ENOENT/);
 });
@@ -223,7 +224,8 @@ test("a skills sync that waited for another runs itself once that ends, so an in
   await new Promise((r) => setTimeout(r, 500));
   assert.ok(!existsSync(join(home, ".installs.log")), "nothing installed while the other holds the lock");
   rmSync(lock, { recursive: true });
-  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 30000).unref())]);
+  await until(() => sync.exitCode !== null || sync.signalCode !== null, "the sync's end");
+  const code = await exited;
   assert.equal(code, 0, err);
   assert.equal(view(home).installs[0].machines.hub.state, "ok");
 });

@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, coord, node, placeOn, planIn, publishedBefore } from "./helpers.js";
 import { chromePath } from "./chrome.js";
+import { UNTIL } from "./until.js";
 
 const PLAN = {
   title: "Sign-ins survive a restart",
@@ -93,7 +94,7 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
       await b.send("Network.setCookie", { name: "coord_browser", value: pair(newCode().code), url: made.url, secure: true, httpOnly: true });
       const shown = (id) => '(() => { const e = document.getElementById("' + id + '"); return e && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0 ? { text: e.textContent.trim(), off: Boolean(e.disabled) } : null; })()';
       const bar = async () => ({ approve: await b.evaluate(shown("approve")), changes: await b.evaluate(shown("changes")), hold: await b.evaluate(shown("hold")), told: await b.evaluate(shown("told")), state: await b.evaluate('document.getElementById("bar").dataset.state') });
-      const until = async (test, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((d) => setTimeout(d, 25))) { const v = await test(); if (v) return v; } return null; };
+      const { until } = await import(${JSON.stringify(UNTIL)});
       const told = () => sent.filter((m) => m.to === "demo@fix-login" && /Changes requested on|their comment on/.test(m.message)).map((m) => m.message);
       const comments = async () => JSON.parse((await runHere(["issue", "fix-login", "--json"], { methods })).stdout).comments ?? [];
       const open = async (path) => {
@@ -133,10 +134,11 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
       // Chrome sends the frame no click until it has drawn it where it is now: clicked until one arrives.
       out.focused = await until(async () => {
         for (const kind of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type: kind, x: at.x, y: at.y + top, button: "left", clickCount: 1 });
-        return f.until('document.activeElement.tagName === "TEXTAREA" && document.hasFocus()', 200);
+        await new Promise((d) => setTimeout(d, 200));
+        return f.evaluate('document.activeElement.tagName === "TEXTAREA" && document.hasFocus()');
       });
       await f.send("Input.insertText", { text: "Make it 7 days." });
-      out.typed = await f.until('document.querySelector(".write textarea")?.value', 2000);
+      out.typed = await f.until('document.querySelector(".write textarea")?.value');
       if (!out.typed) throw new Error("nothing typed: " + JSON.stringify(await f.evaluate('({ focus: document.hasFocus(), on: document.activeElement.outerHTML.slice(0, 200), boxes: document.querySelectorAll(".write").length, value: document.activeElement.value, high: innerHeight })')) + JSON.stringify({ at, top }));
       out.writing = await until(async () => { const x = await bar(); return x.approve.off && x; });
       await comment(f, "Make it 7 days.");
@@ -178,7 +180,7 @@ test("a comment on any part of a plan, never on its labels, goes to the agent at
       await f.evaluate(type("Who cleans it up"));
       const where = '(() => { const a = document.activeElement; return { typing: a.tagName === "TEXTAREA", text: a.value, cursor: a.selectionStart, top: Math.round(a.getBoundingClientRect().top), scroll: Math.round(scrollY), same: Boolean(window.same) }; })()';
       // Its web font, arriving meanwhile, would move it too.
-      await f.until('document.readyState === "complete" && document.fonts.status === "loaded" && [...document.fonts].some((x) => x.status === "loaded")', 3000);
+      await f.until('document.readyState === "complete" && document.fonts.status === "loaded" && [...document.fonts].some((x) => x.status === "loaded")');
       await f.evaluate('window.same = true; document.activeElement.setSelectionRange(3, 3); document.querySelector(".cons").scrollIntoView({ block: "center" })');
       out.at = await f.evaluate(where);
       const before = await comments();

@@ -8,6 +8,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, startSlot, sh, env, MOD, node, slotRecord } from "./helpers.js";
+import { until } from "./until.js";
 
 const stateOf = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
 
@@ -18,14 +19,10 @@ const landAs = (home, slot, extra = {}) =>
       resolve({ code: e ? e.code : 0, out, err })));
 
 // Waits for the repo's Landing Queue to come to rest as `done` says (spawned Turns run on their own).
-async function until(home, done, what) {
-  for (let i = 0; i < 300; i++) {
-    const s = stateOf(home);
-    if (done(s)) return s;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`timed out waiting for ${what}: ${JSON.stringify(stateOf(home).queues)}`);
-}
+const queued = (home, done, what) => until(() => {
+  const s = stateOf(home);
+  return done(s) && s;
+}, () => `${what}: ${JSON.stringify(stateOf(home).queues)}`);
 
 const commit = (home, w, file) => sh(home, `echo ${file} > ${file}.txt && git add ${file}.txt && git commit -q -m ${file}`, w);
 const onMain = (home, repo) => sh(home, "git ls-tree --name-only origin/main", join(home, "Development/repos/org", repo)).split("\n").filter(Boolean);
@@ -44,7 +41,7 @@ test("three slots landing at once in one push repo land one at a time, each late
   const rebased = {};
   // Every slot after the first is behind it: each holds the Turn to rebase in turn, one at a time.
   for (let round = 0; round < 2; round++) {
-    const s = await until(home, (s) => s.queues?.demo?.turn?.step === "rebase", "a rebase Turn");
+    const s = await queued(home, (s) => s.queues?.demo?.turn?.step === "rebase", "a rebase Turn");
     const holder = s.queues.demo.turn.slot;
     assert.equal(s.queues.demo.waiting.length, 1 - round, "the others wait, never two Turns");
     assert.equal(slotRecord(home, holder).landing.state, "rebase");
@@ -55,7 +52,7 @@ test("three slots landing at once in one push repo land one at a time, each late
     assert.equal(again.code, 0, again.err);
     assert.match(again.out, /^Landed /);
   }
-  await until(home, (s) => !s.queues?.demo, "the queue to empty");
+  await queued(home, (s) => !s.queues?.demo, "the queue to empty");
   assert.deepEqual(Object.values(rebased), [1, 1], "two slots rebased, each once");
   assert.ok(["a.txt", "b.txt", "c.txt"].every((f) => onMain(home, "demo").includes(f)));
   for (const { slot } of slots) assert.equal(slotRecord(home, slot).landing.state, "landed");
@@ -115,7 +112,7 @@ test("a slot waiting behind a landing in progress is told its place, and lands b
   commit(home, b, "b");
   writeFileSync(join(home, ".hold-land"), "");
   const landingA = landAs(home, "demo@h-a");
-  await until(home, (s) => s.queues?.demo?.turn?.slot === "demo@h-a", "a's Turn");
+  await queued(home, (s) => s.queues?.demo?.turn?.slot === "demo@h-a", "a's Turn");
   const waits = await landAs(home, "demo@h-b");
   assert.equal(waits.code, 0, waits.err);
   assert.match(waits.out, /demo@h-b waits 1st in line to land in demo, behind demo@h-a\..*don't rebase now/);
@@ -125,7 +122,7 @@ test("a slot waiting behind a landing in progress is told its place, and lands b
   assert.equal(stateOf(home).queues.demo.waiting.length, 1);
   rmSync(join(home, ".hold-land"));
   assert.match((await landingA).out, /^Landed demo@h-a/);
-  await until(home, (s) => !s.queues?.demo, "b's Turn to land");
+  await queued(home, (s) => !s.queues?.demo, "b's Turn to land");
   assert.equal(slotRecord(home, "demo@h-b").landing.state, "landed", "landed with no agent asked to do anything");
   assert.ok(onMain(home, "demo").includes("b.txt"));
 });
@@ -147,7 +144,7 @@ test("a slot refused before it can land never joins the line; one refused at its
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "watch.put", kind: "queues", key: "demo", value: { turn: { slot: "demo@r-a", since: new Date().toISOString(), step: "rebase", pid: null, land: {} }, waiting: [{ slot: "demo@r-c", at: new Date().toISOString(), land: { summary: "c" } }] } }); console.log("{}");`);
   assert.match((await landAs(home, "demo@r-a")).err, /uncommitted changes/);
   // r-c's Turn was started (it has nothing to land, so it's refused in turn and the queue empties).
-  await until(home, (s) => !s.queues?.demo, "the Turn to pass on");
+  await queued(home, (s) => !s.queues?.demo, "the Turn to pass on");
 });
 
 test("a Turn whose landing stopped, or held to rebase past its time or with no agent, goes to the next slot", (t) => {
@@ -261,7 +258,7 @@ test("a slot withdraws the land it sent: out of the queue, its branch untouched;
   // c waits again; b, holding the Turn, withdraws: c's landing starts, and being behind a it holds the Turn to rebase.
   const again = runAll(home, [[["land", "--summary", "c"], "demo@x-c"], [withdrawArgs("demo@x-b", {}), "demo@x-b"]]);
   assert.deepEqual(JSON.parse(again.out[1].out).withdrawn, [{ slot: "demo@x-b", repo: "demo", turn: true }]);
-  const s = await until(home, (s) => s.queues?.demo?.turn?.slot === "demo@x-c" && s.queues.demo.turn.step === "rebase", "c's Turn");
+  const s = await queued(home, (s) => s.queues?.demo?.turn?.slot === "demo@x-c" && s.queues.demo.turn.step === "rebase", "c's Turn");
   assert.deepEqual(s.queues.demo.waiting, []);
   assert.ok(!onMain(home, "demo").includes("b.txt"), "b never landed");
 });

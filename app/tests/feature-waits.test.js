@@ -11,6 +11,7 @@ import { textOf, find } from "gpui-kit";
 import { MOD, scratch, env, onIssue, fakeTerminals } from "./helpers.js";
 import { workHub, hubRun, resetFake } from "./work-helpers.js";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
+import { until } from "./until.js";
 
 // Two kinds: `nod`, answered with words by its buttons or once its slot's own data says so, and `hush`, a quiet one.
 const DATA = `const nod = {
@@ -199,7 +200,7 @@ test("the user's answer starts a slot's agent when none runs, and their approval
   const decided = go([[slots.nod, { close: "nod", result: "yes" }], [slots.approve, { close: "ok" }]]);
   assert.ok(decided.every(([code]) => code === 0), JSON.stringify(decided));
   const started = () => fakeTerminals(home).map((x) => x.labels["coord.slot"]).filter(Boolean).sort();
-  for (let i = 0; i < 150 && !started().length; i++) await new Promise((res) => setTimeout(res, 100));
+  await until(() => started().length, "the agent its answer starts");
   assert.deepEqual(started(), [slots.nod], "its agent asked, so its answer starts one");
   // The approval hands its slot a Step, for which the Runbook's watcher starts it; nothing else is due an agent.
   const due = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(mod)};

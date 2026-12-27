@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { textOf, find } from "gpui-kit";
 import { hubCalls, slotView, SLOT } from "./feature-helpers.js";
 import { scratch, makeHub, makeRepo, placeOn, node } from "./helpers.js";
+import { until } from "./until.js";
 import { over, waitsOver, watcher } from "../mods/coordinator/hub/feature-runbook.js";
 import runbookUi from "../mods/coordinator/feature-runbook.js";
 import { tokenized, refLabel } from "../mods/coordinator/feature-templates.js";
@@ -718,7 +719,7 @@ test("a Wait on a document shows Open in the Slot view, which opens the document
   const answer = fake.exec;
   fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
   find(tree, "slot-step-plan-approve-open").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => opened.length, "the document opened");
   fake.exec = answer;
   assert.match(opened[0] ?? "", /\/docs\/demo%23x\/store-design\/$/, "the document's own page, where it's approved");
 });
@@ -749,7 +750,7 @@ test("a Wait on a document is for the issue its Goal was added for, or its slot 
   fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
   find(tree, "slot-step-plan-approve-open").handlers.on_click(null, cx);
   find(tree, "slot-step-map-open").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && opened.length < 2; n++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => opened.length >= 2, "both documents opened");
   fake.exec = answer;
   assert.deepEqual(opened.map((u) => u.replace(/^.*\/docs\//, "")), ["demo%23x/store-design/", "demo%23x/map/"], "each opened on x");
 });
@@ -818,7 +819,7 @@ test("a task with documents shows Open for each in the Slot view, while it runs 
   const answer = fake.exec;
   fake.exec = (cmd, args, opts) => (cmd === "open" || cmd === "xdg-open" ? (opened.push(args[0]), { code: 0, stdout: "", stderr: "" }) : answer(cmd, args, opts));
   find(tree, "slot-step-plan-write-doc-0").handlers.on_click(null, cx);
-  for (let n = 0; n < 100 && !opened.length; n++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => opened.length, "the document opened");
   fake.exec = answer;
   assert.match(opened[0] ?? "", /\/docs\/demo%23x\/model\/$/);
 });
