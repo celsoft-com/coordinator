@@ -121,7 +121,7 @@ test("the hub's server starts the Watcher's tab when none runs and it can, at mo
   assert.equal(started, 2, "again after the wait");
 });
 
-test("the Watcher's loop stops cleanly once the hub's log holds an Event only newer code knows, logging no error, so the hub opens it again on that code", async (t) => {
+test("the Watcher's loop stops cleanly once the hub's log holds an Event only newer code knows, logging no error, so the hub opens it again on that code", { timeout: 120_000 }, async (t) => {
   const home = watcherHub(t);
   const child = spawn(process.execPath, [join(MOD, "hub/hub-run.js"), "errors", "watch"], { cwd: home, env: env(home), stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => child.kill("SIGKILL"));
@@ -133,9 +133,11 @@ test("the Watcher's loop stops cleanly once the hub's log holds an Event only ne
     child.stdout.on("data", (d) => ((out += d), /Watching Coordinator's error logs/.test(out) && resolve()));
     exited.then(() => reject(new Error(`exited first: ${out}${err}`)));
   });
-  const { seq } = state(home);
-  writeFileSync(join(home, ".local/state/coordinator/log/events.jsonl"), `${JSON.stringify({ seq: seq + 1, at: new Date().toISOString(), type: "groups.newer", schema: 99 })}\n`, { flag: "a" });
-  const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r("still running"), 8000))]);
+  // Numbered and written under the log's lock: the watcher's first pass may still be appending, and an Event whose
+  // number it took first is skipped as already applied, so the watcher would never see it.
+  node(home, `const { appendFileSync } = await import("node:fs"); const { hubLog } = await import(mod + "/worker/hub-log.js"); const log = hubLog();
+    log.locked(() => appendFileSync(${JSON.stringify(join(home, ".local/state/coordinator/log/events.jsonl"))}, JSON.stringify({ seq: log.state().seq + 1, at: new Date().toISOString(), type: "groups.newer", schema: 99 }) + "\\n"));`);
+  const code = await exited;
   assert.equal(code, 0, out + err);
   assert.match(out, /Newer code is current: the watcher stops here/);
   const logged = existsSync(join(home, LOG)) ? readFileSync(join(home, LOG), "utf8") : "";
