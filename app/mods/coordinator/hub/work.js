@@ -30,6 +30,7 @@ import { pushSlot } from "./land.js";
 import { currentOf, followersAtWork, queuedText, stepText, treeOf } from "../shared/feature-runbook.js";
 import { next, onRunbook } from "../shared/runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
+import { limitedOn } from "../shared/feature-limit.js";
 import { SPACE, agentIn, atRest, busy, everyTerminal, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
 // A terminal's address as the hub's herdr-core names it on `machine` (the hub's own computer's are bare).
@@ -295,15 +296,16 @@ function notBlocked({ id, blocked = [] }) {
 }
 
 // A slot's agent brought up on machine `on` for `issue` (null for none), its Runbooks carried on as they stand: only a
-// start of an issue adds Goals (startIssue). Held while memory is short there unless `admitted`, the task then kept for
-// its agent as a message from who gave it. Says what happened (`placed` after it), warning of Mod sync's repo started
+// start of an issue adds Goals (startIssue). Held while memory is short or a usage limit lasts there unless `admitted`,
+// the task then kept for its agent as a message from who gave it. Says what happened (`placed` after it), warning of Mod sync's repo started
 // elsewhere.
 async function bringUp(slot, on, { issue = null, task = "", from = USER, admitted = false, placed = "", kept, admit }) {
   const { repo, group } = parseSlot(slot);
   await ready(on);
-  if (!admitted && (await admit({ slot, ...(issue ? { issue } : {}), on })).held) {
+  const word = admitted ? null : await admit({ slot, ...(issue ? { issue } : {}), on });
+  if (word?.held) {
     if (task) await kept.send(slot, task, { from });
-    return `${slot}: held: memory is short on ${on}, so it starts there once it's clear${placed}.`;
+    return `${slot}: held: ${word.why}, so it starts there once it's clear${placed}.`;
   }
   const how = await startSlot(repo, group, on, { task, from, kept });
   return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, repo, on)}`;
@@ -386,10 +388,10 @@ export function wakeFor(slot, state = hubLog().state()) {
   if (!startable(slot, state)) return null;
   const issue = issueFor(slot, state);
   const at = (how, on) => ({ how, on, ...(issue ? { issue: issue.id } : {}) });
-  if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.away ?? []).some((a) => a.slot === slot)))
-    return { why: "memory is short on its machine, so it comes back once that clears" };
+  const away = Object.entries(state.throttle?.machines ?? {}).find(([, m]) => (m.away ?? []).some((a) => a.slot === slot));
+  if (away) return { why: `${limitedOn(state, away[0]) ? "Claude's usage limit holds" : "memory is short"} on its machine, so it comes back once that clears` };
   if (Object.values(state.throttle?.machines ?? {}).some((m) => (m.ready ?? []).some((a) => a.slot === slot)))
-    return { why: "memory is clear on its machine, and the hub is bringing it back" };
+    return { why: "its machine is clear, and the hub is bringing it back" };
   const machine = state.slots?.[slot]?.machine;
   if (machine) return agentMachines().includes(machine) ? at("resume", machine) : { why: `${machine} doesn't run agents now: start it from its Slot view on another machine` };
   // Never started, with nothing to start it on.
@@ -428,7 +430,8 @@ export async function wake(slot, { kept, admit, step = false }) {
   try {
     // One not started yet that never held a Runbook is given its issue's.
     if (w.how === "start" && w.issue && !onRunbook(readSlot(slot)?.plugins?.runbook)) return await startIssue(w.issue, { slot, on: w.on, kept, admit });
-    if ((await admit({ slot, ...(w.issue ? { issue: w.issue } : {}), on: w.on })).held) return `held: memory is short on ${w.on}, so it starts there once it's clear`;
+    const word = await admit({ slot, ...(w.issue ? { issue: w.issue } : {}), on: w.on });
+    if (word.held) return `held: ${word.why}, so it starts there once it's clear`;
     return await startOn(slot, w.on, { kept, wait: !step });
   } catch (e) {
     const r = hubLog().state().slots?.[slot];
@@ -505,7 +508,8 @@ export async function recover(slot, shell, { kept, admit, say }) {
   if (!on || !agentMachines().includes(on)) return flag(`${on ?? "its machine"} doesn't run agents now: start it from Issues`);
   const all = listing();
   if (agentRunning(slot, on, all)) return { slot, said: "running" };
-  if ((await admit({ slot, ...(issue ? { issue: issue.id } : {}), on })).held) return { slot, said: `held until memory clears on ${on}` };
+  const word = await admit({ slot, ...(issue ? { issue: issue.id } : {}), on });
+  if (word.held) return { slot, said: `held: ${word.why}` };
   const t = all.find((x) => x.address === shell);
   const idle = t && atRest(t);
   await say(slot, LOST_TOLD);

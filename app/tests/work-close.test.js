@@ -204,7 +204,7 @@ test("a slot at work whose issue waits on another now is moved like any other, i
   const r = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const work = await import(mod + "/hub/work.js");
     const kept = { peek: () => "", take: () => {}, send: () => {} };
     let start = null;
-    const said = await work.move("demo@b2", "mini", { kept, admit: (s) => ((start = s), { held: true }) });
+    const said = await work.move("demo@b2", "mini", { kept, admit: (s) => ((start = s), { held: true, why: "memory is short on mini" }) });
     hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "ok", asked: {}, away: [{ slot: "demo@b2", why: "held", at: 1, start }], ready: [] } } } });
     hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "ok", asked: {}, away: [], ready: [{ slot: "demo@b2", why: "held", at: 1, start }] } } } });
     console.log(JSON.stringify({ said, brought: await work.bring("demo@b2", { kept, admit: () => ({ held: false }) }) }));`, { COORD_START_WAIT_MS: "300" });

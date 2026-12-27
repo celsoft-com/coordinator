@@ -97,7 +97,7 @@ test("an issue waiting on another, or held by the throttle, doesn't start; one w
   await assert.rejects(slots.startIssue("~/Development", { slug: "t3", repos: ["demo"] }, { on: "elsewhere" }), /elsewhere doesn't run agents/);
   // As the hub's server runs it, its throttle holding starts on m: held, nothing started.
   const held = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const asked = [];
-    const out = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: true }), peek: () => "", take: () => {} } });
+    const out = await runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods: { admit: (s) => (asked.push(s), { held: true, why: "memory is short on m" }), peek: () => "", take: () => {} } });
     console.log(JSON.stringify({ code: out.code, out: out.stdout, err: out.stderr, asked }));`);
   assert.equal(held.code, 0, held.err);
   assert.match(JSON.parse(held.out).said, /^demo@t3: held: memory is short on m/);

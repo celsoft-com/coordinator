@@ -189,7 +189,7 @@ async function bring(args) {
       print(JSON.stringify({ said: await work.bring(slot, { kept: kept(), admit }) }));
     } catch (e) {
       failed = e;
-      await say("user", `Couldn't bring ${slot} back now memory is clear: ${e.message}`);
+      await say("user", `Couldn't bring ${slot} back: ${e.message}`);
     }
     await attempt("throttleDone", { slot });
   }, () => print(JSON.stringify({ said: null })));

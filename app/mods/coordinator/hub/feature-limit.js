@@ -10,7 +10,7 @@
 // agent's prompt, the hub picks waiting, by its words, and never anything else. Run by Node on the hub.
 
 import { execFile } from "node:child_process";
-import { carryOn, refused, saysLimit, whoOf } from "../shared/feature-limit.js";
+import { carryOn, refused, saysLimit, whoOf, machinesOf } from "../shared/feature-limit.js";
 import { UNREACHABLE } from "../shared/shared.js";
 import { HC } from "../worker/hc.js";
 
@@ -116,13 +116,15 @@ function answerMenu(address, done) {
 // What runs after each read of the slots' agents. What it must keep over a restart is in State; the rest is in memory:
 // `was`, each agent seen stopped, and since when it's going again; `told`, each told to carry on, with what it was
 // stopped at (`at`), when, and whether it's typed in (hc send waits while the user has a draft there); `tried`, when
-// each was last told, so a try goes to another agent each time; `menus`, what a blocked agent's screen showed.
+// each was last told, so a try goes to another agent each time; `menus`, what a blocked agent's screen showed; `deaf`, each
+// that took no turn of being told, how many times and when it's told again.
 export function limiter() {
   let limits = null;
   const was = new Map();
   const told = new Map();
   const tried = new Map();
   const menus = new Map();
+  const deaf = new Map();
   let lastTold = -Infinity;
 
   // Whether a blocked agent may be on Claude Code's limit menu, its screen read a few times as it blocks, an unknown
@@ -162,7 +164,7 @@ export function limiter() {
       deliver(a.address, carryOn(a.said), { sent: () => (mark.typed = true), failed: () => told.get(slot) === mark && told.delete(slot) });
     };
 
-    for (const map of [was, told, menus]) for (const [slot, x] of map) if (agents[slot]?.address !== x.address) map.delete(slot);
+    for (const map of [was, told, menus, deaf]) for (const [slot, x] of map) if (agents[slot]?.address !== x.address) map.delete(slot);
     for (const slot of tried.keys()) if (!agents[slot]) tried.delete(slot);
     const over = new Set();
     const again = new Set();
@@ -174,16 +176,23 @@ export function limiter() {
       else if (onMenu(slot, a, { tell, now })) continue;
       const mark = told.get(slot);
       if (refused(a)) {
-        const who = whoOf(slot, a);
+        const who = whoOf(slot, a, state);
         was.set(slot, { address: a.address, who, going: null });
         stopped.set(who, [...(stopped.get(who) ?? []), [slot, a]]);
         if (mark && mark.at !== a.at) {
           told.delete(slot);
           again.add(who);
-        } else if (mark?.typed && now - mark.when >= PROOF) told.delete(slot);
+        } else if (mark?.typed && now - mark.when >= PROOF) {
+          // Typed in, and its agent took no turn of it: tried again less and less often, the user told once.
+          told.delete(slot);
+          const times = (deaf.get(slot)?.times ?? 0) + 1;
+          deaf.set(slot, { address: a.address, times, next: now + backoff(times) });
+          if (times === TELL_AFTER && limits.get(who)?.lifted) tell(`Claude answers again on ${machinesOf(state, who)}, but ${slot} doesn't take up its work: look at its terminal. The hub goes on telling it to, every half hour at most.`);
+        }
         continue;
       }
       told.delete(slot);
+      deaf.delete(slot);
       const w = was.get(slot);
       if (!w) continue;
       w.going ??= now;
@@ -203,7 +212,7 @@ export function limiter() {
       if (!limit) {
         limit = { since: now, said, tries: 0, next: nextTry(mine, now, now + backoff(0)) };
         keep(who, limit);
-        if (saysLimit(said)) tell(`Claude's usage limit stopped work on ${who}: ${said}. The hub tries an agent again ${RESETS.test(said) ? "just after it resets" : "in 5 minutes, then less often"}, and brings back every agent it stopped once Claude answers. There's nothing for you to do.`);
+        if (saysLimit(said)) tell(`Claude's usage limit stopped work on ${machinesOf(state, who)}: ${said}. The hub tries an agent again ${RESETS.test(said) ? "just after it resets" : "in 5 minutes, then less often"}, and brings back every agent it stopped once Claude answers. There's nothing for you to do.`);
       }
       if (again.has(who)) {
         const { lifted, ...still } = limit;
@@ -217,7 +226,7 @@ export function limiter() {
       // keeps the rest waiting.
       const lead = ([a], [b]) => leads.has(b) - leads.has(a);
       const longest = ([a], [b]) => (tried.get(a) ?? 0) - (tried.get(b) ?? 0);
-      const waiting = mine.filter(([slot]) => !told.has(slot)).sort((a, b) => (limit.lifted ? lead(a, b) || longest(a, b) : longest(a, b) || lead(a, b)));
+      const waiting = mine.filter(([slot]) => !told.has(slot) && !(limit.lifted && now < deaf.get(slot)?.next)).sort((a, b) => (limit.lifted ? lead(a, b) || longest(a, b) : longest(a, b) || lead(a, b)));
       if (!waiting.length) continue;
       if (limit.lifted) {
         if (now - lastTold >= SPACING) bringBack(waiting[0]);

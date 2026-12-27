@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
 import { followersOf, followersAtWork, needText, SEE_TO } from "../shared/feature-runbook.js";
+import { limitedOn } from "../shared/feature-limit.js";
 import { untold } from "../shared/feature-led.js";
 import { wakeFor } from "./work.js";
 
@@ -32,9 +33,11 @@ const standsFor = (n) => (n.later ? STARTING_MS : n.again ? RESTS_AGAIN_MS : STA
 // How long an agent shut down for resting may take to end; one still there after that is told as any.
 const ENDS_MS = 2 * 60_000;
 
-// Whether a lead can be told now: it has no agent (the message starts it), or its agent rests and isn't about to end.
+// Whether a lead can be told now: no usage limit stops it, and it has no agent (the message starts it), or its agent rests
+// and isn't about to end.
 function ready(state, lead, now) {
   const agent = state.agents?.[lead];
+  if (limitedOn(state, agent?.machine ?? state.slots?.[lead]?.machine, now)) return false;
   if (!agent) return true;
   const { asked, rested } = state.slots?.[lead]?.plugins?.rest ?? {};
   return ["idle", "done"].includes(agent.status) && (!asked || (Boolean(rested) && now - Date.parse(rested) >= ENDS_MS));

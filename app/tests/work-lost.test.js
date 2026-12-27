@@ -178,6 +178,6 @@ test("a Lost Agent on a machine short of memory is held by the throttle, not sta
   keeperRead(home);
   const before = agentTerminals(home).length;
   const { recovered } = recoverRun(home, [`demo@t24=${term.address}`], { held: true });
-  assert.equal(recovered[0].said, "held until memory clears on m");
+  assert.equal(recovered[0].said, "held: memory is short on m");
   assert.equal(agentTerminals(home).length, before, "nothing opened");
 });

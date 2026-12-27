@@ -195,6 +195,8 @@ export const DATA = [
   "stats.*.errors",
   // The machine's home folder, as its stats read it: a slot's {worktree} fact is its worktree's full path there.
   "stats.*.home",
+  // A mark of the Claude account it's signed in to: machines with the same one share its usage limits.
+  "stats.*.claude",
   // The Error Watcher (hub/watcher.js): each error key's first sighting, how far each machine's log was read, and when
   // its agent was handed the current error.
   "errorWatch.errors.*.first", "errorWatch.errors.*.place", "errorWatch.errors.*.source", "errorWatch.errors.*.machine",

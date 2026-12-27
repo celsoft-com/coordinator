@@ -1,11 +1,12 @@
 // Wake-up, its hub side (hub/features.js; its data is shared/feature-wake.js): each slot whose Wake-up is on has its
 // agent woken, its note typed in, each time it has rested (idle or done) for its minutes; never while it works or is
-// blocked on a prompt, never for a slot with no agent. Counted in memory from the first read that sees it resting, so
+// blocked on a prompt or a usage limit stops it, never for a slot with no agent. Counted in memory from the first read that sees it resting, so
 // a wake-up writes nothing, and a server that restarts only starts counting again. Woken the hub's wake_limit times in
 // a row with nothing new between them (no message to the slot, no change to its Runbook), its next Wake-up asks for its
 // handoff instead, and it rests (hub/feature-rest.js). Run by Node on the hub.
 
 import { wakeText } from "../shared/feature-wake.js";
+import { limitedOn } from "../shared/feature-limit.js";
 import { askRest, askedOf, owed, restable, wakeLimit } from "./feature-rest.js";
 
 const resting = (status) => status === "idle" || status === "done";
@@ -25,6 +26,11 @@ export function waker() {
       const was = rest.get(slot);
       if (!resting(a.status) || was?.address !== a.address) {
         rest.set(slot, { ...(was?.address === a.address ? was : {}), address: a.address, since: now });
+        continue;
+      }
+      // While a usage limit stops it, nothing: it counts afresh once that's over.
+      if (limitedOn(state, a.machine, now)) {
+        rest.set(slot, { address: a.address, since: now });
         continue;
       }
       if (askedOf(slot) || now - was.since < wake.every * 60_000) continue;

@@ -246,7 +246,7 @@ export const keeperRead = (home) =>
 export const recoverRun = (home, pairs, { held = false } = {}) =>
   node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const calls = [];
     const kept = (slot) => calls.filter(([k, p]) => k === "send" && p.to === slot).map(([, p]) => p.message).join("\\n\\n");
-    const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? kept(p.slot) : k === "admit" ? { held: ${held} } : {});
+    const log = (k) => (p) => (calls.push([k, p]), k === "peek" ? kept(p.slot) : k === "admit" ? { held: ${held}, why: "memory is short on m" } : {});
     const out = await runHere(["slot", "recover", ...${JSON.stringify(pairs)}], { methods: { peek: log("peek"), take: log("take"), admit: log("admit"), send: log("send") } });
     if (out.code !== 0) throw new Error(out.stderr);
     console.log(JSON.stringify({ ...JSON.parse(out.stdout.trim().split("\\n").pop()), calls }));`, { COORD_START_WAIT_MS: "300" });

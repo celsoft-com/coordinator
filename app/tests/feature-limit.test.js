@@ -4,13 +4,16 @@
 // there that refuses each turn while the limit lasts, as the real one (2.1.358) was seen to against a stand-in API.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hubHome, node, putTerminal, MOD } from "./helpers.js";
+import { hubHome, node, putTerminal, agentTerminals, MOD } from "./helpers.js";
+import { workHub, hubRun, SERVER_THROTTLE } from "./work-helpers.js";
 import { UNTIL } from "./until.js";
 
 const { resetsAt, waitKey } = await import(join(MOD, "hub/feature-limit.js"));
-const { limited, whoOf } = await import(join(MOD, "shared/feature-limit.js"));
+const { limited, whoOf, limitedOn } = await import(join(MOD, "shared/feature-limit.js"));
+const { claudeAccount } = await import(join(MOD, "worker/throttle.js"));
 
 const RULE = "▔".repeat(80);
 const MENU = (when) => `❯ say hi
@@ -78,7 +81,8 @@ function hub(t) {
 // agents once; `through(from, to)` every 30 seconds between; `restart()` a new server. `log` is what was typed, when.
 const START = Date.parse("2026-12-27T17:32:00Z");
 const PIECES = `
-  const { agentKeeper, agentWatchers, deliver } = await import(mod + "/hub/server.js");
+  const { agentKeeper, agentWatchers, deliver, inSlots } = await import(mod + "/hub/server.js");
+  const { messages } = await import(mod + "/hub/messages.js");
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { readFileSync, writeFileSync } = await import("node:fs");
   const file = process.env.HOME + "/.fake-hc.json";
@@ -86,19 +90,24 @@ const PIECES = `
   const MENU = ${MENU.toString().replace("${RULE}", RULE)};
   let now = ${START}, refusing = null, menu = false, pending = 0;
   const minutes = () => Math.round((now - ${START}) / 6000) / 10;
-  const typed = [], keys = [], told = [];
+  const typed = [], keys = [], told = [], texts = [];
+  let deaf = null;
   const set = (slot, status, more = {}) => { const k = JSON.parse(listed()); Object.assign(k.terminals.find((t) => t.address === "t-" + slot), { status, status_ms: now, ...more }); writeFileSync(file, JSON.stringify(k)); };
   const stop = (slot) => (menu ? set(slot, { state: "blocked", msg: "dialog open" }, { screen: MENU(menu) }) : set(slot, { state: "error", msg: refusing }));
   const send = (address, text, failed, { only, sent } = {}) => { pending++; deliver(address, text, () => { pending--; failed(); }, { only, sent: () => {
     pending--;
     const slot = address.slice(2);
     typed.push([minutes(), slot, text]);
-    refusing ? stop(slot) : set(slot, { state: "working" });
+    texts.push([slot, text]);
+    slot === deaf ? null : refusing ? stop(slot) : set(slot, { state: "working" });
     sent?.();
   } }); };
   const log = hubLog();
+  // What the hub's server sends messages with, at the test's clock.
+  const mail = messages({ log, agents: () => inSlots(JSON.parse(listed()).terminals), hc: () => {}, deliver: send, clock: () => now });
+  const say = (slot, message, more = {}) => mail.send({ from: { name: "coordinator" }, to: "demo@" + slot, message, ...more }).state;
   let keeper;
-  const restart = () => { const watch = agentWatchers(undefined, send, () => now, (m) => told.push(m)); keeper = agentKeeper(log, (done) => done(listed()), [() => watch(log)]); };
+  const restart = () => { const watch = agentWatchers(undefined, send, () => now, (m) => told.push(m)); keeper = agentKeeper(log, (done) => done(listed()), [() => mail.release(), () => watch(log)]); };
   restart();
   const rest = (ms) => new Promise((d) => setTimeout(d, ms));
   const tick = async (at) => { now = Math.round(${START} + at * 60_000); keeper.read(); while (pending) await rest(5); };
@@ -248,4 +257,119 @@ test("a menu about a limit the hub doesn't know gets no key: the user is told on
   assert.equal(r.told.filter((m) => m.startsWith("demo@a")).length, 1, "told once");
   assert.ok(r.looks >= 3 && r.looks <= 6, `read ${r.looks} times in an hour`);
   assert.deepEqual(r.typed.map(([, s]) => s), ["a"]);
+});
+
+test("while a limit lasts nothing sent to its agents is typed, stopped or not: each message and Step is held in order, over a hub restart, and reaches its agent once it carries on", (t) => {
+  const r = run(hub(t), `
+    refusing = "You've hit your usage limit";
+    await tick(0);
+    stop("a"); stop("lead"); set("done", { state: "done" });
+    const first = say("a", "before the hub has seen it");
+    await tick(0.2);
+    const states = [first, say("a", "one"), say("a", "two", { step: "change/build" }), say("done", "news")];
+    await through(0.4, 4);
+    restart();
+    await through(4.2, 14);
+    const during = texts.splice(0).map(([s, m]) => [s, m.slice(0, 31)]);
+    refusing = null;
+    await through(14.2, 25);
+    console.log(JSON.stringify({ states, during, after: texts.map(([s, m]) => [s, m.startsWith("From coordinator: Claude refused") ? "carry on" : m]), left: log.state().messages.map((m) => m.state) }));`);
+  assert.deepEqual(r.states, ["held", "held", "held", "held"]);
+  assert.deepEqual(r.during, [["lead", "From coordinator: Claude refuse"]], "the one try alone");
+  const to = (slot) => r.after.filter(([s]) => s === slot).map(([, m]) => m);
+  assert.deepEqual(to("a"), ["carry on", "From coordinator: before the hub has seen it", "From coordinator: one", "From coordinator: two"], "carries on first, then each in order, once");
+  assert.deepEqual(to("done"), ["From coordinator: news"], "one that had finished gets what was sent to it, and nothing else");
+  assert.deepEqual(new Set(r.left), new Set(["delivered"]));
+});
+
+test("an agent whose Wake-up is on, or due its handoff, is left alone while the limit lasts, and counts afresh after", (t) => {
+  const r = run(hub(t), `
+    const { changeFeature } = await import(mod + "/worker/records.js");
+    changeFeature("demo@done", "wake", { every: 5, note: "look again" }, null);
+    changeFeature("demo@b", "runbook", { add: { kind: "work", text: "x" } }, null);
+    refusing = "You've hit your 5-hour limit \u00b7 resets 12pm (America/Los_Angeles)";
+    await tick(0);
+    stop("a"); set("done", { state: "done" }); set("b", { state: "idle" }); set("lead", { state: "working" });
+    await through(0.2, 148);
+    const during = tries();
+    refusing = null;
+    await through(148.2, 160);
+    const after = texts.map(([s, m]) => s + ": " + m).filter((m) => !m.startsWith("a"));
+    console.log(JSON.stringify({ during, after }));`);
+  assert.deepEqual(r.during, [], "nothing typed for two and a half hours");
+  assert.equal(r.after.length, 1, JSON.stringify(r.after));
+  assert.match(r.after[0], /^done: .*look again/s);
+});
+
+test("one that doesn't take up its work once the limit is over: tried less and less often, the user told of it once, the rest brought back", (t) => {
+  const r = run(hub(t), `
+    refusing = "You've hit your usage limit";
+    await tick(0);
+    stop("a"); stop("b"); stop("lead");
+    await tick(0.2);
+    refusing = null; deaf = "b";
+    await through(0.5, 120);
+    console.log(JSON.stringify({ typed: tries(), told }));`);
+  const to = (slot) => r.typed.filter(([, s]) => s === slot).length;
+  assert.deepEqual([to("a"), to("lead")], [1, 1]);
+  assert.ok(to("b") >= 4 && to("b") <= 8, `tried ${to("b")} times in two hours`);
+  assert.equal(r.told.length, 2);
+  assert.match(r.told[1], /demo@b/);
+});
+
+const LIMIT = { since: 0, said: "You've hit your weekly limit", tries: 1, next: 1000, lifted: undefined };
+const stateWith = (limits, stats = {}) => ({ stats, hubPlugins: { hub: { plugins: { limit: { limits } } } } });
+
+test("a limit holds for every machine signed in to its Claude account, never another's; one model's limit holds nothing, and no hold outlasts its next try", () => {
+  const stats = { m1: { claude: "acc" }, m2: { claude: "acc" }, m3: { claude: "other" } };
+  const said = "You've hit your weekly limit";
+  assert.equal(whoOf("demo@a", { status: "error", machine: "m1", said }, { stats }), "acc");
+  assert.equal(whoOf("demo@a", { status: "error", machine: "m9", said }, { stats }), "m9", "an account not read: its machine alone");
+  const on = (limit, now = 0) => ["m1", "m2", "m3", "m9"].filter((m) => limitedOn(stateWith({ acc: { ...LIMIT, ...limit } }, stats), m, now));
+  assert.deepEqual(on({}), ["m1", "m2"]);
+  assert.deepEqual(on({ lifted: true }), [], "over: the rest being brought back");
+  assert.deepEqual(on({ said: "You've hit your Opus limit \u00b7 resets 3:45pm" }), [], "agents on another model go on");
+  assert.deepEqual(on({}, 1000 + 60 * 60_000), [], "nobody left to try: what's held is let go, and is the try");
+  assert.deepEqual(limitedOn({}, "m1", 0), false);
+});
+
+test("a machine's Claude account is read as a mark that says nothing of whose it is", () => {
+  const home = mkdtempSync(join(tmpdir(), "claude-"));
+  assert.equal(claudeAccount(home), null, "nobody signed in");
+  const write = (o) => writeFileSync(join(home, ".claude.json"), JSON.stringify(o));
+  write({ oauthAccount: { accountUuid: "u1", organizationUuid: "o1", emailAddress: "someone@example.com" } });
+  const a = claudeAccount(home);
+  assert.match(a, /^[0-9a-f]{12}$/);
+  write({ oauthAccount: { accountUuid: "u1", organizationUuid: "o2" } });
+  assert.notEqual(claudeAccount(home), a, "another organization's limits are its own");
+  write({});
+  assert.equal(claudeAccount(home), null);
+});
+
+test("a start asked for while the limit lasts is held as the throttle holds one, kept over a restart, and runs by the hub once it's over; a message to it says why it waits", (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t3", "Held", "--repos", "demo");
+  const r = node(home, `${SERVER_THROTTLE}
+    const limit = (limit) => log.append({ type: "plugin.changed", feature: "limit", hub: "hub", change: { who: "m", limit }, by: null });
+    const { limitedOn } = await import(mod + "/shared/feature-limit.js");
+    throttle.d.limited = (m) => limitedOn(log.state(), m);
+    limit({ since: 0, said: "You've hit your weekly limit", tries: 0, next: Date.now() + 1e9 });
+    const start = () => runHere(["issue", "start", "t3", "--on", "m", "--json"], { methods });
+    const held = [await start(), await start()];
+    const kept = away();
+    throttle.all = new Throttles(log.state().throttle, throttle.d).all;
+    clear(1e12);
+    const during = [ready().length, runs.length, work.wakeFor("demo@t3")];
+    limit(null);
+    clear(1e12 + 200_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ held, kept, during, out, ready: ready(), away: away(), told }));`);
+  assert.match(JSON.parse(r.held[0].stdout).said, /^demo@t3: held: Claude's usage limit holds on m/);
+  assert.deepEqual(r.kept.map((x) => [x.slot, x.why]), [["demo@t3", "held"]], "once, however often it's asked");
+  assert.deepEqual(r.during.slice(0, 2), [0, 0]);
+  assert.match(r.during[2].why, /usage limit/);
+  assert.equal(r.out.length, 1);
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
+  assert.deepEqual([r.ready, r.away], [[], []]);
 });

@@ -430,7 +430,7 @@ test("a ready slot with nothing to bring back is recorded done; one that can't s
     console.log(JSON.stringify({ out, ready: ready(), away: away(), told }));`);
   assert.deepEqual(r.out.map((o) => o.code), [0, 2]);
   assert.equal(JSON.parse(r.out[0].stdout).said, null, "its issue closed: nothing brought back");
-  assert.deepEqual(r.told, ["Couldn't bring demo@t6 back now memory is clear: demo#t6 waits on demo#t5: it starts once that has landed."]);
+  assert.deepEqual(r.told, ["Couldn't bring demo@t6 back: demo#t6 waits on demo#t5: it starts once that has landed."]);
   assert.deepEqual([r.ready, r.away], [[], []], "both recorded done");
   assert.deepEqual(fakeTerminals(home), [], "nothing started");
 });

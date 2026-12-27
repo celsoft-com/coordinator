@@ -2,7 +2,7 @@
 // the hub's rest_after minutes, or been woken wake_limit times in a row with nothing new (hub/feature-wake.js), is
 // asked for its handoff while its prompt cache is still warm; once it rests again after sending it, or REST_WAIT after
 // the ask with none, its terminal is ended and its slot marked rested, so its next start is fresh (work.js startSlot).
-// Never while it works or is blocked on a prompt, never the Error Watcher's slot, never a slot nothing would bring back
+// Never while it works, is blocked on a prompt or is stopped by a usage limit, never the Error Watcher's slot, never a slot nothing would bring back
 // (work.js startable). Counted in memory from the first read that sees it resting, as Wake-up is. Run by Node on the hub.
 
 import { spawn } from "node:child_process";
@@ -11,6 +11,7 @@ import { askText, REST_AFTER, WAKE_LIMIT } from "../shared/feature-rest.js";
 import { parseSlot } from "../shared/shared.js";
 import { hc } from "../worker/hc.js";
 import { startable } from "./work.js";
+import { limitedOn, refused } from "../shared/feature-limit.js";
 import { untold } from "../shared/feature-led.js";
 import { GROUP as WATCH_GROUP } from "./watcher.js";
 
@@ -58,7 +59,10 @@ export function rester() {
     }
     for (const [slot, a] of Object.entries(state.agents ?? {})) {
       const was = since.get(slot);
-      if (!resting(a.status) || was?.address !== a.address) {
+      // While Claude refuses it, nothing is asked of it, and one asked before has its time for a handoff afresh after.
+      const stopped = refused(a) || limitedOn(state, a.machine, now);
+      if (stopped && asked.has(slot)) asked.set(slot, now);
+      if (stopped || !resting(a.status) || was?.address !== a.address) {
         since.set(slot, { address: a.address, at: now });
         continue;
       }

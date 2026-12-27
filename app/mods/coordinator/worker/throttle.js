@@ -1,11 +1,14 @@
 // The throttle, one per machine agents run on, kept by the hub: when a machine's memory runs short it holds new
 // starts there and closes idle agents there; when it nearly runs out it asks working agents there to stop at a
 // safe point (biggest first) and closes them after a while; once it eases off, paused agents come back one a
-// minute, then held starts. The rules are pure functions over samples and the throttle's state (tested as such);
+// minute, then held starts. A Claude usage limit on a machine's account (shared/feature-limit.js) holds starts and returns
+// there as short memory does. The rules are pure functions over samples and the throttle's state (tested as such);
 // each machine samples itself (coord stats), the hub's server reads every machine and acts. Run by Node, never
 // loaded by the mod.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { availableParallelism, cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { readFileSync, statSync, statfsSync } from "node:fs";
 import { LABEL, THROTTLE_LIMITS } from "../shared/shared.js";
@@ -113,7 +116,7 @@ export function treeMemory() {
 
 // One machine's throttle (`where`: its name in what the user is told). deps: { hc, tell(slot, text), user(text),
 // agents() → [{ slot, address, status, idleSince, memory }], sample() (null when there's no reading yet), on(),
-// save(state) }.
+// save(state), limited(now) (whether a Claude usage limit stops the agents there) }.
 export class Throttle {
   constructor(state, deps, where = "this machine") {
     this.s = { level: "ok", asked: {}, away: [], ready: [], ...state };
@@ -135,7 +138,8 @@ export class Throttle {
     // The user told as memory runs short, never as it clears: what comes back then is routine.
     if (this.s.level !== before && this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? `Memory is nearly out on ${this.where}: working agents there are asked to stop at a safe point, biggest first, and new starts there are held.` : `Memory is short on ${this.where}: new starts there are held, and idle agents there are closed, to come back once it's clear.`);
     const agents = this.d.agents().map((a) => ({ ...a, memory: a.memory ?? 0 }));
-    const p = plan(this.s, agents, now);
+    let p = plan(this.s, agents, now);
+    if (p.act === "return" && this.d.limited?.(now)) p = { act: "none" };
     if (p.act === "close" || p.act === "force") {
       if (p.act === "force") this.d.hc("keys", p.address, "esc");
       this.d.hc("send", p.address, "/exit");
@@ -166,12 +170,15 @@ export class Throttle {
     return this.status();
   }
 
-  // A start asked for on this machine: held while memory is short (to start once it's clear), else let through.
+  // A start asked for on this machine: held while memory is short or a usage limit lasts there (to start once it's
+  // clear), `why` saying which, else let through. One held already keeps its place.
   admit(start) {
-    if (this.s.level === "ok" || !this.d.on()) return { held: false };
-    this.s.away = [...this.s.away, { slot: start.slot, why: "held", at: Date.now(), start }];
+    const short = this.s.level !== "ok" && this.d.on();
+    if (!short && !this.d.limited?.(Date.now())) return { held: false };
+    const was = this.s.away.find((x) => x.slot === start.slot);
+    if (!was) this.s.away = [...this.s.away, { slot: start.slot, why: "held", at: Date.now(), start }];
     this.d.save(this.s);
-    return { held: true, level: this.s.level };
+    return { held: true, level: this.s.level, why: short ? `memory is short on ${this.where}` : `Claude's usage limit holds on ${this.where}` };
   }
 
   // The hub brought a ready one back (resumed it, or started it), or found nothing to bring back.
@@ -186,7 +193,7 @@ const RANKED = ["ok", "soft", "hard"];
 
 // Every machine's throttle, as the hub's server keeps them: one per machine agents run on, by its name. deps: { self
 // (the hub's own computer's name), hc, tell, user, agents() → [{ slot, address, status, idleSince, machine }],
-// readings() → { machine: { sample, memory: { address: bytes } } }, on(), save(all) }.
+// readings() → { machine: { sample, memory: { address: bytes } } }, on(), limited(machine, now), save(all) }.
 export class Throttles {
   constructor(saved, deps) {
     // A throttle kept before there was one per machine is the hub's own computer's, saved once as its (once the hub
@@ -207,6 +214,7 @@ export class Throttles {
       tell: d.tell,
       user: d.user,
       on: d.on,
+      limited: (now) => d.limited?.(name, now),
       sample: () => d.readings()[name]?.sample ?? null,
       agents: () => d.agents().filter((a) => a.machine === name).map((a) => ({ ...a, memory: d.readings()[name]?.memory?.[a.address] ?? 0 })),
       save: () => d.save(this.saved()),
@@ -281,9 +289,21 @@ export function stats(terminals) {
     code: versionFile(ROOT),
     login: login(),
     errors: errorsChanged(),
+    claude: claudeAccount(),
     // Its home, so a slot's {worktree} fact is a full path there (shared/feature-runbook.js factsOf).
     home: homedir(),
   };
+}
+
+// The Claude account this machine is signed in to, whose usage limit its agents share, as a mark the same wherever that
+// account is signed in and saying nothing of whose it is; null when Claude Code (~/.claude.json) names none.
+export function claudeAccount(home = homedir()) {
+  try {
+    const { accountUuid, organizationUuid } = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).oauthAccount;
+    return accountUuid ? createHash("sha256").update(`${accountUuid} ${organizationUuid ?? ""}`).digest("hex").slice(0, 12) : null;
+  } catch {
+    return null;
+  }
 }
 
 // When this machine's errors.log last changed, or null when it has none: the Error Watcher reads a log only after.

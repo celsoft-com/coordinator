@@ -6,6 +6,7 @@
 import { parseSlot, sender, LABEL, UNREACHABLE } from "../shared/shared.js";
 import { Refusal } from "../worker/refusal.js";
 import { exists } from "../shared/schema.js";
+import { heldFor } from "../shared/feature-limit.js";
 import { messagesOf, waitingOf, inboxOf, groupIdOf } from "../shared/derive.js";
 
 export const USER = "user";
@@ -15,7 +16,7 @@ const line = (text) => text.split("\n")[0].slice(0, 200);
 // log: the hub's log (log.js); agents(): the live agents by slot; hc(...args): herdr-core's command.
 // deliver(address, text, failed, { only, sent }): types a message into an agent's terminal (hc send, which waits
 // while the user has an unfinished draft there; `only`: only while its status is that), calling sent() once it
-// has and failed() if it couldn't; the hub's server gives one that never waits.
+// has and failed() if it couldn't; the hub's server gives one that never waits. clock(): the time now, in ms.
 export const sendArgs = (address, text, only) => ["send", ...(only ? ["--if", only] : []), address, text];
 const typeIn = (hc) => (address, text, failed, { only, sent } = {}) => {
   try {
@@ -26,7 +27,7 @@ const typeIn = (hc) => (address, text, failed, { only, sent } = {}) => {
   sent?.();
 };
 
-export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
+export function messages({ log, agents, hc, deliver = typeIn(hc), clock = Date.now }) {
   const tryHc = (...args) => {
     try {
       hc(...args);
@@ -68,11 +69,14 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
       if (found.length === 1) {
         m.address = found[0].address;
-        // Behind a message already held for this agent, it waits its turn.
-        if (away || held().some((h) => h.to === to && h.address === m.address)) {
+        // Behind a message already held for this agent, it waits its turn; while a usage limit stops it, for that to be over.
+        const known = { machine: state().agents?.[to]?.machine ?? state().slots?.[to]?.machine, status: found[0].status, said: found[0].said };
+        const stopped = heldFor(state(), known, clock());
+        if (away || stopped || held().some((h) => h.to === to && h.address === m.address)) {
           m.state = "held";
           log.append({ type: "message.sent", message: m });
-          release();
+          // State may not know yet that it stopped, so it goes out only once the hub has read its agents.
+          if (!stopped) release();
         } else {
           m.state = "delivered";
           log.append({ type: "message.sent", message: m });
@@ -111,8 +115,9 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   // Held messages, oldest first.
   const held = () => state().messages.filter((m) => m.state === "held");
 
-  // Types in each agent's oldest held message once State shows it isn't blocked or out of reach (the next follows once it's in); one
-  // whose agent is gone is kept for the slot's next agent. Run as the hub reads its agents (agents.read).
+  // Types in each agent's oldest held message once State shows it isn't blocked, out of reach or stopped by a usage limit
+  // (the next follows once it's in); one whose agent is gone is kept for the slot's next agent. Run as the hub reads its
+  // agents (agents.read).
   const releasing = new Set();
   function release() {
     const first = new Set();
@@ -125,7 +130,7 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       if (first.has(key)) continue;
       first.add(key);
       // One just started that State doesn't have yet waits for the next read.
-      if (releasing.has(key) || ["blocked", UNREACHABLE, undefined].includes(state().agents?.[m.to]?.status)) continue;
+      if (releasing.has(key) || ["blocked", UNREACHABLE, undefined].includes(state().agents?.[m.to]?.status) || heldFor(state(), state().agents[m.to], clock())) continue;
       releasing.add(key);
       deliver(m.address, signed(m), () => {
         releasing.delete(key);

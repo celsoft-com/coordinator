@@ -33,6 +33,7 @@ import { placeOf } from "./watcher.js";
 import { readmitter } from "./readmit.js";
 import { HUB_FEATURES } from "./features.js";
 import { FEATURES } from "../shared/features.js";
+import { limitedOn } from "../shared/feature-limit.js";
 import { createInterface } from "node:readline";
 
 import { STATE, SOCKET } from "../worker/issues.js";
@@ -99,7 +100,7 @@ export const machineStats = (machines, readings, unread = {}) => Object.fromEntr
     swap: percent(swap, total),
     ...(r.disk ? { disk: { total: r.disk.total, free: percent(r.disk.free, r.disk.total) } } : {}),
     ...(r.load ? { load: { now: Math.round(r.load.now * 10) / 10, cores: r.load.cores } } : {}),
-  }, ...(r.code ? { code: r.code } : {}), ...(r.errors ? { errors: r.errors } : {}), ...(r.home ? { home: r.home } : {}) }];
+  }, ...(r.code ? { code: r.code } : {}), ...(r.errors ? { errors: r.errors } : {}), ...(r.home ? { home: r.home } : {}), ...(r.claude ? { claude: r.claude } : {}) }];
 }));
 
 // Each machine's reading into State for the Machines panel, only when what it shows changed.
@@ -410,6 +411,7 @@ export function serve(path) {
     readings: () => readings,
     // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
     on: () => hubSettings().throttle !== false,
+    limited: (machine, now) => limitedOn(hubLog.state(), machine, now),
     save: (all) => hubLog.append({ type: "throttle.saved", throttle: all }),
   });
   // Each agent the throttle readied to come back brought back by the hub, in a process of its own.
@@ -430,7 +432,7 @@ export function serve(path) {
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
           const r = JSON.parse(await coordOn(m, ["stats"], 30));
-          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, errors: r.errors, home: r.home, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
+          readings[m] = { sample: r.sample, disk: r.disk, load: r.load, code: r.code, errors: r.errors, home: r.home, claude: r.claude, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
           delete unread[m];
           relogin(m, r.login);
         } catch (e) {

@@ -9,10 +9,9 @@ import { live } from "../worker/install-code.js";
 import { HUB } from "../worker/issues.js";
 import { agentMachines, isSelf } from "../worker/machines.js";
 import { fail, flags, io, print } from "../worker/run.js";
-import { attempt } from "../worker/server-link.js";
 import { on } from "../worker/steps.js";
 import { handOver } from "./feature-runbook.js";
-import { kept, say } from "./sending.js";
+import { admit, kept, say } from "./sending.js";
 import * as watcher from "./watcher.js";
 import * as work from "./work.js";
 
@@ -55,7 +54,8 @@ async function errors(args) {
       // A fresh agent for the slot, opening with what's kept for it (its Step): the throttle asked first.
       start: async (slot) => {
         const place = watcher.placeOf();
-        if ((await attempt("admit", { slot, on: place.machine }))?.held) return `held: memory is short on ${place.machine}`;
+        const word = await admit({ slot, on: place.machine });
+        if (word.held) return `held: ${word.why}`;
         return work.startSlot(place.repo, watcher.GROUP, place.machine, { kept: kept(), anew: true });
       },
       report: (e) => logError(e, "coord errors watch"),

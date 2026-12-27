@@ -12,7 +12,7 @@ async function send(args) {
   const { m, wake: w } = await sendWaking({ from: me(), to, message: words.join(" "), about: f.about ?? null });
   if (f.json) print(JSON.stringify(w ? { ...m, wake: w } : m, null, 2));
   else if (m.state === "delivered") print(`Sent to ${m.to} (${m.address}).`);
-  else if (m.state === "held") print(`Held for ${m.to} (${m.address}): its agent takes it once it can (the prompt it's on closed, its machine back in reach).`);
+  else if (m.state === "held") print(`Held for ${m.to} (${m.address}): its agent takes it once it can (the prompt it's on closed, its machine back in reach, Claude's usage limit over).`);
   else if (m.state !== "queued") print("Sent to the user.");
   else if (w?.how) print(`${m.to} has no agent running: the hub is ${w.how === "resume" ? "resuming" : "starting"} it on ${w.on}, and its agent opens with your message; you're told if it fails to start.`);
   else print(`${m.to} has no agent running: kept for its next one${w?.why ? `; ${w.why}` : ""}.`);
