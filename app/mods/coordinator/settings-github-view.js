@@ -11,7 +11,7 @@ import { githubOf } from "./shared/derive.js";
 import { hubState } from "./hub-state.js";
 import { SettingsSection } from "./settings-section.js";
 import { words, button, link, field, segmented, surface } from "./ui-controls.js";
-import { listRow, sectionHeading, about, progress, note, warning } from "./ui.js";
+import { listRow, sectionHeading, about, note, warning } from "./ui.js";
 
 // The hub's GitHub accounts, in a line.
 export function ghLine() {
@@ -124,7 +124,7 @@ export class GithubSettings extends SettingsSection {
       .when(Boolean(hub?.online) && !accounts.length && !wait, (el) => el.child(note(t, "Not signed in yet.")))
       .when(Boolean(hub?.online), (el) => el.child(h_flex().pt(10).gap(8)
         .child(button(t, "st-gh-signin", accounts.length ? "Add another account" : "Sign in to GitHub", start, { kind: !accounts.length ? "primary" : "secondary" }))))
-      .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))))
+      .when(...this.ended(t, "github"))
       .when(Boolean(this.orgs(t)), (el) => el.child(this.orgs(t)));
   }
 }

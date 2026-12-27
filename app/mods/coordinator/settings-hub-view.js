@@ -1,7 +1,6 @@
 // Settings, Hub: which machine is the hub (set up, moved or shut down behind a prompt), its own settings, and the
 // machines agents run on, each switched on or off (what's on it decided first).
 
-import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { machines } from "herdr";
 import { settings, hubOf, load, hub as chosenHub } from "./store.js";
@@ -19,7 +18,7 @@ import { pairBrowser } from "./hub-issues.js";
 import { SettingsSection, saveLocal } from "./settings-section.js";
 import { ghLine } from "./settings-github-view.js";
 import { words, button, link, field, toggle, segmented, surface } from "./ui-controls.js";
-import { sectionHeading, about, settingRow, progress, decision } from "./ui.js";
+import { sectionHeading, about, settingRow, decision } from "./ui.js";
 
 export class HubSettings extends SettingsSection {
   // mine(): this app's own mod's version.json (null until read); openGithub(cx): shows Settings, GitHub.
@@ -61,11 +60,14 @@ export class HubSettings extends SettingsSection {
   }
 
   saveLimit(machine, name, dflt, cx) {
-    const raw = this.limits[`${name}-${machine ?? ""}`]?.value().trim() ?? "";
+    const id = `${name}-${machine ?? ""}`;
+    const raw = this.limits[id]?.value().trim() ?? "";
     // What isn't a whole number is sent as typed, for the hub to refuse saying why.
     const value = raw === "" ? dflt : /^\d+$/.test(raw) ? Number(raw) : raw;
-    if (!hubOf(machine) || value === (hubState()?.hub?.[name] ?? dflt)) return;
-    this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
+    if (!hubOf(machine)) return;
+    // Put back to what the hub has: nothing to save, and a refusal said before is over.
+    if (value === (hubState()?.hub?.[name] ?? dflt)) return this.settled(cx, id);
+    this.act(cx, id, "Saving…", async () => {
       await writeHubSettings({ [name]: value });
       await load();
     }, "Saved.");
@@ -165,10 +167,19 @@ export class HubSettings extends SettingsSection {
         }, `${machineLabel(m)} is shut down; its issues and settings are kept there.`)))));
   }
 
+  // A refusal on row `id` taken away.
+  settled(cx, id) {
+    if (this.busy[id] || !this.notes[id] || this.notes[id].ok) return;
+    delete this.notes[id];
+    cx.notify();
+  }
+
   saveDev(machine, cx) {
     const development = this.devs[machine ?? ""]?.value().trim() || "~/Development";
-    if (!hubOf(machine) || development === hubOf(machine).development) return;
-    this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
+    const id = `dev-${machine ?? ""}`;
+    if (!hubOf(machine)) return;
+    if (development === hubOf(machine).development) return this.settled(cx, id);
+    this.act(cx, id, "Saving…", async () => {
       await writeHubSettings({ development });
       await load();
     }, "Saved.");
@@ -188,6 +199,7 @@ export class HubSettings extends SettingsSection {
       .when(hub.online, (el) => el
         .child(settingRow(t, "Development folder", "Its repos are cloned into repos/<org>/<repo> there, as they're needed.",
           this.devs[machineKey(machine)] ? field(t, Input.new(this.devs[machineKey(machine)]), this.focused === `dev-${machineKey(machine)}`).w(240) : null))
+        .when(...this.ended(t, `dev-${machine ?? ""}`))
         .child(settingRow(t, "Throttle", "When memory runs short on a machine: hold new starts and close idle agents; when it nearly runs out, ask working ones to stop. All come back once it's clear.",
           toggle(t, `st-throttle-${id}`, hub.throttle !== false, (_e, cx) => this.act(cx, "hub", "Saving…", async () => {
             await writeHubSettings({ throttle: hub.throttle === false });
@@ -195,13 +207,16 @@ export class HubSettings extends SettingsSection {
           }))))
         .child(settingRow(t, "Rest after", "Minutes an agent may rest before it's asked for its handoff and shut down, while its prompt cache is still warm; its next start is fresh, from that handoff. 0 never rests one.",
           this.limit(t, machine, "rest_after")))
+        .when(...this.ended(t, `rest_after-${machine ?? ""}`))
         .child(settingRow(t, "Wake-up limit", "Wake-ups in a row with nothing new between them before the next one rests the agent instead. 0 sets no limit.",
           this.limit(t, machine, "wake_limit")))
+        .when(...this.ended(t, `wake_limit-${machine ?? ""}`))
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : ghLine(),
           link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => this.openGithub(cx))))
         // Plans and documents are pages on the hub, read in a browser paired once with a code typed there.
         .child(settingRow(t, "Browser", "Pair your browser once to read plans and documents on the hub: its page asks, and a notification offers a code.",
-          button(t, `st-pair-${id}`, "Pair a browser", (cx) => this.act(cx, "pair", "Opening…", () => pairBrowser())))));
+          button(t, `st-pair-${id}`, "Pair a browser", (cx) => this.act(cx, "pair", "Opening…", () => pairBrowser()))))
+        .when(...this.ended(t, "pair")));
   }
 
   limit(t, machine, name) {
@@ -245,13 +260,12 @@ export class HubSettings extends SettingsSection {
       .children(all.map((m) => v_flex().w_full()
         .child(settingRow(t, machineLabel(m.name ?? null), line(m), toggle(t, `st-m-${machineLabel(m.name ?? null)}`, Boolean(nameOf(m)) && on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines && !this.removal && (Boolean(m.name) || here))))
         .when(this.removal?.machine === nameOf(m) && Boolean(this.removal?.found), (el) => el.child(this.removalPrompt(t, hub)))))
-      .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
+      .when(...this.ended(t, "machines"));
   }
 
   render(t) {
     const hub = chosenHub();
     const choices = machines().filter((m) => m.layout === "ready" || (hub && sameMachine(m.name ?? null, hub.machine))).map((m) => [machineKey(m.name ?? null), machineLabel(m.name ?? null)]);
-    const note = progress(t, this.busy.hub, this.notes.hub);
     return v_flex().w_full()
       .child(sectionHeading(t, "Hub"))
       .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and prepares the work on the machines agents run on."))
@@ -263,7 +277,7 @@ export class HubSettings extends SettingsSection {
             .child(segmented(t, "st-hub", choices, this.pending ? machineKey(this.pending.machine) : hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx)))
             .when(Boolean(hub), (el) => el.child(link(t, "st-hub-keep", "Keep it", (_e, cx) => { this.changingHub = false; this.pending = null; cx.notify(); })))))
       .when(Boolean(this.pending), (el) => el.child(this.hubPrompt(t, this.pending?.machine ?? null)))
-      .when(Boolean(note), (el) => el.child(div().pt(8).child(note)))
+      .when(...this.ended(t, "hub"))
       .when(Boolean(this.runningHubs(t)), (el) => el.child(this.runningHubs(t)))
       .when(Boolean(hub), (el) => el.child(this.hubSettings(t, hub)).child(this.machinesUnder(t, hub)));
   }

@@ -1,7 +1,6 @@
 // Settings, Mod sync: the machine and folder the mods are copied from, what was copied and when, and the code the hub
 // runs against this app's.
 
-import { div } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { machines } from "herdr";
 import { settings, hub as chosenHub } from "./store.js";
@@ -11,7 +10,7 @@ import { codeLine } from "./shared/derive.js";
 import { hubState } from "./hub-state.js";
 import { SettingsSection, saveLocal } from "./settings-section.js";
 import { words, button, field, segmented } from "./ui-controls.js";
-import { sectionHeading, about, settingRow, progress, note } from "./ui.js";
+import { sectionHeading, about, settingRow, note } from "./ui.js";
 
 export class SyncSettings extends SettingsSection {
   // mine(): this app's own mod's version.json (null until read).
@@ -44,7 +43,7 @@ export class SyncSettings extends SettingsSection {
         segmented(t, "st-sm", others.map((m) => [m.name, m.name]), s.sync.machine, (name, cx) => pickMachine(name)(null, cx))))
       .child(settingRow(t, "Folder of mods", "On that machine; ~/ allowed.", field(t, Input.new(this.folder), this.focused === "sync").w(240)))
       .when(Boolean(s.sync.machine && s.sync.folder), (el) => el.child(this.syncState(t, syncStatus())))
-      .when(Boolean(progress(t, this.busy.sync, this.notes.sync)), (el) => el.child(div().pt(8).child(progress(t, this.busy.sync, this.notes.sync))));
+      .when(...this.ended(t, "sync"));
   }
 
   // Each mod there, and when it last changed here; the last sync's error, if it failed.

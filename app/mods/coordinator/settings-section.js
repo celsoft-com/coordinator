@@ -1,9 +1,11 @@
 // What each section of Settings (settings-*-view.js) is built on: its fields, and its changes run one at a time by row,
 // each written at once.
 
+import { div } from "gpui-kit";
 import { InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { settings, writeLocal, publish, applyPanels } from "./store.js";
+import { progress } from "./ui.js";
 
 export class SettingsSection {
   constructor() {
@@ -38,6 +40,12 @@ export class SettingsSection {
       delete this.busy[id];
       cx.notify();
     });
+  }
+
+  // What the change on row `id` is doing, or how it ended, drawn under it: given to its parent's `when`.
+  ended(t, id) {
+    const p = progress(t, this.busy[id], this.notes[id]);
+    return [Boolean(p), (el) => el.child(div().pt(8).child(p))];
   }
 }
 

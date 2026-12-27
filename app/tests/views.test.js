@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
 import { MOD, appMods, API, fakeHubApi, scratch } from "./helpers.js";
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 const theme = (await import("herdr")).theme();
@@ -2160,6 +2160,67 @@ test("Settings, Hub: Rest after and Wake-up limit show the hub's, its defaults w
   field("wake_limit")._on.blur(null, cx);
   await cx.settle();
   assert.equal(sets.length, n, "unchanged: nothing sent");
+});
+
+test("Settings says under its own row why a change was refused, until it's put right, and that one was saved", async (t) => {
+  const kept = { props: fake.props, settings: fake.shared["coordinator.settings"] };
+  t.after(() => Object.assign(fake, { props: kept.props, exec: null }) && (fake.shared["coordinator.settings"] = kept.settings));
+  const refused = { rest_after: "rest_after is whole minutes, 0 or more (0 turns it off).", wake_limit: "wake_limit is a whole number, 0 or more (0 turns it off).", development: "That folder can't be used." };
+  const good = { rest_after: 30, wake_limit: 4, development: "~/Code" };
+  fake.exec = async (_cmd, args) => {
+    const change = args.join(" ").includes("hub settings --set") ? JSON.parse(args[args.indexOf("--set") + 1]) : {};
+    const [name] = Object.keys(change);
+    return name in refused && change[name] !== good[name] ? { code: 2, stdout: "", stderr: `${refused[name]}\n` } : { code: 0, stdout: "{}", stderr: "" };
+  };
+  await hubWith({ hub: { machines: ["mini"] } });
+  fake.props = { dialog: "settings" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  const { hub: chosen } = await import(join(MOD, "store.js"));
+  const k = chosen().machine ?? "";
+  const text = () => textOf(dialog.render(theme));
+  // Each field with the row after its own, so a note is seen to be under it and nowhere else.
+  for (const [name, field, bad, next] of [["development", dialog.hub.devs[k], "/nowhere", "Throttle"], ["rest_after", dialog.hub.limits[`rest_after-${k}`], "abc", "Wake-up limit"], ["wake_limit", dialog.hub.limits[`wake_limit-${k}`], "lots", "GitHub settings"]]) {
+    const before = field.value();
+    const typed = async (value) => {
+      field.set_value(value);
+      field._on.blur(null, cx);
+      await cx.settle();
+    };
+    await typed(bad);
+    assert.equal(text().split(refused[name]).length, 2, `${name}: the hub's reason, once`);
+    assert.ok(text().indexOf(refused[name]) < text().lastIndexOf(next), `${name}: under its own row`);
+    await typed(before);
+    assert.ok(!text().includes(refused[name]), `${name}: put back to what the hub has, the refusal goes`);
+    await typed(bad);
+    await typed(String(good[name]));
+    assert.ok(!text().includes(refused[name]) && text().includes("Saved."), `${name}: saved`);
+  }
+  // Pair a browser with the hub's API not to be had.
+  const { api, ...noApi } = fake.shared["coordinator.settings"];
+  fake.shared["coordinator.settings"] = noApi;
+  fake.exec = async () => ({ code: 1, stdout: "", stderr: "no hub API here\n" });
+  const pairing = new SettingsDialog(null, cx);
+  find(pairing.render(theme), "st-pair-hub-mini").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(pairing.hub.notes.pair?.ok, false);
+  assert.ok(textOf(pairing.render(theme)).includes(pairing.hub.notes.pair.message), "why no page opened");
+});
+
+test("Settings, Sidebar: a list's switch that couldn't be kept says why under it", async (t) => {
+  const kept = { props: fake.props, appHome: fake.appHome };
+  t.after(() => Object.assign(fake, kept));
+  // A file where the settings' folder goes: nothing can be written there.
+  fake.appHome = join(scratch(t), "a-file");
+  writeFileSync(fake.appHome, "");
+  fake.props = { dialog: "settings", section: "sidebar" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  for (const list of ["st-spaces", "st-agents"]) {
+    find(dialog.render(theme), list).handlers.on_click(null, cx);
+    await cx.settle();
+  }
+  assert.equal(textOf(dialog.render(theme)).split("ENOTDIR").length, 3, "one under each");
 });
 
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {

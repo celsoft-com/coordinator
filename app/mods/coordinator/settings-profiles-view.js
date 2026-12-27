@@ -7,7 +7,7 @@ import { hubState } from "./hub-state.js";
 import { ProfileForm } from "./profile-form.js";
 import { SettingsSection } from "./settings-section.js";
 import { words, button, field, surface } from "./ui-controls.js";
-import { listRow, sectionHeading, about, progress, note } from "./ui.js";
+import { listRow, sectionHeading, about, note } from "./ui.js";
 
 export class ProfilesSettings extends SettingsSection {
   // groups(): the skill groups a profile picks from, as Settings, Skills has read them.
@@ -85,6 +85,6 @@ export class ProfilesSettings extends SettingsSection {
       .when(this.profileList?.length === 0, (el) => el.child(note(t, "No profiles of yours on this hub yet.")))
       .child(h_flex().pt(10).child(button(t, "st-profile-new", "New profile", (cx) => this.pickProfile(cx, null))))
       .when(Boolean(this.openProfile?.isNew), (el) => el.child(div().pt(8).child(this.profileEditor(t))))
-      .when(Boolean(progress(t, this.busy.profiles, this.notes.profiles)), (el) => el.child(div().pt(8).child(progress(t, this.busy.profiles, this.notes.profiles))));
+      .when(...this.ended(t, "profiles"));
   }
 }
