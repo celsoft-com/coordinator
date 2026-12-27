@@ -20,6 +20,8 @@ import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";
 import * as machines from "./machines.js";
 import { gather } from "./reminders.js";
+import { lockedSync } from "./lock.js";
+import { writePrivate } from "./secrets.js";
 import { execFileSync } from "node:child_process";
 
 const TOKENS = () => join(HUB, "agents.json");
@@ -58,6 +60,18 @@ export function givenFor(repo, full) {
   return profiles.combine(profiles.forRepo(repo, at, base, { full }), { defaults });
 }
 
+// A new agent token for the slot, its hash kept in place of the one before. Starts run at once, each in a process of
+// its own, so the file is changed under its lock, and replaced whole since the hub's API reads it at any moment.
+function newToken(slot) {
+  const token = randomBytes(32).toString("hex");
+  lockedSync(`${TOKENS()}.lock`, () => {
+    const tokens = readJson(TOKENS(), {});
+    tokens[slot] = sha(token);
+    writePrivate(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`);
+  });
+  return token;
+}
+
 // The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and
 // the launch file written there. `first`: the user's first task and the messages kept for it, given to its agent
 // first; `task`: that task alone. `hub`: how its agent reaches the hub ({ url }).
@@ -65,10 +79,7 @@ export async function prepare({ slot, full, on, first = "", task = "", hub = nul
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot: repo@group.`, 2);
   if (!machines.agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
-  const token = randomBytes(32).toString("hex");
-  const tokens = readJson(TOKENS(), {});
-  tokens[slot] = sha(token);
-  writeFileSync(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
+  const token = newToken(slot);
   // A start that failed before is cleared as this one begins.
   writeSlot(slot, { machine: on, reminders: remindersFor(s.repo, full), ...(readSlot(slot)?.failed ? { failed: null } : {}) });
   const launch = {
