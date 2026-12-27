@@ -15,8 +15,11 @@ import { own } from "../worker/repo-settings.js";
 import { isSelf } from "../worker/machines.js";
 import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
+import { PRIVATE } from "../worker/private-names.js";
+import { values } from "../worker/secrets-store.js";
+import * as repoList from "../worker/repo-list.js";
 import { report } from "../worker/errors.js";
-import { shownGroupOf, workingOn } from "../shared/derive.js";
+import { repoSettingsOf, shownGroupOf, workingOn } from "../shared/derive.js";
 import { secretFor, landingSecret } from "./feature-scripts.js";
 
 const STAGE = LABEL.stage;
@@ -389,11 +392,13 @@ export class Landings {
     this.stage(name, "landing");
     let w;
     try {
-      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null, secret: landingSecret(slot.repo, "pre_land") });
+      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null, secret: landingSecret(slot.repo, "pre_land"), names: privateNames(slot.repo) });
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
       if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more, approved);
+      // Kept on its record, so what the user approved before doesn't land once it's changed (feature-runbook.js gated).
+      if (e.code === PRIVATE) this.record(name, { method: c.method, state: "refused", private: true, note: e.message, more });
       if (queued) this.release(slot.repo, name);
       throw e;
     }
@@ -593,12 +598,18 @@ export function feedback(l, pr) {
   return { told, said, conflict: found };
 }
 
+// What a repo's pushes are checked with (worker/private-names.js): whether its settings, as State has them, ask for it,
+// and its list, null when it has none.
+function privateNames(repo) {
+  return { on: repoSettingsOf(hubLog().state(), repo).private_names === true, list: repoList.byName(repo) ? values(repo).PRIVATE_NAMES ?? null : null };
+}
+
 // The slot's branch pushed, on its machine.
-export const pushSlot = async (name, stepsFor = stepsOn) => ({ slot: name, ...(await stepsFor(machineOf(name)).push({ name })) });
+export const pushSlot = async (name, stepsFor = stepsOn) => ({ slot: name, ...(await stepsFor(machineOf(name)).push({ name, names: privateNames(parseSlot(name).repo) })) });
 
 // A work PR opened on the slot's machine, recorded on the slot here, never watched.
 export async function workPr(name, { head, base, title, body }, stepsFor = stepsOn) {
-  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body });
+  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body, names: privateNames(parseSlot(name).repo) });
   addWorkPr(name, { url: r.url, head: r.head, base: r.base, title });
   return { slot: name, url: r.url };
 }

@@ -418,6 +418,23 @@ test("on a gated issue the user's approval of its plan, by a Wait on that docume
   assert.match(stateOf(changed, "once/go").failed?.[0]?.why ?? "", /only after the user approves it/, "a plan republished after its approval isn't what the user approved");
 });
 
+test("on a gated issue a landing refused for a private name, once fixed, lands only after the user approves it again: neither a Wait nor a plan approved before counts", (t) => {
+  const listed = ["js", `(await import(mod + "/worker/secrets-store.js")).change("demo", { PRIVATE_NAMES: "zorblax" }); (await import(mod + "/worker/repo-settings.js")).set("demo", { private_names: true });
+    const { execSync } = await import("node:child_process"); const { homedir } = await import("node:os"); execSync("echo Zorblax > n.txt && git add n.txt && git commit -qm n", { cwd: homedir() + "/.herdr/worktrees/demo/t1" });`];
+  const fixed = ["js", `const { execSync } = await import("node:child_process"); const { homedir } = await import("node:os"); execSync("git reset -q --hard HEAD^", { cwd: homedir() + "/.herdr/worktrees/demo/t1" });`];
+  const user = (change) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify(change)]];
+  const r = drive(t, SHIPPED, [listed, use("land"), ["agent", { close: true, result: "Adds work.txt." }], user({ close: "land/approve" }), ["run", SLOT, "land/go"], fixed, ["agent", { close: true }], ["run", SLOT, "land/go"],
+    ["agent", { change: { add: { id: "again", kind: "wait", text: "Land it as fixed.", with: { for: "user" } }, after: "land/fix-2" } }], ["agent", { close: true }], user({ close: "land/again" }), ["run", SLOT, "land/go"]], { work: "hello" });
+  assert.match(r.results[4].stdout, /it holds private names .*\\n- n\.txt, line 1/);
+  assert.match(r.results[7].stdout, /refused for a private name after the user approved it.*put a new Wait for the user before land\/go/);
+  ran(r, 8);
+  assert.match(stateOf(r, "land/go").note ?? "", /^Landed demo@t1 at /, JSON.stringify(r.results.slice(8).map((x) => [x.code, x.stderr, x.stdout.slice(0, 200)])));
+  assert.doesNotMatch(JSON.stringify([r.results, r.sent, r.slots]), /zorblax/i);
+  const once = { ...SHIPPED, once: { items: [{ id: "plan", include: ["plan"] }, { id: "go", kind: "action", text: "Land.", with: { action: "land", summary: "Built it." } }] } };
+  const planned = drive(t, once, [listed, use("once"), ["bus", "doc", { name: "model", title: "Model", path: planAt("The model.") }], ["agent", { close: true, result: "model" }], ["user", ["plan", "approve", "model", "--issue", "demo#t1", "--json"]], ["watch"], ["run", SLOT, "once/go"], fixed, ["agent", { close: true }], ["run", SLOT, "once/go"]], { work: "hello" });
+  assert.match(stateOf(planned, "once/go").failed?.at(-1)?.why ?? "", /refused for a private name after the user approved it/);
+});
+
 test("a Wait on a document the user approved before it began closes, when that approval is of the document as it stands; one republished since waits", (t) => {
   const early = drive(t, SHIPPED, [
     use("plan"),

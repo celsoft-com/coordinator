@@ -15,6 +15,7 @@ import { Refusal } from "../worker/refusal.js";
 import { Exit, USAGE, cwd, fail, failed, flags, io, print } from "../worker/run.js";
 import { attempt, call } from "../worker/server-link.js";
 import { BEHIND } from "../worker/steps.js";
+import { PRIVATE } from "../worker/private-names.js";
 import { changes as history } from "./changes.js";
 import { rescue } from "./checkout.js";
 import { giveRebase } from "./feature-pr-update.js";
@@ -112,7 +113,8 @@ async function land(args) {
     } catch (e) {
       if (e instanceof Exit) throw e;
       said = `Your Turn came in ${parseSlot(slot).repo}, but ${e.code === BEHIND ? "it needs a rebase first" : "the hub couldn't land it"}: ${e.message}${e instanceof Refusal ? handlersFor(slot, "land_refused") : ""}`;
-      if (e.code !== BEHIND) landings.record(slot, { method: "push", state: "refused", note: e.message });
+      // One refused for a private name is recorded already (land.js).
+      if (e.code !== BEHIND && e.code !== PRIVATE) landings.record(slot, { method: "push", state: "refused", note: e.message });
     }
     told.push(say(slot, said));
     await Promise.all(told);

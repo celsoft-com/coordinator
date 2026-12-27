@@ -232,23 +232,27 @@ export function watcher(run = ask) {
 // gated issue only after the user approved it, so no Runbook an agent shapes or makes lands its work without them:
 // a Wait for the user before it in its Section that the user closed, or a Wait on a document anywhere before it in the
 // slot's Runbooks, for the same issue, closed by the user's approval of that document as it stands now, given since the
-// slot last landed. A Wait the agent skipped, a plan republished since its approval, or one approved for a landing
-// already made never counts.
+// slot last landed. A Wait the agent skipped, a plan republished since its approval, one approved for a landing
+// already made, or any approval given before the slot's landing was refused for a private name (its fix changes what
+// was approved) never counts.
 function gated(state, slot, tree, x, action) {
   const issue = issueFor(state, slot, tree, x);
   const [repo, slug] = (issue ?? "").split("#");
   if ((state.issues?.[repo]?.[slug]?.leash ?? "gated") !== "gated") return null;
-  const byUser = (s) => s.kind === "wait" && s.state === "done" && !s.by;
+  const landing = state.slots?.[slot]?.landing;
+  const refused = landing?.private ? landing.at ?? "" : "";
+  const byUser = (s) => s.kind === "wait" && s.state === "done" && !s.by && s.at > refused;
   const siblings = x.section ? itemAt(tree, x.section)?.items ?? [] : tree.items;
   const before = siblings.slice(0, siblings.findIndex((s) => s.address === x.address));
   if (before.some((s) => byUser(s) && s.with?.for === "user")) return null;
-  const landed = state.slots?.[slot]?.landing?.state === "landed" ? state.slots[slot].landing.at ?? "" : "";
+  const since = landing?.state === "landed" ? landing.at ?? "" : refused;
   const approvedNow = (name) => {
     const a = (state.issues?.[repo]?.[slug]?.plans ?? []).find((p) => p.target === name)?.approved;
     const v = state.docs?.[repo]?.[slug]?.[name]?.versions?.at(-1);
-    return Boolean(a?.at && v && a.version === v.n && a.at >= v.at && a.at > landed);
+    return Boolean(a?.at && v && a.version === v.n && a.at >= v.at && a.at > since);
   };
   if (earlier(tree, x).some((s) => byUser(s) && s.with?.for === "document" && issueFor(state, slot, tree, s) === issue && approvedNow(s.with.document))) return null;
+  if (refused) return `${action} was refused for a private name after the user approved it, and the fix changed what they approved: put a new Wait for the user before ${x.address} in its Runbook`;
   return `${action} runs on a gated issue only after the user approves it: put a Wait for the user before ${x.address} in its Runbook (Coordinator's land Runbook has one), or a Wait on the issue's plan before it that the user approves`;
 }
 

@@ -23,6 +23,7 @@ import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
 import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
 import { followGoal, handOver } from "./feature-runbook.js";
+import { pushSlot } from "./land.js";
 import { followersAtWork, queuedText, stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
 import { SPACE, agentIn, atRest, busy, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
@@ -556,7 +557,7 @@ export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
   uncommitted(state);
   if (!state.gone) {
     // Its worktree on `to` on the branch it's on now (its agent may have switched).
-    const { branch } = await stepsOn(from).push({ name: slot });
+    const { branch } = await pushSlot(slot);
     if (branch && branch !== readSlot(slot)?.branch) writeSlot(slot, { branch });
     await worktree(full, slot, to, true);
     await stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });

@@ -20,6 +20,7 @@ import { WORKTREES } from "../shared/checks.js";
 import { STATE } from "./issues.js";
 import { readErrors } from "./errors.js";
 import { putToken, refusedOf } from "./start.js";
+import { checkNames } from "./private-names.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
@@ -144,11 +145,21 @@ function ready({ name, cwd, mine, expect }) {
   return { cwd, checkout, branch, base, settings };
 }
 
+// The one push to a remote: `from` (a commit or branch of the worktree) to origin's `branch`, the very commit checked for
+// private names (private-names.js; `names` from the hub, `texts` what's published with it) the one pushed: { commit (its short id), oid }.
+function push({ cwd, base, from = "HEAD", branch, force = false, names, texts }) {
+  const commit = git(cwd, "rev-parse", "--verify", `${from}^{commit}`);
+  checkNames({ cwd, base, commit, branch, names, texts });
+  git(cwd, "push", "-q", ...(force ? ["--force-with-lease"] : []), "origin", `${commit}:refs/heads/${branch}`);
+  return { commit: git(cwd, "rev-parse", "--short", commit), oid: commit };
+}
+
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
-  // `secret`: what the hub hands a Before landing script the user approved (scripts.js runScript).
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null, secret = null }) {
+  // `secret`: what the hub hands a Before landing script the user approved (scripts.js runScript); `names`: the repo's
+  // private names (private-names.js).
+  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null, secret = null, names = null }) {
     const { cwd: at, checkout, branch, base, settings } = ready({ name, cwd, mine, expect });
     cwd = at;
     // A push must be on top of the default branch; a PR needn't be, since GitHub says whether it can merge.
@@ -160,10 +171,11 @@ export const here = {
     }
     const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
     if (settings.land === "push") {
-      git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
-      return { ...out, branch, commit: git(cwd, "rev-parse", "--short", "HEAD"), oid: git(cwd, "rev-parse", "HEAD") };
+      return { ...out, branch, ...push({ cwd, base, branch: base, names }) };
     }
-    git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
+    // Its description from the summary when there is one, else from its commits.
+    const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
+    push({ cwd, base, branch, force: true, names, texts: [["the PR's title", out.title], ["the PR's description", body]] });
     let url = (() => {
       try {
         return run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
@@ -171,8 +183,6 @@ export const here = {
         return null;
       }
     })();
-    // Its description from the summary when there is one, else from its commits.
-    const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
     return { ...out, branch, url };
   },
@@ -246,23 +256,22 @@ export const here = {
     return { closed: url };
   },
   // The slot's own branch pushed under its own name, landing nothing (refused for the default branch).
-  push({ name }) {
+  push({ name, names = null }) {
     const cwd = worktree(parseSlot(name));
     const branch = git(cwd, "branch", "--show-current");
     const base = baseOf(dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")));
     if (!branch || branch === base) throw new Refusal(`push sends the slot's own branch, never ${base}: land instead.`, 4);
-    git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
-    return { branch, commit: git(cwd, "rev-parse", "--short", "HEAD") };
+    return { branch, commit: push({ cwd, base, branch, force: true, names }).commit };
   },
   // A PR that's part of the work (a preview, a bootstrap), never a landing: its head pushed and the PR opened, or
   // the open one kept.
-  workPr({ name, head, base, title, body }) {
+  workPr({ name, head, base, title, body, names = null }) {
     const cwd = worktree(parseSlot(name));
     const branch = head ?? git(cwd, "branch", "--show-current");
     const main = baseOf(dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")));
     if (branch === main) throw new Refusal(`A work PR's head is never ${main}.`, 4);
     if (!title?.trim()) throw new Refusal("A work PR needs a title.", 2);
-    git(cwd, "push", "-q", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`);
+    push({ cwd, base: main, from: `refs/heads/${branch}`, branch, force: true, names, texts: [["the PR's title", title], ["the PR's description", body]] });
     let url = null;
     try {
       url = run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
