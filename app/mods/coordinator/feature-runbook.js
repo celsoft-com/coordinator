@@ -203,7 +203,7 @@ class RunbookSection {
           cx.notify();
         },
         right: [
-          button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself; no slot changes until you Re-apply it there` }),
+          button(t, `${id}-edit`, "Edit", () => openRunbook(x.template), { kind: "quiet", stop: true, tooltip: `Change ${x.template} itself; no slot changes by itself: each one using it has its agent told, which may Re-apply it` }),
           button(t, `${id}-reapply`, "Re-apply", (cx) => this.confirm(cx, slot, { title: `Re-apply ${nameOf(x)}?`, about: `Its tasks not started go back to ${x.template} as it is now, and this slot's changes to them are dropped. Finished tasks stay.`, label: "Re-apply", danger: true, change: { reapply: x.address } }), { kind: "quiet", stop: true, tooltip: `Replace its unstarted tasks with ${x.template} as it is now` }),
           ...(depth ? [] : [button(t, `${id}-remove`, "", (cx) => this.confirm(cx, slot, { title: `Remove ${nameOf(x)}?`, about: `All ${steps.length} of its tasks go from this slot, ${done} finished among them, with their progress. Its Runbook itself stays.`, label: "Remove", danger: true, change: { remove: x.address } }), { size: "icon", kind: "quiet", stop: true, icon: "mods/workspace-chrome/close.svg", tooltip: "Remove this Goal and its tasks from the slot" })]),
         ],

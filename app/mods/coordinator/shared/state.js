@@ -3,7 +3,7 @@
 // never drift. An Event already applied is skipped, and one that skips ahead is refused, so a copy of State is
 // never applied twice or out of order: at worst it's behind. Pure: loaded by Node on the Hub and by the mod.
 
-import { withTasks, copiedAll } from "./feature-runbook.js";
+import { withTasks, copiedAll, REAPPLY_KEEPS } from "./feature-runbook.js";
 import { withAsks, ASKED } from "./feature-scripts.js";
 import { enforce, undeclared, renameMachine, SCHEMA } from "./schema.js";
 import { DEFAULT_GROUP, parseSlot } from "./shared.js";
@@ -299,6 +299,8 @@ const EVENTS = {
   },
   // Every slot's Runbooks copied into it once, so a Runbook is only the source of what a slot is given.
   "runbooks.copied": (s) => (importedOf(s).includes("runbooks-copied") ? s : { ...s, slots: copiedAll(s), imported: [...importedOf(s), "runbooks-copied"] }),
+  // From here on a Re-apply keeps what has started and, its agent's, what the user made (shared/runbook.js reapplied).
+  "reapply.keeps": (s) => (importedOf(s).includes(REAPPLY_KEEPS) ? s : { ...s, imported: [...importedOf(s), REAPPLY_KEEPS] }),
   // What slots asked the user of managed scripts, kept with the scripts before, put once in those slots' Runbooks.
   "scripts.asked": (s, { at }) => (importedOf(s).includes(ASKED) ? s : { ...withAsks(s, at), imported: [...importedOf(s), ASKED] }),
   // A Feature's data moved from where it was kept before it was a Feature (its `from` on each of its records) under
@@ -318,15 +320,16 @@ const EVENTS = {
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),
   // A message sent; one for a slot with no agent is also kept for its next agent (pending, by when it was sent). One that
-  // tells an agent what its Runbook owed it of some Steps (`given`, their addresses) says so in the same Event, refused
-  // when it was told already, so it's told once whatever ends in between.
-  "message.sent": (s, { message, given, at }, { strict }) => {
+  // tells an agent what its Runbook owed it of some Steps (`given`, their addresses), or what changed in its Runbooks
+  // (`seen`, each one's mark by its address), says so in the same Event, refused when it was told already, so it's told
+  // once whatever ends in between.
+  "message.sent": (s, { message, given, seen, at }, { strict }) => {
     const sent = {
       ...s,
       messages: [...s.messages, message].slice(-MESSAGES),
       pending: message.state === "queued" ? { ...s.pending, [message.to]: [...(s.pending[message.to] ?? []), message.at] } : s.pending,
     };
-    return given ? EVENTS["plugin.changed"](sent, { feature: "runbook", slot: message.to, change: { given }, at }, { strict }) : sent;
+    return [given && { given }, seen && { seen }].filter(Boolean).reduce((s, change) => EVENTS["plugin.changed"](s, { feature: "runbook", slot: message.to, change, at }, { strict }), sent);
   },
   // A message typed into an agent that wasn't there after all: kept for the slot's next agent instead.
   "message.undelivered": (s, { to, at }) => ({

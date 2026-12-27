@@ -712,7 +712,7 @@ class RunbooksDialog {
       dragged: this.dragging === x.id,
       onPress: (cx) => this.press(cx, x.id),
       onPointer: this.dragging ? (cx, e) => this.pointer(cx, x.id, e) : null,
-      onRemove: (cx) => this.confirm(cx, { title: `Remove ${x.text ?? x.include?.join(", ") ?? "these Lanes"} from ${this.name}?`, about: "Slots using it keep their own copy until you Re-apply it there.", label: "Remove", change: { apply: this.name, op: { remove: x.id } } }),
+      onRemove: (cx) => this.confirm(cx, { title: `Remove ${x.text ?? x.include?.join(", ") ?? "these Lanes"} from ${this.name}?`, about: "Slots using it keep their own copy: their agents are told, and may Re-apply it there, as you can.", label: "Remove", change: { apply: this.name, op: { remove: x.id } } }),
     };
     if (x.include) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.section), tip: kindTip("section"), text: x.include.join(", "), detail: x.to ? "Runbook, run by a slot of its own" : "Runbook: click to open it", onClick: (cx) => this.go(cx, { template: x.include[0] }) });
     if (x.lanes) return stepRow(t, id, { ...common, glyph: icon(t, KIND_ICON.lanes), tip: kindTip("lanes"), text: x.lanes.map((l) => l.include.join(", ")).join(" · "), detail: "Lanes: run side by side" });
@@ -797,7 +797,7 @@ class RunbooksDialog {
           this.ask(cx, { remove: name });
           if (e.kept) this.go(cx, { template: null });
         }, { kind: "quiet", tooltip: e.kept ? `Remove ${short}'s own, so its slots use the one below` : "Remove your changes" }))),
-      note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it until you Re-apply it there.`].join(" ")),
+      note(t, [`${count} task${count === 1 ? "" : "s"}.`, ...whose.filter(Boolean), `Changing it changes none of the ${used.length} slot${used.length === 1 ? "" : "s"} using it by itself: each one's agent is told, and may Re-apply it, as you can.`].join(" ")),
       label(t, "Runs when", { about: e.kept ? `When one of these happens in one of ${short}'s slots, Coordinator adds this Runbook to its Runbooks, instead of the default one for that event.` : "When one of these happens in a slot, Coordinator adds this Runbook to its Runbooks. With none chosen, it runs only when included or added by hand." }),
       h_flex().gap(6).flex_wrap()
         .children(EVENTS.map((ev) => {
@@ -806,7 +806,7 @@ class RunbooksDialog {
           const refused = e.on.includes(ev) && !e.kept ? refusalOf(state, this.binding(e, ev, false)) : null;
           return button(t, `tpl-on-${ev}`, WHEN[ev], (cx) => this.bind(cx, e, ev, !e.on.includes(ev)), { kind: "quiet", selected: e.on.includes(ev), disabled: Boolean(refused), tooltip: refused ?? (e.on.includes(ev) ? `Stop running it when ${WHEN[ev]}` : e.kept ? `Run it in ${short}'s slots whenever ${WHEN[ev]}, instead of the default` : `Add it to a slot's Runbook whenever ${WHEN[ev]}`) });
         })),
-      label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it is given this Runbook or one including it, so editing here changes no slot until you Re-apply it there." }),
+      label(t, "Tasks", { about: "Run top to bottom, one at a time: the agent does Work and Replace tasks; Coordinator runs Waits, Scripts and Actions itself. A slot copies them as it is given this Runbook or one including it, so editing here changes no slot by itself: each one using it has its agent told of it, which may Re-apply it, as you can." }),
       v_flex().id("tpl-steps").w_full().when(Boolean(this.dragging), (el) => el.on_window_mouse_up("left", (_e, cx) => this.drop(cx, items))).children(rows),
       ...this.adder(t, state, items),
       ...(used.length ? [label(t, "Used by", { about: "Slots holding this Runbook now, each with its own copy. Click one to see its Runbooks." }), ...used.map(([slot, tree]) => listRow(t, `tpl-used-${slot}`, { name: slot, detail: standing(tree), onClick: (cx) => this.openSlot(cx, slot) }))] : []),

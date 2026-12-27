@@ -21,8 +21,8 @@ export async function sendWaking({ from, to, message, about = null, step, given 
 }
 
 // A message of Coordinator's own to a slot or the user, or of `from`; `step`, the Work Step it hands over, and `given`,
-// the Steps it tells of (messages.js send).
-export const say = (to, message, { step, given, from = { name: "coordinator" } } = {}) => attempt("send", { from, to, message, step, given });
+// the Steps it tells of, or `seen`, the changes to its Runbooks (messages.js send).
+export const say = (to, message, { step, given, seen, from = { name: "coordinator" } } = {}) => attempt("send", { from, to, message, step, given, seen });
 
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.

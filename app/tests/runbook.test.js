@@ -280,7 +280,7 @@ test("a slot's Runbook holds the Runbooks added to it, each a Section named for 
   assert.deepEqual(ids(resolve(add(finished, "lint"), l).items), ["no-plan", "lint"], "one added after the rest are done runs next");
 });
 
-test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes to its unfinished tasks dropped, those to finished ones kept; by the user or the slot's agent", () => {
+test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes to its unfinished tasks dropped, those to finished ones kept; by the slot's agent, the user's kept", () => {
   const l = lib({}, {}, shipped());
   let r = adding(null, "plan-page", { at: AT, lib: l });
   r = run(r, l,
@@ -289,7 +289,7 @@ test("Re-apply puts a Runbook in the slot back as it is now: the slot's changes 
     { edit: "plan-page/ok", step: { text: "Wait twice." } },
     { add: { kind: "work", text: "Tell the lead." }, after: "plan-page/ok" });
   assert.deepEqual(resolve(r, l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait twice.", "Tell the lead."]);
-  assert.deepEqual(resolve(run(r, l, [{ reapply: "plan-page" }, AGENT]), l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait for approval."], "the slot's agent too");
+  assert.deepEqual(resolve(run(r, l, [{ reapply: "plan-page" }, AGENT]), l).items[0].items.map((x) => x.text), ["Write it twice.", "Wait twice.", "Tell the lead."], "its agent's keeps what the user made");
   refused(() => run(r, l, { reapply: "plan-page/ok" }), "plan-page/ok isn't a Runbook in this slot.");
   const back = run(r, l, { reapply: "plan-page" });
   assert.deepEqual(resolve(back, l).items[0].items.map((x) => [x.text, x.state ?? null]), [["Write it twice.", "done"], ["Wait for approval.", null]]);

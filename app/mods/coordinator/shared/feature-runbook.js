@@ -11,6 +11,8 @@ import { libraryOf } from "./feature-templates.js";
 import { leftOpen } from "./derive.js";
 
 const EMPTY = { template: null };
+// State's mark that a Re-apply keeps what has started, and an agent's what the user made (`reapply.keeps`).
+export const REAPPLY_KEEPS = "reapply-keeps";
 const FRESH = { template: null, held: false, sections: {}, states: {}, next: 1 };
 
 
@@ -441,6 +443,32 @@ export function endedOn(state, slot, id) {
   }
 }
 
+// What an agent's Re-apply of the Runbook at `address` took from its slot, `before` it: each of the agent's own Overrides
+// dropped, and each of the user's set aside, for it to tell them; empty with neither.
+const DID = { add: "added", remove: "removed", move: "moved", edit: "edited", choose: "chose" };
+function reappliedText(before, runbook, state, slot, address) {
+  const within = (path) => path === address || path.startsWith(`${address}/`);
+  const line = ({ section, op }) => {
+    const verb = Object.keys(DID).find((v) => v in op);
+    const x = op.add ?? op.step ?? {};
+    const what = verb === "choose" ? `${op.option}: ${op.value}` : x.text ?? x.include?.join(", ");
+    return `- ${section}: ${DID[verb]} ${op.add?.id ?? op[verb]}${what ? ` (${what})` : ""}`;
+  };
+  const list = (sections) => Object.entries(sections ?? {}).filter(([path]) => within(path)).flatMap(([section, ops]) => ops.map((op) => ({ section, op })));
+  const without = (these, those) => {
+    const has = new Set(those.map((x) => JSON.stringify(x)));
+    return these.filter((x) => !has.has(JSON.stringify(x)));
+  };
+  const started = ({ section, op }) => runbook.states?.[`${section}/${op.into ? `${op.into}/` : ""}${op.add?.id ?? op.edit ?? op.choose ?? op.move ?? op.remove}`]?.state;
+  const dropped = without(list(before?.sections), list(runbook.sections)).filter((x) => x.op.by && !started(x));
+  const aside = (r) => treeOf(r, state, slot).orphans.filter((x) => x.section && within(x.section) && !x.op.by);
+  const lost = without(aside(runbook), aside(before));
+  return [
+    dropped.length ? `Your own changes this dropped (make again what you still need):\n${dropped.map(line).join("\n")}\n` : "",
+    lost.length ? `The user's changes set aside, since what they changed is gone (tell the user of each):\n${lost.map(line).join("\n")}\n` : "",
+  ].join("");
+}
+
 // Every slot's Runbooks copied into it, once (`runbooks.copied`), so no Runbook's edit reaches a slot by itself.
 export const copiedAll = (state) =>
   Object.fromEntries(Object.entries(state.slots ?? {}).map(([k, r]) => {
@@ -455,7 +483,7 @@ export const copiedAll = (state) =>
 
 export default {
   name: "runbook",
-  fields: ["template", "for", "held", "owes", "next", "sections.**", "states.**", "copies.**"],
+  fields: ["template", "for", "held", "owes", "told.**", "next", "sections.**", "states.**", "copies.**"],
   empty: () => EMPTY,
   // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for,
   // `goal` what it's for in a few words, else that issue's title). `close` true closes the agent's current Step.
@@ -502,22 +530,26 @@ export default {
     }
     // What the agent asks from its Step goes beside that Step, unless it says where.
     const on = c.now && by && !("after" in c) ? currentOf(runbook, state, slot) : null;
-    return change(runbook, { ...c, ...(close ? { close } : {}), ...(on ? { after: on.address } : {}) }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict });
+    const reapplyBefore = !(state.imported ?? []).includes(REAPPLY_KEEPS);
+    return change(runbook, { ...c, ...(close ? { close } : {}), ...(on ? { after: on.address } : {}) }, { at, by, lib, facts: factsOf(state, slot), issueFacts: (slug) => issueFactsOf(state, slot, slug), strict, reapplyBefore });
   },
   writers: "own",
-  answer: (runbook, { state, key, by }) => (by ? stepText(runbook, state, key) : runbook),
+  answer: (runbook, { state, key, by, change, before }) => {
+    const reapplied = change?.change?.reapply ?? change?.reapply;
+    return by ? `${reapplied ? reappliedText(before, runbook, state, key, reapplied) : ""}${stepText(runbook, state, key)}` : runbook;
+  },
   bus: {
     type: "step",
     // Read as the catalog is made, once every Feature has declared its kind of Wait.
     get about() {
-      return `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user, on a document or of a Feature's kind you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name) and goal (what this one is for, in a few words, such as { use: "land", goal: "Remove the old web page" }: the user tells it by that from another of the same Runbook). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${stepForm()}`;
+      return `Your Runbook: the Steps of your work, handed to you one at a time. No fields: your current Step. close true (with a note when there's something to say): your current Step is done, answered with your next, or with what to do meanwhile. Do only your current Step, never one you weren't given. Your Runbooks are yours to shape, as the user's are theirs, with change, naming Steps by address (such as change/build, or change/plan/write): add a Step after the rest, or after one (after null: first); remove, skip, move or edit any that hasn't started; skip (with why) a Wait for the user, on a document or of a Feature's kind you added yourself, or one on a document in a Runbook you added, while it waits, to take back an ask; choose an Option (but one the user owns); remove a whole Runbook (its address, such as change-2) or re-apply it ({ reapply }: copied again as it is now, what has started and what the user made there kept, your own changes to the rest dropped, each named in the answer; you're told when one you use changes); release a held one ({ release: true }); or add a whole Runbook after the rest with use (its name) and goal (what this one is for, in a few words, such as { use: "land", goal: "Remove the old web page" }: the user tells it by that from another of the same Runbook). A Runbook added by mistake, or one that no longer fits your work, you remove; tell the user what you changed and why. ${stepForm()}`;
     },
     short: "your current Step: read or close it",
     body: {
       close: { type: "boolean", description: "true: your current Step is done (optional)" },
       note: { type: "string", description: "with close, what to say about it (optional)" },
       result: { type: "string", description: "with close, the value it produced, which a later Step names as {its id.result} (optional)" },
-      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name, goal: what it's for in a few words }, { add: { kind, text }, after? }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, or { choose, option, value, why } (optional)" },
+      change: { type: "object", description: "a change to your Runbook, by a Step's address: { use: a Runbook's name, goal: what it's for in a few words }, { add: { kind, text }, after? }, { remove }, { skip, why }, { move, after }, { edit, step: its new fields }, { reapply: a Runbook's address }, or { choose, option, value, why } (optional)" },
     },
   },
 };

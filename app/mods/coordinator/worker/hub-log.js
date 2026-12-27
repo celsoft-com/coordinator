@@ -37,6 +37,8 @@ export function hubLog(dir = join(STATE(), "log")) {
     if (!importedOf(log.state()).includes("tasks-retired")) log.append({ type: "tasks.retired", at: new Date().toISOString() });
     // Every slot's Runbooks copied into it once.
     if (!importedOf(log.state()).includes("runbooks-copied")) log.append({ type: "runbooks.copied" });
+    // A Re-apply on the log from before replays as it was.
+    if (!importedOf(log.state()).includes("reapply-keeps")) log.append({ type: "reapply.keeps" });
     // What slots asked the user of managed scripts put once in their Runbooks.
     if (!importedOf(log.state()).includes("script-asks")) log.append({ type: "scripts.asked", at: new Date().toISOString() });
     opened.set(dir, log);

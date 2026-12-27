@@ -76,11 +76,12 @@ async function feature(args) {
       fail("--change is the change as JSON.", 2);
     }
     try {
-      const after = await changed(name, change, io().as());
       const f = featureOf(name);
-      const { key } = recordOf(recordsOf(f), ref);
+      const key = f && recordOf(recordsOf(f), ref).key;
+      const before = f && hubLog().state()[STORE[recordsOf(f)]]?.[key]?.plugins?.[name];
+      const after = await changed(name, change, io().as());
       const state = hubLog().state();
-      const answer = f.answer ? f.answer(after, { state, key, by: io().as(), change }) : after;
+      const answer = f.answer ? f.answer(after, { state, key, by: io().as(), change, before }) : after;
       print(typeof answer === "string" ? answer : JSON.stringify(answer, null, 2));
       answeredOf(name)?.(key, { state, by: io().as() });
     } catch (e) {

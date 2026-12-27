@@ -36,6 +36,7 @@ import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, owedOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf, landingEnded, roleOf, factsOf } from "../shared/feature-runbook.js";
 import { limitedOn, refused } from "../shared/feature-limit.js";
+import { changesWatcher, tellChanges } from "./runbook-changes.js";
 import { placeSlot, freeBranch, dueStart } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 import { listed } from "./feature-led.js";
@@ -505,8 +506,11 @@ async function beginDue(slot, _input, { tell }) {
 
 export default {
   name: "runbook",
-  actions: { run: { writers: "user", run }, begin: { writers: "user", run: beginDue }, move: { writers: "user", run: move } },
-  watchAgents: () => watcher(),
+  actions: { run: { writers: "user", run }, begin: { writers: "user", run: beginDue }, move: { writers: "user", run: move }, changes: { writers: "user", run: tellChanges } },
+  watchAgents: () => {
+    const watches = [watcher(), changesWatcher()];
+    return (now) => watches.forEach((w) => w(now));
+  },
   // Its agent told its current Step in what it was just answered: never told it again.
   answered: (slot, { state, by }) => {
     const on = by === slot ? currentOf(runbookOf(state, slot), state, slot)?.address : null;

@@ -2,7 +2,7 @@
 // other Runbooks it includes, only the source a slot's tasks are copied from. A slot's own Runbook is a tree: its
 // Goals, each a Runbook added to it (a Section named for it after the last, called by its `goal` when it has one), and
 // tasks added by hand. A Goal's Runbook is copied into the slot whole as it's added, every Runbook it includes with it,
-// reached or not (`copies`, by its path), so a Runbook's edit changes no slot until the user re-applies it there; a slot's own changes are its Overrides, kept per
+// reached or not (`copies`, by its path), so a Runbook's edit changes no slot until it's re-applied there; a slot's own changes are its Overrides, kept per
 // Section, and its progress is each reached Step's state. A slot's Runbook from before has a `template`, its root that
 // Runbook itself.
 // Pure: loaded by Node on the hub and machines, and by the mod.
@@ -196,6 +196,7 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
   const slotKnown = knownOf(facts);
   const orphans = [];
   const states = runbook.states ?? {};
+  const read = new Set();
   // Each item's Options as it's reached, by address, so a later one names them.
   const optionsAt = {};
   // `{id.field}` from an item at `base`: the item `id` names, looked for in its Section, then each one holding it.
@@ -214,6 +215,7 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
   // {issue_title}, {leash}), which win.
   const section = (path, name, stack, known = slotKnown) => {
     if (stack.includes(name)) refuse(`Runbook ${name} includes itself.`);
+    read.add(path);
     const kept = runbook.copies?.[path];
     let t = { hold: false, items: [], orphans: [] };
     if (name && kept?.name === name) t = kept;
@@ -248,7 +250,14 @@ export function resolve(runbook, lib, { copying = null, facts = {}, issueFacts =
     };
     return { template: name, hold: t.hold, items: items.map((x) => node(x)) };
   };
-  return { ...section("", runbook.template ?? null, []), held: Boolean(runbook.held), orphans };
+  const root = section("", runbook.template ?? null, []);
+  // The Overrides of a Section that's gone are set aside too, but those of one an Override took out.
+  const takenOut = (path) => {
+    const ids = path.split("/");
+    return ids.some((_, i) => (runbook.sections[ids.slice(0, i).join("/")] ?? []).some((op) => op.remove && ids.slice(i, i + 2).includes(op.remove)));
+  };
+  for (const [path, ops] of Object.entries(runbook.sections ?? {})) if (!read.has(path) && !takenOut(path)) orphans.push(...ops.map((op) => ({ section: path, op })));
+  return { ...root, held: Boolean(runbook.held), orphans };
 }
 
 // Resolved items with everything a skipped Section or Lanes holds skipped with it, as it's read and counted. Never the
@@ -510,13 +519,111 @@ export function issueOf(tree, x) {
   return null;
 }
 
+// A slot's Runbook with the Section at `address` re-applied: its Runbook and those it includes to be copied again as they
+// are now (copied). What has started stays, with its progress: a task the Runbook no longer has is put where it was, as
+// one added by hand, and an Include with what it holds. Every Override on what hasn't started is dropped, but, re-applied
+// by its agent (`by`), the user's, with the agent's own tasks those stand on.
+function reapplied(runbook, address, lib, { by, at }) {
+  const within = (a) => (key) => key === a || key.startsWith(`${a}/`);
+  const out = { ...runbook, sections: { ...runbook.sections }, copies: Object.fromEntries(Object.entries(runbook.copies ?? {}).filter(([k]) => !within(address)(k))) };
+  const begun = (a) => Object.entries(runbook.states).some(([k, s]) => s.state && within(a)(k));
+  const fresh = {};
+  resolve(out, lib, { copying: fresh });
+  const paths = [...new Set([...Object.keys(runbook.copies ?? {}), ...Object.keys(runbook.sections)])].filter(within(address)).sort((a, b) => a.length - b.length);
+  const whole = [];
+  for (const path of paths) {
+    if (whole.some((a) => within(a)(path))) {
+      if (runbook.copies[path]) out.copies[path] = runbook.copies[path];
+      continue;
+    }
+    const ops = runbook.sections[path] ?? [];
+    const added = new Map(ops.filter((op) => op.add).map((op) => [op.add.id, op]));
+    const stays = [];
+    const keep = (items, base, into) => {
+      let after = null;
+      for (const x of items) {
+        if (locate(fresh[path].items, x.id)) {
+          if (x.lanes) keep(x.lanes, `${base}/${x.id}`, x.id);
+        } else if (begun(`${base}/${x.id}`)) {
+          stays.push({ by, at, ...added.get(x.id), add: x, after, ...(into ? { into } : {}) });
+          if (x.include || x.lanes) whole.push(`${base}/${x.id}`);
+        } else continue;
+        after = x.id;
+      }
+    };
+    if (fresh[path]) keep(applied(runbook.copies?.[path]?.items ?? [], ops).items, path, null);
+    // Read from the last, since each stands only on those before it.
+    const there = new Set(stays.map((op) => op.add.id));
+    const on = new Set();
+    const kept = [];
+    for (const op of [...ops].reverse()) {
+      const id = op.add?.id ?? op[verbOf(op)];
+      if (there.has(id) || !(begun(op.into ? `${path}/${op.into}/${id}` : `${path}/${id}`) || (by && !op.by) || (op.add && on.has(id)))) continue;
+      kept.unshift(op);
+      for (const name of [id, op.after, op.into]) if (name) on.add(name);
+    }
+    if (stays.length || kept.length) out.sections[path] = [...stays, ...kept];
+    else delete out.sections[path];
+  }
+  if (out.told) out.told = Object.fromEntries(Object.entries(out.told).filter(([k]) => !within(address)(k)));
+  return out;
+}
+
+// What changed in the Runbooks of a slot since it copied them: each unfinished Section whose Runbook now differs from its
+// copy, as { address, name, added, changed, removed (its items' ids), moved (whether their order changed), now (what each
+// is now, by its id: the item, null for one removed, and under * the order) }, leaving out what's finished in the slot;
+// none for a Runbook that's gone or can't be read.
+export function outdated(runbook, lib, tree = resolve(runbook, lib)) {
+  const out = [];
+  const parts = (items, base) => new Map(items.flatMap((x) => [[`${base}/${x.id}`, x.lanes ? { ...x, lanes: [] } : x], ...(x.lanes ? parts(x.lanes, `${base}/${x.id}`) : [])]));
+  const open = (address) => {
+    const x = itemAt(tree, address);
+    return x && !finished(x);
+  };
+  const latest = (name) => {
+    try {
+      return copy(templateOf(lib, name));
+    } catch (e) {
+      if (!e.refused) throw e;
+      return null;
+    }
+  };
+  const walk = (items) => {
+    for (const x of items) {
+      if (x.kind === "lanes") walk(x.lanes);
+      if (x.kind !== "section" || x.to || finished(x)) continue;
+      const was = runbook.copies?.[x.address];
+      const now = was?.name === x.template ? latest(x.template) : null;
+      const [a, b] = [parts(was?.items ?? [], x.address), parts(now?.items ?? [], x.address)];
+      const removed = now ? [...a.keys()].filter((k) => !b.has(k) && open(k)) : [];
+      if (now) {
+        const both = (from, to) => [...from.keys()].filter((k) => to.has(k) && open(k));
+        const id = (k) => k.slice(x.address.length + 1);
+        const found = {
+          added: [...b.keys()].filter((k) => !a.has(k) && !itemAt(tree, k)).map(id),
+          changed: both(a, b).filter((k) => !same(a.get(k), b.get(k))).map(id),
+          removed: removed.map(id),
+          moved: both(a, b).join() !== both(b, a).join(),
+        };
+        const is = { ...Object.fromEntries([...found.added, ...found.changed].map((i) => [i, b.get(`${x.address}/${i}`)])), ...Object.fromEntries(found.removed.map((i) => [i, null])), ...(found.moved ? { "*": [...b.keys()].filter((k) => a.has(k)) } : {}) };
+        if (Object.keys(is).length) out.push({ address: x.address, name: x.template, ...found, now: is });
+      }
+      walk(x.items.filter((i) => !removed.includes(i.address)));
+    }
+  };
+  walk(withSkipped(tree.items));
+  return out;
+}
+
 // The Runbook after one change by `by` (the slot's own agent, or null for the user and the hub's executor), never
 // touching `runbook`. The slot's agent has the user's control of its Runbooks (Tenet 5): it adds, edits, skips, removes
 // and moves any Step that hasn't started (and skips a running Wait for the user, on a document or of a Feature's kind
 // it added itself), removes or re-applies a whole Runbook, holds and releases, and chooses any Option but one the user
 // owns; it closes only its running Work Step, and only the hub's executor begins, fails, marks
 // waiting or hands a Step over.
-export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts = null, strict = false }) {
+// `reapplyBefore`: a Re-apply from before, replayed as it was then, dropping every Override on what hadn't started and
+// a started Step its Runbook no longer had.
+export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts = null, strict = false, reapplyBefore = false }) {
   const tree = resolve(runbook, lib, { facts, issueFacts });
   const find = (address) => itemAt(tree, address) ?? refuse(`There's no ${address} in this Runbook.`);
   const user = (what) => by && refuse(`Only the user can ${what}.`);
@@ -556,6 +663,13 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
       const { owed: _o, ...kept } = out.states[a] ?? {};
       if (out.states[a]) out.states[a] = kept;
     }
+  } else if (c.seen) {
+    // What its agent was told changed in its Runbooks since the slot copied them, or changed itself: each item's mark, by
+    // its Runbook's address and its id (hub/runbook-changes.js), so it's told once.
+    user("note what a slot's agent was told changed");
+    const told = (a) => out.told?.[a] ?? {};
+    if (strict && Object.entries(c.seen).every(([a, marks]) => same({ ...told(a), ...marks }, told(a)))) refuse("Its agent was told of these changes already.");
+    out.told = { ...out.told, ...Object.fromEntries(Object.entries(c.seen).map(([a, marks]) => [a, { ...told(a), ...marks }])) };
   } else if (c.close) {
     const x = find(c.close);
     if (by && (!agentsStep(x) || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
@@ -622,8 +736,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
   } else if (c.reapply) {
     const x = find(c.reapply);
     if (x.kind !== "section" || x.to) refuse(`${c.reapply} isn't a Runbook in this slot.`);
-    // Its Runbook and those it includes copied again as they are now, and every Override in its Section and those under
-    // it dropped, but one changing what has started or finished.
+    if (!reapplyBefore) return copied(reapplied(runbook, x.address, lib, { by, at }), lib);
     forget(out.copies, x.address);
     const started = (address) => Boolean(out.states[address]?.state);
     for (const path of Object.keys(out.sections).filter((p) => p === x.address || p.startsWith(`${x.address}/`))) {
