@@ -113,10 +113,53 @@ test("a lead whose followers are all closed, or that leads none, is left to rest
   const { rested, text } = node(gone, `
     const { dropSlot } = await import(mod + "/worker/groups.js"); dropSlot("demo@a");
     const { hubLog } = await import(mod + "/worker/hub-log.js"); const { startable } = await import(mod + "/hub/work.js");
-    (await import(mod + "/worker/issues.js")).close("demo#lead", {});
+    const issues = await import(mod + "/worker/issues.js"); for (const i of ["demo#lead", "demo#a"]) issues.close(i, {});
     const { stepText } = await import(mod + "/shared/feature-runbook.js");
     console.log(JSON.stringify({ rested: startable("${LEAD}"), text: stepText({ template: null, held: false, sections: { "": [{ add: { id: "x", kind: "work", text: "x" }, after: null }] }, states: { x: { state: "done" } }, next: 1 }, hubLog().state(), "${LEAD}") }));`);
   assert.equal(rested, false);
   assert.match(text, /With nothing left, end your turn\.$/);
   assert.deepEqual(steps(gone, [{ at: 0, agents: { [LEAD]: "idle" } }, { at: 60 }]).flatMap((x) => [...x.sent, ...x.started]), []);
+});
+
+const issue = (slug, more = "") => `const i = await import(mod + "/worker/issues.js"); i.create({ slug: "${slug}", title: "Issue ${slug}", repos: ["demo"] }); ${more}`;
+
+test("a lead with no follower is told once of an open issue in its repo no slot has been on for 15 minutes, and started for it when it has rested, its own work done or not", (t) => {
+  const home = group(t, []);
+  node(home, `(await import(mod + "/worker/issues.js")).close("demo#lead", {}); console.log("{}");`);
+  const r = steps(home, [
+    { at: 0, agents: { [LEAD]: "idle" } },
+    { at: 3300, before: [[LEAD, { ask: "rested 55 minutes" }, "rest"], [LEAD, { rested: true }, "rest"]], agents: {} },
+    { at: 3310, js: issue("lost") },
+    { at: 4000 },
+    { at: 4220 },
+    { at: 4230 }, { at: 4400 }, { at: 9000, before: [[LEAD, { given: true }, "rest"]], agents: { [LEAD]: "idle" } }, { at: 20000 },
+    { at: 20010, js: issue("later") }, { at: 21000 }, { at: 30000 },
+  ]);
+  assert.deepEqual(r.map((x) => x.sent.map((m) => [m.to, m.state])), [[], [], [], [], [[LEAD, "queued"]], [], [], [], [], [], [[LEAD, "delivered"]], []]);
+  assert.match(r[4].sent[0].text, /^An open issue has no slot working on it:\n- demo#lost: Issue lost\nDecide for each: `start` it/);
+  assert.match(r[10].sent[0].text, /:\n- demo#later: Issue later\n/, "only the one it wasn't told of");
+  assert.deepEqual(r[6].started, [[LEAD, false]], "tried again by itself when it didn't come up");
+  assert.deepEqual(node(home, `const { wakeFor } = await import(mod + "/hub/work.js"); const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(wakeFor("${LEAD}", { ...hubLog().state(), agents: {} })));`), { how: "resume", on: "m" }, "the message starts it, once told too");
+});
+
+test("an issue that waits on another, or one a slot is on or holds for later, aren't told; one its slot's closing left is, once, though it had a slot since, to one lead of the repo's alone", (t) => {
+  const home = group(t, ["a", "b"]);
+  change(home, ["demo@a", work("build")], ["demo@b", work("build")]);
+  const agents = { [LEAD]: "idle", "demo@a": "working", "demo@b": "working" };
+  const drop = (slot) => `(await import(mod + "/worker/groups.js")).dropSlot("${slot}");`;
+  node(home, `const groups = await import(mod + "/worker/groups.js"); const { hubLog } = await import(mod + "/worker/hub-log.js"); const { placeSlot } = await import(mod + "/hub/work.js");
+    groups.create({ name: "zeta" }); const lead = placeSlot("demo", "zeta", "z");
+    hubLog().append({ type: "group.saved", name: "zeta", group: { ...hubLog().state().groups.zeta, lead } }); console.log("{}");`);
+  const r = steps(home, [
+    { at: 0, agents, js: issue("waits", 'i.block("demo#waits", "demo#a");') },
+    { at: 1, js: issue("queued"), before: [["demo@a", { use: "change", for: "queued" }]] },
+    { at: 5000 },
+    { at: 5010, js: drop("demo@b"), agents: { [LEAD]: "idle", "demo@a": "working" } },
+    { at: 5800 }, { at: 5920 },
+    { at: 5930, js: 'const { placeSlot } = await import(mod + "/hub/work.js"); const { writeSlot } = await import(mod + "/worker/records.js"); const s = placeSlot("demo", "team", "b2"); (await import(mod + "/worker/issues.js")).workOn(s, "demo#b"); writeSlot(s, { machine: "m" });' },
+    { at: 5940, js: drop("demo@b2") },
+    { at: 9000 },
+  ]);
+  assert.deepEqual(r.map((x) => x.sent.map((m) => m.to)), [[], [], [], [], [], [LEAD], [], [], []]);
+  assert.match(r[5].sent[0].text, /^An open issue has no slot working on it:\n- demo#b: Issue b\n/);
 });

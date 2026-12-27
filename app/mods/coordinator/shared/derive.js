@@ -3,7 +3,7 @@
 // mod, which draws from its own copy of State with it.
 
 import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot, parseIssue, issueId, slotGroupOf } from "./shared.js";
-import { endedOn } from "./feature-runbook.js";
+import { endedOn, hasGoal } from "./feature-runbook.js";
 
 export const USER = "user";
 
@@ -77,6 +77,18 @@ export function repoLeadOf(state, repo) {
   const [best] = [...held.keys()].sort((a, b) => own(b) - own(a) || held.get(b) - held.get(a) || a.localeCompare(b));
   return best ? state.groups[best].lead : null;
 }
+
+// The open issues no slot is on, none waiting on another, that `lead` is the one to hear of (repoLeadOf), by priority: no
+// slot of the repo works on it, is done with it without landing, is still to start on it, or holds a Goal for it
+// (queued behind its other work).
+export const unslottedOf = perState((state, lead) => {
+  if (!lead || state.groups?.[slotGroupOf(state, lead)]?.lead !== lead) return [];
+  const slots = slotsByRepo(state, null);
+  const queued = (issue) => (slots[issue.repo] ?? []).some((s) => hasGoal(state, s, issue.slug) && !endedOn(state, s, issue.id));
+  return Object.keys(slots).filter((repo) => repoLeadOf(state, repo) === lead).flatMap((repo) => repoIssuesOf(state, repo))
+    .filter((i) => i.state === "open" && !i.blocked.length && i.slots.every((x) => x.status === "landed") && !queued(i))
+    .sort((a, b) => a.priority - b.priority);
+});
 
 // Who hears a comment on `issue` (issueOf's) by `by` (a slot, or null for the user), never its writer: the slots working
 // on it; with none, the lead repoLeadOf gives (`lead`); with no lead, the user (`user`), unless the user wrote it.

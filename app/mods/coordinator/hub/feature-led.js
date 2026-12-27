@@ -1,6 +1,7 @@
 // Led, its hub side (hub/features.js; its data is shared/feature-led.js): a lead told, by itself, as a follower needs it
 // (shared/feature-runbook.js `standingOf`): one that rests on its task, waits for the user, is blocked on a prompt, failed
-// to start or to land, or ended without landing. Watched with the agents, from State in memory: what has stood for a few
+// to start or to land, or ended without landing; and of an open issue in a repo it hears of that no slot is on
+// (shared/derive.js `unslottedOf`), once for each. Watched with the agents, from State in memory: what has stood for a few
 // seconds and wasn't told goes in one message, once the lead rests, by its action `tell` in a process of its own, which
 // starts a lead with no agent. A lead asked for its handoff (hub/feature-rest.js) is told once it's shut down, so nothing
 // is typed into an agent about to end, and one that has no agent while messages are kept for it is started again until
@@ -10,7 +11,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
-import { followersOf, followersAtWork, needText, SEE_TO } from "../shared/feature-runbook.js";
+import { followersAtWork, needText, SEE_TO } from "../shared/feature-runbook.js";
+import { unslottedOf } from "../shared/derive.js";
 import { limitedOn } from "../shared/feature-limit.js";
 import { toldOf, untold } from "../shared/feature-led.js";
 import { wakeFor } from "./work.js";
@@ -19,9 +21,10 @@ const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
 const AS_USER = { ...process.env, COORD_AS_SLOT: "" };
 // How long a need stands before it's told, and one that may only be on its way (standingOf's `later`): an agent
 // starting; one resting on its task, which works in turns; and one resting while a program of its own runs (its tests in
-// the background, say), which Claude Code wakes as it ends, told in the end since a program may never end.
+// the background, say), which Claude Code wakes as it ends, told in the end since a program may never end; and an open
+// issue with no slot, which whoever opened it may be about to start.
 const STANDS_MS = 8_000;
-const LATER_MS = { starting: 3 * 60_000, resting: 15 * 60_000, running: 60 * 60_000 };
+const LATER_MS = { starting: 3 * 60_000, resting: 15 * 60_000, running: 60 * 60_000, unslotted: 15 * 60_000 };
 // How long what's asked of a process is left to it before the same is asked again.
 const AGAIN_MS = 60_000;
 // How long a lead has messages kept and no agent before it's started again, and how long between tries.
@@ -46,23 +49,34 @@ function ready(state, lead, now) {
 // Of each follower's needs ([follower, needs]), those `is` picks, and the followers with any.
 const some = (list, is) => list.map(([f, needs]) => [f, needs.filter((n) => is(f, n))]).filter(([, needs]) => needs.length);
 
-// What `lead` was told now ([follower, needs]) noted on each follower, with what it was told before that still stands.
+// What `lead` was told now ([follower, needs]) noted on each follower, with what it was told before that still stands; on
+// its own slot, every issue it was told of, so one that had a slot since isn't told again.
 function note(lead, told) {
   for (const [f, needs] of told) {
     const keys = [...toldOf(hubLog().state(), lead, f.slot), ...needs.map((n) => n.key)];
-    changeFeature(f.slot, "led", { lead, keys: f.needs.map((n) => n.key).filter((k) => keys.includes(k)) });
+    changeFeature(f.slot, "led", { lead, keys: f.slot === lead ? keys : f.needs.map((n) => n.key).filter((k) => keys.includes(k)) });
   }
+}
+
+// What `lead` is told of `needs` ([follower, needs]): its followers', then the issues with no slot.
+function toldText(lead, needs) {
+  const followers = needs.filter(([f]) => f.slot !== lead);
+  const issues = needs.filter(([f]) => f.slot === lead).flatMap(([, n]) => n);
+  return [
+    ...(followers.length ? [`${followers.length > 1 ? "Followers need" : "A follower needs"} you:`, ...followers.map(([f, n]) => needText(f, n)), SEE_TO] : []),
+    ...(issues.length ? [`${issues.length > 1 ? "Open issues have" : "An open issue has"} no slot working on ${issues.length > 1 ? "them" : "it"}:`, ...issues.map((n) => `- ${n.why}`), "Decide for each: `start` it, or leave it when other work covers it or it's to wait. You're told of each once."] : []),
+  ].join("\n");
 }
 
 // The followers of `lead` that need it, listed to it in what its Runbook answered (stepText): noted as told.
 export const listed = (lead) => note(lead, some(untold(hubLog().state(), lead), (_f, n) => !n.later));
 
-// `lead` told what's due of its followers' needs (`due`, [slot, [key]] for each) that it wasn't told and still stands.
+// `lead` told what's due of its followers' needs and its own slot's (`due`, [slot, [key]] for each) that it wasn't told and still stands.
 async function tell(lead, { due }, { tell: say }) {
   const state = hubLog().state();
   const needs = ready(state, lead, Date.now()) ? some(untold(state, lead), (f, n) => due.some(([slot, keys]) => slot === f.slot && keys.includes(n.key))) : [];
   if (!needs.length) return { told: [] };
-  await say(lead, `${needs.length > 1 ? "Followers need" : "A follower needs"} you:\n${needs.map(([f, n]) => needText(f, n)).join("\n")}\n${SEE_TO}`);
+  await say(lead, toldText(lead, needs));
   note(lead, needs);
   return { told: needs.map(([f]) => f.slot) };
 }
@@ -88,7 +102,7 @@ export function watcher(ask = tellIn, start = startIn) {
   let leads = [];
   return ({ state, now }) => {
     if (state !== last) {
-      leads = Object.values(state.groups ?? {}).map((g) => g.lead).filter((lead) => lead && followersOf(state, lead).length).map((lead) => ({ lead, needs: untold(state, lead) }));
+      leads = Object.values(state.groups ?? {}).map((g) => g.lead).filter(Boolean).map((lead) => ({ lead, needs: untold(state, lead) }));
       last = state;
     }
     const stood = new Map();
@@ -107,7 +121,7 @@ export function watcher(ask = tellIn, start = startIn) {
           ask(lead, due);
         }
       }
-      if (state.agents?.[lead] || !state.pending?.[lead]?.length || !followersAtWork(state, lead).length) continue;
+      if (state.agents?.[lead] || !state.pending?.[lead]?.length || !(followersAtWork(state, lead).length || unslottedOf(state, lead).length)) continue;
       const w = kept.get(lead) ?? { next: now + KEPT_MS, again: false };
       if (now >= w.next && canStart(state, lead)) {
         start(lead, w.again);

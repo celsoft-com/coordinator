@@ -416,6 +416,9 @@ export function leftBeside(state, slot, action) {
   return items.some(runs) ? items.filter((x) => !finished(x) && !runs(x)).map((x) => x.address) : [];
 }
 
+// Whether a slot's Runbook has a Goal, finished or not, added for the issue `slug` (its name in the slot's repo).
+export const hasGoal = (state, slot, slug) => (state.slots?.[slot]?.plugins?.runbook?.sections?.[""] ?? []).some((o) => o.add?.include && o.add.issue === slug);
+
 // Whether a slot is done with the issue `id` (repo#slug) its record names, without having landed for it: each Goal it had
 // for it is finished or removed, no landing for it is under way, and no land Step still to run would be recorded on it.
 // Never one whose Runbooks held no Goal for it (a slot from before Goals), nor one whose Runbook can't be read.
@@ -424,7 +427,7 @@ export function endedOn(state, slot, id) {
   const r = state.slots?.[slot] ?? {};
   const runbook = r.plugins?.runbook;
   const slug = parseIssue(id)?.slug;
-  if (!slug || !(runbook?.sections?.[""] ?? []).some((o) => o.add?.include && o.add.issue === slug)) return false;
+  if (!slug || !hasGoal(state, slot, slug)) return false;
   if (LANDING.includes(r.landing?.state) && (r.landing.issue ?? r.issue) === id) return false;
   try {
     const tree = treeOf(runbook, state, slot);

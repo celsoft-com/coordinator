@@ -25,7 +25,7 @@ import * as repoList from "../worker/repo-list.js";
 import * as issues from "../worker/issues.js";
 import * as groups from "../worker/groups.js";
 import * as start from "../worker/start.js";
-import { groupOf, issueOf, modSyncMachine, shownGroupOf } from "../shared/derive.js";
+import { groupOf, issueOf, modSyncMachine, shownGroupOf, unslottedOf } from "../shared/derive.js";
 import { followGoal, handOver } from "./feature-runbook.js";
 import { pushSlot } from "./land.js";
 import { currentOf, followersAtWork, queuedText, stepText, treeOf } from "../shared/feature-runbook.js";
@@ -375,8 +375,9 @@ function hasTasks(slot, state = hubLog().state()) {
 }
 
 // Whether the hub starts `slot` by itself when it has no agent: it's for an open issue it hasn't landed for (issueFor),
-// or, whatever became of that, its Runbooks have tasks left or it leads followers with work.
-export const startable = (slot, state = hubLog().state()) => Boolean(issueFor(slot, state)) || hasTasks(slot, state) || followersAtWork(state, slot).length > 0;
+// or, whatever became of that, its Runbooks have tasks left, or it leads followers with work or is the lead to hear of an
+// open issue no slot is on.
+export const startable = (slot, state = hubLog().state()) => Boolean(issueFor(slot, state)) || hasTasks(slot, state) || followersAtWork(state, slot).length > 0 || unslottedOf(state, slot).length > 0;
 
 // What the hub does for a message kept for `slot`, one it starts by itself (startable), with no agent running: { how:
 // "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (the
