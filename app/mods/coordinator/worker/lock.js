@@ -100,3 +100,13 @@ export function lockedSync(path, work, { stale = 30000, max = 30000 } = {}) {
     rmSync(path, { recursive: true, force: true });
   }
 }
+
+// Whether the process `pid` runs on this machine.
+export function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}

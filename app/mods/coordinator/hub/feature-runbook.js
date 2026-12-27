@@ -9,7 +9,9 @@
 // ("plan"); another slot's Step finished ("step": `with.slot`, `with.step`); or a Feature's own kind
 // (shared/waits.js), over as that kind says. A Step `run` marked waiting waits on
 // what it names: a script's review ("review"), run again once the user decided, or a slot its Lane was handed to
-// (`{ slot }`), closed once that slot's Runbook is done. All are watched with the agents (`watchAgents`), from State in
+// (`{ slot }`), closed once that slot's Runbook is done. A running Step names the process running it (`pid`), so one whose
+// process is gone (killed, or its hub's server stopped under it) is seen, whatever hub's server runs then: run again when
+// that's safe, else failed, saying it was cut off, and never run by two at once. All are watched with the agents (`watchAgents`), from State in
 // memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
 
 import { spawn } from "node:child_process";
@@ -18,6 +20,8 @@ import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
 import { workOn } from "../worker/issues.js";
 import { recordPlan } from "./docs.js";
+import { alive } from "../worker/lock.js";
+import { CUT } from "../worker/server-link.js";
 import { Refusal } from "../worker/refusal.js";
 import { parseIssue, parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
@@ -35,6 +39,13 @@ const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
 // How long what's asked of a process is left to it before it's asked again.
 const AGAIN_MS = 60_000;
 const AS_USER = { ...process.env, COORD_AS_SLOT: "" };
+// How long a process launched for a Step has to take it up.
+const START_MS = 30_000;
+// The actions run again when they're cut off, since doing one twice does no harm (a message at worst said twice), and how
+// many times at most.
+const AGAIN = ["message", "settle", "finish", "clear", "wake"];
+const TRIES = 3;
+const CUT_OFF = "it was cut off as it ran: the hub lost the process running it, so it may have done some or all of its work";
 
 // The Step at `address` of a slot's Runbook, launched: run by `run` in a process of its own.
 let launch = (slot, address) => {
@@ -81,7 +92,7 @@ function begin(slot) {
     const tree = treeOf(runbook, state, slot);
     for (const x of due(tree)) {
       try {
-        changeFeature(slot, "runbook", { begin: x.address });
+        changeFeature(slot, "runbook", { begin: x.address, ...(agentsStep(x) || x.kind === "wait" ? {} : { pid: 0 }) });
       } catch (e) {
         if (!e.refused) throw e;
         continue;
@@ -163,21 +174,27 @@ export function waitingOn(state, slot, name) {
   }
 }
 
-// Each slot's running Steps whose wait is over, as [slot, address, how, with]: "run" again for a script reviewed, else
+// Whether a running Step is one no process runs any more: the one that took it up gone, or none taking it up in time.
+// Never one that waits on something, nor one begun before its process was kept.
+const cutOff = (x, now) => x.pid !== undefined && (!x.waiting || x.waiting === "run") && (x.pid ? !alive(x.pid) : now - Date.parse(x.at) > START_MS);
+
+// Each slot's running Steps whose wait is over, or that were cut off (`now`, in ms), as [slot, address, how, with]: "run" again for a script reviewed, else
 // "close", with what a Feature's kind of Wait closes with ({ note, result? }).
-export function waitsOver(state) {
+export function waitsOver(state, now = Date.now()) {
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const runbook = r.plugins?.runbook;
     if (!onRunbook(runbook)) return [];
     try {
       const tree = treeOf(runbook, state, slot);
-      const running = next(tree).running.filter((x) => x.kind === "wait" || x.waiting);
+      const all = next(tree).running;
+      const running = all.filter((x) => x.kind === "wait" || x.waiting);
       // One waiting to clear its agent runs again once its turn is over, or its agent gone.
       const agent = state.agents?.[slot];
       const clearing = running.filter((x) => x.waiting?.clear && (!agent || agent.status === "idle" || agent.status === "done"));
       // A landing that stopped short fails its Step, so its fix Step has the agent land again.
       const stopped = running.filter((x) => x.waiting?.landing).map((x) => [x, landingOf(state, slot, x.at)]).filter(([, l]) => l && l !== "landed");
       return [
+        ...all.filter((x) => cutOff(x, now)).map((x) => [slot, x.address, x.kind === "wait" ? "close" : "run", { note: `Not finished: ${CUT_OFF}. See what it did before you ask for it again.` }]),
         ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close", ...(waitOf(x) ? [waitOver(state, slot, x)] : [])]),
         ...clearing.map((x) => [slot, x.address, "run"]),
         ...stopped.map(([x, why]) => [slot, x.address, "fail", why]),
@@ -203,8 +220,8 @@ function unfinished(state, slot, name) {
 export const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
-// What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
-// AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for it, as often, until it
+// What's watched with the agents: each wait that's over closed (or its Step run again), and each Step cut off run again, once,
+// asked again only after AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for it, as often, until it
 // runs or its start fails (a hub restarted, memory cleared or a blocker landed meanwhile is seen here too); and a slot
 // whose agent started while watching given the Runbook run when an agent starts, next, unless it has it unfinished.
 // Slots as they were when watching began are left as they are. (An issue a slot takes on is no event watched here:
@@ -213,7 +230,7 @@ export function watcher(run = ask) {
   const asked = new Map();
   let agents = null;
   return ({ state, now }) => {
-    for (const [slot, address, how, said] of waitsOver(state)) {
+    for (const [slot, address, how, said] of waitsOver(state, now)) {
       const key = `${slot} ${address}`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
       asked.set(key, now);
@@ -295,16 +312,21 @@ async function run(slot, { address }, { change, bus }) {
   const runbook = runbookOf(state, slot);
   const x = onRunbook(runbook) ? itemAt(treeOf(runbook, state, slot), address) : null;
   if (x?.state !== "running") throw new Refusal(`${address} isn't a running Step of ${slot}'s Runbook.`, 2);
+  if (x.pid && alive(x.pid)) throw new Refusal(`${address} is being run already.`, 2);
   // A Step's result, what a later one names as {id.result}: kept whole up to RESULT characters.
   const done = async (note, result = null) => (await change("runbook", { close: address, note, ...(result != null ? { result: String(result).trim().slice(0, RESULT) } : {}) }), { address, done: note });
   const failed = async (why) => (await change("runbook", { fail: address, why }), { address, failed: why });
   const waiting = async (on) => (await change("runbook", { waiting: address, on }), { address, waiting: on });
 
+  // Taken up before by a process that's gone: run again only when that's safe, or its landing is recorded, so only what
+  // follows it is left.
+  const landed = x.with?.action === "land" && (state.slots[slot].landing?.at ?? "") >= x.at;
+  if (x.pid && !landed && (!AGAIN.includes(x.with?.action) || (x.cut ?? 0) + 1 >= TRIES)) return failed(CUT_OFF);
+  await change("runbook", { taken: address, pid: process.pid, was: x.pid ?? 0 });
+
   if (x.kind === "script") {
     const { repo, name, item } = scriptIn(state, slot, x.with?.script);
     if (item?.proposed && !item.approved) return waiting("review");
-    // Reviewed since: taken up first, so nothing runs it again while it runs.
-    if (x.waiting) await change("runbook", { taken: address });
     let s;
     try {
       s = scriptFor(slot, x.with?.script);
@@ -334,10 +356,12 @@ async function run(slot, { address }, { change, bus }) {
       const agent = state.agents?.[slot];
       if (!agent) return done("No agent runs: nothing to clear.");
       const { clear } = await import("./watcher.js");
-      return clear(agent.address) ? done("Its conversation is cleared.") : x.waiting?.clear ? { address, waiting: x.waiting } : waiting({ clear: true });
+      return clear(agent.address) ? done("Its conversation is cleared.") : waiting({ clear: true });
     }
     // Run for the issue its Goal is for, whatever the slot's agent is on meanwhile.
-    const r = await bus(slot, action, body, issueFor(state, slot, treeOf(runbook, state, slot), x) ?? undefined);
+    const r = x.pid && landed ? { code: 0, stdout: "" } : await bus(slot, action, body, issueFor(state, slot, treeOf(runbook, state, slot), x) ?? undefined);
+    // The hub's server stopped under it: left as it is, for the watcher to run again once this process is gone.
+    if (r.code === CUT && AGAIN.includes(action)) throw new Refusal(end(r.stderr, 1), 1);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
     const said = String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`;
     // Its slot closed by it (finish): nothing left to close.

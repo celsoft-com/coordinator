@@ -195,7 +195,7 @@ async function finish({ slot, step, ...script }, approved, { change, send }) {
   const at = step.address;
   const args = step.with.args ?? null;
   try {
-    await change("runbook", { taken: at }, slot);
+    await change("runbook", { taken: at, pid: process.pid }, slot);
   } catch (e) {
     if (e.refused) return { slot, task: at, taken: true };
     throw e;

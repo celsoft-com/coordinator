@@ -12,12 +12,16 @@ import { HUB, SOCKET, STATE } from "./issues.js";
 import { fail, failed, io } from "./run.js";
 
 const NAME = "coordinator";
+// The code a call fails with when the server stopped before it answered, so whether it did what was asked isn't known.
+export const CUT = 75;
 
 function request(method, params) {
   return new Promise((resolve, reject) => {
     const conn = connect(SOCKET);
     let buffer = "";
     conn.on("error", reject);
+    // Closed with no answer (the server exited, moving to a new version): said, or this process would end without a word.
+    conn.on("close", () => reject(Object.assign(new Error("The hub's server stopped before it answered."), { refusal: CUT })));
     conn.on("data", (chunk) => {
       buffer += chunk;
       if (!buffer.includes("\n")) return;

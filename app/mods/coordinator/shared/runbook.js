@@ -541,7 +541,8 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     const x = find(c.begin);
     // One the hub began is never checked again as it replays, since what is due then may be ruled otherwise now.
     if (strict && !due(tree).some((d) => d.address === c.begin)) refuse(`${c.begin} isn't due.`);
-    state(x.address, { state: "running" });
+    // One Coordinator runs keeps the process running it: 0 until one takes it up (`taken`).
+    state(x.address, { state: "running", ...(c.pid !== undefined ? { pid: c.pid } : {}) });
   } else if (c.close) {
     const x = find(c.close);
     if (by && (!agentsStep(x) || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
@@ -572,14 +573,18 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     user("mark a Step waiting");
     const x = find(c.waiting);
     if (x.state !== "running") refuse(`${c.waiting} isn't running.`);
-    out.states[x.address] = { ...out.states[x.address], waiting: c.on };
+    const { pid: _p, ...kept } = out.states[x.address];
+    out.states[x.address] = { ...kept, waiting: c.on };
   } else if (c.taken) {
-    // A Step that waited on the user taken up to be carried out, by one process alone, however long it takes.
+    // A Step taken up to be carried out, by one process alone (`pid`), however long it takes: in place of the one its
+    // asker saw gone (`was`, `cut` counting those), refused when another took it meanwhile. One that waited on the user
+    // is marked `run`.
     user("take up a Step");
     const x = find(c.taken);
     if (x.state !== "running") refuse(`${c.taken} isn't running.`);
     if (x.waiting === "run") refuse(`${c.taken} is being run already.`);
-    out.states[x.address] = { ...out.states[x.address], waiting: "run" };
+    if (c.pid && (x.pid ?? 0) !== (c.was ?? 0)) refuse(`${c.taken} is being run already.`);
+    out.states[x.address] = { ...out.states[x.address], ...(!c.pid || x.kind === "wait" || x.waiting === "review" ? { waiting: "run" } : {}), ...(c.pid ? { pid: c.pid } : {}), ...(c.was ? { cut: (x.cut ?? 0) + 1 } : {}) };
   } else if (c.published) {
     // A document of the slot's issue published while the Step `in` ran: noted on it, once.
     user("note a document on a Step");
@@ -599,7 +604,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     const before = siblings[siblings.findIndex((s) => s.address === x.address) - 1];
     out.next += 1;
     override(path, { add: { id, kind: "work", text: `${x.address} failed: ${why}. Fix what made it fail, then close this Step; ${x.address} runs again after it.` }, after: before?.id ?? null });
-    const { at: _a, by: _b, state: _s, ...kept } = out.states[x.address] ?? {};
+    const { at: _a, by: _b, state: _s, pid: _p, cut: _c, ...kept } = out.states[x.address] ?? {};
     out.states[x.address] = { ...kept, failed: [...(kept.failed ?? []), { at, why }] };
   } else if (c.reapply) {
     const x = find(c.reapply);

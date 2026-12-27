@@ -19,6 +19,7 @@ import { PRIVATE } from "../worker/private-names.js";
 import { values } from "../worker/secrets-store.js";
 import * as repoList from "../worker/repo-list.js";
 import { report } from "../worker/errors.js";
+import { alive } from "../worker/lock.js";
 import { repoSettingsOf, shownGroupOf, workingOn } from "../shared/derive.js";
 import { LANDING } from "../shared/feature-runbook.js";
 import { secretFor, landingSecret } from "./feature-scripts.js";
@@ -69,14 +70,6 @@ const START_FOR = 2 * 60_000;
 const RUNS_AFTER = 30_000;
 const RUNS_FOR = 60 * 60_000;
 const FAILED = ["failure", "timed_out", "startup_failure"];
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === "EPERM";
-  }
-};
 
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
