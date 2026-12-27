@@ -128,7 +128,8 @@ async function ask(slot, id, args, change) {
 export const scriptFor = (slot, ref) => resolve(parseSlot(slot).repo, ref);
 
 // The approved script `s` run for `slot` as `script` runs it, with the secrets it names: { script, ok, status, output },
-// each secret masked and its output whole, and `missing`, the secret names it uses that have no value. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
+// each secret masked and its output whole, and `missing`, the secret names it uses that have no value. `keep`: as
+// runContent's, output longer than that many characters kept whole in a file on the slot's machine.
 export async function runFor(slot, s, args, keep = null) {
   const { missing } = needs(s);
   const { path, content, hash } = s.approved;
