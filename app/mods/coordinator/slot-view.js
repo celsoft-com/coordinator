@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { fieldState } from "./drafts.js";
 import { focused, terminals } from "herdr";
-import { LABEL, UNREACHABLE, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
+import { LABEL, LOCKED, UNREACHABLE, ordinal, slotGroupOf, parseIssue, issueId } from "./shared/shared.js";
 import { machineLabel, openLink } from "./machine.js";
 import { placeOf, adopt, resume, selected, agentInSpace } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -209,7 +209,7 @@ export class SlotView {
     const running = hubState()?.agents?.[c.name] ?? null;
     // A Claude in its space the hub doesn't count as its agent: messages to the slot wait, and nothing is typed in.
     const uncounted = Boolean(a) && !running;
-    const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle", [UNREACHABLE]: "Out of reach" }[running.status] ?? running.status;
+    const agentState = uncounted ? "Not the hub's" : !running ? "No agent" :{ working: "Working", blocked: "Needs you", done: "Done", idle: "Idle", [UNREACHABLE]: "Out of reach", [LOCKED]: "Locked out" }[running.status] ?? running.status;
     const r = this.record ?? { badges: [] };
     // Started, with no agent running: Resume starts one on its machine. The Error Watcher's slot is the hub's, never
     // closed from here.
@@ -256,6 +256,8 @@ export class SlotView {
         .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
       // Its last start ended before Claude came up (the hub's record), until the next start.
       .when(!running && Boolean(r.failed), (el) => el.child(callout(t, "slot-failed", `Its last start on ${machineLabel(r.failed?.machine)} failed: ${r.failed?.why}`)))
+      // Its agent runs and the hub refuses its token, until the hub can give it a fresh one.
+      .when(Boolean(running) && Boolean(r.locked), (el) => el.child(callout(t, "slot-locked", `Its agent is locked out: the hub refuses its token and couldn't give it a fresh one (${r.locked?.why}). The hub tries again every minute; Restart gives it a new one too.`)))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
       .when(uncounted, (el) => el.child(callout(t, "slot-uncounted", "Claude runs in this space, but the hub doesn't count it as this slot's agent, so messages to it wait for its next agent and nothing is typed in. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
         button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),

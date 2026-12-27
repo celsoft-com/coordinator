@@ -19,6 +19,7 @@ import { ghEnv } from "./accounts.js";
 import { WORKTREES } from "../shared/checks.js";
 import { STATE } from "./issues.js";
 import { readErrors } from "./errors.js";
+import { putToken, refusedOf } from "./start.js";
 
 // gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
@@ -470,6 +471,11 @@ export const here = {
     walk(root);
     return { rewritten };
   },
+  // Of these slots ({ slot: the hash the hub knows its agent by, or null }), those whose launch file here holds a token the
+  // hub refuses: { refused } (hub/readmit.js).
+  refusedTokens: ({ known }) => ({ refused: refusedOf(STATE, known) }),
+  // A fresh token put in such a slot's launch file: { given }, false when the one there isn't refused any more.
+  putToken: ({ slot, known, token }) => ({ given: putToken(STATE, slot, known, token) }),
   settings({ repo, checkout, base, mine }) {
     try {
       return effective(repo, checkout, base, mine);

@@ -9,6 +9,9 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const PROTOCOL = "2025-06-18";
+// Refused by its token: it's an older agent of its slot, or one whose token the hub lost, which it gives a fresh one
+// where it runs (hub/readmit.js) and tells.
+const REFUSED = "The hub doesn't know this agent's token, so nothing was done. If a newer agent took this slot, this one is finished. Otherwise the hub gives it a fresh one, usually within a minute, and tells you here once it has: end your turn and wait for that.";
 let file = null;
 let launch = null;
 
@@ -18,7 +21,7 @@ async function ask(type, body) {
   if (!launch.hub?.url) return { code: 1, stdout: "", stderr: "This agent has no hub to reach: the hub's API isn't set up." };
   try {
     const res = await fetch(`${launch.hub.url}/bus`, { method: "POST", headers: { authorization: `Bearer ${launch.token}`, "content-type": "application/json" }, body: JSON.stringify({ type, body }) });
-    if (res.status === 401) return { code: 1, stdout: "", stderr: "The hub doesn't know this agent's token: a newer agent took this slot." };
+    if (res.status === 401) return { code: 1, stdout: "", stderr: REFUSED };
     if (res.status === 503) return { code: 1, stdout: "", stderr: "The hub is restarting on new code; try again in a moment." };
     return await res.json();
   } catch (e) {

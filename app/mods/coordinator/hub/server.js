@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, UNREACHABLE, isAgentStart } from "../shared/shared.js";
+import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, UNREACHABLE, LOCKED, isAgentStart } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "../worker/repo-settings.js";
@@ -30,6 +30,7 @@ import { agentMachines, coordOn, isSelf, selfName } from "../worker/machines.js"
 import { writeSlot, readSlot, setBadge, TONES } from "../worker/records.js";
 import { step, keep, countOf, REMINDING } from "../worker/reminders.js";
 import { placeOf } from "./watcher.js";
+import { readmitter } from "./readmit.js";
 import { HUB_FEATURES } from "./features.js";
 import { FEATURES } from "../shared/features.js";
 import { createInterface } from "node:readline";
@@ -168,6 +169,10 @@ export function awayAgents(before, machines, silent = new Set()) {
   return Object.fromEntries(Object.entries(before ?? {}).filter(([, a]) => away.has(a.machine) || silent.has(a.address)).map(([slot, a]) => [slot, { ...a, status: UNREACHABLE }]));
 }
 
+// Each agent at rest whose slot's record says it's locked out (readmit.js), its status saying so in place of idle or done.
+export const lockedAgents = (slots, agents) =>
+  Object.fromEntries(Object.entries(agents).map(([slot, a]) => [slot, slots?.[slot]?.locked && ["idle", "done"].includes(a.status) ? { ...a, status: LOCKED } : a]));
+
 // The addresses of the agents State has (`before`) that a listing leaves out on another machine it calls connected. That's
 // one that ended, or one whose machine's link stalls: herdr-core goes on calling it connected for 45 seconds, waits 3 for
 // its terminals, then lists none of them. Only the machine itself can say which (hasEnded).
@@ -222,6 +227,11 @@ export const labelAgent = (address) => execFile(HC, ["label", address, `${LABEL.
 export const recoverLost = (gone) =>
   spawn(process.execPath, [live("hub/hub-run.js"), "slot", "recover", ...gone.map((g) => `${g.slot}=${g.address}`)], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
 
+// The running agents the API refuses given a fresh token (readmit.js) in a process of the hub's own, telling done()
+// whether something's left to try again.
+export const readmitLocked = (done) =>
+  spawn(process.execPath, [live("hub/hub-run.js"), "slot", "readmit"], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).on("exit", (code) => done(code !== 0)).unref();
+
 // The slots' agents kept in the hub's State (agents.read), read from herdr-core's listing without holding the server
 // up, and appended only when they changed; `soon()` reads again shortly after herdr-core reports a change. Each hook
 // in `after` runs after each listing, each failing alone (messages held for an agent blocked on a prompt typed in once
@@ -259,7 +269,7 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
     try {
       if (listed) {
         const terminals = (listed.terminals ?? []).filter((t) => ownTerminal(t) || onAgentMachine(t));
-        const now = { ...awayAgents(log.state().agents, listed.machines, silent), ...slotAgents(terminals, () => true) };
+        const now = { ...awayAgents(log.state().agents, listed.machines, silent), ...lockedAgents(log.state().slots, slotAgents(terminals, () => true)) };
         for (const address of unlabelled(terminals)) label(address);
         const gone = lostAgents(log.state().agents, terminals, now);
         if (JSON.stringify(log.state().agents ?? {}) !== JSON.stringify(now)) log.append({ type: "agents.read", agents: now });
@@ -465,7 +475,12 @@ export function serve(path) {
   };
   listenApi().catch(() => {});
   setInterval(() => api.renew().catch((e) => report("hub API certificate", e)), 24 * 3600_000).unref();
+  // One look as the server starts too: what the server before it was still to try, or was never asked.
+  const tokenRefused = readmitter(readmitLocked);
+  setTimeout(tokenRefused, 15_000).unref();
   const methods = {
+    // The API refused an agent's token (api.js).
+    tokenRefused,
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
     // A request on the bus names its slot, not its terminal: the slot's agent's is found here, so its labels show.

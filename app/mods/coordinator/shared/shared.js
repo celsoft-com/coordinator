@@ -140,6 +140,9 @@ export const agentSlotOf = (t) => (t?.labels?.[LABEL.shell] ? null : parseSlot(t
 // The status State keeps for a slot's agent while its machine is out of herdr-core's reach: nothing known of it but that
 // it ran as the link dropped (hub/server.js awayAgents).
 export const UNREACHABLE = "unreachable";
+// The status State keeps for a slot's agent at rest while the hub's API refuses its token and it couldn't be given a
+// fresh one (hub/readmit.js): it can't report or answer, so it's never shown as idle or done.
+export const LOCKED = "locked";
 
 // The group a slot works in: the one the user moved it to (its record's `group`), else the one in its address, the
 // default group for a loose one. Its address, branch and worktree never change with it.

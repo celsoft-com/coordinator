@@ -314,8 +314,13 @@ export async function listen(log = () => {}, current = () => true, methods = () 
     }
     if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return reply(404, { error: "POST /coord or /bus" });
     // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.
-    const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;
-    if (req.url === "/bus" && !agent) return reply(401, { error: "not an agent's token" });
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const agent = req.url === "/bus" ? slotOfToken(token) : null;
+    if (req.url === "/bus" && !agent) {
+      // Perhaps a slot's own agent, locked out: the hub looks for itself (readmit.js), told nothing of who asked.
+      if (token) methods()?.tokenRefused?.();
+      return reply(401, { error: "not an agent's token" });
+    }
     if (req.url === "/coord" && !allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
     if (stale()) return;
     let body = "";

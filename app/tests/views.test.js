@@ -1579,6 +1579,11 @@ test("the Slot view says when its space has a Claude the hub doesn't count as it
   await stepHub();
   text = textOf(view.render(theme));
   assert.ok(text.includes("Out of reach") && !text.includes("No agent") && !text.includes("Working"));
+  // The hub refuses its token and couldn't give it a fresh one: said, with why, never as idle or done.
+  fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), slots: { ...fake.hubState.slots, "coordinator@herdr-mod": { ...fake.hubState.slots?.["coordinator@herdr-mod"], locked: { at: "2026-12-27T17:00:00.000Z", why: "mini's disk is full" } } }, agents: { "coordinator@herdr-mod": { machine: "mini", address: "mini/t2", status: "locked" } } };
+  await stepHub();
+  text = textOf(view.render(theme));
+  assert.ok(text.includes("Locked out") && text.includes("mini's disk is full") && !text.includes("Idle") && !text.includes("Done"));
   // No Claude in its space either: just no agent.
   fake.agents = [];
   fake.hubState = { ...fake.hubState, seq: (hubSeq += 1000), agents: {} };

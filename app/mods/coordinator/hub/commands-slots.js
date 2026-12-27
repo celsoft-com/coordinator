@@ -5,15 +5,17 @@ import { join } from "node:path";
 import { parseSlot } from "../shared/shared.js";
 import { STATE } from "../worker/issues.js";
 import { exclusive } from "../worker/lock.js";
-import { USAGE, fail, failed, flags, io, me, print } from "../worker/run.js";
+import { Exit, USAGE, fail, failed, flags, io, me, print } from "../worker/run.js";
 import { attempt, call } from "../worker/server-link.js";
 import { landingsHere } from "./commands-landing.js";
+import { readmit } from "./readmit.js";
 import { admit, kept, say } from "./sending.js";
 import * as work from "./work.js";
 
 async function slot(args) {
   if (args[0] === "new") return add(args);
   if (args[0] === "recover") return recover(args);
+  if (args[0] === "readmit") return readmitLocked();
   if (args[0] === "finish") return finish();
   if (["resume", "shell", "lose", "close", "wake", "move"].includes(args[0])) return onSlot(args);
   const [sub, ...rest] = args;
@@ -66,6 +68,19 @@ async function recover(args) {
   const lost = done.filter((r) => r.lost);
   if (lost.length) await say("user", `Couldn't resume after their agents were lost (a machine restarted, or Claude was killed), flagged lost: ${lost.map((r) => `${r.slot} (${r.lost})`).join("; ")}.`);
   print(JSON.stringify({ recovered: done }));
+}
+
+// On the hub, from its server: each running agent the hub's API refuses given a fresh token where it runs (readmit.js);
+// 3 while one is still locked out or a machine couldn't be looked at, so the server tries again.
+async function readmitLocked() {
+  if (io().as()) fail("Only the hub's server gives a locked-out agent a fresh token.", 2);
+  try {
+    const r = await readmit({ say });
+    print(JSON.stringify(r));
+    if (r.locked.length || r.unread.length) throw new Exit(3);
+  } catch (e) {
+    failed(e);
+  }
 }
 
 // On the hub, as a slot (its Runbook's finish Action Step): the slot closed completely, as Close does, refused while
