@@ -33,6 +33,7 @@ import feedback from "./feature-feedback.js";
 import planFeedback from "./feature-plan-feedback.js";
 import followers from "./feature-followers.js";
 import scripts from "./feature-scripts.js";
+import scriptRemoval from "./feature-script-removal.js";
 import wake from "./feature-wake.js";
 import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
@@ -43,7 +44,7 @@ import prReady from "./feature-pr-ready.js";
 import led from "./feature-led.js";
 import limit from "./feature-limit.js";
 
-export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, repoRunbooks, prUpdate, prReady, led, limit];
+export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, scriptRemoval, wake, rest, tenets, runbook, repoRunbooks, prUpdate, prReady, led, limit];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 

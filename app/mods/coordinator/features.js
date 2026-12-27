@@ -44,6 +44,7 @@ import secrets from "./feature-secrets.js";
 import scripts from "./feature-scripts.js";
 import tenets from "./feature-tenets.js";
 import runbook from "./feature-runbook.js";
+import scriptRemoval from "./feature-script-removal.js";
 import questions from "./feature-questions.js";
 import templates from "./feature-templates.js";
 import prUpdate from "./feature-pr-update.js";
@@ -52,7 +53,7 @@ import missingRepo from "./feature-missing-repo.js";
 
 // Read as they're drawn, never as this module loads: a Feature may load a view that draws Features (the issue popup
 // opens the group dialog), so this module can load while that Feature's own module is still loading.
-export const features = () => [close, repoIssues, issue, lead, feedback, planFeedback, secrets, tenets, templates, scripts, runbook, questions, properties, wake, prUpdate, prReady, missingRepo];
+export const features = () => [close, repoIssues, issue, lead, feedback, planFeedback, secrets, tenets, templates, scripts, scriptRemoval, runbook, questions, properties, wake, prUpdate, prReady, missingRepo];
 
 export const featureDialogs = () => Object.assign({}, ...features().map((f) => f.dialogs ?? {}));
 export const slotButtons = (t, slot) => features().flatMap((f) => f.slotButtons?.(t, slot) ?? []);
