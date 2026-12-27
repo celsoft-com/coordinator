@@ -11,8 +11,8 @@
 // what it names: a script's review ("review"), run again once the user decided, or a slot its Lane was handed to
 // (`{ slot }`), closed once that slot's Runbook is done. A running Step names the process running it (`pid`), so one whose
 // process is gone (killed, or its hub's server stopped under it) is seen, whatever hub's server runs then: run again when
-// that's safe, else failed, saying it was cut off, and never run by two at once. All are watched with the agents (`watchAgents`), from State in
-// memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
+// that's safe, else failed, saying it was cut off, and never run by two at once. All are watched with the agents
+// (`watchAgents`), from State in memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -178,7 +178,8 @@ export function waitingOn(state, slot, name) {
 // Never one that waits on something, nor one begun before its process was kept.
 const cutOff = (x, now) => x.pid !== undefined && (!x.waiting || x.waiting === "run") && (x.pid ? !alive(x.pid) : now - Date.parse(x.at) > START_MS);
 
-// Each slot's running Steps whose wait is over, or that were cut off (`now`, in ms), as [slot, address, how, with]: "run" again for a script reviewed, else
+// Each slot's running Steps whose wait is over, or that were cut off (`now`, in ms), as [slot, address, how, with]:
+// "run" again for a script reviewed or a Step cut off, else
 // "close", with what a Feature's kind of Wait closes with ({ note, result? }).
 export function waitsOver(state, now = Date.now()) {
   return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
@@ -221,11 +222,11 @@ export const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again), and each Step cut off run again, once,
-// asked again only after AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for it, as often, until it
-// runs or its start fails (a hub restarted, memory cleared or a blocker landed meanwhile is seen here too); and a slot
-// whose agent started while watching given the Runbook run when an agent starts, next, unless it has it unfinished.
-// Slots as they were when watching began are left as they are. (An issue a slot takes on is no event watched here:
-// hub/work.js `takeOn` adds its Runbooks as it happens.)
+// asked again only after AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for
+// it, as often, until it runs or its start fails (a hub restarted, memory cleared or a blocker landed meanwhile is seen
+// here too); and a slot whose agent started while watching given the Runbook run when an agent starts, next, unless it
+// has it unfinished. Slots as they were when watching began are left as they are. (An issue a slot takes on is no event
+// watched here: hub/work.js `takeOn` adds its Runbooks as it happens.)
 export function watcher(run = ask) {
   const asked = new Map();
   let agents = null;
