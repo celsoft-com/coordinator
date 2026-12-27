@@ -40,7 +40,7 @@ test("on macOS the clipboard's PNG is written with its base64 beside it, fit int
   assert.equal(run(home, bin, { CLIP: "a small png" }), `png ${file}`);
   assert.equal(readFileSync(file, "utf8"), "a small png");
   assert.equal(readFileSync(`${file}.b64`, "utf8"), Buffer.from("a small png").toString("base64"), "on one line");
-  assert.ok(!readFileSync(join(home, "sips.log"), "utf8").includes("-Z"), "a small one is left as it is");
+  assert.doesNotMatch(readFileSync(join(home, "sips.log"), "utf8"), /^sips -Z /m, "a small one is left as it is");
   run(home, bin, { CLIP: "a big png", W: "3200", H: "1800" });
   assert.match(readFileSync(join(home, "sips.log"), "utf8"), /sips -Z 1600 .*clip-1\.png/);
   assert.equal(run(home, bin, {}), "none");
