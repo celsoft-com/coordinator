@@ -29,6 +29,18 @@ function run(cmd, args, cwd) {
   }
 }
 
+// The comments on an open PR's lines, replies included, oldest first, which `gh pr view` leaves out; null when gh can't
+// say. Each a line of JSON, so its pages need no joining.
+function inlineComments(url, cwd) {
+  const [, owner, repo, , number] = new URL(url).pathname.split("/");
+  const fields = "{id, user: .user.login, body, path, line, original_line, start_line, side, in_reply_to_id}";
+  try {
+    return run("gh", ["api", "--paginate", `repos/${owner}/${repo}/pulls/${number}/comments?per_page=100`, "--jq", `.[] | ${fields}`], cwd).split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return null;
+  }
+}
+
 const git = (cwd, ...args) => run("git", args, cwd);
 const tryGit = (cwd, ...args) => {
   try {
@@ -190,10 +202,12 @@ export const here = {
   // A managed script run here as the exact content the user approved, with the calling slot's repo's secrets (`values`,
   // input only) in its environment alone: { ok, status, output }, each value masked (scripts.js runContent).
   scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null, keep = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue, keep }),
-  // The landing PR as gh sees it, or null when gh can't say.
+  // The landing PR as gh sees it, or null when gh can't say; while it's open, with the comments on its lines too
+  // (`inline`).
   pr({ url, checkout }) {
     try {
-      return JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title"], checkout));
+      const pr = JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title"], checkout));
+      return pr.state === "OPEN" ? { ...pr, inline: inlineComments(url, checkout) } : pr;
     } catch {
       return null;
     }
