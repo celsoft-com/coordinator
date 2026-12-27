@@ -1,7 +1,7 @@
 {
-  "version": 304,
+  "version": 305,
   "hashes": {
-    "mod": "f0ebb85e8752a410",
+    "mod": "b49c5ddc46bfb779",
     "shared": "8ce63fe7d89332c9",
     "worker": "6b269a05f3fd86bf",
     "hub": "3e4ebbaab14b2dc4"
