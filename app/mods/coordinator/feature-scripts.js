@@ -229,7 +229,7 @@ export class ScriptsDialog {
         cx.notify();
       })),
       words(t, w.fixed ? `Edit ${w.repo.split("/").pop()}/${w.name.value()}` : "New script", { size: "title", weight: "bold" }),
-      words(t, "Saving approves it for use: any repo's slot runs it, exactly as saved, with that repo's own secrets, and a Runbook's Script Step names it.", { size: "small", tone: "dim" }),
+      words(t, "Saving approves it for use: any repo's slot runs it, exactly as saved, with the secrets it names, and a Runbook's Script Step names it.", { size: "small", tone: "dim" }),
       ...(w.fixed ? [] : [row("Repo", h_flex().gap(6).flex_wrap().children((state?.repos ?? []).map((full) => button(t, `scripts-write-repo-${full.replace("/", "-")}`, full, (cx) => {
         w.repo = full;
         cx.notify();
@@ -260,7 +260,7 @@ export class ScriptsDialog {
       ? this.script(t, s)
       : [
           ...(this.picked ? [note(t, `${this.picked} isn't an approved script.`)] : []),
-          intro(t, "Every script you approved, the only ones that run with secrets: any repo's slot runs one, exactly as approved, with its own repo's secrets. One an agent needs approved waits for you in its slot's Runbook."),
+          intro(t, "Every script you approved, the only ones that run with secrets: any repo's slot runs one, exactly as approved, with the secrets it names. One an agent needs approved waits for you in its slot's Runbook."),
           ...this.list(t, pool),
         ];
     return dialogFrame(v_flex().id("scripts").size_full().min_h(0).p(18), t)
@@ -339,7 +339,7 @@ export class ScriptReviewDialog {
       intro(t, asks(w)),
       words(t, `${approved ? "A change to the script you approved" : "A new script"}${p.description ? `: ${p.description.replace(/\.$/, "")}` : ""}. ${detailOf(p)}.`),
       ...others.map((x) => words(t, too(x), { size: "small", tone: "dim" })),
-      words(t, "Approving lets any repo's slot run exactly this content with that repo's own secrets and any arguments.", { size: "small", tone: "dim" }),
+      words(t, "Approving lets any repo's slot run exactly this content, with every secret it names and any arguments.", { size: "small", tone: "dim" }),
       contentOf(t, this, this.codes, w.item, { content: "script-review-content", diff: "script-review-diff" }),
     ];
   }

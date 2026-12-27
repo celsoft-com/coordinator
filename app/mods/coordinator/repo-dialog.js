@@ -1,5 +1,5 @@
-// One of the hub's repos, opened from its gear in Repos: how it lands (the user's choices, kept on the hub), its
-// secrets, what has landed, and Remove from the hub's list.
+// One of the hub's repos, opened from its gear in Repos: how it lands (the user's choices, kept on the hub),
+// what has landed, and Remove from the hub's list.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -10,7 +10,6 @@ import { addRepo, setRepoSetting } from "./hub-repos.js";
 import { whatsTied, removeRepo, worktreeLines } from "./removal.js";
 import { repoSettingsOf, actionsOf } from "./shared/derive.js";
 import { hubState, follow } from "./hub-state.js";
-import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
 import { openStart } from "./start-dialog.js";
 import { dialogFrame, dialogHeader, intro, label, note, panelRow, decision } from "./ui.js";
@@ -38,8 +37,6 @@ export class RepoDialog {
     this.focused = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
-    this.secrets = new SecretsEditor("rd-secrets");
-    this.secrets.load(cx, this.name);
     this.inputs = {};
     for (const [key] of [...SCRIPTS, ["during_every"]]) this.inputs[key] = this.input(`rd-${key}`, key === "during_every" ? "2" : "path/in/the/repo", (cx) => this.save(cx, key));
     this.fill();
@@ -169,7 +166,6 @@ export class RepoDialog {
       .child(titled("Every (minutes)", field(t, Input.new(this.inputs.during_every), this.focused === "rd-during_every").w(80), `While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every]}.`))
       .child(titled("Default skills", toggle(t, "rd-defaults", s.defaults, (_e, cx) => this.save(cx, "defaults", !s.defaults)),
         s.defaults ? "Its agents get the Default skills Coordinator ships, before what their profiles pick." : "Its agents get only what their profiles pick."))
-      .child(div().pt(16).child(this.secrets.render(t)))
       .child(label(t, "Landed"))
       .children((this.changes ?? []).length ? this.changes.slice(0, 12).map((c) => panelRow(t, `rd-change-${c.n}`, {
         name: c.title,
@@ -198,7 +194,7 @@ export class RepoDialog {
         this.close();
       })
       .child(dialogHeader(t, this.name, () => this.close(), this.busy ? words(t, this.busy, { size: "meta", tone: "dim" }) : null))
-      .child(intro(t, `${this.repo}: how its work lands, its secrets, and what has landed. Kept on the hub.`))
+      .child(intro(t, `${this.repo}: how its work lands, and what has landed. Kept on the hub.`))
       .when(Boolean(this.actionsRow(t)), (el) => el.child(this.actionsRow(t)))
       .child(v_flex().id("rd-body").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(this.body(t)))
       .when(Boolean(this.error && this.settings), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })));

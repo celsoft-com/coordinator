@@ -250,7 +250,7 @@ test("a move whose branch holds a private name is refused before anything ends: 
   git(checkout, "commit", "-q", "-m", "settings");
   git(checkout, "push", "-q", "origin", "main");
   hubRun(home, "repos", "read");
-  node(home, `(await import(mod + "/worker/secrets-store.js")).change("demo", { PRIVATE_NAMES: "zorblax" }); console.log("{}");`);
+  node(home, `(await import(mod + "/worker/secrets-store.js")).change({ PRIVATE_NAMES: "zorblax" }); console.log("{}");`);
   hubRun(home, "issue", "new", "t12", "Move it", "--repos", "demo");
   await slots.startIssue("~/Development", { slug: "t12", repos: ["demo"] }, { on: "m" });
   const path = join(home, ".herdr/worktrees/demo/t12");

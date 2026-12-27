@@ -24,11 +24,11 @@ test("every module of worker/ and hub/ loaded in one home works in another once 
     const issues = await load("issues"), groups = await load("groups"), secrets = await load("secrets-store");
     issues.create({ slug: "it", title: "It", repos: ["demo"] });
     groups.create({ name: "Team" });
-    secrets.add("demo", "API_KEY");
+    secrets.add("API_KEY", "demo@t1");
     (await load("errors")).logError(new Error("logged"), "test");
     const { here } = await load("steps");
     console.log(JSON.stringify({
-      issue: issues.show("demo#it").title, group: groups.idOf("Team"), secrets: secrets.view("demo"), errors: here.errors().map((l) => [l.place, l.message]),
+      issue: issues.show("demo#it").title, group: groups.idOf("Team"), secrets: secrets.view(), errors: here.errors().map((l) => [l.place, l.message]),
       docs: here.writeTree({ rel: "demo/it/plan/v1", files: [] }).folder, hc: (await load("hc")).hc("ls").trim(),
     }));`);
   assert.equal(r.issue, "It");

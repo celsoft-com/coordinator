@@ -1,18 +1,15 @@
-// A repo's Repo Secrets edited from a view (a repo's Configure, the Slot view of any of its slots): each name with its
-// state, a masked field for a new value (never the old one; a paste of several lines refused) and a remove, and a row
-// to add a name. Save sends what was typed; the trash removes its one name once the user confirms it under the row,
-// leaving what's typed in the others. Values go only to the hub, never back; reading and writing is hub-secrets.js's.
-// Then how many managed scripts it owns (shared/feature-scripts.js, from State), with a link to the Scripts popup
-// (feature-scripts.js).
+// The hub's secrets edited (feature-secrets.js): each name with its state, a masked field for a new value (never the old
+// one; a paste of several lines refused) and a remove, and a row to add a name. A name repos had different values for has
+// a button per value in place of its field, the user picking the one to keep. Save sends what was typed; the trash, and
+// a pick, act on their one name once the user confirms it under the row, leaving what's typed in the others. Values go
+// only to the hub, never back; reading and writing is hub-secrets.js's.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { fieldState } from "./drafts.js";
-import { secretsOf, setSecrets } from "./hub-secrets.js";
-import { hubState } from "./hub-state.js";
-import { openScripts } from "./feature-scripts.js";
-import { words, button, field, badge, iconButton, link } from "./ui-controls.js";
-import { sectionHeading, progress, note, decision } from "./ui.js";
+import { secretsOf, setSecrets, keepSecret } from "./hub-secrets.js";
+import { words, button, field, badge, iconButton } from "./ui-controls.js";
+import { progress, note, decision } from "./ui.js";
 
 // Whether a field's text went from `was` to `now` by the text `added` put in it at one place.
 const pasted = (was, now, added) => {
@@ -21,16 +18,17 @@ const pasted = (was, now, added) => {
   return false;
 };
 
-const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"] };
+const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"], differs: ["Pick one", "warning"] };
+const both = (repos) => (repos.length > 1 ? `${repos.slice(0, -1).join(", ")} and ${repos.at(-1)}` : repos[0]);
 
 export class SecretsEditor {
   constructor(id) {
     this.id = id;
-    this.target = null;
     this.view = null;
     this.inputs = {};
-    // The name the user is asked to confirm removing: { name, declared, busy, done }, or null.
-    this.removing = null;
+    // What the user is asked to confirm of a name: removing it, or keeping one of its values, the one `keep` (the repos
+    // that had it): { name, declared, keep?, busy, done }, or null.
+    this.asked = null;
     this.focused = null;
     // The value field that refused a paste, and why: { key, message }, or null.
     this.refused = null;
@@ -70,14 +68,13 @@ export class SecretsEditor {
     return this.input(name, state === "filled" ? "New value (kept as it is when blank)" : "Value");
   }
 
-  // Reads a repo's names afresh, with an empty field for each.
-  load(cx, repo) {
-    this.target = repo;
+  // Reads the names afresh, with an empty field for each.
+  load(cx) {
     this.view = null;
     this.done = null;
     cx.spawn(async (cx) => {
       try {
-        this.show(await secretsOf(repo));
+        this.show(await secretsOf());
       } catch (e) {
         this.view = { keys: [] };
         this.done = { ok: false, message: String(e?.message ?? e) };
@@ -88,7 +85,7 @@ export class SecretsEditor {
 
   show(view) {
     this.view = view;
-    this.removing = null;
+    this.asked = null;
     this.refused = null;
     this.inputs = Object.fromEntries(view.keys.map((k) => [k.name, this.valueInput(k)]));
     this.newName = this.input("+name", "NEW_NAME", false);
@@ -105,13 +102,13 @@ export class SecretsEditor {
   save(cx) {
     const values = this.changes();
     const names = Object.keys(values);
-    if (!names.length || this.busy || this.removing?.busy) return;
+    if (!names.length || this.busy || this.asked?.busy) return;
     this.busy = "Saving…";
     this.done = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        this.show(await setSecrets(this.target, values));
+        this.show(await setSecrets(values));
         this.done = { ok: true, message: `Saved ${names.join(", ")}.` };
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };
@@ -121,37 +118,27 @@ export class SecretsEditor {
     });
   }
 
-  // The repo's managed scripts, the only ones that run with secrets: how many it has, listed in the Scripts popup
-  // (feature-scripts.js).
-  scripts(t) {
-    const items = (hubState()?.repoPlugins?.[this.target.split("/").pop()]?.plugins?.scripts?.items ?? []).filter((s) => s.approved);
-    const said = items.length ? `${items.length} managed script${items.length === 1 ? "" : "s"}.` : "No managed scripts yet.";
-    return v_flex().w_full().pt(16).child(sectionHeading(t, "Managed scripts"))
-      .child(note(t, `The only scripts that run with secrets: any repo's slot runs one you approved with its own repo's secrets. ${said}`))
-      .child(h_flex().px(8).child(link(t, `${this.id}-scripts`, "Open Scripts", () => openScripts())));
-  }
-
-  askRemove(cx, { name, declared }) {
-    if (this.busy || this.removing?.busy) return;
-    this.removing = { name, declared, busy: null, done: null };
+  ask(cx, { name, declared }, keep = null) {
+    if (this.busy || this.asked?.busy) return;
+    this.asked = { name, declared, keep, busy: null, done: null };
     this.done = null;
     cx.notify();
   }
 
-  // Removes the name asked about: only its row changes, so what's typed in the others stays.
-  remove(cx) {
-    const asked = this.removing;
+  // Does what was asked of its one name: only its row changes, so what's typed in the others stays.
+  confirm(cx) {
+    const { asked } = this;
     if (!asked || asked.busy || this.busy) return;
-    const { name } = asked;
-    asked.busy = `Removing ${name}…`;
+    const { name, keep } = asked;
+    asked.busy = keep ? `Keeping ${both(keep)}'s ${name}…` : `Removing ${name}…`;
     asked.done = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        this.view = await setSecrets(this.target, { [name]: null });
+        this.view = keep ? await keepSecret(name, keep[0]) : await setSecrets({ [name]: null });
         this.inputs = Object.fromEntries(this.view.keys.map((k) => [k.name, (k.name !== name && this.inputs[k.name]) || this.valueInput(k)]));
-        this.removing = null;
-        this.done = { ok: true, message: `Removed ${name}.` };
+        this.asked = null;
+        this.done = { ok: true, message: keep ? `Kept ${both(keep)}'s ${name}.` : `Removed ${name}.` };
       } catch (e) {
         asked.busy = null;
         asked.done = { ok: false, message: String(e?.message ?? e) };
@@ -161,34 +148,46 @@ export class SecretsEditor {
   }
 
   confirmation(t) {
-    const { name, declared, busy, done } = this.removing;
+    const { name, declared, keep, busy, done } = this.asked;
     const said = progress(t, busy, done);
-    return decision(t, `${this.id}-removal`, {
-      title: `Remove ${name} from ${this.target}?`,
-      about: `Its value is deleted from the hub and can't be brought back.${declared ? " The repo declares this name, so it stays listed as Missing." : ""}`,
+    return decision(t, `${this.id}-asked`, {
+      title: keep ? `Keep ${both(keep)}'s ${name}, for every repo?` : `Remove ${name}, for every repo?`,
+      about: keep
+        ? "Its other values are deleted from the hub and can't be brought back."
+        : `Its value is deleted from the hub and can't be brought back.${declared.length ? ` ${both(declared)} declare${declared.length > 1 ? "" : "s"} this name, so it stays listed as Missing.` : ""}`,
       buttons: busy ? [] : [
-        button(t, `${this.id}-removal-yes`, "Remove", (cx) => this.remove(cx), { kind: "secondary" }),
-        button(t, `${this.id}-removal-no`, "Cancel", (cx) => {
-          this.removing = null;
+        button(t, `${this.id}-asked-yes`, keep ? "Keep it" : "Remove", (cx) => this.confirm(cx), { kind: "secondary" }),
+        button(t, `${this.id}-asked-no`, "Cancel", (cx) => {
+          this.asked = null;
           cx.notify();
         }, { kind: "quiet" }),
       ],
     }).when(Boolean(said), (el) => el.child(said));
   }
 
-  render(t, { heading = true } = {}) {
+  // A button per value of a name repos had different values for.
+  picks(t, k) {
+    return v_flex().flex_1().min_w(0).gap(4)
+      .child(h_flex().gap(8).flex_wrap().children(k.from.map((repos) => button(t, `${this.id}-keep-${k.name}-${repos[0]}`, `Keep ${both(repos)}'s`, (cx) => this.ask(cx, k, repos), { kind: "secondary" }))))
+      .child(words(t, `${both(k.from.flat())} had different values. Scripts run without it until you pick.`, { size: "meta", tone: "dim" }));
+  }
+
+  row(t, k) {
+    const differs = k.state === "differs";
+    return h_flex().w_full().py(4).gap(10).items_center()
+      .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
+      .child(div().w(70).flex_none().child(badge(t, ...STATE[k.state])))
+      .child(differs ? this.picks(t, k) : field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())
+      .child(k.state === "missing" || differs ? div().w(24).flex_none() : iconButton(t, `${this.id}-remove-${k.name}`, "mods/coordinator/trash.svg", `Remove ${k.name}`, (cx) => this.ask(cx, k)));
+  }
+
+  render(t) {
     const v = this.view;
-    const body = v_flex().w_full().when(heading, (el) => el.child(sectionHeading(t, "Secrets")));
+    const body = v_flex().w_full();
     if (!v) return body.child(note(t, "Reading…"));
     return body
-      .child(note(t, `${this.target}'s, kept by the hub: no agent is ever given a value, and only the managed scripts below run with them.`))
-      .children(v.keys.flatMap((k) => [h_flex().w_full().py(4).gap(10).items_center()
-        .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
-        .child(div().w(70).flex_none().child(badge(t, ...STATE[k.state])))
-        .child(field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())
-        .child(k.state === "missing" ? div().w(24).flex_none() : iconButton(t, `${this.id}-remove-${k.name}`, "mods/coordinator/trash.svg", `Remove ${k.name}`, (cx) => this.askRemove(cx, k))),
-        ...this.refusal(t, k.name),
-        ...(this.removing?.name === k.name ? [this.confirmation(t)] : [])]))
+      .child(note(t, "One list for every repo. No agent is ever given a value: a script you approved gets the secrets it names, and nothing else."))
+      .children(v.keys.flatMap((k) => [this.row(t, k), ...this.refusal(t, k.name), ...(this.asked?.name === k.name ? [this.confirmation(t)] : [])]))
       .child(h_flex().w_full().py(4).gap(10).items_center()
         .child(div().w(170).flex_none().child(field(t, Input.new(this.newName), this.focused === "+name")))
         .child(div().w(70).flex_none())
@@ -198,7 +197,6 @@ export class SecretsEditor {
       .child(h_flex().pt(6).gap(10).items_center()
         .child(button(t, `${this.id}-save`, "Save", (cx) => this.save(cx), { kind: "primary" }))
         .child(words(t, "Values are kept by the hub, never shown.", { size: "meta", tone: "dim" })))
-      .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))))
-      .child(this.scripts(t));
+      .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))));
   }
 }

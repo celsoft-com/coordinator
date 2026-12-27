@@ -1,5 +1,5 @@
-// Repo Secrets: kept by the hub per repo, edited write-only, never given to an agent: they reach only a managed script
-// the user reviewed and approved (and landing scripts approved the same way), as input to its step on the slot's
+// Secrets: one list kept by the hub, edited write-only, never given to an agent: each reaches only a managed script the
+// user reviewed and approved that names it (and landing scripts approved the same way), as input to its step on the slot's
 // machine, put into that process's environment alone, its output masked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -47,31 +47,30 @@ const scriptsOf = (home) => node(home, `const { hubLog } = await import(mod + "/
 const decide = (home, change) => node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const r = await runHere(["feature", "scripts", "demo", "--change", ${JSON.stringify(JSON.stringify(change))}], { methods: { send: () => ({ state: "delivered" }) } }); console.log(JSON.stringify({ code: r.code ?? 0, err: r.stderr }));`);
 const approve = (home, name) => decide(home, { approve: { name, hash: scriptsOf(home).items.find((x) => x.name === name).proposed.hash } });
 
-test("secrets set from a repo and from one of its slots land in the one store, names and states out, never a value", (t) => {
+test("secrets set land in the one store, the names repos declare listed with them, names and states out, never a value", (t) => {
   const { home } = twoMachines(t);
-  let v = JSON.parse(coord(home, ["secrets", "set", "demo", "--json"], home, JSON.stringify({ API_KEY: VALUE })).out);
-  assert.deepEqual(v.keys, [{ name: "API_KEY", declared: true, state: "filled" }, { name: "DB_URL", declared: true, state: "missing" }]);
-  v = JSON.parse(coord(home, ["secrets", "set", "demo@t2", "--json"], home, JSON.stringify({ DB_URL: "postgres://h/db", EXTRA: "" })).out);
+  let v = JSON.parse(coord(home, ["secrets", "set", "--json"], home, JSON.stringify({ API_KEY: VALUE })).out);
+  assert.deepEqual(v.keys, [{ name: "API_KEY", state: "filled", declared: ["demo"] }, { name: "DB_URL", state: "missing", declared: ["demo"] }]);
+  v = JSON.parse(coord(home, ["secrets", "set", "--json"], home, JSON.stringify({ DB_URL: "postgres://h/db", EXTRA: "" })).out);
   assert.deepEqual(v.keys.map((k) => [k.name, k.state]), [["API_KEY", "filled"], ["DB_URL", "filled"], ["EXTRA", "empty"]]);
-  assert.deepEqual(json(home, ["secrets", "demo@t1"]).keys, v.keys, "every slot of the repo sees the repo's");
-  const file = join(STORE(home), "demo.env");
+  assert.deepEqual(json(home, ["secrets"]).keys, v.keys);
+  const file = join(STORE(home), "secrets.json");
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(statSync(STORE(home)).mode & 0o777, 0o700);
-  assert.equal(sh(home, `. "${file}" && printf %s "$API_KEY"`), VALUE, "an env file sh reads back exactly");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).API_KEY.value, VALUE, "kept exactly");
   // Removed by name; a bad name or a value that isn't text refused.
-  v = JSON.parse(coord(home, ["secrets", "set", "demo", "--json"], home, JSON.stringify({ EXTRA: null })).out);
+  v = JSON.parse(coord(home, ["secrets", "set", "--json"], home, JSON.stringify({ EXTRA: null })).out);
   assert.deepEqual(v.keys.map((k) => k.name), ["API_KEY", "DB_URL"]);
-  assert.match(coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ "bad-name": "x" })).err, /isn't a name a shell takes/);
-  assert.match(coord(home, ["secrets", "set", "nope"], home, "{}").err, /isn't one of the hub's repos/);
+  assert.match(coord(home, ["secrets", "set"], home, JSON.stringify({ "bad-name": "x" })).err, /isn't a name a shell takes/);
   assert.ok(!JSON.stringify(v).includes("postgres"));
   // An agent never sets a value.
-  const asAgent = spawnSync("node", [join(MOD, "hub/hub-run.js"), "secrets", "set", "demo"], { env: { ...env(home), COORD_AS_SLOT: "demo@t1" }, input: JSON.stringify({ API_KEY: "x" }), encoding: "utf8" });
+  const asAgent = spawnSync("node", [join(MOD, "hub/hub-run.js"), "secrets", "set"], { env: { ...env(home), COORD_AS_SLOT: "demo@t1" }, input: JSON.stringify({ API_KEY: "x" }), encoding: "utf8" });
   assert.match(asAgent.stderr, /Only the user sets/);
 });
 
 test("no agent has a way to run a command with the secrets: no coord-secrets, no `secrets run`, nothing in its brief, bus or PATH", async (t) => {
   const { home, follower } = twoMachines(t);
-  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE }));
+  coord(home, ["secrets", "set"], home, JSON.stringify({ API_KEY: VALUE }));
   prepare(home, follower, "box");
   for (const m of [home, join(home, "m/box")]) {
     assert.equal(existsSync(join(m, ".local/share/coordinator/bin/coord-secrets")), false);
@@ -89,14 +88,13 @@ test("no agent has a way to run a command with the secrets: no coord-secrets, no
   assert.ok(!Object.keys(TYPES).some((k) => /approve|scripts?_(set|add|change)/.test(k) && k !== "approved"), "no bus type approves or changes a managed script");
 });
 
-test("managed scripts are one pool: any repo's slot runs the approved content itself with its own repo's secrets, masked, the ones it lacks named", (t) => {
+test("managed scripts are one pool: any repo's slot runs the approved content itself with the secrets it names, masked, the ones with no value named", (t) => {
   const { home, follower, worktree } = twoMachines(t);
   node(home, `const { writeSlot } = await import(mod + "/worker/records.js"); writeSlot(${JSON.stringify(follower)}, { machine: "box" }); console.log("{}");`);
   makeRepo(home, "other");
   const bTree = startSlot(home, "other", "b1");
   const b = "other@b1";
-  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE, DB_URL: "postgres://h/db" }));
-  coord(home, ["secrets", "set", "other"], home, JSON.stringify({ API_KEY: "other-key-1" }));
+  coord(home, ["secrets", "set"], home, JSON.stringify({ API_KEY: VALUE, DB_URL: "postgres://h/db" }));
   mkdirSync(join(worktree, "tools"));
   const content = `console.log("key", process.env.API_KEY, "db", process.env.DB_URL ?? "none", "args", process.argv.slice(2).join(","), "cwd", process.cwd());\n`;
   writeFileSync(join(worktree, "tools/show.mjs"), content);
@@ -132,20 +130,21 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   // The repo's file changed: what runs is still what the user approved.
   writeFileSync(join(worktree, "tools/show.mjs"), "console.log(JSON.stringify(process.env));\n");
   assert.match(JSON.parse(script(home, follower, { name: "show" }).out).output, /^key \[API_KEY\] db \[DB_URL\]/);
-  // A slot of another repo runs it by repo/name with its own repo's secrets, never demo's: DB_URL, which other lacks,
-  // is absent and named; masking uses other's value.
+  // A slot of another repo runs it by repo/name with the same secrets; DB_URL, which has no value now, is absent and
+  // named.
+  coord(home, ["secrets", "set"], home, JSON.stringify({ DB_URL: null }));
   r = script(home, b, { name: "demo/show" });
   assert.equal(r.code, 0, r.err);
   out = JSON.parse(r.out);
   assert.match(out.output, /^key \[API_KEY\] db none args/);
   assert.deepEqual(out.missing, ["DB_URL"]);
-  assert.match(out.said, /other has no value for DB_URL.*`secret`/);
-  assert.ok(!r.out.includes("other-key-1") && !r.out.includes("p@ss"));
+  assert.match(out.said, /The hub has no value for DB_URL.*`secret`/);
+  assert.ok(!r.out.includes("p@ss"));
   assert.match(script(home, b, { name: "show" }).err, /There's no managed script show of other/, "a bare name is the caller's repo's");
   // Listing: a repo's own, then its visible list; a search covers every repo's.
   const list = (slot, body = {}) => JSON.parse(asAgent(home, slot, ["feature", "scripts", slot, "--action", "list"], JSON.stringify(body)).out);
   const visible = (slot, body) => asAgent(home, slot, ["feature", "scripts", slot, "--action", "visible"], JSON.stringify(body));
-  assert.deepEqual(list(follower).scripts, [{ script: "demo/show", description: "Shows its environment", args: "[words...]", uses: ["API_KEY", "DB_URL"], missing: [] }]);
+  assert.deepEqual(list(follower).scripts, [{ script: "demo/show", description: "Shows its environment", args: "[words...]", uses: ["API_KEY", "DB_URL"], missing: ["DB_URL"] }]);
   assert.deepEqual(list(b).scripts, []);
   for (const find of ["environment", "db_url", "demo/sh"]) assert.deepEqual(list(b, { find }).scripts.map((x) => [x.script, x.missing]), [["demo/show", ["DB_URL"]]], find);
   assert.deepEqual(list(b, { find: "nothing like it" }).scripts, []);
@@ -169,7 +168,7 @@ test("managed scripts are one pool: any repo's slot runs the approved content it
   // A value is never in State, the hub's log, a launch file, or anything herdr-core or ssh was given.
   const seen = [everything(join(home, ".local/state/coordinator/hub/log")), everything(join(home, "m/box/.local/state/coordinator")),
     readFileSync(join(home, "hc.log"), "utf8"), existsSync(join(home, "ssh.log")) ? readFileSync(join(home, "ssh.log"), "utf8") : ""].join("\n");
-  for (const v of ["p@ss", "postgres://h", "other-key-1"]) assert.ok(!seen.includes(v), `${v} never kept or passed`);
+  for (const v of ["p@ss", "postgres://h"]) assert.ok(!seen.includes(v), `${v} never kept or passed`);
   // Declined, a waiting change goes and what was approved stays; removed, it's gone.
   propose(home, follower, { name: "show", path: "tools/show.mjs", description: "Shows it all" });
   assert.ok(scriptsOf(home).items[0].proposed);
@@ -243,7 +242,7 @@ test("which secrets a script uses: the names it mentions and those it reads from
 
 test("a landing script gets the secrets only while the user's approval holds, its output masked", (t) => {
   const { home } = twoMachines(t);
-  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE }));
+  coord(home, ["secrets", "set"], home, JSON.stringify({ API_KEY: VALUE }));
   const checkout = join(home, "Development/repos/org/demo");
   writeFileSync(join(checkout, "after.mjs"), `console.log("after", process.env.API_KEY ?? "none");\nprocess.exit(1);\n`);
   assert.equal(coord(home, ["repo", "set", "demo", "--post-land", "after.mjs"]).code, 0);
@@ -260,7 +259,7 @@ test("a landing script gets the secrets only while the user's approval holds, it
 
 test("a landing's Before landing script the user approved runs with the secrets as the slot lands", (t) => {
   const { home, lead } = twoMachines(t);
-  coord(home, ["secrets", "set", "demo"], home, JSON.stringify({ API_KEY: VALUE }));
+  coord(home, ["secrets", "set"], home, JSON.stringify({ API_KEY: VALUE }));
   const checkout = join(home, "Development/repos/org/demo");
   const content = `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.HOME + "/before.txt", String(process.env.API_KEY === ${JSON.stringify(VALUE)}));\n`;
   writeFileSync(join(checkout, "before.mjs"), content);

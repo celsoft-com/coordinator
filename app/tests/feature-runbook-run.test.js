@@ -48,7 +48,7 @@ function drive(t, templates, calls, { work = null, leash = null, led = false, ke
     for (const [name, content] of Object.entries(files)) writeFileSync(tree + "/" + name + ".mjs", content);
     // A commit of the slot's own on its branch, its tools with it, for a landing.
     if (${JSON.stringify(work)}) (await import("node:child_process")).execSync("git add -A && git commit -qm work", { cwd: tree + "/.." });
-    (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
+    (await import(mod + "/worker/secrets-store.js")).change({ API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
     const { hashOf } = await import(mod + "/worker/scripts.js");
@@ -427,7 +427,7 @@ test("on a gated issue the user's approval of its plan, by a Wait on that docume
 });
 
 test("on a gated issue a landing refused for a private name, once fixed, lands only after the user approves it again: neither a Wait nor a plan approved before counts", (t) => {
-  const listed = ["js", `(await import(mod + "/worker/secrets-store.js")).change("demo", { PRIVATE_NAMES: "zorblax" }); (await import(mod + "/worker/repo-settings.js")).set("demo", { private_names: true });
+  const listed = ["js", `(await import(mod + "/worker/secrets-store.js")).change({ PRIVATE_NAMES: "zorblax" }); (await import(mod + "/worker/repo-settings.js")).set("demo", { private_names: true });
     const { execSync } = await import("node:child_process"); const { homedir } = await import("node:os"); execSync("echo Zorblax > n.txt && git add n.txt && git commit -qm n", { cwd: homedir() + "/.herdr/worktrees/demo/t1" });`];
   const fixed = ["js", `const { execSync } = await import("node:child_process"); const { homedir } = await import("node:os"); execSync("git reset -q --hard HEAD^", { cwd: homedir() + "/.herdr/worktrees/demo/t1" });`];
   const user = (change) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify(change)]];

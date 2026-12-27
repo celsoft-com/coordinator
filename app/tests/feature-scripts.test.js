@@ -19,7 +19,7 @@ const BIG = 'for (let i = 1; i <= 3000; i++) console.log("row", i, process.env.A
 const hash = (c) => createHash("sha256").update(c).digest("hex");
 
 // A hub with repo demo and its slot demo@t1, whose worktree holds tools/show.mjs (CONTENT) and tools/v2.mjs (CHANGED),
-// and demo's API_KEY filled; then each call run in order in one process, as the hub's API runs them: ["bus", type,
+// and API_KEY filled; then each call run in order in one process, as the hub's API runs them: ["bus", type,
 // body] as demo@t1's agent sends, ["user", args] as the user's mod asks. ["js", code] code run
 // there (hubLog and mod given). Says { results, sent (the messages sent), repos (each repo's Features' data), slots
 // (each slot's Runbook) }.
@@ -33,7 +33,7 @@ function run(t, calls) {
     (await import(mod + "/hub/work.js")).placeSlot("demo", "default", "t1");
     const tree = homedir() + "/.herdr/worktrees/demo/t1/tools"; mkdirSync(tree, { recursive: true });
     writeFileSync(tree + "/show.mjs", ${JSON.stringify(CONTENT)}); writeFileSync(tree + "/v2.mjs", ${JSON.stringify(CHANGED)}); writeFileSync(tree + "/big.mjs", ${JSON.stringify(BIG)}); writeFileSync(tree + "/opt.sh", ${JSON.stringify(OPTIONAL)});
-    (await import(mod + "/worker/secrets-store.js")).change("demo", { API_KEY: "s3cret-value" });
+    (await import(mod + "/worker/secrets-store.js")).change({ API_KEY: "s3cret-value" });
     const { runHere } = await import(mod + "/worker/coord.js");
     const { handle } = await import(mod + "/hub/bus.js");
     const sent = [];

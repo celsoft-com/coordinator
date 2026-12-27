@@ -11,13 +11,13 @@ import { MOD } from "./helpers.js";
 const ACTIONS = new Set([
   "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "updatePr", "readyPr", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser", "pairingCode",
   "addLink", "removeLink", "addComment", "editComment", "removeComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
-  "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills",
+  "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "keepSecret", "addSkills", "removeSkills",
   "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree", "removeMachine", "removeRepo",
   "readWorktrees", "recheck", "trustWorktrees", "installNode", "changeFeature", "featureAction",
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {
-  secretsOf: "a repo's secret names, read from the hub's secrets store, which State never holds",
+  secretsOf: "the secret names, read from the hub's secrets store, which State never holds",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
   busTypes: "the bus types an Action Step can run, with their bodies: the hub's code, not State",
   readStats: "each machine's memory, swap, disk and load, as the hub's throttle last read them",

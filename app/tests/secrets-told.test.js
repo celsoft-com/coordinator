@@ -1,4 +1,4 @@
-// Slots are told when the user acts on their repo's secrets or a managed script they ask for: from the user, with their
+// Slots are told when the user acts on a secret or a managed script they ask for: from the user, with their
 // profiles' handlers of the event, kept for a slot's next agent when none runs, and never a value.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ const proposal = (content = CONTENT) => ({ propose: { name: "show", path: "tools
 const hash = (content = CONTENT) => createHash("sha256").update(content).digest("hex");
 // The user's change, run as the API's process of its own runs it (here, so what it sends is seen).
 const change = (repo, c) => ["here", ["feature", "scripts", repo, "--change", JSON.stringify(c)]];
-const secrets = (values) => ["user", ["secrets", "set", "demo"], JSON.stringify(values)];
+const secrets = (values) => ["user", ["secrets", "set"], JSON.stringify(values)];
 const to = (r, slot) => r.sent.filter((m) => m.to === slot).map((m) => m.message);
 const ok = (r) => r.results.forEach((x, i) => assert.equal(x.code ?? 0, 0, `call ${i}: ${x.stderr ?? JSON.stringify(x)}`));
 
@@ -37,7 +37,7 @@ test("approving a script tells only the slots whose Runbooks wait on it, each it
   assert.ok(r.sent.every((m) => m.from.name === "the user"));
   const [handlers, mine] = to(r, SLOT);
   assert.equal(handlers, "The user approved the managed script demo/show. H-approved.");
-  assert.match(mine, /finished: Approved: run it with `script` \(name demo\/show\)\. Its arguments: \[words\.\.\.\]\. The secrets it uses: API_KEY, DB_URL\. demo has no value for API_KEY, DB_URL: add each with `secret`/);
+  assert.match(mine, /finished: Approved: run it with `script` \(name demo\/show\)\. Its arguments: \[words\.\.\.\]\. The secrets it uses: API_KEY, DB_URL\. The hub has no value for API_KEY, DB_URL: add each with `secret`/);
   assert.equal(to(r, "demo@t2").length, 2, "its handlers and its run's end");
   assert.match(r.kept["demo@t2"], /From the user: The user approved the managed script demo\/show/, "kept for the next agent of a slot with none running");
   for (const slot of ["demo@t3", "other@b1", "third@c1"]) assert.ok(!r.kept[slot], `nothing kept for ${slot}`);
@@ -57,26 +57,27 @@ test("declining a change tells only the slots waiting on it; removing an approve
   assert.ok(!r.sent.some((m) => /removed/.test(m.message)));
 });
 
-test("a secret given a value it lacked, or losing it, tells every slot of its repo by name alone; changing a filled value tells no one", (t) => {
-  const r = run(t, [secrets({ API_KEY: "s3cret-1", DB_URL: "" }), secrets({ API_KEY: "s3cret-2" }), secrets({ DB_URL: "pg://x" }), secrets({ API_KEY: null })]);
+test("a secret given a value it lacked, or losing it, tells each slot that asked for it, of any repo, by name alone; changing a filled value tells no one", (t) => {
+  const asks = (slot, name) => ["here", ["secrets", "add", name, "--slot", slot]];
+  const r = run(t, [asks(SLOT, "API_KEY"), asks("other@b1", "API_KEY"), asks(SLOT, "DB_URL"), secrets({ API_KEY: "s3cret-1", DB_URL: "", NOBODYS: "x" }), secrets({ API_KEY: "s3cret-2" }), secrets({ DB_URL: "pg://x" }), secrets({ API_KEY: null })]);
   ok(r);
-  assert.ok(!r.sent.some((m) => m.to.startsWith("other") || m.to.startsWith("third")));
-  for (const slot of [SLOT, "demo@t2"]) {
-    assert.deepEqual(to(r, slot).map((m) => m.replace(/\n[\s\S]*/, "")), [
-      "The user gave the secret API_KEY of demo a value: a managed script that uses it runs with it now (`script`).",
-      "The user gave the secret DB_URL of demo a value: a managed script that uses it runs with it now (`script`).",
-      "The user removed the value of the secret API_KEY of demo: a managed script that uses it runs without it now.",
-    ], `${slot}: the empty name and the changed value told nothing`);
-    assert.match(to(r, slot)[0], /H-given\.$/);
-    assert.match(to(r, slot)[2], /H-gone\.$/);
-  }
+  const given = (name) => `The user gave the secret ${name} a value: a managed script that names it runs with it now (\`script\`).`;
+  const gone = "The user removed the value of the secret API_KEY: a managed script that names it runs without it now.";
+  const told = (slot) => to(r, slot).map((m) => m.replace(/\n[\s\S]*/, "").replace(/ H-.*/, ""));
+  assert.deepEqual(told(SLOT), [given("API_KEY"), given("DB_URL"), gone], "the empty name and the changed value told nothing");
+  assert.deepEqual(told("other@b1"), [given("API_KEY"), gone]);
+  assert.match(to(r, SLOT)[0], /H-given\.$/);
+  assert.match(to(r, SLOT)[2], /H-gone\.$/);
+  for (const slot of ["demo@t2", "demo@t3", "third@c1"]) assert.deepEqual(to(r, slot), [], `${slot} never asked`);
   assert.ok(!JSON.stringify(r).match(/s3cret|pg:\/\//), "no value in any message");
 });
 
-test("an agent that asked for a secret with `secret` is told once the user fills it", (t) => {
-  const r = run(t, [["bus", "secret", { name: "STRIPE_KEY" }], secrets({ STRIPE_KEY: "sk_live" })]);
+test("an agent that asked for a secret with `secret` is told once the user fills it, the user told it's needed only while it has no value", (t) => {
+  const r = run(t, [["bus", "secret", { name: "STRIPE_KEY" }], secrets({ STRIPE_KEY: "sk_live" }), ["here", ["secrets", "add", "STRIPE_KEY", "--slot", "demo@t2"]]]);
   ok(r);
-  assert.match(r.results[0].said ?? JSON.stringify(r.results[0]), /every slot of demo is told once it has one/);
-  assert.match(to(r, SLOT).at(-1), /^The user gave the secret STRIPE_KEY of demo a value/);
-  assert.match(r.kept[SLOT], /STRIPE_KEY of demo a value/);
+  assert.match(r.results[0].said ?? JSON.stringify(r.results[0]), /you're told once it has one/);
+  assert.match(to(r, SLOT).at(-1), /^The user gave the secret STRIPE_KEY a value/);
+  assert.match(r.kept[SLOT], /the secret STRIPE_KEY a value/);
+  assert.deepEqual(to(r, "user"), ["demo@t1 needs the secret STRIPE_KEY: give it a value in Coordinator (Secrets, in the panel's header)."]);
+  assert.match(r.results[2].stdout, /has a value already/);
 });

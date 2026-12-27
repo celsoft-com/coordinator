@@ -1483,7 +1483,6 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
     if (args.includes("repos")) return { code: 0, stdout: JSON.stringify({ repos: ["org/coordinator"] }), stderr: "" };
     if (args.includes("adopt")) return { code: 0, stdout: JSON.stringify({ session: "s1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-mod" }), stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
-    if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ repo: "coordinator", keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ properties: [], badges: [], ...record }), stderr: "" };
   };
   return calls;
@@ -1529,9 +1528,8 @@ test("the Slot view shows the focused space's slot: its facts, landing and badge
   fake.terminals = [{ address: "mini/t2", labels: LABELS, argv: COORD_START, cwd: "/Users/u" }];
   assert.ok(textOf(view.render(theme)).includes("started outside Coordinator"));
   fake.terminals = [{ address: "mini/t2", labels: LABELS }];
-  // Its repo's secrets are the Secrets Feature's popup (feature-secrets.test.js): no section here, nothing read for them.
-  assert.ok(!text.includes("API_KEY") && !text.includes("Secrets") && !find(view.render(theme), "slot-secrets-toggle"), "no Secrets section");
-  assert.ok(!calls.some((c) => / secrets coordinator( |$)/.test(c)), "the view reads no secrets");
+  // Secrets are one list for every repo, in the panel's header (feature-secrets.test.js): nothing of them here.
+  assert.ok(!text.includes("Secrets") && !calls.some((c) => / secrets( |$)/.test(c)), "no secrets in the view");
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
   assert.equal(view.error, null);
@@ -1925,7 +1923,7 @@ test("Repos is an icon alone in the sidebar's header, beside its gear, opening i
   view.init({}, cx);
   const header = view.render(cx).kids[0].kids[1];
   const ids = header.kids.map((k) => k._id);
-  assert.deepEqual(ids.slice(-4), ["co-repos", "co-runbooks", "co-scripts", "co-settings"], "beside the gear, then the Features' (Runbooks, Scripts)");
+  assert.deepEqual(ids.slice(-5), ["co-repos", "co-secrets", "co-runbooks", "co-scripts", "co-settings"], "beside the gear, then the Features' (Secrets, Runbooks, Scripts)");
   assert.ok(!find(header, "co-issues"), "no Issues icon: an issue's details are a popup");
   for (const [id, title] of [["co-repos", "Repos"]]) {
     const b = find(header, id);
@@ -2856,7 +2854,6 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
     if (a.includes(" repos tied ")) return { code: 0, stdout: JSON.stringify({ live: [], unreachable: [], slots: [], worktrees: [] }), stderr: "" };
     if (a.includes(" repos ")) return { code: 0, stdout: JSON.stringify({ repos: list }), stderr: "" };
     if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
-    if (a.includes(" secrets ")) return { code: 0, stdout: JSON.stringify({ repo: "demo", keys: [{ name: "HA_URL", declared: true, state: a.includes(" set ") ? "filled" : "missing" }, { name: "HA_TOKEN", declared: false, state: "filled" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
   };
   const cx = fakeCx();
@@ -2890,15 +2887,8 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   await cx.settle();
   text = textOf(dialog.render(theme));
   for (const want of ["demo", "Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
-  // Its secrets: each name's state; a value sent to the hub as input only, never shown back.
-  assert.ok(calls.some((c) => / secrets demo( |$)/.test(c)), "the repo's names read from the hub");
-  for (const want of ["SECRETS", "demo's, kept by the hub: no agent is ever given a value", "MANAGED SCRIPTS", "HA_URL", "Missing", "HA_TOKEN", "Filled"]) assert.ok(text.includes(want), want);
-  dialog.secrets.inputs.HA_URL.set_value("http://ha.local:8123");
-  find(dialog.render(theme), "rd-secrets-save").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.deepEqual(JSON.parse(sent.find((c) => c.a.includes(" secrets set demo")).input), { HA_URL: "http://ha.local:8123" });
-  assert.ok(!calls.some((c) => c.includes("ha.local")), "never in an argument");
-  assert.ok(textOf(dialog.render(theme)).includes("Saved HA_URL."));
+  // Secrets are one list for every repo, in the panel's header: none here, and none read.
+  assert.ok(!text.toLowerCase().includes("secret") && !calls.some((c) => / secrets( |$)/.test(c)));
   find(dialog.render(theme), "rd-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));

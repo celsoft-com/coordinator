@@ -69,7 +69,7 @@ test("a start that fails is reported: kept on the slot's record and shown as fai
 
 test("starting an issue: the hub makes the slot's worktree, prepares it, and opens its space in Herdr by its labels; the mod opens nothing", async (t) => {
   const home = workHub(t);
-  execFileSync("node", [join(MOD, "hub/hub-run.js"), "secrets", "set", "demo"], { cwd: home, env: env(home), input: JSON.stringify({ TOKEN: "tok-s3cret" }) });
+  execFileSync("node", [join(MOD, "hub/hub-run.js"), "secrets", "set"], { cwd: home, env: env(home), input: JSON.stringify({ TOKEN: "tok-s3cret" }) });
   keepProfile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
   const sent = [];

@@ -27,7 +27,7 @@ const settings = (home, checkout, to) => {
   writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify(to));
   sh(home, "git add -A && git commit -q -m settings && git push -q origin main", checkout);
 };
-const setNames = (home, value) => node(home, `(await import(mod + "/worker/secrets-store.js")).change("demo", { PRIVATE_NAMES: ${JSON.stringify(value)} }); console.log("{}");`);
+const setNames = (home, value) => node(home, `(await import(mod + "/worker/secrets-store.js")).change({ PRIVATE_NAMES: ${JSON.stringify(value)} }); console.log("{}");`);
 
 // A command run on the hub as the slot, as its bus does: { code, out, err }.
 const as = (home, args, slot = "demo@t1") => node(home, `
