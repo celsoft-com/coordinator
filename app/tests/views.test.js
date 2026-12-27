@@ -2145,7 +2145,7 @@ test("Settings, Hub: Rest after and Wake-up limit show the hub's, its defaults w
   const text = textOf(dialog.render(theme));
   for (const want of ["Rest after", "Wake-up limit"]) assert.ok(text.includes(want), want);
   const { hub: chosen } = await import(join(MOD, "store.js"));
-  const field = (name) => dialog.limits[`${name}-${chosen().machine ?? ""}`];
+  const field = (name) => dialog.hub.limits[`${name}-${chosen().machine ?? ""}`];
   assert.deepEqual([field("rest_after").value(), field("wake_limit").value()], ["55", "5"], "the default, and the hub's own");
   field("rest_after").set_value("30");
   field("rest_after")._on.blur(null, cx);
@@ -2325,7 +2325,7 @@ test("a machine with agents still running can't be switched off, naming them", a
     const dialog = new SettingsDialog(null, cx);
     find(dialog.render(theme), "st-m-box").handlers.on_click(null, cx);
     await cx.settle();
-    assert.match(dialog.notes.machines?.message ?? "", /box still has agents running: demo@t1\. Stop them first\./);
+    assert.match(dialog.hub.notes.machines?.message ?? "", /box still has agents running: demo@t1\. Stop them first\./);
   } finally {
     Object.assign(fake, { machines: kept.machines, spaces: kept.spaces, agents: kept.agents, exec: null });
     fake.shared["coordinator.settings"] = kept.settings;
@@ -2697,7 +2697,7 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
   assert.ok(!text.includes("REPOS"), "repos aren't in Settings");
   find(dialog.render(theme), "st-org-org").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-org-login-alice").handlers.on_click(null, cx);
-  dialog.openOrg.email.set_value("alice@example.com");
+  dialog.github.openOrg.email.set_value("alice@example.com");
   find(dialog.render(theme), "st-org-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
@@ -2901,7 +2901,7 @@ test("Settings, Skills: what ships with Coordinator, each install and how every 
   await cx.settle();
   assert.ok(!textOf(dialog.render(theme)).includes("seans-mac-mini: installing…"), "drawn from State as it changes");
   assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, reads + 1, "the groups read again once");
-  const v = dialog.skillsView;
+  const v = dialog.skills;
   v.draft.set_value("mattpocock/skills");
   assert.ok(textOf(dialog.render(theme)).includes("npx -y skills add mattpocock/skills -g -a claude-code -s '*' -y"), "the command each machine runs, shown");
   find(dialog.render(theme), "sk-add").handlers.on_click(null, cx);
@@ -2949,7 +2949,7 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   text = textOf(dialog.render(theme));
   for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Extra, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
-  const form = dialog.openProfile.form;
+  const form = dialog.profiles.openProfile.form;
   assert.ok(textOf(dialog.render(theme)).includes("* (3/3)"), "* takes in every repo");
   form.onFor.set_value("org/*, nobody/x");
   text = textOf(dialog.render(theme));
@@ -2970,10 +2970,10 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-pf-json").handlers.on_click(null, cx);
-  assert.ok(dialog.openProfile.form.json);
+  assert.ok(dialog.profiles.openProfile.form.json);
   find(dialog.render(theme), "st-profile-new").handlers.on_click(null, cx);
-  assert.ok(dialog.openProfile.isNew);
-  dialog.profileName.set_value("release");
+  assert.ok(dialog.profiles.openProfile.isNew);
+  dialog.profiles.profileName.set_value("release");
   find(dialog.render(theme), "st-profile-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("profiles save release") && c.includes("agent_started")));

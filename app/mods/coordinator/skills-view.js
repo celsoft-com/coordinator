@@ -11,7 +11,7 @@ import { hubState } from "./hub-state.js";
 import { agentMachines } from "./slots.js";
 import { skillsOf, addSkills, removeSkills } from "./hub-skills.js";
 import { words, button, link, field, segmented, surface } from "./ui-controls.js";
-import { listRow, about, progress, note } from "./ui.js";
+import { listRow, sectionHeading, about, progress, note } from "./ui.js";
 import { reportError } from "./errors.js";
 
 const KIND = { npx: "npx skills", plugin: "plugin" };
@@ -147,6 +147,7 @@ export class SkillsSettings {
     const hub = this.hub();
     const d = this.data;
     const body = v_flex().w_full()
+      .child(sectionHeading(t, "Skills"))
       .child(about(t, "Installed for Claude on every machine under the hub, the hub's own included, and on each machine switched on later. An agent sees only the skills its profiles pick, from these groups."));
     if (!hub) return body.child(note(t, "No hub yet: pick one in Settings, Hub."));
     if (!d) return body.child(note(t, this.error ?? (hub.online ? "Reading…" : "The hub is out of reach."), this.error ? t.blocked : t.dim));
