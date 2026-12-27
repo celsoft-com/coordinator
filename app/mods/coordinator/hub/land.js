@@ -74,12 +74,13 @@ const FAILED = ["failure", "timed_out", "startup_failure"];
 // store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
-// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; rebase(slot,
-// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add;
+// come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; catchUp(slot,
+// landing, how, more): a landing PR that conflicts given its agent, its catching up (`how`, its repo's `catch_up`: a rebase
+// or a merge) put in its slot's Runbook, `more` what its profiles add;
 // running(slot): whether its agent runs, or is being started; wake(slot, text): a message to a slot, an agent started for
 // it when none runs; reads(slot): whether one would read it.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, rebase = () => {}, running = null, wake = tell, reads = () => true }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, catchUp = () => {}, running = null, wake = tell, reads = () => true }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -88,7 +89,7 @@ export class Landings {
     this.stepsFor = stepsFor;
     this.startTurn = startTurn;
     this.rescue = rescue;
-    this.rebase = rebase;
+    this.catchUp = catchUp;
     this.wake = wake;
     this.reads = reads;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
@@ -419,10 +420,11 @@ export class Landings {
       const then = more ? "" : handlersFor(name, "landed").trim();
       return { slot: name, method: "push", commit: w.commit, checkout: stuck ? `left as it was: ${stuck}; it's retried each minute` : "fast-forwarded", change, then };
     }
-    // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again.
+    // Landing again on the same PR keeps what its slot was told of it, so nothing old is told again, and how the PR
+    // stands, so what waits for the user on it goes on waiting.
     const before = this.store.get().landings[name];
-    const told = before?.url === w.url ? (before.told ?? {}) : {};
-    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
+    const { told = {}, behind = false, draft = false, resolve = false } = before?.url === w.url ? before : {};
+    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told, behind, draft, resolve, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
     this.stage(name, "pr");
     this.record(name, { method: "pr", state: "pr", url: w.url, more }, issue);
     return { slot: name, method: "pr", url: w.url };
@@ -460,7 +462,8 @@ export class Landings {
   }
 
   // A landing PR merged lands its slot; one closed unmerged is let go; one still open has what's new on it told
-  // to its slot (reviews, comments, failed checks), and a conflict given its agent as a Step, each once.
+  // to its slot (reviews, comments, failed checks), each once, and a conflict given its agent as a Step, once, or, in a
+  // repo that catches up by merging, kept for the user's Resolve conflicts.
   async settle(name, l) {
     const machine = l.machine ?? null;
     const at = this.stepsFor(machine);
@@ -474,7 +477,8 @@ export class Landings {
       return this.letGo(name);
     }
     const repo = l.repo ?? name.split("@")[0];
-    const settings = (await at.settings({ repo, checkout: l.checkout, base: l.base, mine: own(repo) })) ?? { post_land: null, during_land: null, during_every: 2 };
+    const read = await this.settingsFor(name, l);
+    const settings = read ?? { post_land: null, during_land: null, during_every: 2 };
     if (pr.state === "MERGED") {
       const stuck = await this.keepCurrent(machine, l.checkout, l.base, name);
       if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
@@ -489,32 +493,47 @@ export class Landings {
       this.tell(name, `${l.url} was closed without merging; ${name} hasn't landed.`);
     } else {
       const { told, said, conflict } = feedback(l, pr);
+      // A new conflict waits until its repo's settings can be read, which say how it catches up.
+      const found = conflict && Boolean(read);
+      if (conflict && !read) told.conflict = false;
       const news = said.length || told.conflict !== Boolean(l.told?.conflict) ? { told } : {};
       // Behind its base: a task for the user in its slot's Runbook (feature-pr-update.js), never told. While GitHub
       // works it out (UNKNOWN), it stands as it was.
       const behind = pr.mergeStateStatus === "UNKNOWN" ? Boolean(l.behind) : pr.mergeStateStatus === "BEHIND";
       if (Boolean(l.behind) !== behind) news.behind = behind;
+      // A draft: a task for the user too (feature-pr-ready.js).
+      if (Boolean(l.draft) !== Boolean(pr.isDraft)) news.draft = Boolean(pr.isDraft);
+      const merges = found && read.catch_up === "merge";
+      if (l.resolve && !told.conflict) news.resolve = false;
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
         const r = await at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(repo, settings.during_land) });
         news.during = { at: new Date().toISOString(), ok: r.ok, output: r.output };
       }
       // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.
-      const was = Object.keys(news).length ? this.keep(name, l.url, news) : null;
+      // A conflict the user's Update found meanwhile is its agent's already.
+      const was = Object.keys(news).length ? this.keep(name, l.url, (now) => (merges && !now.told?.conflict ? { ...news, resolve: true } : news)) : null;
       if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
-      if (conflict && was && !was.told?.conflict) this.rebase(name, l, handlersFor(name, "pr_feedback"));
+      if (found && !merges && was && !was.told?.conflict) this.catchUp(name, l, read.catch_up, handlersFor(name, "pr_feedback"));
       return;
     }
     this.letGo(name);
   }
 
-  // `news` of the landing PR `url` kept on the slot's watched landing as it stands now (GitHub, or a During landing
-  // script, may have taken minutes to answer): the landing before it, or null when that PR isn't watched any more.
+  // What applies to a watched landing's repo, read on its slot's machine, or null when it can't be.
+  settingsFor(name, l) {
+    const repo = l.repo ?? name.split("@")[0];
+    return this.stepsFor(l.machine ?? null).settings({ repo, checkout: l.checkout, base: l.base, mine: own(repo) });
+  }
+
+  // `news` of the landing PR `url` (or what gives it from the landing as it stands now) kept on the slot's watched
+  // landing, since GitHub, or a During landing script, may have taken minutes to answer: the landing before it, or null
+  // when that PR isn't watched any more.
   keep(name, url, news) {
     return this.store.locked(() => {
       const was = this.store.get().landings[name];
       if (was?.url !== url) return null;
-      this.store.put("landings", name, { ...was, ...news });
+      this.store.put("landings", name, { ...was, ...(typeof news === "function" ? news(was) : news) });
       return was;
     });
   }
@@ -525,20 +544,36 @@ export class Landings {
     if (readSlot(name).closed) groups.dropSlot(name);
   }
 
-  // The user's Update of a slot's open landing PR, behind its base: brought up to date on GitHub's side, or, when
-  // it conflicts, its agent given the rebase as a Step, once for each conflict.
-  async update(name) {
+  // The slot's open landing PR, for what the user does to it.
+  opened(name) {
     const l = this.store.get().landings[name];
     if (!l) throw new Refusal(`${name} has no landing PR open.`, 3);
+    return l;
+  }
+
+  // The user's Update of a slot's open landing PR, behind its base or, in a repo that catches up by merging, in conflict
+  // with it (their Resolve conflicts): brought up to date on GitHub's side, or, when it conflicts, its agent given its
+  // catching up as a Step, once for each conflict.
+  async update(name) {
+    const l = this.opened(name);
+    const settings = await this.settingsFor(name, l);
+    if (!settings) throw new Refusal(`${l.repo ?? name.split("@")[0]}'s settings can't be read, so how its PRs catch up isn't known: look at its .coordinator/settings.json.`, 3);
     const r = await this.stepsFor(l.machine ?? null).updatePr({ url: l.url, checkout: l.checkout });
     if (r.conflict) {
-      const told = { ...this.store.get().landings[name]?.told, conflict: true };
-      const was = this.keep(name, l.url, { behind: false, told });
-      if (was && !was.told?.conflict) this.rebase(name, l, handlersFor(name, "pr_feedback"));
-      return { slot: name, url: l.url, conflict: true };
+      const was = this.keep(name, l.url, (now) => ({ behind: false, resolve: false, told: { ...now.told, conflict: true } }));
+      if (was && (was.resolve || !was.told?.conflict)) this.catchUp(name, l, settings.catch_up, handlersFor(name, "pr_feedback"));
+      return { slot: name, url: l.url, conflict: true, catch_up: settings.catch_up };
     }
-    this.keep(name, l.url, { behind: false });
+    this.keep(name, l.url, { behind: false, resolve: false });
     return { slot: name, url: l.url, updated: true };
+  }
+
+  // The user's Mark ready of a slot's open landing PR, a draft.
+  async ready(name) {
+    const l = this.opened(name);
+    await this.stepsFor(l.machine ?? null).readyPr({ url: l.url, checkout: l.checkout });
+    this.keep(name, l.url, { draft: false });
+    return { slot: name, url: l.url, ready: true };
   }
 }
 
@@ -607,11 +642,23 @@ function privateNames(repo) {
 }
 
 // The slot's branch pushed, on its machine.
-export const pushSlot = async (name, stepsFor = stepsOn) => ({ slot: name, ...(await stepsFor(machineOf(name)).push({ name, names: privateNames(parseSlot(name).repo) })) });
+export const pushSlot = async (name, stepsFor = stepsOn) => ({ slot: name, ...(await stepsFor(machineOf(name)).push({ name, mine: own(parseSlot(name).repo), names: privateNames(parseSlot(name).repo) })) });
 
 // A work PR opened on the slot's machine, recorded on the slot here, never watched.
 export async function workPr(name, { head, base, title, body, draft }, stepsFor = stepsOn) {
-  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body, draft, names: privateNames(parseSlot(name).repo) });
+  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body, draft, mine: own(parseSlot(name).repo), names: privateNames(parseSlot(name).repo) });
   addWorkPr(name, { url: r.url, head: r.head, base: r.base, title });
   return { slot: name, url: r.url, draft: r.draft, kept: r.kept };
+}
+
+// A slot's own work PR, a draft, marked ready for review: the newest it opened from `head` (its branch, unless named).
+// Refused for a PR that's a slot's landing, which only the user marks ready.
+export async function readyWorkPr(name, { head }, stepsFor = stepsOn) {
+  const at = stepsFor(machineOf(name));
+  const from = head ?? (await at.branch({ name })).branch;
+  const pr = (readSlot(name).workPrs ?? []).filter((p) => p.head === from).at(-1);
+  if (!pr) throw new Refusal(`${name} has opened no work PR from ${from}: open one first.`, 3);
+  if (Object.values(hubLog().state().landings ?? {}).some((l) => l.url === pr.url)) throw new Refusal(`${pr.url} is a landing PR: only the user marks one ready, with Mark ready in its slot's Runbook.`, 4);
+  await at.readyPr({ url: pr.url, name });
+  return { slot: name, url: pr.url };
 }

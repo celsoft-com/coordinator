@@ -332,7 +332,7 @@ test("a landing PR opens without a rebase, is marked behind its base once, and i
     const { Landings, logStore } = await import(${JSON.stringify(MOD + "/hub/land.js")});
     const told = [];
     const rebased = [];
-    const l = new Landings(logStore(), { hc: () => "", tell: (to, m) => told.push(to + ": " + m), addressOf: () => null, rebase: (to, x) => rebased.push([to, x.url, x.base]) });
+    const l = new Landings(logStore(), { hc: () => "", tell: (to, m) => told.push(to + ": " + m), addressOf: () => null, catchUp: (to, x, how) => rebased.push([to, x.url, x.base, how]) });
     ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   const opened = run(`console.log(JSON.stringify(await l.land({ slot: "demo@p-a", summary: "a" })));`);
   assert.equal(opened.url, "https://github.com/o/demo/pull/7");
@@ -348,20 +348,22 @@ test("a landing PR opens without a rebase, is marked behind its base once, and i
   writeFileSync(join(home, ".update"), "conflict");
   const conflict = run(`const r = await l.update("demo@p-a"); await l.update("demo@p-a"); console.log(JSON.stringify({ r, told, rebased }));`);
   assert.equal(conflict.r.conflict, true);
-  assert.deepEqual([conflict.told, conflict.rebased], [[], [["demo@p-a", "https://github.com/o/demo/pull/7", "main"]]], "its agent is given the rebase once for one conflict, never told");
+  assert.deepEqual([conflict.told, conflict.rebased], [[], [["demo@p-a", "https://github.com/o/demo/pull/7", "main", "rebase"]]], "its agent is given the rebase once for one conflict, never told");
   assert.equal(stateOf(home).queues?.demo, undefined, "a PR repo has no Landing Queue");
 });
 
-test("only the user updates a landing PR: coord land update is refused as a slot, and the console's update_pr runs it", (t) => {
+test("only the user updates a landing PR or marks it ready: coord land update and ready are refused as a slot, and the console's update_pr and ready_pr run them", (t) => {
   const home = scratch(t);
-  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
-    const run = async () => ({ code: 0, stdout: "{}", stderr: "" });
-    const agent = await bus.handle("demo@t9", "update_pr", { slot: "demo@t9" }, run);
-    console.log(JSON.stringify({ agent: agent.code, user: bus.USER_TYPES.update_pr.args({ slot: "demo@t9" }), offBus: bus.OFF_BUS["land update"] }));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.notEqual(r.agent, 0, "an agent's bus has no update_pr");
-  assert.deepEqual(r.user, ["land", "update", "demo@t9", "--json"]);
   makeHub(home);
-  const asSlot = execFileSync("sh", ["-c", `node ${JSON.stringify(join(MOD, "hub/hub-run.js"))} land update demo@t9 2>&1 || true`], { env: { ...env(home), COORD_AS_SLOT: "demo@t9" }, encoding: "utf8" });
-  assert.match(asSlot, /Only the user updates a landing PR/);
+  for (const [type, sub, says] of [["update_pr", "update", /Only the user updates a landing PR/], ["ready_pr", "ready", /Only the user marks a landing PR ready/]]) {
+    const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
+      const bus = await import(${JSON.stringify(MOD + "/hub/bus.js")});
+      const agent = await bus.handle("demo@t9", "${type}", { slot: "demo@t9" }, async () => ({ code: 0, stdout: "{}", stderr: "" }));
+      console.log(JSON.stringify({ agent: agent.code, user: bus.USER_TYPES.${type}?.args({ slot: "demo@t9" }), offBus: bus.OFF_BUS["land ${sub}"] }));`], { env: env(home), encoding: "utf8" }).trim());
+    assert.notEqual(r.agent, 0, `an agent's bus has no ${type}`);
+    assert.deepEqual(r.user, ["land", sub, "demo@t9", "--json"]);
+    assert.ok(r.offBus, `land ${sub} is named as the user's own`);
+    const asSlot = execFileSync("sh", ["-c", `node ${JSON.stringify(join(MOD, "hub/hub-run.js"))} land ${sub} demo@t9 2>&1 || true`], { env: { ...env(home), COORD_AS_SLOT: "demo@t9" }, encoding: "utf8" });
+    assert.match(asSlot, says);
+  }
 });

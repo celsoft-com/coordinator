@@ -154,6 +154,17 @@ function push({ cwd, base, from = "HEAD", branch, force = false, names, texts })
   return { commit: git(cwd, "rev-parse", "--short", commit), oid: commit };
 }
 
+// A slot's own branch pushed over its last push, unless its repo lands by PR and catches up by merging: then never forced,
+// refused when origin's branch holds what this one doesn't.
+function pushOwn(settings, p) {
+  if (settings.land !== "pr" || settings.catch_up !== "merge") return push({ ...p, force: true });
+  const { cwd, branch, from = "HEAD" } = p;
+  const there = git(cwd, "ls-remote", "origin", `refs/heads/${branch}`).split("\t")[0];
+  if (there && tryGit(cwd, "merge-base", "--is-ancestor", there, from) === null)
+    throw new Refusal(`origin's ${branch} holds commits yours doesn't (it was rewritten here, or pushed to since), and this repo's pushes are never forced, so nothing was pushed: fetch origin, merge origin/${branch} into your branch, check your work, then push again.`);
+  return push(p);
+}
+
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
@@ -175,7 +186,7 @@ export const here = {
     }
     // Its description from the summary when there is one, else from its commits.
     const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
-    push({ cwd, base, branch, force: true, names, texts: [["the PR's title", out.title], ["the PR's description", body]] });
+    pushOwn(settings, { cwd, base, branch, names, texts: [["the PR's title", out.title], ["the PR's description", body]] });
     let url = (() => {
       try {
         return run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
@@ -183,7 +194,7 @@ export const here = {
         return null;
       }
     })();
-    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
+    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"]), ...(settings.draft_prs ? ["--draft"] : [])], cwd).split("\n").pop();
     return { ...out, branch, url };
   },
   // The quick part of work, before a push landing waits its turn: { method, base, behind (origin's default branch
@@ -217,7 +228,7 @@ export const here = {
   // (`inline`).
   pr({ url, checkout }) {
     try {
-      const pr = JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title"], checkout));
+      const pr = JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title,isDraft"], checkout));
       return pr.state === "OPEN" ? { ...pr, inline: inlineComments(url, checkout) } : pr;
     } catch {
       return null;
@@ -250,28 +261,40 @@ export const here = {
       throw e;
     }
   },
+  // A draft PR marked ready for review: a landing's, from its main checkout, or a work PR, from its slot's worktree.
+  readyPr({ url, checkout = null, name = null }) {
+    run("gh", ["pr", "ready", url], checkout ?? worktree(parseSlot(name)));
+    return { ready: url };
+  },
+  // The branch the slot's worktree is on.
+  branch: ({ name }) => ({ branch: git(worktree(parseSlot(name)), "branch", "--show-current") }),
   // A landing PR its slot's push landing replaced, closed with a comment saying so.
   closePr({ url, checkout, comment }) {
     run("gh", ["pr", "close", url, "--comment", comment], checkout);
     return { closed: url };
   },
   // The slot's own branch pushed under its own name, landing nothing (refused for the default branch).
-  push({ name, names = null }) {
-    const cwd = worktree(parseSlot(name));
+  // `mine`: the user's own settings for the repo, from the hub.
+  push({ name, mine, names = null }) {
+    const slot = parseSlot(name);
+    const cwd = worktree(slot);
     const branch = git(cwd, "branch", "--show-current");
-    const base = baseOf(dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")));
+    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+    const base = baseOf(checkout);
     if (!branch || branch === base) throw new Refusal(`push sends the slot's own branch, never ${base}: land instead.`, 4);
-    return { branch, commit: push({ cwd, base, branch, force: true, names }).commit };
+    return { branch, commit: pushOwn(effective(slot.repo, checkout, base, mine), { cwd, base, branch, names }).commit };
   },
   // A PR that's part of the work (a preview, a bootstrap), never a landing: its head pushed and the PR opened, or
   // the open one kept as it is. `draft` in the answer is the PR's own, asked for or not.
-  workPr({ name, head, base, title, body, draft = false, names = null }) {
-    const cwd = worktree(parseSlot(name));
+  workPr({ name, head, base, title, body, draft = false, mine, names = null }) {
+    const slot = parseSlot(name);
+    const cwd = worktree(slot);
     const branch = head ?? git(cwd, "branch", "--show-current");
-    const main = baseOf(dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")));
+    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+    const main = baseOf(checkout);
     if (branch === main) throw new Refusal(`A work PR's head is never ${main}.`, 4);
     if (!title?.trim()) throw new Refusal("A work PR needs a title.", 2);
-    push({ cwd, base: main, from: `refs/heads/${branch}`, branch, force: true, names, texts: [["the PR's title", title], ["the PR's description", body]] });
+    pushOwn(effective(slot.repo, checkout, main, mine), { cwd, base: main, from: `refs/heads/${branch}`, branch, names, texts: [["the PR's title", title], ["the PR's description", body]] });
     let found = null;
     try {
       found = JSON.parse(run("gh", ["pr", "view", branch, "--json", "url,state,isDraft"], cwd));

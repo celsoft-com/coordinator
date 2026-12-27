@@ -96,6 +96,68 @@ test("an update task finished before a landing never counts as the user's approv
   assert.ok(r.after[6].some((x) => /runs on a gated issue only after the user approves it/.test(x.text)));
 });
 
+const MERGE = ["--catch-up", "merge"];
+const merges = (tasks) => tasks.filter((x) => x.kind === "work" && /merge origin\/main into your branch/.test(x.text));
+
+test("in a repo set to merge, a conflict waits for the user's Resolve conflicts, then its agent merges the base in and pushes plainly; one rewritten since is refused, never forced", (t) => {
+  const r = drive(t, [["land"], ["pr", DIRTY, "conflict"], ["look"], ["look"], ["update"], ["look"],
+    ["sh", `cd ~/Development/repos/org/demo && echo theirs > theirs.txt && git add theirs.txt && git commit -qm theirs && git push -q origin main`],
+    ["sh", "git fetch -q origin && git merge -q --no-edit origin/main && git rev-parse HEAD"],
+    ["bus", "push", {}],
+    ["sh", "git ls-remote origin refs/heads/t1 | cut -f1"],
+    ["bus", "step", { close: true }],
+    ["pr", CLEAN], ["look"],
+    ["sh", "git commit -q --amend -m rewritten"],
+    ["bus", "push", {}],
+    ["sh", "git ls-remote origin refs/heads/t1 | cut -f1"],
+  ], MERGE);
+  const [task, ...more] = updates(r.after[3]);
+  assert.deepEqual([task.state, task.url, more.length], ["running", URL_, 0], "one task, though GitHub reports the conflict at each look");
+  assert.match(task.text, /conflicts with main/);
+  assert.deepEqual(merges(r.after[3]), [], "nothing asked of its agent before the user's click");
+  assert.equal(r.sent.filter((m) => /conflicts with main/.test(m)).length, 1, "told of it once, as the merge its Step asks");
+  waitsOnPr(r.after[3], "the same landing");
+  assert.equal(r.results[4].code, 0, JSON.stringify(r.results[4]));
+  assert.deepEqual(updates(r.after[5]).map((x) => x.state), ["done"]);
+  assert.deepEqual(merges(r.after[5]).map((x) => x.state), ["running"]);
+  assert.doesNotMatch(merges(r.after[5])[0].text, /, rebase onto/);
+  assert.match(merges(r.after[5])[0].text, /`push`/);
+  assert.equal(r.results[8].code, 0, JSON.stringify(r.results[8]));
+  assert.equal(r.results[9], r.results[7], "the merge pushed");
+  assert.deepEqual([merges(r.after[12]).map((x) => x.state), updates(r.after[12]).map((x) => x.state)], [["done"], ["done"]]);
+  waitsOnPr(r.after[12], "still the same landing");
+  assert.notEqual(r.results[14].code, 0);
+  assert.match(r.results[14].stderr, /never forced.*merge origin\/t1/is);
+  assert.equal(r.results[15], r.results[9], "origin's branch as it was");
+});
+
+test("in a repo set to merge, a conflict gone before the click closes its task, and an Update PR that finds one gives the merge at once", (t) => {
+  const gone = drive(t, [["land"], ["pr", DIRTY], ["look"], ["pr", CLEAN], ["look"], ["pr", DIRTY], ["look"]], MERGE);
+  assert.deepEqual(updates(gone.after[4]).map((x) => x.state), ["done"]);
+  assert.match(updates(gone.after[4])[0].note, /no longer conflicts/);
+  assert.deepEqual(updates(gone.after[6]).map((x) => x.state), ["done", "running"], "another conflict asks again");
+  const updated = drive(t, [["land"], ["pr", BEHIND, "conflict"], ["look"], ["update"], ["look"], ["look"]], MERGE);
+  assert.deepEqual(updates(updated.after[5]).map((x) => x.state), ["done"], "the user has clicked already");
+  assert.deepEqual(merges(updated.after[5]).map((x) => x.state), ["running"]);
+});
+
+test("landing again on a PR whose conflict waits for the user leaves it waiting", (t) => {
+  const r = drive(t, [["land"], ["pr", DIRTY, "conflict"], ["look"], ["open"], ["look"], ["update"], ["look"]], MERGE);
+  assert.equal(r.results[3].code, 0, JSON.stringify(r.results[3]));
+  assert.deepEqual(updates(r.after[4]).map((x) => x.state), ["running"]);
+  assert.deepEqual(merges(r.after[6]).map((x) => x.state), ["running"], "and the click still gives the merge");
+});
+
+test("a conflict found while the repo's settings can't be read waits until they can, never caught up the wrong way", (t) => {
+  const settings = (text) => ["sh", `cd ~/Development/repos/org/demo && printf '%s' '${text}' > .coordinator/settings.json && git commit -qam settings && git push -q origin main`];
+  const r = drive(t, [["land"], settings("{ not json"), ["pr", DIRTY, "conflict"], ["look"], ["update"], settings('{"land":"pr","catch_up":"merge"}'), ["look"]]);
+  const works = r.after[3].filter((x) => x.kind === "work" && /conflicts with main/.test(x.text));
+  assert.deepEqual([works, updates(r.after[3])], [[], []]);
+  assert.match(r.results[4].stderr, /settings can't be read/);
+  assert.deepEqual(updates(r.after[6]).map((x) => x.state), ["running"], "then as the repo's own settings say");
+  assert.deepEqual(merges(r.after[6]), []);
+});
+
 // The land Runbook's go waiting on its PR, with the update task the hub put before it.
 const LANDING = {
   template: null, held: false, next: 3,
@@ -124,4 +186,20 @@ test("the Slot view draws no PR callout: the task has Update PR, in its row and 
   assert.match(textOf(popup.render(v.theme)), /Update PR/, "and in its popup");
   const now = await slotView({ runbook: LANDING }, { record: RECORD, state: behind(false) });
   assert.doesNotMatch(textOf(now.view.render(now.theme)), /Update PR/, "over, in the seconds before the hub closes it");
+});
+
+test("the Slot view's task of a PR that conflicts has Resolve conflicts, asking the hub for its update, and nothing to press once it's been asked", async () => {
+  const runbook = structuredClone(LANDING);
+  Object.assign(runbook.sections[""][0].add, { text: "The PR conflicts with main. It can't merge until that's resolved.", with: { for: "pr-update", url: URL_, conflict: true } });
+  const conflicts = (resolve) => ({ landings: { [SLOT]: { url: URL_, base: "main", repo: "demo", resolve, told: { conflict: true } } } });
+  const v = await slotView({ runbook }, { record: RECORD, state: conflicts(true) });
+  const row = find(v.view.render(v.theme), "slot-step-pr-update");
+  assert.match(textOf(row), /resolve PR 7's conflicts/);
+  assert.match(textOf(row), /Resolve conflicts/);
+  assert.doesNotMatch(textOf(row), /Update PR/);
+  find(row, "slot-step-pr-update-update").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.ok(v.calls.some((c) => c.join(" ").includes(`land update ${SLOT}`)), JSON.stringify(v.calls));
+  const now = await slotView({ runbook }, { record: RECORD, state: conflicts(false) });
+  assert.doesNotMatch(textOf(now.view.render(now.theme)), /Resolve conflicts/);
 });

@@ -100,10 +100,9 @@ export const TYPES = {
     args: (_b, me) => ["push", "--slot", me],
   },
   pr: {
-    about: "Opens a PR that's part of the work (a preview, a bootstrap), never a landing: your branch pushed and the PR opened, or one already open for it kept as it is; it isn't watched. It opens ready for review, or as a draft with draft true; the answer says which it is.",
-    body: { title: str("its title"), body: str("its description (optional)"), base: str("the branch it merges into (optional; default: the default branch)"), head: str("its head branch (optional; default: yours)"), draft: bool("open it as a draft (optional; default: false, ready for review)") },
-    required: ["title"],
-    args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : []), ...(b.draft ? ["--draft"] : [])],
+    about: "Opens a PR that's part of the work (a preview, a bootstrap), never a landing: your branch pushed and the PR opened, or one already open for it kept as it is; it isn't watched. It opens ready for review, or as a draft with draft true; the answer says which it is. With ready true, the draft you opened from that head is marked ready for review instead, nothing pushed (never a landing PR, which only the user marks ready).",
+    body: { title: str("its title (needed to open one)"), body: str("its description (optional)"), base: str("the branch it merges into (optional; default: the default branch)"), head: str("its head branch (optional; default: yours)"), draft: bool("open it as a draft (optional; default: false, ready for review)"), ready: bool("mark the draft you opened ready, opening none (optional)") },
+    args: (b, me) => b.ready ? ["pr", "--slot", me, "--ready", ...(b.head ? ["--head", b.head] : [])] : ["pr", "--slot", me, ...(b.title ? ["--title", b.title] : []), ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : []), ...(b.draft ? ["--draft"] : [])],
   },
   secrets: {
     about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. No agent is ever given a value: what needs them runs only as a managed script the user approved (`script`).",
@@ -216,11 +215,12 @@ export const TYPES = {
   },
   repo: {
     about: "How a repo lands on this hub (each setting, and whether it's the user's own, the repo's, or the default); give a setting to change the user's own, or clear to drop one.",
-    body: { repo: str("the repo"), land: str("push or pr (optional)"), defaults: bool("whether its agents get the Default skills (optional)"), pre_land: str("a .mjs in the repo run before landing (optional)"), during_land: str("one run while its PR is open (optional)"), during_every: int("minutes between those (optional)"), post_land: str("one run after landing (optional)"), clear: str("a setting to drop (optional)") },
+    body: { repo: str("the repo"), land: str("push or pr (optional)"), draft_prs: bool("whether its landing PRs open as drafts, which the user marks ready (optional)"), catch_up: str("rebase or merge: how a landing PR's branch catches up with its base; merge waits for the user's word, and its pushes are never forced (optional)"), defaults: bool("whether its agents get the Default skills (optional)"), pre_land: str("a .mjs in the repo run before landing (optional)"), during_land: str("one run while its PR is open (optional)"), during_every: int("minutes between those (optional)"), post_land: str("one run after landing (optional)"), clear: str("a setting to drop (optional)") },
     required: ["repo"],
     args: (b) => {
-      const set = [["land", "--land"], ["pre_land", "--pre-land"], ["during_land", "--during-land"], ["post_land", "--post-land"], ["clear", "--clear"]].flatMap(([k, f]) => (b[k] !== undefined ? [f, b[k]] : []));
+      const set = [["land", "--land"], ["catch_up", "--catch-up"], ["pre_land", "--pre-land"], ["during_land", "--during-land"], ["post_land", "--post-land"], ["clear", "--clear"]].flatMap(([k, f]) => (b[k] !== undefined ? [f, b[k]] : []));
       if (b.during_every !== undefined) set.push("--during-every", String(b.during_every));
+      if (b.draft_prs !== undefined) set.push("--draft-prs", b.draft_prs ? "on" : "off");
       if (b.defaults !== undefined) set.push("--defaults", b.defaults ? "on" : "off");
       return set.length ? ["repo", "set", b.repo, ...set, "--json"] : ["repo", b.repo, "--json"];
     },
@@ -329,7 +329,7 @@ export const OFF_BUS = {
   "land settle": "a Runbook's Action Step alone (RUNBOOK_TYPES settle)",
   "slot finish": "a Runbook's Action Step alone (RUNBOOK_TYPES finish)",
   feature: "each Feature's own bus type, made from it (shared/features.js)",
-  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", plan: "a Runbook's Wait on a document alone", "plan withdraw": "the user's own plans", "land update": "the user's Update",
+  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval", plan: "a Runbook's Wait on a document alone", "plan withdraw": "the user's own plans", "land update": "the user's Update", "land ready": "the user's Mark ready",
   "group new": "the user's groups", "group add": "the user's groups", "group drop": "the user's groups", "group rm": "the user's groups",
   "hub pair": "the user's browser, the console's pair alone", "github sign-in": "the user's GitHub sign-in",
   "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
@@ -414,10 +414,16 @@ export const USER_TYPES = {
     args: (b) => ["plan", "approve", b.plan, "--issue", b.slug, "--json"],
   },
   update_pr: {
-    about: "The user's Update of a slot's open landing PR that's behind its base (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent gets the rebase as a Step, and it will need review again.",
+    about: "The user's Update of a slot's open landing PR that's behind its base, or conflicts with it (slot shows it): brought up to date with it on GitHub's side, which usually keeps its approval; when it conflicts, its agent gets its rebase, or its merge as its repo's catch_up says, as a Step, and it will need review again.",
     body: { slot: str("repo@group") },
     required: ["slot"],
     args: (b) => ["land", "update", b.slot, "--json"],
+  },
+  ready_pr: {
+    about: "The user's Mark ready of a slot's open landing PR that's a draft (slot shows it): marked ready for review on GitHub, which asks its reviewers.",
+    body: { slot: str("repo@group") },
+    required: ["slot"],
+    args: (b) => ["land", "ready", b.slot, "--json"],
   },
   withdraw: {
     about: "Takes a slot's landing out of its repo's Landing Queue, its branch untouched; a withdrawn Turn goes to the next slot in line, and the slot is told to land again only when the user says so. Refused while it's landing right now. Answered with where it was (turn, or place in line; queued false when it wasn't).",
@@ -538,6 +544,7 @@ export const USER_SHORT = {
   move_slot: "move a slot to another machine, only when the user says so",
   approve: "approve a plan, only when the user says so",
   update_pr: "update a slot's landing PR with its base, only when the user says so",
+  ready_pr: "mark a slot's draft landing PR ready, only when the user says so",
   withdraw: "take a slot's landing out of its Landing Queue",
   follower: "bring a repo into a group, following its lead",
   docs: "an issue's documents, or one's files",

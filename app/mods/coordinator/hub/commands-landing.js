@@ -19,8 +19,8 @@ import { BEHIND } from "../worker/steps.js";
 import { PRIVATE } from "../worker/private-names.js";
 import { changes as history } from "./changes.js";
 import { rescue } from "./checkout.js";
-import { giveRebase } from "./feature-pr-update.js";
-import { Landings, logStore, pushSlot, workPr } from "./land.js";
+import { giveCatchUp } from "./feature-pr-update.js";
+import { Landings, logStore, pushSlot, readyWorkPr, workPr } from "./land.js";
 import { admit, kept, say, sendWaking } from "./sending.js";
 import { dueStart, wakeFor } from "./work.js";
 
@@ -44,7 +44,7 @@ export async function landingsHere(more = {}) {
     history: history(),
     startTurn,
     rescue: rescueCheckout,
-    rebase: (slot, l, says) => giveRebase(hubLog().state(), slot, l, says),
+    catchUp: (slot, l, how, says) => giveCatchUp(hubLog().state(), slot, l, how, says),
     wake: (to, message) => sendWaking({ from: { name: "coordinator" }, to, message }).catch((e) => {
       throw e instanceof Exit ? new Refusal(`The message to ${to} wasn't sent.`) : e;
     }),
@@ -59,11 +59,12 @@ export async function landingsHere(more = {}) {
 
 async function land(args) {
   const f = flags(args);
-  // land update <slot>: the user's Update of its landing PR; land --queued: a Waiting slot's landing, its Turn come,
+  // land update <slot>: the user's Update of its landing PR; land ready <slot>: their Mark ready of it; land --queued: a Waiting slot's landing, its Turn come,
   // started by the hub; land withdraw [<slot>] [--all]: landings taken out of their Landing Queues; land settle
   // [--issue <id>]: a slot's landing recorded on its issue (its Runbook's settle Step).
-  const sub = ["update", "withdraw", "settle"].includes(f.rest[0]) ? f.rest[0] : null;
+  const sub = ["update", "ready", "withdraw", "settle"].includes(f.rest[0]) ? f.rest[0] : null;
   if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
+  if (sub === "ready" && io().as()) fail("Only the user marks a landing PR ready.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null, issue: f.issue ?? null };
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
   if (!isHub()) fail("Landing is the hub's: agents land with land on the bus.", 3);
@@ -80,7 +81,16 @@ async function land(args) {
     }
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
-    else print(r.conflict ? `${r.url} conflicts with its base: its agent has the rebase as a task, and it will need review again.` : `Updated ${r.url} with its base.`);
+    else print(r.conflict ? `${r.url} conflicts with its base: its agent has the ${r.catch_up} as a task, and it will need review again.` : `Updated ${r.url} with its base.`);
+  } else if (sub === "ready") {
+    if (!parseSlot(f.rest[1] ?? "")) fail(USAGE, 2);
+    let r;
+    try {
+      r = await landings.ready(f.rest[1]);
+    } catch (e) {
+      failed(e);
+    }
+    print(f.json ? JSON.stringify(r, null, 2) : `Marked ${r.url} ready for review.`);
   } else if (sub === "settle") {
     const slot = io().as();
     if (!slot) fail("A slot settles its own landing, from its Runbook's settle Step.", 2);
@@ -173,6 +183,9 @@ async function push(args, command) {
     if (command === "push") {
       const r = await pushSlot(slot);
       print(`Pushed ${r.branch} at ${r.commit}.`);
+    } else if (f.ready) {
+      const r = await readyWorkPr(slot, { head: f.head });
+      print(`${r.url}: a work PR, marked ready for review.`);
     } else {
       const r = await workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head, draft: Boolean(f.draft) });
       print(`${r.url}: a work PR, ${r.draft ? "a draft" : "ready for review"}${r.kept ? ", already open and kept as it is" : ""}; not a landing, and it isn't watched.`);

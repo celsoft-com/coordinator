@@ -160,6 +160,11 @@ export class RepoDialog {
     return v_flex().w_full()
       .child(titled("Lands by", segmented(t, "rd-land", [["repo", s.from.land === "yours" ? "Repo's" : `Repo's (${s.land})`], ["push", "Push"], ["pr", "PR"]], land, (v, cx) => this.save(cx, "land", v === "repo" ? null : v)),
         s.land === "push" ? "Its work is pushed to the default branch." : "Its work opens a pull request, watched until it merges.", true))
+      .when(s.land === "pr", (el) => el
+        .child(titled("Open PRs as drafts", toggle(t, "rd-draft-prs", s.draft_prs, (_e, cx) => this.save(cx, "draft_prs", !s.draft_prs)),
+          s.draft_prs ? "Each PR opens as a draft and waits for your Mark ready." : "Each PR opens ready for review."))
+        .child(titled("Catches up by", segmented(t, "rd-catch-up", [["repo", s.from.catch_up === "yours" ? "Repo's" : `Repo's (${s.catch_up})`], ["rebase", "Rebase"], ["merge", "Merge"]], s.from.catch_up === "yours" ? s.catch_up : "repo", (v, cx) => this.save(cx, "catch_up", v === "repo" ? null : v)),
+          s.catch_up === "merge" ? "A conflict waits for your Resolve conflicts, then its agent merges the base branch in. Never force-pushed." : "A conflict has its agent rebase onto the base branch and force-push the PR's.")))
       .children(SCRIPTS.map(([key, title, about]) => titled(`${title}${s[key] ? ` · ${FROM[s.from[key]]}` : ""}`, field(t, Input.new(this.inputs[key]), this.focused === `rd-${key}`), about)))
       .child(titled("Every (minutes)", field(t, Input.new(this.inputs.during_every), this.focused === "rd-during_every").w(80), `While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every]}.`))
       .child(titled("Default skills", toggle(t, "rd-defaults", s.defaults, (_e, cx) => this.save(cx, "defaults", !s.defaults)),

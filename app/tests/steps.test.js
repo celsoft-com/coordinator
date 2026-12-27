@@ -297,23 +297,75 @@ test("push sends a slot's own branch alone; a work PR opens on it once, and neit
   assert.equal(m.origin("main"), main);
 });
 
-test("pr, runs, updatePr and closePr ask gh, and say when it can't answer", (t) => {
+test("in a PR repo set to merge, work, push and workPr push plainly: a branch rewritten since its last push is refused and origin's stays; otherwise it goes over it", (t) => {
+  const m = machine(t, "pr");
+  const { run, name } = slotOn(m);
+  m.gh(`"pr create"*) echo https://github.com/org/demo/pull/5 ;;`);
+  const steps = [["work", { title: "Mine" }], ["push", {}], ["workPr", { title: "Preview" }]];
+  const merge = { catch_up: "merge" };
+  for (const [s, input] of steps) {
+    run(`git commit -q --allow-empty -m 'For ${s}'`);
+    assert.equal(m.step(s, { name, ...input, mine: merge }).refused, undefined, s);
+    const pushed = m.origin("w1");
+    assert.equal(pushed, run("git rev-parse HEAD"), s);
+    run("git commit -q --amend --allow-empty -m rewritten");
+    assert.match(m.step(s, { name, ...input, mine: merge }).refused, /never forced.*merge origin\/w1/is, s);
+    assert.equal(m.origin("w1"), pushed, `${s} leaves origin's as it was`);
+    for (const mine of [{}, { catch_up: "rebase" }]) {
+      run("git commit -q --amend --allow-empty -m 'rewritten again'");
+      assert.equal(m.step(s, { name, ...input, mine }).refused, undefined, s);
+      assert.equal(m.origin("w1"), run("git rev-parse HEAD"), `${s} goes over its own last push`);
+    }
+  }
+  // Someone else's commit there, which the branch hasn't: refused before anything is pushed.
+  const theirs = m.theirs("theirs.txt", "theirs\n", "w1");
+  run("git commit -q --allow-empty -m more");
+  assert.match(m.step("push", { name, mine: merge }).refused, /never forced/);
+  assert.equal(m.origin("w1"), theirs);
+});
+
+test("a repo that lands by push keeps its pushes as they were, set to merge or not", (t) => {
+  const m = machine(t);
+  const { run, name } = slotOn(m);
+  const mine = { catch_up: "merge" };
+  assert.equal(m.step("push", { name, mine }).refused, undefined);
+  run("git commit -q --amend -m rewritten");
+  assert.equal(m.step("push", { name, mine }).refused, undefined);
+  assert.equal(m.origin("w1"), run("git rev-parse HEAD"));
+  m.theirs("theirs.txt");
+  assert.match(m.step("work", { name, mine }).refused, /rebase onto it/);
+});
+
+test("work opens a landing PR as a draft only in a repo set to it, and keeps an open one as it is", (t) => {
+  const m = machine(t, "pr");
+  const { name } = slotOn(m);
+  m.gh(`"pr create"*) echo https://github.com/org/demo/pull/5 ;;`);
+  for (const mine of [{ draft_prs: true }, { draft_prs: false }, {}]) assert.equal(m.step("work", { name, title: "Mine", summary: "Adds mine.", mine }).url, "https://github.com/org/demo/pull/5");
+  assert.equal(m.step("work", { name, mine: { draft_prs: true } }).method, "pr", "its description from its commits, a draft too");
+  assert.deepEqual(m.ghLog().split("\n").filter((l) => l.startsWith("pr create")).map((l) => l.endsWith("--draft")), [true, false, false, true]);
+  m.gh(`"pr view w1"*) echo https://github.com/org/demo/pull/4 ;;`);
+  assert.equal(m.step("work", { name, mine: { draft_prs: true } }).url, "https://github.com/org/demo/pull/4");
+  assert.doesNotMatch(m.ghLog(), /pr ready/);
+});
+
+test("pr, runs, updatePr, readyPr and closePr ask gh, and say when it can't answer", (t) => {
   const m = machine(t, "pr");
   const url = "https://github.com/org/demo/pull/5";
   const at = { url, checkout: m.checkout };
   const runs = { commit: "a".repeat(40), base: "main", checkout: m.checkout };
   m.gh("");
   assert.deepEqual([m.step("pr", at), m.step("runs", runs)], [null, null]);
-  for (const s of ["updatePr", "closePr"]) assert.match(m.step(s, { ...at, comment: "Replaced." }).refused, /gh pr failed: gh: no answer/, s);
+  for (const s of ["updatePr", "readyPr", "closePr"]) assert.match(m.step(s, { ...at, comment: "Replaced." }).refused, /gh pr failed: gh: no answer/, s);
   m.gh(`"pr view"*mergeable) echo '{"mergeable":"CONFLICTING"}' ;;`);
   assert.deepEqual(m.step("updatePr", at), { conflict: true });
   m.gh(`"pr view"*) echo '{"state":"OPEN","title":"Mine"}' ;;
     "api --paginate repos/org/demo/pulls/5/comments"*) printf '{"id":1,"body":"Why?"}\\n{"id":2,"body":"Because."}\\n' ;;
     "run list --commit ${runs.commit} --branch main"*) echo '[{"databaseId":9,"conclusion":"failure"}]' ;;
-    "pr update-branch ${url}"|"pr close ${url} --comment Replaced.") ;;`);
+    "pr update-branch ${url}"|"pr ready ${url}"|"pr close ${url} --comment Replaced.") ;;`);
   assert.deepEqual(m.step("pr", at), { state: "OPEN", title: "Mine", inline: [{ id: 1, body: "Why?" }, { id: 2, body: "Because." }] });
   assert.deepEqual(m.step("runs", runs), [{ databaseId: 9, conclusion: "failure" }]);
   assert.deepEqual(m.step("updatePr", at), { updated: true });
+  assert.deepEqual(m.step("readyPr", at), { ready: url });
   assert.deepEqual(m.step("closePr", { ...at, comment: "Replaced." }), { closed: url });
   m.gh(`"pr view"*) echo '{"state":"OPEN","title":"Mine"}' ;;`);
   assert.equal(m.step("pr", at).inline, null, "its line comments not to be had: said as null, never as none");

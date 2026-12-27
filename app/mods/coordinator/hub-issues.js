@@ -30,6 +30,9 @@ export const reopenIssue = (slug) => coordJson(["issue", "reopen", slug]);
 // The user's Update of a slot's landing PR that's behind its base: { updated } or { conflict }.
 export const updatePr = (slot) => coordJson(["land", "update", slot], { timeout: 600000 });
 
+// A slot's landing PR, a draft, marked ready for review on GitHub.
+export const readyPr = (slot) => coordJson(["land", "ready", slot], { timeout: 600000 });
+
 export const setLeash = (slug, leash) => coordJson(["issue", "leash", slug, leash]);
 // Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url }. A
 // browser not paired yet gets the hub's pairing page, which asks every Coordinator for a code (pairingAsked).

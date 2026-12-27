@@ -65,7 +65,7 @@ export function drive(t, calls, settings = []) {
     const { treeOf } = await import(mod + "/shared/feature-runbook.js");
     const { onRunbook } = await import(mod + "/shared/runbook.js");
     const runbook = await import(mod + "/hub/feature-runbook.js");
-    const pr = await import(mod + "/hub/feature-pr-update.js");
+    const pr = await import(mod + "/hub/landing-tasks.js");
     const slot = ${JSON.stringify(SLOT)};
     const sent = [];
     const methods = { send: (m) => (sent.push({ to: m.to, message: m.message, step: m.step }), { state: "delivered" }) };

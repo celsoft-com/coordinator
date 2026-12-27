@@ -19,7 +19,7 @@ async function repo(args) {
   if (!repo) fail(USAGE, 2);
   try {
     if (setting) {
-      const change = { land: f.land, pre_land: f["pre-land"], post_land: f["post-land"], during_land: f["during-land"], during_every: f["during-every"] === undefined ? undefined : Number(f["during-every"]), defaults: f.defaults === undefined ? undefined : f.defaults === "on" };
+      const change = { land: f.land, draft_prs: f["draft-prs"] === undefined ? undefined : f["draft-prs"] === "on", catch_up: f["catch-up"], pre_land: f["pre-land"], post_land: f["post-land"], during_land: f["during-land"], during_every: f["during-every"] === undefined ? undefined : Number(f["during-every"]), defaults: f.defaults === undefined ? undefined : f.defaults === "on" };
       if (f.clear) change[f.clear.replace(/-/g, "_")] = null;
       repoSettings.set(repo, change);
     }

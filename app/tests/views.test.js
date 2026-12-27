@@ -2844,7 +2844,7 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   let list = ["org/demo", "Acme/tools"];
   fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: { demo: [{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }] }, hub: {}, repos: list };
   fake.hubEvents = [];
-  const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
+  const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, draft_prs: false, catch_up: "rebase", from: { draft_prs: "default", catch_up: "default", land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
   const sent = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
@@ -2902,6 +2902,18 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   find(dialog.render(theme), "rd-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));
+  // How its PRs open and catch up, asked only of a repo that lands by PR.
+  for (const want of ["Open PRs as drafts", "Catches up by", "Repo's (rebase)"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "rd-draft-prs").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repo set demo --draft-prs on")));
+  find(dialog.render(theme), "rd-catch-up-merge").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repo set demo --catch-up merge")));
+  hubEvent({ type: "repo.settings", repo: "demo", settings: { land: "push" } });
+  await stepHub();
+  const pushes = textOf(dialog.render(theme));
+  assert.ok(!pushes.includes("Open PRs as drafts") && !pushes.includes("Catches up by"));
   dialog.inputs.pre_land.set_value("scripts/check.mjs");
   dialog.save(cx, "pre_land");
   await cx.settle();

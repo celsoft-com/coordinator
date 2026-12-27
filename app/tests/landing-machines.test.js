@@ -87,11 +87,13 @@ test("agents land, push, open work PRs and add secrets on the bus, each run on t
     await bus.handle("demo@t8", "push", {}, run);
     await bus.handle("demo@t8", "pr", { title: "Preview" }, run);
     await bus.handle("demo@t8", "pr", { title: "Early", draft: true }, run);
+    await bus.handle("demo@t8", "pr", { ready: true, head: "t8" }, run);
+    await bus.handle("demo@t8", "repo", { repo: "demo", draft_prs: true, catch_up: "merge" }, run);
     await bus.handle("demo@t8", "secrets", {}, run);
     await bus.handle("demo@t8", "secret", { name: "STRIPE_KEY" }, run);
     await bus.handle("demo@t8", "paused", {}, run);
     console.log(JSON.stringify(ran));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "pr --slot demo@t8 --title Early --draft", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8", "paused"]);
+  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "pr --slot demo@t8 --title Early --draft", "pr --slot demo@t8 --ready --head t8", "repo set demo --catch-up merge --draft-prs on --json", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8", "paused"]);
   // coord land off the hub is refused: agents land on the bus.
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t8");

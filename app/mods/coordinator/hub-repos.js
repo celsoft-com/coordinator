@@ -2,7 +2,7 @@
 
 import { coordJson } from "./install.js";
 
-const FLAG = { defaults: "--defaults", land: "--land", pre_land: "--pre-land", post_land: "--post-land", during_land: "--during-land", during_every: "--during-every" };
+const FLAG = { defaults: "--defaults", land: "--land", draft_prs: "--draft-prs", catch_up: "--catch-up", pre_land: "--pre-land", post_land: "--post-land", during_land: "--during-land", during_every: "--during-every" };
 
 // The user's own choice of account, name and email for an org's repos on a hub.
 export const setGithubOrg = (org, { login, name, email }) =>

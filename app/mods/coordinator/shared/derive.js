@@ -313,6 +313,10 @@ export function throttleOf(state) {
 // A repo's settings: each one's default and what it takes (repo-settings.js on the hub checks with the same).
 export const REPO_SETTINGS = {
   land: { default: "pr", check: (v) => ["push", "pr"].includes(v) || 'land is "push" or "pr"' },
+  // For a repo that lands by PR: its landing PRs opened as drafts, and how a PR's branch catches up with its base (merge:
+  // the base merged in, on the user's word, and its pushes never forced).
+  draft_prs: { default: false, check: (v) => typeof v === "boolean" || "draft_prs is true or false" },
+  catch_up: { default: "rebase", check: (v) => ["rebase", "merge"].includes(v) || 'catch_up is "rebase" or "merge"' },
   pre_land: { default: null, check: (v) => v === null || typeof v === "string" || "pre_land is a script's path in the repo" },
   post_land: { default: null, check: (v) => v === null || typeof v === "string" || "post_land is a script's path in the repo" },
   during_land: { default: null, check: (v) => v === null || typeof v === "string" || "during_land is a script's path in the repo" },

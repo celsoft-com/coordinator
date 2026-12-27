@@ -18,6 +18,12 @@ test("the user's settings for a repo win over the repo's, which win over the def
   assert.deepEqual([r.land, r.from.land, r.during_every], ["pr", "yours", 5]);
   r = json(home, ["repo", "set", "demo", "--clear", "land"]);
   assert.deepEqual([r.land, r.from.land], ["push", "repo"]);
+  assert.deepEqual([r.draft_prs, r.catch_up], [false, "rebase"], "PRs open ready and catch up by rebasing unless set");
+  r = json(home, ["repo", "set", "demo", "--draft-prs", "on", "--catch-up", "merge"]);
+  assert.deepEqual([r.draft_prs, r.catch_up, r.from.draft_prs, r.from.catch_up], [true, "merge", "yours", "yours"]);
+  r = json(home, ["repo", "set", "demo", "--draft-prs", "off", "--clear", "catch_up"]);
+  assert.deepEqual([r.draft_prs, r.catch_up, r.from.catch_up], [false, "rebase", "default"]);
+  assert.match(coord(home, ["repo", "set", "demo", "--catch-up", "fax"]).err, /"rebase" or "merge"/);
   assert.match(coord(home, ["repo", "set", "demo", "--land", "fax"]).err, /"push" or "pr"/);
   const refused = coord(home, ["repo", "nope"]).err;
   assert.ok(refused.includes(`There's no nope in ${join(home, "Development", "repos")} here.`), refused);
