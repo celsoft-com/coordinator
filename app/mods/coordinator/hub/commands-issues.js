@@ -110,10 +110,10 @@ async function issue(args) {
       printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type, priority: priorityOf(f.priority) }), f.json);
     }
     else if (sub === "start") {
-      // The issue started in a slot of its repo (--slot; else one on it already, of --group when one is named or the
-      // caller works in one, work.js onIssueIn; else a new one in --group, the default group when none, on --branch,
-      // else its name), on the machine picked (--on, else the preset); --task:
-      // the user's first task, on stdin, given as a message when that slot's agent already runs.
+      // The issue started in a slot of its repo (--slot; else the one work.js slotFor picks, of --group when one is named
+      // or the caller works in one; else a new one in --group, the default group when none, on --branch, else its name),
+      // on the machine picked (--on, else the preset); --task: the user's first task, on stdin, given as a message when
+      // that slot's agent already runs.
       const task = f.task ? io().input().trim() : "";
       // --keep yes: a Kept Follower, left for the repo's next issue as it lands; no: one-off again.
       const keep = f.keep === undefined ? null : f.keep === "yes";
@@ -121,14 +121,14 @@ async function issue(args) {
       // No group named: the group the calling slot works in, when State has that slot.
       const state = hubLog().state();
       const group = f.group || (state.slots?.[me().slot] ? slotGroupOf(state, me().slot) : null);
-      const at = f.slot || work.onIssueIn(i, group, state) || (i.state === "closed" ? null : work.keptFollower(i.repo, group)) || null;
+      const at = f.slot || work.slotFor(i, { group, by: me().slot }, state);
       let said;
       if (task && at && hubLog().state().agents?.[at]) {
         await work.workOnIssue(at, i.id, kept());
         work.setKeep(at, keep);
         await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
         said = `${at}: running, given the task as a message`;
-      } else said = await work.startIssue(i.id, { slot: f.slot || null, group, branch: f.branch || null, on: f.on || null, task, keep, kept: kept(), admit });
+      } else said = await work.startIssue(i.id, { slot: at, group, branch: f.branch || null, on: f.on || null, task, keep, kept: kept(), admit });
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);

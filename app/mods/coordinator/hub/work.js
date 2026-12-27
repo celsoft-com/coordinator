@@ -248,21 +248,19 @@ export async function openWatcher({ repo, slot, machine }, argv) {
   return lower;
 }
 
-// An issue started in a slot of its repo, working on it from now: the slot named, else one already on it (onIssueIn),
-// else a new one in group `group` (the default group when none) on branch `branch` (else the issue's name, or a
+// An issue started in a slot of its repo, working on it from now: slot `slot` (named by whoever starts it, or slotFor's
+// pick), else a new one in group `group` (the default group when none) on branch `branch` (else the issue's name, or a
 // numbered one while another slot is on that, freeBranch), made as a group's + makes one (placeSlot), working on it
 // beside any other group's. On the slot's own machine when it has one, else on
 // machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor); held
 // while memory is short there unless `admitted`. Says what happened, warning of Mod sync's repo started elsewhere.
-export async function startIssue(ref, { slot: named = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null, event = "start" }) {
+export async function startIssue(ref, { slot: had = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null, event = "start" }) {
   const issue = issues.show(ref);
   if (issue.blocked?.length) throw new Refusal(`${issue.id} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
   // A group named that isn't there yet is made, named so.
   const into = group && !groups.idOf(group) ? groups.create({ name: group }).id : group;
-  const state = hubLog().state();
-  const had = named ?? onIssueIn(issue, into, state) ?? keptFollower(issue.repo, into);
-  const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(state, issue.repo, issue.slug));
+  const slot = had ?? placeSlot(issue.repo, into ?? DEFAULT_GROUP, branch ?? freeBranch(hubLog().state(), issue.repo, issue.slug));
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
   await workOnIssue(slot, issue.id, kept, event);
@@ -292,12 +290,15 @@ export async function workOnIssue(slot, ref, { send = null, by = null } = {}, ev
   return id;
 }
 
-// The slot already on `issue` (issueOf's) that a start with no slot named takes: with no group named, any one not
-// landed for it nor done with it; with one, only a slot of that group (as the panel shows it), since slots in any groups
-// work on one issue at once. Null for none.
-export function onIssueIn(issue, group, state = hubLog().state()) {
+// The slot a start of `issue` (issueOf's) with no slot named takes, asked by `by` (a slot, or null for the user): one
+// already on it, not landed for it nor done with it (of `group` alone when one is named, as the panel shows it, since
+// slots in any groups work on one issue at once), else the group's free Kept Follower; null for a new one. Never the
+// asker's own when it leads its group: a lead's start hands the issue on.
+export function slotFor(issue, { group = null, by = null } = {}, state = hubLog().state()) {
   const shown = group ? shownGroupOf(state, groups.idOf(group) ?? group) : null;
-  return issue.slots.find((x) => !["landed", "ended"].includes(x.status) && (!shown || shownGroupOf(state, x.group) === shown))?.slot ?? null;
+  const leads = by && state.groups?.[shownGroupOf(state, slotGroupOf(state, by))]?.lead === by;
+  const on = issue.slots.find((x) => !["landed", "ended"].includes(x.status) && !(leads && x.slot === by) && (!shown || shownGroupOf(state, x.group) === shown));
+  return on?.slot ?? (issue.state === "closed" ? null : keptFollower(issue.repo, group, state));
 }
 
 // A branch for a new slot of `repo` named for `name`: that name, else, while another slot of the repo is on it (one
@@ -310,7 +311,7 @@ export function freeBranch(state, repo, name) {
 
 // The group's free Kept Follower of `repo` (the group `ref` names, the default group when none): one its lead keeps for
 // the repo's next issue, with no open issue it hasn't landed for; null for none.
-export function keptFollower(repo, ref, state = hubLog().state()) {
+function keptFollower(repo, ref, state = hubLog().state()) {
   const id = groups.idOf(ref ?? DEFAULT_GROUP);
   const g = id ? groupOf(state, shownGroupOf(state, id)) : null;
   return g?.slots.find((x) => x.repo === repo && x.slot !== g.lead && state.slots?.[x.slot]?.keep && !issueFor(x.slot, state))?.slot ?? null;

@@ -156,3 +156,55 @@ test("a lead hands each ready task to a slot of its own: two issues of one repo 
   assert.ok(running("demo@p1") && running("demo@p2"), "both followers' agents run at once");
   assert.deepEqual(["demo@p1", "demo@p2"].map((s) => slotRecord(home, s).issue), ["demo#p1", "demo#p2"]);
 });
+
+// ledTeam's lead with nothing left of its own to do.
+async function idleLead(home) {
+  await ledTeam(home);
+  for (const goal of ["lead", "change"]) hubRun(home, "feature", "runbook", "api@lead", "--change", JSON.stringify({ remove: goal }));
+}
+// An issue of the lead's own repo, put on api@lead as Feedback filed from it does (its created Goal), its agent running.
+const filedFrom = (home, slug) => {
+  hubRun(home, "issue", "new", slug, `Work ${slug}`, "--repos", "api");
+  hubRun(home, "feature", "runbook", "api@lead", "--change", JSON.stringify({ event: "created", for: `api#${slug}`, source: "feedback" }));
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "api@lead": { machine: "m", address: "t5", status: "working" } } }); console.log("{}");`);
+  assert.equal(slotRecord(home, "api@lead").issue, `api#${slug}`, "the lead's slot is on it");
+};
+const messagesOf = (home, slot) => asAgent(home, slot, "read", {}).stdout;
+const HANDED = {
+  "its Goal still there": () => {},
+  "its Step closed as handed on": (home) => assert.equal(asAgent(home, "api@lead", "step", { close: true, note: "handed on" }).code, 0),
+  "its Goal removed": (home) => assert.equal(asAgent(home, "api@lead", "step", { change: { remove: "created" } }).code, 0),
+};
+
+for (const [how, hand] of Object.entries(HANDED))
+  test(`a lead whose own slot is on an issue starts it with no slot named, ${how}: a new follower in its group takes it, the lead's slot and session untouched; started again, that follower`, async (t) => {
+    const home = workHub(t);
+    await idleLead(home);
+    filedFrom(home, "x");
+    hand(home);
+    const [record, messages] = [slotRecord(home, "api@lead"), messagesOf(home, "api@lead")];
+    const r = asAgent(home, "api@lead", "start", { slug: "x", task: "Do x", machine: "m" });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "api@x: started on m, a new slot in the group team");
+    assert.equal(slotRecord(home, "api@x").issue, "api#x");
+    assert.match(asAgent(home, "api@lead", "start", { slug: "x", machine: "m" }).stdout, /^api@x: /, "the follower on it, never a second one");
+    assert.deepEqual(slotRecord(home, "api@lead"), record, "the lead's slot as it was");
+    assert.equal(messagesOf(home, "api@lead"), messages, "nothing sent to the lead");
+  });
+
+test("a lead's own slot takes an issue only when named, or for the user; its free Kept Follower comes before a new one", async (t) => {
+  const home = workHub(t);
+  await idleLead(home);
+  hubRun(home, "issue", "new", "k", "Work k", "--repos", "api");
+  assert.match(asAgent(home, "api@lead", "start", { slug: "k", keep: true, machine: "m" }).stdout, /^api@k: started/);
+  landSlot(home, "api@k");
+  hubRun(home, "feature", "runbook", "api@k", "--change", JSON.stringify({ remove: "change" }));
+  filedFrom(home, "x");
+  assert.match(asAgent(home, "api@lead", "start", { slug: "x", machine: "m" }).stdout, /^api@k: /, "the free Kept Follower");
+  assert.equal(slotRecord(home, "api@k").issue, "api#x");
+  HANDED["its Goal removed"](home);
+  filedFrom(home, "y");
+  assert.match(hubRun(home, "issue", "start", "y"), /^api@lead: /, "the user's start takes the slot on it, the lead's");
+  assert.match(asAgent(home, "api@lead", "start", { slug: "y", slot: "api@lead", machine: "m" }).stdout, /^api@lead: /, "named, it starts there");
+  assert.deepEqual(JSON.parse(hubRun(home, "group", "team", "--json")).slots.map((x) => x.slot).sort(), ["api@k", "api@lead"], "no other slot made");
+});
