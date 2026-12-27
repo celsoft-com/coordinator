@@ -1,6 +1,6 @@
 ---
 name: github
-verified: 2026-11-22
+verified: 2026-12-27
 description: "MUST READ before running any `gh` command, before reading code in another repo, and before any GitHub work (PRs, issues, runs, clones). An agent Coordinator started reads other repos from the machine's checkouts or a read-only clone and does GitHub work through its bus tool, never gh's writes or `gh api`. Otherwise: several GitHub accounts are logged in at once, and this routes each `gh` command to the account that has access to the target org; also stacked pull requests, verifying GitHub features against the live API, installing `gh`, and adding an account."
 ---
 
@@ -41,7 +41,7 @@ To change another repo rather than read it, that's its own slot: as lead, ask wi
 | An issue for work that isn't yours now | `open` (the hub's issues, not GitHub's) |
 | A secret your work needs | `secret` |
 
-git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`, `gh auth`, `gh extension`, `gh secret` and `gh release` are refused you. gh's reads are yours: `gh pr view`, `gh pr checks`, `gh run list`, `gh run view --log-failed`, `gh issue view`. Give their flags last (`gh pr view 5 -R org/repo`): flags before the subcommand are refused, whatever follows. Accounts, sign-ins, scopes, SSH keys and git identity are the hub's (the user's Settings, GitHub): when one fails, `message` the user; never run `gh auth login` or this skill's `gh-org` setup.
+git push, gh's writes (create, edit, comment, merge, close, rerun...), `gh api`, `gh auth`, `gh extension`, `gh secret` and `gh release` are refused you. gh's reads are yours: `gh pr view`, `gh pr checks`, `gh run list`, `gh run view --log-failed`, `gh issue view`. Give their flags last (`gh pr view 5 -R org/repo`): flags before the subcommand are refused, whatever follows. Accounts, sign-ins, scopes and git identity are the hub's (the user's Settings, GitHub): when one fails, `message` the user; never run `gh auth login` or this skill's `gh-org` setup.
 
 ### Other skills that send you to gh
 
@@ -60,7 +60,7 @@ The machine has **more than one GitHub account logged into `gh`** (a personal on
 
 The fix is per-command, not global: this skill's `scripts/gh-org` picks the account for the **target org** and injects that account's token as `GH_TOKEN` for one invocation. Nothing global is switched, so parallel sessions on different orgs don't fight.
 
-This wires the **API** side (`gh`). The **SSH/git** side (push, clone) is separate: an SSH key GitHub accepts for the org. Having one set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
+This wires the **API** side (`gh`). The **git** side (push, clone) signs in separately: on a Coordinator machine over HTTPS, through Coordinator's credential helper, as the org's account; elsewhere however the machine is set up, such as an SSH key GitHub accepts for the org. Having one side set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
 
 ## The rule
 
@@ -156,7 +156,7 @@ Two gotchas, both learned the hard way:
 
 ## How the account is resolved
 
-1. **The repo's own login:** inside a repo whose config sets `github.user` (a coordinator writes it, with the repo's identity and SSH key, into every repo it keeps), that login acts for the repo's own org, ahead of everything below.
+1. **The repo's own login:** inside a repo whose config sets `github.user` (Coordinator writes it, with the repo's name and email, into every repo it keeps), that login acts for the repo's own org, ahead of everything below.
 2. **Cached mapping:** `git config --global gh-org.account.<org>` (field first, org lowercased; git keys are case-insensitive, so `Acme` and `acme` are one entry).
 3. **Probe:** otherwise each logged-in account is tested: does its login equal `<org>` (personal namespace), or is it an active member of `<org>`? First match wins and is **cached** into the git config above.
 4. **Fail:** if no account has access, the script stops and says to run `gh auth login`.
@@ -192,8 +192,10 @@ Once it reads `active`, pin the mapping so later work cannot pick a different ac
 scripts/gh-org map <org> <account>
 ```
 
-Note that **API access and SSH access are independent**. A healthy `gh` login says nothing
-about whether pushes work; that needs an SSH key GitHub accepts for each org you push to.
+Note that **API access and git access are independent**. A healthy `gh` login says nothing
+about whether pushes work. On a Coordinator machine git signs in over HTTPS as the org's account
+in Coordinator's Settings, GitHub, so that account needs access to the repo. Elsewhere, with
+per-org SSH keys, pushes need a key GitHub accepts for each org you push to.
 
 ## Git identity setup (one time)
 
@@ -237,7 +239,9 @@ Run `scripts/gh-org doctor`: it reports `GH:`, `BREW:`, `ACCOUNTS:`, the org map
 
 ## Adding an account
 
-**Claude drives this; the user only approves in the browser.** Run the login in the **background** with stdin from `/dev/null` so `gh` uses the device-code flow instead of waiting on a TTY:
+**On a Coordinator machine**, accounts are added in Coordinator's Settings, GitHub, by the user: Coordinator gives them to every machine and signs git in with them over HTTPS. Tell the user, and don't run what follows.
+
+**Elsewhere, Claude drives this; the user only approves in the browser.** Run the login in the **background** with stdin from `/dev/null` so `gh` uses the device-code flow instead of waiting on a TTY:
 
 ```bash
 gh auth login --hostname github.com --git-protocol ssh --scopes read:org,admin:public_key </dev/null
@@ -248,6 +252,8 @@ Then grep the output for just the code and URL and relay them verbatim:
 ```bash
 grep -E 'one-time code|Open this URL' <output-file>
 ```
+
+That line is for a machine whose git signs in with SSH keys (`admin:public_key` lets `gh` upload one). Where git uses HTTPS, pass `--git-protocol https` and leave `admin:public_key` out.
 
 `read:org` is required: the org-membership probe above depends on it. Monitor until `gh` exits, then re-run `scripts/gh-org doctor`.
 
