@@ -11,10 +11,9 @@ import { fake } from "herdr";
 import { fakeCx } from "gpui-kit";
 import { scratch, makeHub, setHub, standIns, fakeHubApi, API, MOD, appMods } from "./helpers.js";
 
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const asksVersion = (args) => String(args?.[4] ?? "").includes('install-code.js" --check "$c"');
 
-test("a view closed while the hub's coord is checked against this mod's version has another view check again and follow the hub within seconds", async (t) => {
+test("a view closed while the hub's coord is checked against this mod's version has another view check again and follow the hub within seconds", { timeout: 120_000 }, async (t) => {
   const home = realpathSync(scratch(t));
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
@@ -32,16 +31,19 @@ test("a view closed while the hub's coord is checked against this mod's version 
   let checks = 0;
   t.after(() => { fake.bin = null; fake.exec = null; fake.coordCurrent = []; Date.now = real; });
   // The dialog's check of the hub's version: Herdr leaves it pending for ever once the dialog closes.
-  fake.exec = (_cmd, args) => {
-    if (!asksVersion(args)) throw new Error("only the version check is asked here");
-    checks++;
-    return new Promise(() => {});
-  };
+  const asked = new Promise((resolve) => {
+    fake.exec = (_cmd, args) => {
+      if (!asksVersion(args)) throw new Error("only the version check is asked here");
+      checks++;
+      resolve();
+      return new Promise(() => {});
+    };
+  });
   Date.now = () => now;
   const { follow, hubStatus } = await import(join(MOD, "hub-state.js"));
   const dialog = fakeCx();
   follow(dialog, () => {});
-  await pause(50);
+  await asked;
   assert.equal(checks, 1);
   dialog.timers.length = 0;
   // Every check after it answers: the hub's coord is this mod's.
@@ -49,10 +51,10 @@ test("a view closed while the hub's coord is checked against this mod's version 
   fake.coordCurrent = ["m"];
   const panel = fakeCx();
   follow(panel, () => {});
-  for (let i = 0; i < 15 && !hubStatus().ready; i++) {
+  for (let i = 0; i < 15; i++) {
     now += 1000;
     panel.tick();
-    await pause(30);
   }
+  await panel.settle();
   assert.equal(hubStatus().ready, true, "the panel checked again and loaded State once the dialog's timer had stopped");
 });
