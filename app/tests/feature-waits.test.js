@@ -199,8 +199,15 @@ test("the user's answer starts a slot's agent when none runs, and their approval
   const decided = go([[slots.nod, { close: "nod", result: "yes" }], [slots.approve, { close: "ok" }]]);
   assert.ok(decided.every(([code]) => code === 0), JSON.stringify(decided));
   const started = () => fakeTerminals(home).map((x) => x.labels["coord.slot"]).filter(Boolean).sort();
-  for (let i = 0; i < 150 && started().length < 2; i++) await new Promise((res) => setTimeout(res, 100));
-  assert.deepEqual(started(), [slots.approve, slots.nod].sort());
+  for (let i = 0; i < 150 && !started().length; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.deepEqual(started(), [slots.nod], "its agent asked, so its answer starts one");
+  // The approval hands its slot a Step, for which the Runbook's watcher starts it; nothing else is due an agent.
+  const due = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(mod)};
+    const { hubLog } = await import(mod + "/worker/hub-log.js"); const { watcher, setStart } = await import(mod + "/hub/feature-runbook.js");
+    const due = []; setStart((slot) => due.push(slot));
+    watcher(() => {})({ state: hubLog().state(), now: 0 });
+    console.log(JSON.stringify(due));`], { env: env(home), encoding: "utf8" }));
+  assert.deepEqual(due, [slots.approve]);
 });
 
 test("the Slot view draws its kind's buttons in the row and the task's popup, its notice and waiting dot open that popup, each with no Done; none once it's over", async () => {

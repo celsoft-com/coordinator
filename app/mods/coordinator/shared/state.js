@@ -335,8 +335,16 @@ const EVENTS = {
   "message.held": (s, { to, at }) => ({ ...s, messages: s.messages.map((m) => (m.to === to && m.at === at ? { ...m, state: "held" } : m)) }),
   // A held message typed in once its agent could take it.
   "message.released": (s, { to, at }) => ({ ...s, messages: s.messages.map((m) => (m.to === to && m.at === at ? { ...m, state: "delivered" } : m)) }),
-  // The messages kept for a slot, given to its agent as it started.
-  "message.taken": (s, { slot }) => ({ ...s, pending: without(s.pending, slot) }),
+  // The messages kept for a slot, given to its agent as it started: all of them, or those sent at `ats`, any that came
+  // since then held for that agent, at `address`.
+  "message.taken": (s, { slot, ats = null, address = null }) => {
+    const later = ats ? (s.pending[slot] ?? []).filter((at) => !ats.includes(at)) : [];
+    return {
+      ...s,
+      messages: later.length ? s.messages.map((m) => (m.to === slot && later.includes(m.at) ? { ...m, state: "held", address } : m)) : s.messages,
+      pending: without(s.pending, slot),
+    };
+  },
   // The user has seen a slot's messages, up to this moment.
   "message.seen": (s, { slot, at }) => ({ ...s, seen: { ...s.seen, [slot]: at } }),
 };

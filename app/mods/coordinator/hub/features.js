@@ -17,9 +17,10 @@
 // it must still have). It keeps its own memory and runs quick, in the server, writing nothing unless it must.
 // Optionally `changed(key, change, before, after, { state, by, change, send, message, tell })`, run on the hub after its
 // Feature's data on a record changed by `coord feature --change` (or an action's change): what follows from it on other
-// records (`change`, as an action's, as whoever changed it) and what to tell whom, sent with `send(to, message)`
-// (from the user when the user changed it), or with `message(to, text)`, which starts a slot's agent when none runs, as
-// an action's does, or with `tell(to, message)`, from Coordinator itself, State as it is after. A hub side whose `changed` reaches machines declares
+// records (`change`, as an action's, as whoever changed it) and what to tell whom, sent with `send(to, message, { step })`
+// (from the user when the user changed it; `step`, the Work Step it hands over, for which a slot with no agent is
+// started), or with `message(to, text)`, which starts a slot's agent when none runs, as an action's does, or with
+// `tell(to, message)`, from Coordinator itself, State as it is after. A hub side whose `changed` reaches machines declares
 // `slow: true`, so the API runs its Feature's `--change` in a process of its own, never in the server. Run by Node on
 // the hub, never loaded by the mod.
 

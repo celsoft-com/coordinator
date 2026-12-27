@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn, planIn } from "./helpers.js";
+import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn, planIn, slotRecord } from "./helpers.js";
 import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE } from "./work-helpers.js";
 
 beforeEach(resetFake);
@@ -277,6 +277,11 @@ test("the console starts an issue's slot through the hub, its agent opening with
   assert.equal(agentTerminals(home).length, 1);
 });
 
+// Everything in a slot's Runbooks removed, as the user removes it.
+const dropGoals = (home, slot) => {
+  for (const { add } of slotRecord(home, slot).plugins.runbook.sections[""]) hubRun(home, "feature", "runbook", slot, "--change", JSON.stringify({ remove: add.id }));
+};
+
 test("a message to a slot with no agent has the hub start it, its agent opening with the message; one started before is resumed on its own machine", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t1", "Fix login", "--repos", "demo");
@@ -319,7 +324,9 @@ test("a message to a slot with no agent has the hub start it, its agent opening 
   node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "soft", away: [{ slot: "demo@t1", why: "idle", at: "t" }] } } } });`);
   assert.match(wakeFor("demo@t1").why, /memory is short/);
   hubRun(home, "issue", "close", "demo#t1");
-  assert.equal(wakeFor("demo@t1"), null);
+  assert.match(wakeFor("demo@t1").why, /memory is short/, "its Runbooks still hold tasks");
+  dropGoals(home, "demo@t1");
+  assert.equal(wakeFor("demo@t1"), null, "nothing left to start it for");
 });
 
 test("a follower's slot, messaged by its lead, starts on the lead's machine", (t) => {

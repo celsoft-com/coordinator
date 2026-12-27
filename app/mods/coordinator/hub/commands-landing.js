@@ -21,7 +21,7 @@ import { rescue } from "./checkout.js";
 import { giveRebase } from "./feature-pr-update.js";
 import { Landings, logStore, pushSlot, workPr } from "./land.js";
 import { admit, kept, say, sendWaking } from "./sending.js";
-import { wakeFor } from "./work.js";
+import { dueStart, wakeFor } from "./work.js";
 
 // A Waiting slot's landing, its Turn come: started on the hub in a process of its own, as that slot.
 const startTurn = (slot) =>
@@ -77,8 +77,6 @@ async function land(args) {
     } catch (e) {
       failed(e);
     }
-    // The user pressed it, so an agent is started for what it left when none runs.
-    if (r.conflict && !(r.slot in (hubLog().state().agents ?? {}))) await sendWaking({ from: { name: "the user" }, to: r.slot, message: `Updating ${r.url} conflicts with its base: the rebase is a task in your Runbook.` });
     await Promise.all(told);
     if (f.json) print(JSON.stringify(r, null, 2));
     else print(r.conflict ? `${r.url} conflicts with its base: its agent has the rebase as a task, and it will need review again.` : `Updated ${r.url} with its base.`);
@@ -155,7 +153,7 @@ async function handOut(args) {
 // server starts it each minute; one still running when the next is due lets it go).
 async function watch() {
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
-    const { landings, told } = await landingsHere({ running: (slot) => slot in (hubLog().state().agents ?? {}) });
+    const { landings, told } = await landingsHere({ running: (slot) => slot in (hubLog().state().agents ?? {}) || Boolean(dueStart(slot)?.how) });
     await landings.watch();
     await Promise.all(told);
   }, async () => {});

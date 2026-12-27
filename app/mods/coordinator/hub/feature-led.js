@@ -10,7 +10,6 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hubLog } from "../worker/hub-log.js";
 import { changeFeature } from "../worker/records.js";
-import { Refusal } from "../worker/refusal.js";
 import { followersOf, followersAtWork, needText, SEE_TO } from "../shared/feature-runbook.js";
 import { untold } from "../shared/feature-led.js";
 import { wakeFor } from "./work.js";
@@ -69,14 +68,7 @@ const tellIn = (lead, slots) => run(["feature", "led", lead, "--action", "tell"]
 const startIn = (lead, again) => run(["slot", "wake", lead, ...(again ? ["--again"] : [])]);
 
 // Whether the hub can start `lead` now for the messages kept for it.
-function canStart(state, lead) {
-  try {
-    return Boolean(wakeFor(lead, state)?.how);
-  } catch (e) {
-    if (!(e instanceof Refusal)) throw e;
-    return false;
-  }
-}
+const canStart = (state, lead) => Boolean(wakeFor(lead, state)?.how);
 
 // What runs after each read of the slots' agents.
 export function watcher(ask = tellIn, start = startIn) {

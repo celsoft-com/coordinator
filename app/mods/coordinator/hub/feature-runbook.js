@@ -1,7 +1,7 @@
 // Runbook, its hub side (hub/features.js): what moves a slot's Runbook on. After any change to it, each Step due is
 // begun: the Work Step begun is handed to the slot's agent (in the answer to its own change, else told to it as a
-// message, which a slot with no agent keeps for its next one), and each Step Coordinator runs itself (Script, Action,
-// a Lane handed to a slot) is launched, by the action `run` in a process of its own. A change the user makes to the
+// message naming the Step, for which `watchAgents` starts a slot with no agent: work.js dueStart), and each Step
+// Coordinator runs itself (Script, Action, a Lane handed to a slot) is launched, by the action `run` in a process of its own. A change the user makes to the
 // Step its agent is on is told to it too, as is, once, what's added that waits behind what it's on. Begun as the user,
 // so a change racing it is refused by the model, never begun (or launched) twice.
 //
@@ -26,7 +26,7 @@ import { leftOpen } from "../shared/derive.js";
 import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf, landingEnded, roleOf, factsOf } from "../shared/feature-runbook.js";
-import { placeSlot, freeBranch } from "./work.js";
+import { placeSlot, freeBranch, dueStart } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 import { listed } from "./feature-led.js";
 
@@ -45,6 +45,11 @@ let launch = (slot, address) => {
 // For tests: what launches a Step instead.
 export const setLaunch = (f) => (launch = f);
 
+// The slot started for the Work Step due for its agent, in a process of its own.
+let start = (slot) => spawn(process.execPath, [RUN, "slot", "wake", slot, "--step"], { detached: true, stdio: "ignore", env: { ...AS_USER, HC_TERMINAL_ID: "" } }).unref();
+// For tests: what starts a slot instead.
+export const setStart = (f) => (start = f);
+
 // The slot's issue (`slots.<slot>.issue`) kept as the Goal it's on says (goalIssueOf), written only here as its
 // Runbook changes; left as it is while it's on nothing, or on what no issue was added for.
 export function followGoal(slot) {
@@ -59,7 +64,7 @@ export function followGoal(slot) {
 export async function handOver(slot, { send }) {
   if (!begin(slot)) return { handed: false };
   const now = hubLog().state();
-  await send(slot, stepText(runbookOf(now, slot), now, slot, { last: true }));
+  await send(slot, stepText(runbookOf(now, slot), now, slot, { last: true }), { step: currentOf(runbookOf(now, slot), now, slot)?.address });
   return { handed: true };
 }
 
@@ -199,9 +204,11 @@ export const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
 // What's watched with the agents: each wait that's over closed (or its Step run again) once, asked again only after
-// AGAIN_MS; and a slot whose agent started while watching given the Runbook run when an agent starts, next, unless it
-// has it unfinished. Slots as they were when watching began are left as they are. (An issue a slot takes on is no
-// event watched here: hub/work.js `takeOn` adds its Runbooks as it happens.)
+// AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for it, as often, until it
+// runs or its start fails (a hub restarted, memory cleared or a blocker landed meanwhile is seen here too); and a slot
+// whose agent started while watching given the Runbook run when an agent starts, next, unless it has it unfinished.
+// Slots as they were when watching began are left as they are. (An issue a slot takes on is no event watched here:
+// hub/work.js `takeOn` adds its Runbooks as it happens.)
 export function watcher(run = ask) {
   const asked = new Map();
   let agents = null;
@@ -213,6 +220,12 @@ export function watcher(run = ask) {
       if (how === "run") launch(slot, address);
       else if (how === "fail") run(slot, { fail: address, why: said });
       else run(slot, { close: address, ...said });
+    }
+    for (const slot of Object.keys(state.pending ?? {})) {
+      const key = `${slot} start`;
+      if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS || !dueStart(slot, state)?.how) continue;
+      asked.set(key, now);
+      start(slot);
     }
     const on = (event, slot) => bound(libraryOf(state, slot), event);
     // A new agent: every Runbook bound to agent, and to replaced when another agent was there before it, put next
@@ -347,19 +360,14 @@ async function run(slot, { address }, { change, bus }) {
   throw new Refusal(`${address} is the agent's or the user's, not Coordinator's to run.`, 2);
 }
 
-// Whether the user's own decision finished a Wait between two of a slot's Runbooks (their word, a document approved, a
-// Feature's kind decided, a Script Step they reviewed run or failed since), so its agent is started for it when none
-// runs: for a Feature's kind (but a quiet one), whose answer the agent asked for, always; for the rest once it's handed
-// its next Step (`handed`).
-function answered(before, after, state, slot, handed) {
-  if (handed && Object.entries(before?.states ?? {}).some(([a, s]) => s.waiting === "run" && after.states?.[a]?.state !== "running")) return true;
+// Whether the user decided a Wait of a Feature's own kind (but a quiet one) between two of a slot's Runbooks, whose
+// answer its agent asked for, so one is started for it when none runs, whatever it's handed next.
+function answered(before, after, state, slot) {
   const tree = treeOf(after, state, slot);
   return Object.entries(after.states ?? {}).some(([a, s]) => {
     if (s.state !== "done" || s.by || before?.states?.[a]?.state === "done") return false;
-    const x = itemAt(tree, a);
-    if (x?.kind !== "wait") return false;
-    const kind = waitOf(x);
-    return kind ? !kind.quiet || handed : handed && ["user", "document"].includes(x.with?.for ?? "user");
+    const kind = waitOf(itemAt(tree, a));
+    return Boolean(kind && !kind.quiet);
   });
 }
 
@@ -404,13 +412,15 @@ export default {
     // Every task finished by what Coordinator ran (a landing) or by the user is told to its agent, with where its
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);
+    const text = `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`;
     if (handed || finished) lists();
-    if (handed || finished) return (answered(before, runbookOf(now, slot), now, slot, handed) ? message : send)(slot, `${finished}${stepText(runbookOf(now, slot), now, slot, { last: !finished })}`);
+    if (handed) return send(slot, text, { step: currentOf(runbookOf(now, slot), now, slot)?.address });
+    if (finished) return (answered(before, runbookOf(now, slot), now, slot) ? message : send)(slot, text);
     // What was added waiting its turn is told as it is, but a new agent's Runbook put next, which is the watcher's own.
     const queued = asked.next ? "" : queuedText(before, after, now, slot);
     if (queued) return send(slot, queued);
     const was = currentOf(before, state, slot);
     const is = currentOf(runbookOf(now, slot), now, slot);
-    if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`);
+    if (is && was?.address === is.address && was.text !== is.text) send(slot, `The user changed your current Step.\n${stepText(runbookOf(now, slot), now, slot)}`, { step: is.address });
   },
 };

@@ -108,14 +108,14 @@ async function onSlot(args) {
   try {
     if (args[0] === "resume") print(JSON.stringify({ said: await work.resume(slot, { kept: kept() }) }));
     else if (args[0] === "shell") print(JSON.stringify(await work.shell(slot)));
-    // Woken for a message kept for it (by send): started or resumed, the user told when it couldn't be, unless they
-    // were already (--again: feature-led.js trying once more).
+    // Woken for a message kept for it (by send), or for its due Work Step (--step, by the Runbook's watcher): started or
+    // resumed, the user told when it couldn't be, unless they were already (--again: feature-led.js trying once more).
     else if (args[0] === "wake") {
       try {
-        print(JSON.stringify({ said: await work.wake(slot, { kept: kept(), admit }) }));
+        print(JSON.stringify({ said: await work.wake(slot, { kept: kept(), admit, step: Boolean(f.step) }) }));
       } catch (e) {
         // The user told, and the slot whose message woke it; the message stays kept for its next start.
-        const said = `Couldn't start ${slot} for the message kept for it: ${e.message}`;
+        const said = `Couldn't start ${slot} for ${f.step ? "its current Step" : "the message kept for it"}: ${e.message}`;
         if (!f.again) await say("user", said);
         if (f.from) await say(f.from, `${said} Your message stays kept for its next start.`);
         throw e;

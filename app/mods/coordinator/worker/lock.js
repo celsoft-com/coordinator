@@ -2,7 +2,7 @@
 // died and is taken over. A lock that can't be made for any reason but another holding it (its folder gone) is an
 // error at once, never waited on. Run by Node, never loaded by the mod.
 
-import { mkdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cantLock = (path, e) => new Error(`Can't take the lock ${path}: ${e.message}`);
@@ -29,6 +29,30 @@ export async function exclusive(path, { stale = 15000 } = {}, work, meanwhile) {
     return true;
   } finally {
     rmSync(path, { recursive: true, force: true });
+  }
+}
+
+// Runs `work` holding the lock, however long it takes (kept fresh every few seconds, so one a process left as it died is
+// taken over within `stale` ms), waiting for another that holds it. Says what `work` returns; with `wait` false, null at
+// once when another holds it.
+export async function holding(path, work, { wait = true, stale = 60_000 } = {}) {
+  for (;;) {
+    let said;
+    const mine = await exclusive(path, { stale }, async () => {
+      const fresh = setInterval(() => {
+        try {
+          utimesSync(path, new Date(), new Date());
+        } catch {}
+      }, stale / 10);
+      try {
+        said = await work();
+      } finally {
+        clearInterval(fresh);
+      }
+    }, () => {});
+    if (mine) return said;
+    if (!wait) return null;
+    await sleep(200);
   }
 }
 

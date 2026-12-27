@@ -67,7 +67,7 @@ function drive(t, calls) {
     const pr = await import(mod + "/hub/feature-pr-update.js");
     const slot = ${JSON.stringify(SLOT)};
     const sent = [];
-    const methods = { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) };
+    const methods = { send: (m) => (sent.push({ to: m.to, message: m.message, step: m.step }), { state: "delivered" }) };
     const go = (args, as = null, input) => runHere(args, { as, input, methods });
     const bus = (type, body) => handle(slot, type, body, (args, env, input) => go(args, env.COORD_AS_SLOT, input));
     const launched = [], asked = [];
@@ -111,7 +111,7 @@ function drive(t, calls) {
       results.push(r);
       after.push(tasks());
     }
-    console.log(JSON.stringify({ results, after, sent: sent.filter((m) => m.to === slot).map((m) => m.message) }));`, path);
+    console.log(JSON.stringify({ results, after, sent: sent.filter((m) => m.to === slot).map((m) => m.message), step: sent.findLast((m) => m.to === slot && m.step)?.step }));`, path);
   return { ...out, gh: sh(home, "cat .gh.log", home) };
 }
 
@@ -176,7 +176,7 @@ test("an update that conflicts gives the agent its rebase as a Step, once, the l
   assert.deepEqual(updates(r.after[5]).map((x) => x.state), ["done"], "a conflict is the agent's, not the user's");
   waitsOnPr(r.after[5], "the same landing");
   assert.match(r.sent.at(-1), /Your current Step, land\/[a-z0-9-]+:\n.*rebase/is, "handed to its agent as its Step");
-  assert.ok(r.sent.some((m) => /^Updating .* conflicts with its base: the rebase is a task in your Runbook\./.test(m)), "with no agent running, the user's Update starts one with it");
+  assert.match(r.step, /^land\//, "naming that Step, so its slot is started for it when no agent runs");
   assert.ok(!r.sent.some((m) => /add the land Runbook again/.test(m)), "never a second landing");
   assert.equal(rebase(r.after[6])[0].state, "done");
   waitsOnPr(r.after[6], "go waits on for the PR to merge");

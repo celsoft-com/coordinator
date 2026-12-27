@@ -144,7 +144,7 @@ test("only a Lost Agent is recovered: an agent that exited, one the user ended, 
   assert.deepEqual(keeperRead(home).lost, []);
 });
 
-test("a Lost Agent that can't come back is flagged lost, saying why, and its next start clears it; a closed issue's is left as it is", async (t) => {
+test("a Lost Agent that can't come back is flagged lost, saying why, and its next start clears it; one with a closed issue and nothing left to do is left as it is", async (t) => {
   const home = workHub(t);
   const term = await runningAgent(t, home, "t22");
   loseProgram(home, term.address);
@@ -160,11 +160,12 @@ test("a Lost Agent that can't come back is flagged lost, saying why, and its nex
   setHub(home, { machines: ["m"] });
   hubRun(home, "slot", "resume", "demo@t22");
   assert.ok(!(slotRecord(home, "demo@t22").badges ?? []).some((b) => b.name === "lost"));
-  // A closed issue's lost slot: nothing done, nothing said.
+  // A closed issue's lost slot with no tasks left: nothing done, nothing said.
   const other = await runningAgent(t, home, "t23");
   loseProgram(home, other.address);
   keeperRead(home);
   hubRun(home, "issue", "close", "t23");
+  for (const { add } of slotRecord(home, "demo@t23").plugins.runbook.sections[""]) hubRun(home, "feature", "runbook", "demo@t23", "--change", JSON.stringify({ remove: add.id }));
   const after = recoverRun(home, [`demo@t23=${other.address}`]);
   assert.deepEqual(after.recovered, []);
   assert.deepEqual(after.calls.filter(([k]) => k === "send"), []);

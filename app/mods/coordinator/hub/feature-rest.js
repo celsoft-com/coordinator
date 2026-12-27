@@ -3,8 +3,7 @@
 // asked for its handoff while its prompt cache is still warm; once it rests again after sending it, or REST_WAIT after
 // the ask with none, its terminal is ended and its slot marked rested, so its next start is fresh (work.js startSlot).
 // Never while it works or is blocked on a prompt, never the Error Watcher's slot, never a slot nothing would bring back
-// (work.js startable: on no open issue, and leading no followers with work). Counted in memory from the first read that
-// sees it resting, as Wake-up is. Run by Node on the hub.
+// (work.js startable). Counted in memory from the first read that sees it resting, as Wake-up is. Run by Node on the hub.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

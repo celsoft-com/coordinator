@@ -81,8 +81,9 @@ const alive = (pid) => {
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
 // come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; rebase(slot,
-// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add; running(slot): whether its agent runs;
-// wake(slot, text): a message to a slot, an agent started for it when none runs; reads(slot): whether one would read it.
+// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add;
+// running(slot): whether its agent runs, or is being started; wake(slot, text): a message to a slot, an agent started for
+// it when none runs; reads(slot): whether one would read it.
 export class Landings {
   constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, rebase = () => {}, running = null, wake = tell, reads = () => true }) {
     this.store = store.put ? store : memoryStore(store);
@@ -221,7 +222,8 @@ export class Landings {
   }
 
   // Each push repo's Turn kept moving: one whose landing process is gone (or never started), or held to rebase past
-  // REBASE_FOR or with no agent running, given up and its slot told; a free Turn with slots Waiting started.
+  // REBASE_FOR, or with no agent running or coming once its rebase has had START_FOR to be handed over, given up and its
+  // slot told; a free Turn with slots Waiting started.
   keepQueues() {
     for (const [repo, q] of Object.entries(this.store.get().queues)) {
       const t = q.turn;
@@ -230,7 +232,7 @@ export class Landings {
         this.record(t.slot, { method: "push", state: "lost" });
         this.tell(t.slot, `Your landing in ${repo} stopped before it finished, so its Turn went to the next slot. Land again when you're ready.`);
         this.release(repo, t.slot);
-      } else if (t?.step === "rebase" && (age > REBASE_FOR || !this.running(t.slot))) {
+      } else if (t?.step === "rebase" && (age > REBASE_FOR || (age > START_FOR && !this.running(t.slot)))) {
         this.record(t.slot, { method: "push", state: "lost" });
         this.tell(t.slot, `You held ${repo}'s Turn to rebase ${age > REBASE_FOR ? `for ${REBASE_FOR / 60_000} minutes` : "with no agent running"} without landing, so it went to the next slot. Land again when you're ready; you'll wait your turn.`);
         this.release(repo, t.slot);

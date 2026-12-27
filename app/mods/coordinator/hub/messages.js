@@ -48,13 +48,14 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   }
 
   // Sends a message to a slot, a group's lead or the user; says how it went (delivered, queued for the slot's next agent,
-  // or kept for the user). The message names the slot it went to.
-  function send({ from, to: address, message, about = null }) {
+  // or kept for the user). The message names the slot it went to, and `step`, the Work Step it hands over, for which the
+  // hub starts a slot with no agent (hub/work.js dueStart).
+  function send({ from, to: address, message, about = null, step = null }) {
     if (!message?.trim()) throw new Refusal("Say something.", 2);
     const to = leadOf(address);
     if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@group), ${LEAD}<group> or ${USER}.`, 2);
     if (to === from.slot) throw new Refusal("That's your own slot.", 4);
-    const m = { at: new Date().toISOString(), from, to, about, message };
+    const m = { at: new Date().toISOString(), from, to, about, message, ...(step ? { step } : {}) };
     if (to === USER) {
       m.state = "kept";
       log.append({ type: "message.sent", message: m });
@@ -94,8 +95,9 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   }
 
   // A message its agent didn't take: held for that agent while it still runs (hc send refuses a program blocked on a
-  // prompt, such as AskUserQuestion), else kept for the slot's next agent, or dropped when its slot is gone since.
-  const liveAt = (m) => state().agents?.[m.to]?.address === m.address;
+  // prompt, such as AskUserQuestion), else kept for the slot's next agent, or dropped when its slot is gone since. One
+  // held as its agent started (take) is so before State has that agent.
+  const liveAt = (m) => state().agents?.[m.to]?.address === m.address || (m.state === "held" && agents().some((a) => a.slot === m.to && a.address === m.address));
   function notTaken(m) {
     if (liveAt(m)) {
       if (m.state !== "held") log.append({ type: "message.held", to: m.to, at: m.at });
@@ -122,7 +124,8 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
       const key = `${m.to}\n${m.address}`;
       if (first.has(key)) continue;
       first.add(key);
-      if (releasing.has(key) || ["blocked", UNREACHABLE].includes(state().agents[m.to].status)) continue;
+      // One just started that State doesn't have yet waits for the next read.
+      if (releasing.has(key) || ["blocked", UNREACHABLE, undefined].includes(state().agents?.[m.to]?.status)) continue;
       releasing.add(key);
       deliver(m.address, signed(m), () => {
         releasing.delete(key);
@@ -152,10 +155,12 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
     return waiting.length ? `Messages came for this slot while no agent was running here:\n\n${waiting.map(signed).join("\n\n")}` : "";
   }
 
-  // Messages kept for a slot's next agent, taken: the text its agent starts with, or "" when none wait.
-  function take({ slot }) {
+  // Messages kept for a slot's next agent, taken: the text its agent starts with, or "" when none wait. `ats` the ones
+  // its agent at `address` was given, when it started from an earlier peek: any that came since are held for it.
+  function take({ slot, ats = null, address = null }) {
     const text = peek({ slot });
-    if (state().pending[slot]) log.append({ type: "message.taken", slot });
+    if (state().pending[slot]) log.append({ type: "message.taken", slot, ...(ats && address ? { ats, address } : {}) });
+    if (address) release();
     return text;
   }
 
