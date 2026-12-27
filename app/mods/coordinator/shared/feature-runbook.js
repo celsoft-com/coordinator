@@ -8,6 +8,7 @@ import { adding, change, resolve, withSkipped, next, onRunbook, copied, itemAt, 
 import { waitOf, askOf, asksUser } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
+import { leftOpen } from "./derive.js";
 
 const EMPTY = { template: null };
 const FRESH = { template: null, held: false, sections: {}, states: {}, next: 1 };
@@ -162,7 +163,7 @@ export function stepText(runbook, state, slot, { last = true } = {}) {
       "Do only this Step. When it's done, send `step` with close true (and a note when there's something to say); the answer gives your next Step.",
     ].join("\n");
   }
-  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}\n${AFTER_DONE}`;
+  if (next(tree).done) return `Your Runbook is done.${last ? lastOf(runbook, tree) : ""}${openText(state, slot)}\n${AFTER_DONE}`;
   if (tree.held) return "Your Runbook waits for the user to approve it: end your turn. You'll be sent your first Step.";
   const now = [...next(tree).running, ...next(tree).ready].filter((x) => !agentsStep(x)).map((x) => standing(state, slot, x));
   const undecided = !now.length && next(tree).ready.length === 0;
@@ -240,6 +241,19 @@ function standing(state, slot, x) {
   if (w.for === "plan") return `${at} waits for the user to approve your issue's plan.${IN_WORDS}`;
   if (w.for === "step") return `${at} waits for ${w.slot} to finish ${w.step}.`;
   return `${at} is running.`;
+}
+
+// What an agent whose Runbook is done is told of the issue it landed for good that nothing closed; empty with none.
+function openText(state, slot) {
+  const id = leftOpen(state, slot);
+  return id ? ` You landed ${id} for good, but it's still open, since no Step settled it: \`close\` it if it's done, else \`comment\` on it what's left.` : "";
+}
+
+// Whether a Goal (or task) of a slot's Runbook that holds a landing made finished between `before` and `after`.
+export function landingEnded(before, after, state, slot) {
+  if (!onRunbook(after)) return false;
+  const open = new Set(onRunbook(before) ? treeOf(before, state, slot).items.filter((x) => !finished(x)).map((x) => x.id) : []);
+  return treeOf(after, state, slot).items.some((x) => open.has(x.id) && finished(x) && stepsIn([x]).some((s) => s.kind === "action" && s.with?.action === "land" && s.state === "done"));
 }
 
 // The task that finished last, and how, for a Runbook done.

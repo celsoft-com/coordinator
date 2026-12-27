@@ -32,7 +32,7 @@ async function feature(args) {
     const said = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
     if (said) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: said });
     const heard = changedOf(feature);
-    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, change: (feature, change, at = ref) => changed(feature, change, by, at), send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }), message: (to, message) => sendWaking({ from: by ? me() : { name: "the user" }, to, message }) });
+    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, change: (feature, change, at = ref) => changed(feature, change, by, at), send: (to, message) => attempt("send", { from: by ? me() : { name: "the user" }, to, message }), message: (to, message) => sendWaking({ from: by ? me() : { name: "the user" }, to, message }), tell: (to, message) => attempt("send", { from: { name: "coordinator" }, to, message }) });
     // As it is once its hub side has run, which may have changed it again.
     return hubLog().state()[STORE[records]]?.[key]?.plugins?.[feature] ?? after;
   };

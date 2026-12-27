@@ -22,9 +22,10 @@ import { Refusal } from "../worker/refusal.js";
 import { parseIssue, parseSlot, slotGroupOf } from "../shared/shared.js";
 import { due, next, bound, itemAt, onRunbook, agentsStep } from "../shared/runbook.js";
 import { waitOf, waitOver } from "../shared/waits.js";
+import { leftOpen } from "../shared/derive.js";
 import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
-import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf } from "../shared/feature-runbook.js";
+import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf, landingEnded, roleOf, factsOf } from "../shared/feature-runbook.js";
 import { placeSlot, freeBranch } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 
@@ -383,11 +384,16 @@ export default {
   name: "runbook",
   actions: { run: { writers: "user", run }, move: { writers: "user", run: move } },
   watchAgents: () => watcher(),
-  changed: async (slot, asked, before, after, { state, by, send, message }) => {
+  changed: async (slot, asked, before, after, { state, by, send, message, tell }) => {
     followGoal(slot);
     const handed = begin(slot);
-    if (by === slot) return;
     const now = hubLog().state();
+    // An issue its landing for good left open, once its Goal ends, told to its lead, else the user; a lead's own is told
+    // to it alone (stepText).
+    const open = landingEnded(before, runbookOf(now, slot), now, slot) ? leftOpen(now, slot) : null;
+    const role = roleOf(now, slot);
+    if (open && role !== "lead") await tell(role === "alone" ? "user" : factsOf(now, slot).lead, `${slot} landed ${open} for good, but it's still open: no Step of its Runbook settled it. Close it if it's done.`);
+    if (by === slot) return;
     // Every task finished by what Coordinator ran (a landing) or by the user is told to its agent, with where its
     // Runbook stands now, so it always knows.
     const finished = finishedText(before, runbookOf(now, slot), now, slot);

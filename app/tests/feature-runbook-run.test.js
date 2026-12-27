@@ -233,6 +233,7 @@ test("Coordinator's land Runbook: the agent closes its summary with it as the re
   assert.match(stateOf(piece, "land/go").note, /^Landed demo@t1 at /);
   assert.deepEqual(piece.launched, [[SLOT, "land/go"]], "a piece of the work, its Option more chosen, runs nothing of landed");
   assert.notEqual(piece.issue.state, "closed", "and leaves its issue open");
+  for (const r of [gated, free, piece]) assert.ok(!r.sent.some((m) => /still open/.test(m.message)), "nothing said of an issue settled, or left open on purpose");
 });
 
 test("go waits for the landing itself: a landing waiting for its Turn leaves go waiting, closed once it has landed; one taken out of the Landing Queue fails go, a fix Step for the agent", (t) => {
@@ -310,6 +311,23 @@ test("a one-off follower's landing for good: landed tells its lead and closes th
   assert.deepEqual(kept.launched.map(([, a]) => a), ["land/go", "land/landed/settle"], "a Kept Follower's ifs skip tell and finish");
   assert.ok(kept.slots[SLOT], "so it stays");
   assert.deepEqual(toSlot(kept, "demo@lead"), []);
+});
+
+test("a landing for good whose Runbook settles nothing says its issue is still open as its Goal ends: to its agent, and to its lead, else the user", (t) => {
+  const bare = { ...SHIPPED, land: { items: SHIPPED.land.items.filter((x) => x.id !== "landed") } };
+  const calls = [use("land"), ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"], ["agent", {}]];
+  const open = /You landed demo#t1 for good, but it's still open/;
+  const heard = (r, to) => r.sent.filter((m) => m.to === to && /demo#t1/.test(m.message)).map((m) => [m.from, m.message]);
+  const said = [["coordinator", "demo@t1 landed demo#t1 for good, but it's still open: no Step of its Runbook settled it. Close it if it's done."]];
+  const led = drive(t, bare, calls, { work: "hello", leash: "free", led: true });
+  ran(led, 2);
+  assert.notEqual(led.issue.state, "closed");
+  assert.match(toSlot(led).at(-1), open);
+  assert.match(led.results[3].stdout, open, "and each time it reads its Runbook done");
+  assert.deepEqual(heard(led, "demo@lead"), said, "its lead told once");
+  assert.deepEqual(heard(led, "user"), []);
+  const alone = drive(t, bare, calls, { work: "hello", leash: "free" });
+  assert.deepEqual(heard(alone, "user"), said);
 });
 
 test("a Wait on a document's approval: the document its Step names (an earlier Step's result) is put before the user for review as the Wait begins, and the Wait closes once they approve it", (t) => {

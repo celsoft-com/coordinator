@@ -56,6 +56,14 @@ export const issueOf = perState((state, ref) => issueWorkedOut(state, ref));
 // The slots of an issue (issueOf's) working on it now: started on it, and neither landed for it nor done with it.
 export const workingOn = (issue) => issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status));
 
+// The issue (repo#slug) a slot landed for good that's still open with no slot working on it, or null: nothing settled it.
+export function leftOpen(state, slot) {
+  const l = state.slots?.[slot]?.landing;
+  if (l?.state !== "landed" || l.more || !l.issue) return null;
+  const issue = issueOf(state, l.issue);
+  return issue?.state === "open" ? issue.id : null;
+}
+
 // The lead of one group holding a slot of `repo`, the same one every time: a group whose lead is itself a slot of the
 // repo first, then the one holding most of its slots, then by id; null when no such group has a lead.
 export function repoLeadOf(state, repo) {
