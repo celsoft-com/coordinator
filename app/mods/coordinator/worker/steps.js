@@ -264,20 +264,22 @@ export const here = {
     return { branch, commit: push({ cwd, base, branch, force: true, names }).commit };
   },
   // A PR that's part of the work (a preview, a bootstrap), never a landing: its head pushed and the PR opened, or
-  // the open one kept.
-  workPr({ name, head, base, title, body, names = null }) {
+  // the open one kept as it is. `draft` in the answer is the PR's own, asked for or not.
+  workPr({ name, head, base, title, body, draft = false, names = null }) {
     const cwd = worktree(parseSlot(name));
     const branch = head ?? git(cwd, "branch", "--show-current");
     const main = baseOf(dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")));
     if (branch === main) throw new Refusal(`A work PR's head is never ${main}.`, 4);
     if (!title?.trim()) throw new Refusal("A work PR needs a title.", 2);
     push({ cwd, base: main, from: `refs/heads/${branch}`, branch, force: true, names, texts: [["the PR's title", title], ["the PR's description", body]] });
-    let url = null;
+    let found = null;
     try {
-      url = run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
+      found = JSON.parse(run("gh", ["pr", "view", branch, "--json", "url,state,isDraft"], cwd));
     } catch {}
-    url ??= run("gh", ["pr", "create", "--base", base ?? main, "--head", branch, "--title", title, "--body", body ?? ""], cwd).split("\n").pop();
-    return { url, head: branch, base: base ?? main };
+    const at = { head: branch, base: base ?? main };
+    if (found?.state === "OPEN") return { url: found.url, ...at, draft: found.isDraft, kept: true };
+    const url = run("gh", ["pr", "create", "--base", at.base, "--head", branch, "--title", title, "--body", body ?? "", ...(draft ? ["--draft"] : [])], cwd).split("\n").pop();
+    return { url, ...at, draft, kept: false };
   },
   // A file or folder on this machine (a path in the slot's worktree, or an absolute one), read for the hub to
   // publish: [{ rel, b64 }], at most 20 MB in all.

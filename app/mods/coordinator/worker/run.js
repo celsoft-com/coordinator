@@ -73,7 +73,7 @@ export function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "remove-worktrees", "keep-branch", "user", "runbook", "queued", "once", "follower", "again", "step"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task", "remove-worktrees", "keep-branch", "user", "runbook", "queued", "once", "follower", "again", "step", "draft"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;

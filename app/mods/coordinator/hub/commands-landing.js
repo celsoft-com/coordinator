@@ -174,8 +174,8 @@ async function push(args, command) {
       const r = await pushSlot(slot);
       print(`Pushed ${r.branch} at ${r.commit}.`);
     } else {
-      const r = await workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head });
-      print(`${r.url}: a work PR, not a landing; it isn't watched.`);
+      const r = await workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head, draft: Boolean(f.draft) });
+      print(`${r.url}: a work PR, ${r.draft ? "a draft" : "ready for review"}${r.kept ? ", already open and kept as it is" : ""}; not a landing, and it isn't watched.`);
     }
   } catch (e) {
     failed(e);

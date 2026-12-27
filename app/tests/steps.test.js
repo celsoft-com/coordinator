@@ -275,10 +275,19 @@ test("push sends a slot's own branch alone; a work PR opens on it once, and neit
   assert.deepEqual([m.origin("w1"), m.origin("main")], [run("git rev-parse HEAD"), main]);
   assert.match(m.step("workPr", { name, title: " " }).refused, /A work PR needs a title/);
   m.gh(`"pr create"*) echo https://github.com/org/demo/pull/7 ;;`);
-  assert.deepEqual(m.step("workPr", { name, title: "Preview", body: "Look." }), { url: "https://github.com/org/demo/pull/7", head: "w1", base: "main" });
-  assert.match(m.ghLog(), /pr create --base main --head w1 --title Preview --body Look\./);
-  m.gh(`"pr view w1"*) echo https://github.com/org/demo/pull/7 ;;`);
-  assert.equal(m.step("workPr", { name, title: "Preview" }).url, "https://github.com/org/demo/pull/7", "the open one kept");
+  assert.deepEqual(m.step("workPr", { name, title: "Preview", body: "Look." }), { url: "https://github.com/org/demo/pull/7", head: "w1", base: "main", draft: false, kept: false });
+  assert.match(m.ghLog(), /pr create --base main --head w1 --title Preview --body Look\.$/m, "ready for review unless asked");
+  assert.equal(m.step("workPr", { name, title: "Early", body: "Look.", draft: true }).draft, true);
+  assert.match(m.ghLog(), /pr create --base main --head w1 --title Early --body Look\. --draft$/m);
+  const asked = m.ghLog().match(/pr create/g).length;
+  for (const isDraft of [true, false]) {
+    m.gh(`"pr view w1"*) echo '{"url":"https://github.com/org/demo/pull/7","state":"OPEN","isDraft":${isDraft}}' ;;`);
+    assert.deepEqual(m.step("workPr", { name, title: "Preview", draft: !isDraft }), { url: "https://github.com/org/demo/pull/7", head: "w1", base: "main", draft: isDraft, kept: true }, "the open one kept, said as it is");
+  }
+  assert.equal(m.ghLog().match(/pr create/g).length, asked);
+  assert.doesNotMatch(m.ghLog(), /pr (ready|edit)/);
+  m.gh(`"pr view w1"*) echo '{"url":"https://github.com/org/demo/pull/7","state":"MERGED","isDraft":false}' ;; "pr create"*) echo https://github.com/org/demo/pull/8 ;;`);
+  assert.equal(m.step("workPr", { name, title: "Again" }).url, "https://github.com/org/demo/pull/8", "a merged one isn't kept");
   run("git checkout -q --ignore-other-worktrees main");
   for (const [s, says] of [["push", /push sends the slot's own branch, never main/], ["workPr", /A work PR's head is never main/]]) {
     const r = m.step(s, { name, title: "Preview" });

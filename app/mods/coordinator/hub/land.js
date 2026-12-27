@@ -610,8 +610,8 @@ function privateNames(repo) {
 export const pushSlot = async (name, stepsFor = stepsOn) => ({ slot: name, ...(await stepsFor(machineOf(name)).push({ name, names: privateNames(parseSlot(name).repo) })) });
 
 // A work PR opened on the slot's machine, recorded on the slot here, never watched.
-export async function workPr(name, { head, base, title, body }, stepsFor = stepsOn) {
-  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body, names: privateNames(parseSlot(name).repo) });
+export async function workPr(name, { head, base, title, body, draft }, stepsFor = stepsOn) {
+  const r = await stepsFor(machineOf(name)).workPr({ name, head, base, title, body, draft, names: privateNames(parseSlot(name).repo) });
   addWorkPr(name, { url: r.url, head: r.head, base: r.base, title });
-  return { slot: name, url: r.url };
+  return { slot: name, url: r.url, draft: r.draft, kept: r.kept };
 }

@@ -86,11 +86,12 @@ test("agents land, push, open work PRs and add secrets on the bus, each run on t
     const run = async (args, env) => { ran.push(args.join(" ")); return { code: 0, stdout: "", stderr: "" }; };
     await bus.handle("demo@t8", "push", {}, run);
     await bus.handle("demo@t8", "pr", { title: "Preview" }, run);
+    await bus.handle("demo@t8", "pr", { title: "Early", draft: true }, run);
     await bus.handle("demo@t8", "secrets", {}, run);
     await bus.handle("demo@t8", "secret", { name: "STRIPE_KEY" }, run);
     await bus.handle("demo@t8", "paused", {}, run);
     console.log(JSON.stringify(ran));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8", "paused"]);
+  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "pr --slot demo@t8 --title Early --draft", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8", "paused"]);
   // coord land off the hub is refused: agents land on the bus.
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t8");
@@ -129,6 +130,31 @@ test("off the hub, coord does its local work and never starts a server; an agent
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.slot=demo@t10$/m);
   assert.ok(!/^run /m.test(log), "no server started");
+});
+
+test("a work PR asked for as a draft opens as one, and the answer says which it is, or that the open one was kept", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t13");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  env(home);
+  const gh = (view) => {
+    writeFileSync(join(home, ".test-bin/gh"), `#!/bin/sh\necho "$*" >> "${home}/gh.log"\ncase "$*" in "pr create"*) echo https://github.com/o/demo/pull/13 ;; "pr view"*) ${view} ;; *) exit 1 ;; esac\n`);
+    chmodSync(join(home, ".test-bin/gh"), 0o755);
+  };
+  const pr = (...more) => {
+    const r = coord(home, ["pr", "--title", "Preview", ...more], demo);
+    assert.equal(r.code, 0, r.err);
+    return r.out;
+  };
+  gh("exit 1");
+  assert.match(pr("--draft"), /pull\/13: a work PR, a draft; not a landing/);
+  assert.match(pr(), /pull\/13: a work PR, ready for review; not a landing/);
+  const created = readFileSync(join(home, "gh.log"), "utf8").split("\n").filter((l) => l.startsWith("pr create"));
+  assert.deepEqual(created.map((l) => l.endsWith("--draft")), [true, false]);
+  gh(`echo '{"url":"https://github.com/o/demo/pull/13","state":"OPEN","isDraft":true}'`);
+  assert.match(pr(), /pull\/13: a work PR, a draft, already open and kept as it is; not a landing/);
 });
 
 test("a landing PR opened on the hub keeps its summary while watched, for the history once it merges", (t) => {

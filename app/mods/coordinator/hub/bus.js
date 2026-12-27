@@ -100,10 +100,10 @@ export const TYPES = {
     args: (_b, me) => ["push", "--slot", me],
   },
   pr: {
-    about: "Opens a PR that's part of the work (a preview, a bootstrap), never a landing: your branch pushed and the PR opened, or the open one kept; it isn't watched.",
-    body: { title: str("its title"), body: str("its description (optional)"), base: str("the branch it merges into (optional; default: the default branch)"), head: str("its head branch (optional; default: yours)") },
+    about: "Opens a PR that's part of the work (a preview, a bootstrap), never a landing: your branch pushed and the PR opened, or one already open for it kept as it is; it isn't watched. It opens ready for review, or as a draft with draft true; the answer says which it is.",
+    body: { title: str("its title"), body: str("its description (optional)"), base: str("the branch it merges into (optional; default: the default branch)"), head: str("its head branch (optional; default: yours)"), draft: bool("open it as a draft (optional; default: false, ready for review)") },
     required: ["title"],
-    args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : [])],
+    args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : []), ...(b.draft ? ["--draft"] : [])],
   },
   secrets: {
     about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. No agent is ever given a value: what needs them runs only as a managed script the user approved (`script`).",
