@@ -28,8 +28,10 @@ const TRIES = 5;
 
 const fresh = (prefix) => `${prefix}${randomBytes(16).toString("hex")}`;
 
-// Every terminal herdr-core lists, with its labels.
+// Every live terminal herdr-core lists, with its labels.
 export const listing = () => JSON.parse(hc()).terminals ?? [];
+// Every terminal herdr-core still knows, the finished ones too (until removed), which no listing of hc's gives with labels.
+export const everyTerminal = () => api("terminal.list", { all: true }).terminals;
 
 export const onMachine = (machine) => (t) => {
   const at = String(t.address ?? "");
@@ -44,17 +46,16 @@ export const slotTerminals = (slot, machine, all = listing()) =>
     return s && slotName(s.repo, s.group) === slot;
   });
 
-const live = (t) => t.state !== "finished";
 const isWatcher = (t) => Boolean(t.labels?.[LABEL.watcher]);
 const isLower = (t) => isWatcher(t) || Boolean(t.labels?.[LABEL.shell]);
 // Nothing but the shell itself runs in it.
-export const atRest = (t) => live(t) && !t.status && t.foreground?.pid === t.pid;
-const isShell = (t) => live(t) && !t.status && !isAgentStart(t.argv) && !t.labels?.[LABEL.agent] && /^-?(sh|bash|zsh|fish|dash|ksh|nu|pwsh)$/.test(basename(String(t.argv?.[0] ?? "sh")));
+export const atRest = (t) => !t.status && t.foreground?.pid === t.pid;
+const isShell = (t) => !t.status && !isAgentStart(t.argv) && !t.labels?.[LABEL.agent] && /^-?(sh|bash|zsh|fish|dash|ksh|nu|pwsh)$/.test(basename(String(t.argv?.[0] ?? "sh")));
 
 // The slot's agent: a terminal of its that its own start labelled, above its lower pane, whose program reports a status.
-export const agentIn = (mine) => mine.find((t) => live(t) && t.status && agentSlotOf(t) && !isLower(t)) ?? null;
+export const agentIn = (mine) => mine.find((t) => t.status && agentSlotOf(t) && !isLower(t)) ?? null;
 // Whether anything of the slot's but its lower pane reports a status: its agent, or a Claude started by hand there.
-export const busy = (mine) => mine.some((t) => live(t) && t.status && !isLower(t));
+export const busy = (mine) => mine.some((t) => t.status && !isLower(t));
 
 // A terminal started in `folder` on `machine`, its address; refused with herdr-core's own reason when it can't be.
 function run(machine, folder, argv, labels) {
@@ -142,20 +143,21 @@ function arrange(slot, machine, where) {
 // The slot's tab as it should be, in `folder` on `machine`: its lower pane there (the one it has, else a shell of the
 // user's own beside its agent, else a new one), and, given `argv`, its agent started above it. `near`: a terminal whose
 // tab it is, whatever else the slot has. `leaving`: terminals (their addresses) about to end, never kept as the lower
-// pane. `watcher`: the command of the lower pane of the Error Watcher's slot. { agent, lower }: their addresses, agent
+// pane. `watcher`: the command of the lower pane of the Error Watcher's slot. `ended`: finished terminals of the slot's,
+// whose tab is taken over when nothing of the slot's still runs. { agent, lower }: their addresses, agent
 // the one running already when `argv` starts none.
-export function openTab(slot, machine, folder, { argv = null, near = null, leaving = [], watcher = null, lower: wants = true } = {}) {
+export function openTab(slot, machine, folder, { argv = null, near = null, leaving = [], watcher = null, ended = [], lower: wants = true } = {}) {
   return lockedSync(join(homedir(), ".local/state/coordinator/hub", `tab-${slot.replaceAll("/", "-")}.lock`), () => {
     const all = listing();
     const here = all.filter(onMachine(machine));
     const mine = slotTerminals(slot, machine, all);
-    const staying = mine.filter((t) => live(t) && !leaving.includes(t.address));
+    const staying = mine.filter((t) => !leaving.includes(t.address));
     const running = agentIn(mine);
     const from = near ?? running;
     const own = staying.find(isLower) ?? null;
     const theirs = own || watcher || !wants ? null : staying.find((t) => isShell(t) && t.labels?.[TAB] && (!from || t.labels[TAB] === from.labels?.[TAB])) ?? null;
     if (!argv && own?.labels?.[SPACE]) return { agent: running?.address ?? null, lower: own.address };
-    const place = [from, own, theirs, ...mine].find((t) => t?.labels?.[SPACE])?.labels ?? {};
+    const place = [from, own, theirs, ...mine, ...ended].find((t) => t?.labels?.[SPACE])?.labels ?? {};
     const labels = { [SPACE]: place[SPACE] ?? fresh("sp"), [TAB]: place[TAB] ?? fresh("tb") };
     const agent = argv ? run(machine, folder, argv, { [LABEL.slot]: slot }) : running?.address ?? null;
     let lower = own?.address ?? theirs?.address ?? null;
@@ -169,7 +171,7 @@ export function openTab(slot, machine, folder, { argv = null, near = null, leavi
       }
     }
     if (agent && lower)
-      arrange(slot, machine, { space: labels[SPACE], tab: labels[TAB], folder, upper: localOf(agent), lower: localOf(lower), running: new Set([...here.filter(live).map((t) => t.address), agent, lower].map(localOf)) });
+      arrange(slot, machine, { space: labels[SPACE], tab: labels[TAB], folder, upper: localOf(agent), lower: localOf(lower), running: new Set([...here.map((t) => t.address), agent, lower].map(localOf)) });
     const relabel = (address, more = {}) => {
       const want = Object.entries({ ...labels, ...more }).filter(([k, v]) => here.find((t) => t.address === address)?.labels?.[k] !== v);
       if (address && want.length) hc("label", address, ...want.map(([k, v]) => `${k}=${v}`));

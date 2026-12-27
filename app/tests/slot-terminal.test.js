@@ -20,10 +20,9 @@ const change = (home, f) => {
   writeFileSync(file(home), JSON.stringify(s));
 };
 const set = (home, address, more) => change(home, (s) => Object.assign(s.terminals.find((x) => x.address === address), more));
-const live = (home) => fakeTerminals(home).filter((x) => x.state !== "finished");
-const agentOf = (home) => live(home).filter((x) => x.labels["coord.slot"] === SLOT).at(-1);
+const agentOf = (home) => fakeTerminals(home).filter((x) => x.labels["coord.slot"] === SLOT).at(-1);
 const shellOf = (home) => {
-  const all = live(home).filter((x) => x.labels["coord.shell"] === SLOT);
+  const all = fakeTerminals(home).filter((x) => x.labels["coord.shell"] === SLOT);
   assert.equal(all.length, 1, "one shell");
   return all[0];
 };
@@ -100,7 +99,7 @@ for (const [how, end] of Object.entries(ENDS))
     keepAgents(home);
     const { agent, shell } = both(home);
     end(home);
-    assert.ok(!live(home).some((x) => x.address === agent.address), "its agent ended");
+    assert.ok(!fakeTerminals(home).some((x) => x.address === agent.address), "its agent ended");
     assert.equal(shellOf(home).address, shell.address, "its shell runs on");
     alone(home, shell);
     assert.deepEqual(await slots.resume(null, { repo: "demo", group: "t1" }), { said: "resumed on m" });
@@ -179,7 +178,7 @@ test("asking for a slot's shell: opened in its worktree when it has none, alone 
   assert.equal(opened.shell, now.address);
   assert.equal(now.cwd, join(home, ".herdr/worktrees/demo/t1"));
   alone(home, now);
-  assert.equal(live(home).length, 1, "no agent started");
+  assert.equal(fakeTerminals(home).length, 1, "no agent started");
 });
 
 test("asking for the shell of a slot that can't have one says why, starting nothing", async (t) => {
@@ -198,7 +197,7 @@ test("a shell the user already has below the slot's agent becomes its shell, non
   const { agent, shell } = both(home);
   change(home, (s) => delete s.terminals.find((x) => x.address === shell.address).labels["coord.shell"]);
   assert.equal(askShell(home).shell, shell.address);
-  assert.deepEqual([both(home).agent.address, live(home).length], [agent.address, 2]);
+  assert.deepEqual([both(home).agent.address, fakeTerminals(home).length], [agent.address, 2]);
 });
 
 test("the layout is changed only where the slot is: other spaces and what the app keeps beside them stay, over another write landing first", async (t) => {

@@ -437,7 +437,7 @@ export function serve(path) {
           unread[m] = String(e.message ?? e).trim().split("\n").pop() || "out of reach";
         }
       }));
-      keepWatcher(terminals.some((t) => ownTerminal(t) && t.labels?.[LABEL.watcher] && t.state !== "finished"), !placeOf(hubLog.state()).why);
+      keepWatcher(terminals.some((t) => ownTerminal(t) && t.labels?.[LABEL.watcher]), !placeOf(hubLog.state()).why);
       throttle.tick();
       bringBack(throttle.status().ready);
       recordStats(hubLog, agentMachines(), readings, unread);

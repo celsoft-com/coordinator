@@ -321,20 +321,26 @@ state.terminals ??= [];
 const save = () => { fs.writeFileSync(file + ".tmp", JSON.stringify(state)); fs.renameSync(file + ".tmp", file); };
 fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
-// Terminals: listed whole with their labels and process ids by hc with no command, and by ls --json with only the
-// fields the real one gives (no labels, no pid); started, labelled and ended.
+// Terminals: the live ones listed whole with their labels and process ids by hc with no command, and by ls --json with
+// only the fields the real one gives (no labels, no pid), each counting the finished it leaves out, which only ls --all
+// and the API's terminal.list give; started, labelled, ended (finished, still known) and removed.
 // As herdr-core: a machine whose link dropped (a test's state: "unreachable") is still listed, its terminals aren't, and
 // one named is refused until it's back.
 const away = (address) => state.machines.find((m) => m.state && m.state !== "connected" && String(address).startsWith(m.name + "/"));
 // One whose link stalls (a test's stalled: true) is still listed as connected, its terminals left out, and what names one
-// waits for it. A test's unlisted: true is a terminal hc get still knows and the listing leaves out, as one that finished.
+// waits for it.
 const stalled = (address) => state.machines.find((m) => m.stalled && String(address).startsWith(m.name + "/"));
-if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify({ machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals: state.terminals.filter((t) => !t.unlisted && !away(t.address) && !stalled(t.address)) })); process.exit(0); }
-const named = ["send", "label", "get", "read", "kill"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
+const listing = (all = false, labels = {}) => {
+  const found = state.terminals.filter((t) => !away(t.address) && !stalled(t.address) && Object.entries(labels).every(([k, v]) => t.labels?.[k] === v));
+  const terminals = found.filter((t) => all || t.state !== "finished");
+  return { hidden_finished: found.length - terminals.length, machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals };
+};
+if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify(listing())); process.exit(0); }
+const named = ["send", "label", "get", "read", "kill", "rm"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
 if (named && stalled(named)) { fs.rmdirSync(lock); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
 const lost = named && away(named);
 if (lost) { console.error(JSON.stringify({ error: { hint: "hc machine ls shows when it comes back", kind: "unavailable", message: lost.name + " is unreachable" } })); process.exit(5); }
-if (a[0] === "ls") { console.log(JSON.stringify({ terminals: state.terminals.map(({ address, cwd, state, status, turn }) => ({ address, cwd, state, status, turn })) })); process.exit(0); }
+if (a[0] === "ls") { const l = listing(a.includes("--all")); console.log(JSON.stringify({ ...l, terminals: l.terminals.map(({ address, cwd, state, status, turn }) => ({ address, cwd, state, status, turn })) })); process.exit(0); }
 if (a[0] === "run") {
   if (a.includes("--name") && a[a.indexOf("--name") + 1] === "coordinator") { console.error("no server in tests"); process.exit(1); }
   const at = a.includes("--") ? a.indexOf("--") : a.length, opts = a.slice(1, at), argv = a.slice(at + 1), labels = {};
@@ -372,7 +378,15 @@ if (a[0] === "send") {
 if (a[0] === "server" && a[1] === "restart") { fs.rmSync(path.join(process.env.HOME, ".login-lost"), { force: true }); process.exit(0); }
 // As herdr-core: back once the terminal stops working (here at once, its turn taken as ended).
 if (a[0] === "wait") { const t = state.terminals.find((t) => t.address === a[1]); if (t?.status?.state === "working") t.status = { ...t.status, state: "done" }; save(); process.exit(0); }
-if (a[0] === "kill") { state.terminals = state.terminals.filter((t) => t.address !== a[1]); save(); process.exit(0); }
+if (a[0] === "kill" || a[0] === "rm") {
+  const t = state.terminals.find((t) => t.address === a[1]);
+  if (!t) { console.error(JSON.stringify({ error: { hint: "see hc ls --all", kind: "not_found", message: "no terminal " + JSON.stringify(a[1]) } })); process.exit(3); }
+  if (a[0] === "rm" && t.state !== "finished") { console.error(JSON.stringify({ error: { hint: "kill it first: hc kill " + a[1], kind: "live", message: a[1] + " is still running" } })); process.exit(1); }
+  if (a[0] === "rm") state.terminals = state.terminals.filter((x) => x !== t);
+  else if (t.state !== "finished") Object.assign(t, { state: "finished", reason: "killed", signal: 1, exit_code: null, status: null });
+  save();
+  process.exit(0);
+}
 if (a[0] === "label") { const t = state.terminals.find((t) => t.address === a[1]); for (const kv of a.slice(2)) { const [k, ...v] = kv.split("="); if (t) t.labels[k] = v.join("="); } save(); process.exit(0); }
 // As herdr-core: its API, a JSON-RPC request a line on stdin, its answer a line on stdout. Its documents (doc.get,
 // doc.set; one set per machine, "on" another's) are refused when the version sent isn't the one kept. A test's
@@ -384,6 +398,7 @@ if (a[0] === "connect") {
     const refuse = (kind) => console.log(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: kind, data: { kind } } }));
     const on = params.on ?? "";
     if (on && !state.machines.some((m) => m.name === on)) { refuse("machine_unknown"); continue; }
+    if (method === "terminal.list") { console.log(JSON.stringify({ jsonrpc: "2.0", id, result: listing(params.all, params.labels) })); continue; }
     const docs = (state.docs[on] ??= {});
     const doc = docs[params.name] ?? { value: null, version: 0 };
     if (method === "doc.get") { console.log(JSON.stringify({ jsonrpc: "2.0", id, result: doc })); continue; }
@@ -482,8 +497,9 @@ export function standIns(home) {
   return bin;
 }
 
-// The terminals the stand-in herdr-core has (started by the hub, or put there by a test).
-export const fakeTerminals = (home) => (existsSync(join(home, ".fake-hc.json")) ? JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")).terminals ?? [] : []);
+// The live terminals the stand-in herdr-core has (started by the hub, or put there by a test); with `all`, the finished too.
+export const fakeTerminals = (home, { all = false } = {}) =>
+  (existsSync(join(home, ".fake-hc.json")) ? JSON.parse(readFileSync(join(home, ".fake-hc.json"), "utf8")).terminals ?? [] : []).filter((t) => all || t.state !== "finished");
 // Those terminals but the slots' shells (hub/slot-tab.js): their agents', and any a test put there.
 export const agentTerminals = (home) => fakeTerminals(home).filter((t) => !t.labels?.["coord.shell"]);
 // A machine under the hub, in its stand-in herdr-core, reached as u@<name> (the stand-in ssh's home <home>/m/<name>).

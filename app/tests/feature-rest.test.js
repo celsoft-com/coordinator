@@ -68,7 +68,7 @@ const PIECES = `
   const { execFileSync } = await import("node:child_process");
   const file = process.env.HOME + "/.fake-hc.json";
   const listed = () => readFileSync(file, "utf8");
-  const term = () => JSON.parse(listed()).terminals.find((x) => x.address === "t1") ?? null;
+  const term = () => JSON.parse(listed()).terminals.find((x) => x.address === "t1" && x.state !== "finished") ?? null;
   const typed = () => term()?.typed ?? [];
   let now = 0;
   const watch = agentWatchers(undefined, deliver, () => now);

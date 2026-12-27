@@ -26,7 +26,7 @@ import { followGoal, handOver } from "./feature-runbook.js";
 import { pushSlot } from "./land.js";
 import { followersAtWork, queuedText, stepText } from "../shared/feature-runbook.js";
 import { handoffText } from "../shared/feature-rest.js";
-import { SPACE, agentIn, atRest, busy, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
+import { SPACE, agentIn, atRest, busy, everyTerminal, listing, onMachine, openTab, slotTerminals } from "./slot-tab.js";
 
 // A terminal's address as the hub's herdr-core names it on `machine` (the hub's own computer's are bare).
 export const addressOn = (machine, local) => (isSelf(machine) ? local : `${machine}/${local}`);
@@ -235,15 +235,16 @@ export async function shell(slot) {
 }
 
 // The Error Watcher (hub/watcher.js) in its slot's tab on the hub's computer, running `argv`, below the slot's agent
-// when one runs; its worktree made, the slot recorded there, and a Watcher that ended closed, its tab taken over. Its
+// when one runs; its worktree made, the slot recorded there, and a Watcher that ended removed, its tab taken over. Its
 // address, or null when one runs already.
 export async function openWatcher({ repo, slot, machine }, argv) {
   const folder = await worktree(fullOf(repo), slot, machine);
-  const mine = listing().filter(onMachine(machine)).filter((t) => t.labels?.[LABEL.watcher]);
-  if (mine.some((t) => t.state !== "finished")) return null;
+  const watchers = everyTerminal().filter(onMachine(machine)).filter((t) => t.labels?.[LABEL.watcher]);
+  const ended = watchers.filter((t) => t.state === "finished");
+  if (ended.length < watchers.length) return null;
   if (!readSlot(slot)?.machine) writeSlot(slot, { machine });
-  const { lower } = openTab(slot, machine, folder, { watcher: argv });
-  for (const t of mine) hc("kill", t.address);
+  const { lower } = openTab(slot, machine, folder, { watcher: argv, ended });
+  for (const t of ended) hc("rm", t.address);
   await readWorktrees(machine);
   return lower;
 }

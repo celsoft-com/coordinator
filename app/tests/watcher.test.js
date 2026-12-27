@@ -67,10 +67,10 @@ test("the hub keeps the Error Watcher's tab running in its slot's space on the h
   // Running already: nothing more.
   assert.match(coord(home, ["errors", "keep"]).out, /runs in coordinator@error-watch's space already/);
   assert.equal(fakeTerminals(home).length, 1);
-  // One that ended is closed, and a new one opened in the same space.
+  // One that ended, which herdr-core's listing leaves out, is removed, and a new one opened in the same space.
   terminal(home, "t1", { state: "finished" });
   assert.match(coord(home, ["errors", "keep"]).out, /\(t2\)/);
-  assert.deepEqual(fakeTerminals(home).map((x) => [x.address, x.labels["herdr.space"]]), [["t2", tab.labels["herdr.space"]]]);
+  assert.deepEqual(fakeTerminals(home, { all: true }).map((x) => [x.address, x.labels["herdr.space"]]), [["t2", tab.labels["herdr.space"]]]);
   // Switched off, or with no Mod sync to say which repo is Coordinator's: it doesn't run, saying why.
   setHub(home, { error_watch: false });
   const off = coord(home, ["errors", "keep"]);
@@ -82,7 +82,7 @@ test("the hub keeps the Error Watcher's tab running in its slot's space on the h
 
 test("the Watcher is the lower pane of its slot's one tab, its Claude agent above it at three quarters of the height, whichever starts first", async (t) => {
   const tab = (home) => {
-    const live = fakeTerminals(home).filter((x) => x.state !== "finished");
+    const live = fakeTerminals(home);
     const watcher = live.find((x) => x.labels["coord.watcher"]);
     const agent = live.find((x) => x.labels["coord.slot"] === SLOT && !x.labels["coord.watcher"]);
     assert.deepEqual(live.filter((x) => x.labels["coord.shell"]), [], "the Watcher is its lower pane, so no shell");

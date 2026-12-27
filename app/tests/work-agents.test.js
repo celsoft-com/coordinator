@@ -185,7 +185,7 @@ test("a slot parked on a plan's approval keeps its agent while its machine's lin
     await until(() => !agent());
     put([{ ...first, address: "mini/t90" }]);
     out.afterGone = { address: agent().address, asked: asked.splice(0) };
-    put([{ ...first, address: "mini/t90", state: "finished", unlisted: true, status: null }]);
+    put([{ ...first, address: "mini/t90", state: "finished", status: null }]);
     await until(() => !agent());
     put([{ ...first, address: "mini/t91" }]);
     out.afterFinished = { address: agent().address, asked: asked.splice(0) };

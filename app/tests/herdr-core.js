@@ -314,6 +314,25 @@ async function here() {
     return [...shape(g, { state: "string", exit_code: "number|null" }), ...(g.state === "finished" ? [] : [`state is ${g.state}, not finished`])];
   });
 
+  await check("hc (no command) and hc ls: a finished terminal left out, only counted", "slot-tab.js listing, server.js agentKeeper: what's listed runs", () => {
+    const has = (l) => l.terminals.some((x) => x.address === t);
+    return [json([]), json(["ls", "--json"])].flatMap((l, i) => [
+      ...shape(l, { hidden_finished: "number" }, i ? "ls" : ""),
+      ...(has(l) ? [`${i ? "hc ls" : "hc"} lists it`] : []),
+      ...(l.hidden_finished > 0 ? [] : [`${i ? "hc ls" : "hc"} doesn't count it`]),
+    ]);
+  });
+
+  await check("terminal.list with all: a finished terminal, its labels kept", "slot-tab.js everyTerminal, work.js openWatcher", () => {
+    const mine = api("terminal.list", { all: true }).terminals.find((x) => x.address === t);
+    if (!mine) return [`${t} isn't in terminals`];
+    return [
+      ...shape(mine, TERMINAL),
+      ...(mine.state === "finished" ? [] : [`state is ${mine.state}, not finished`]),
+      ...(mine.labels?.["coord.check"] === ID ? [] : ["its labels went as it finished"]),
+    ];
+  });
+
   await check("hc send to a finished terminal: refused, its kind on stderr as JSON", "server.js deliver: a message to an agent that just ended kept for its next, never logged as an error", () => {
     const r = hc(["send", t, `not-typed-${ID}`]);
     let kind = null;
@@ -323,7 +342,7 @@ async function here() {
     return [...(r.code === 0 ? ["it typed into a finished terminal"] : []), ...(kind === "finished" ? [] : [`its refusal's kind is ${JSON.stringify(kind)}, not finished: ${r.err.trim()}`])];
   });
 
-  await check("hc rm", "server-link.js ready", () => {
+  await check("hc rm", "server-link.js ready, work.js openWatcher", () => {
     hc(["rm", t]);
     started.delete(t);
     return hc(["get", t, "--json"]).code === 0 ? ["still there after rm"] : [];
