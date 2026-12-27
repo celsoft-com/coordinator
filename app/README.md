@@ -18,7 +18,7 @@ Coordinator is a mod for the Herdr app, and the `coord` command it installs. [Th
 | What | Where | Versioned |
 |---|---|---|
 | Shipped code (`coord`, the server, the mod) | This repo. The mod installs it on the hub, which installs it on each machine, at `~/.local/share/coordinator`; never edited there. | By us |
-| Repo config (how it lands, landing scripts) and a team's profiles | `.coordinator/settings.json` and `.coordinator/profiles/<name>.json` in each repo, read from its default branch | By the repo's owners |
+| Repo config (how it lands, landing scripts, whether its pushes are checked for private names) and a team's profiles | `.coordinator/settings.json` and `.coordinator/profiles/<name>.json` in each repo, read from its default branch | By the repo's owners |
 | The hub's settings (development folder, machines, throttle, GitHub by org), the user's profiles, the repos list, the skill installs, the user's own settings per repo | The hub, `~/.local/state/coordinator/hub/`: `settings.json`, `profiles/`, `repos.json`, `skills.json`, `repos/<repo>.json` | By the user, if they choose (the folder can be a git repo) |
 | Issues, with their plans and documents | The hub: `hub/issues/<slug>/`, never in a team's repo | As the hub's settings |
 | Messages, slot records, Change Summaries, landings being watched, throttles | The hub: `~/.local/state/coordinator/` (`messages.jsonl`, `slots/`, `changes/`, `state.json`, `throttle.json`) | Never |
