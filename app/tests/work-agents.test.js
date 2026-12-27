@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { makeRepo, setHub, agentTerminals, fakeTerminals, node, placeOn, planIn, slotRecord } from "./helpers.js";
-import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE } from "./work-helpers.js";
+import { resetFake, slots, hubRun, workHub, keepAgents, onHub, SERVER_THROTTLE, ledTeam } from "./work-helpers.js";
 
 beforeEach(resetFake);
 
@@ -386,6 +386,27 @@ test("a start the throttle held is kept in State and runs by the hub once memory
   assert.match(JSON.parse(r.out[0].stdout).said, /demo@t3: started on m/);
   assert.equal(agentTerminals(home)[0]?.labels["coord.slot"], "demo@t3");
   assert.deepEqual([r.ready, r.away], [[], []]);
+});
+
+test("a start the throttle held gives its agent its task once memory clears, signed by who gave it, each of them when it was started twice", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "t3", "Held", "--repos", "demo");
+  const r = node(home, `${SERVER_THROTTLE}
+    const { messages } = await import(mod + "/hub/messages.js");
+    const mail = messages({ log, agents: () => [], hc: () => "" });
+    Object.assign(methods, { send: mail.send, peek: mail.peek, take: mail.take });
+    available = 0.5 * GB;
+    for (const now of [1e12, 1e12 + 1]) throttle.tick(now);
+    const start = (input, as) => runHere(["issue", "start", "demo#t3", "--on", "m", "--task"], { as, input, methods });
+    const held = [await start("Do the first half.", "api@lead"), await start("Then the second.", null)];
+    clear(1e12 + 100_000);
+    const out = await Promise.all(runs);
+    console.log(JSON.stringify({ held, out }));`);
+  for (const h of r.held) assert.match(h.stdout, /held: memory is short on m/, h.stderr);
+  assert.equal(r.out[0].code, 0, r.out[0].stderr);
+  const { first } = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t3/launch.json"), "utf8"));
+  assert.match(first, /From api@lead: Do the first half\.[^]*From the user: Then the second\./);
 });
 
 test("a ready slot with nothing to bring back is recorded done; one that can't start tells the user why", (t) => {

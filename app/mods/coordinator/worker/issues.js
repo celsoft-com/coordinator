@@ -171,7 +171,7 @@ function setLeash_(ref, leash) {
 export const setLeash = atomic(setLeash_);
 
 // What a slot's agent starting afresh is given to do: its repo's part of the issue it works on, with what the issue
-// is about (left out when it's the user's first task, given apart); "" when it works on none of its repo's.
+// is about (left out when it's its first task, given apart); "" when it works on none of its repo's.
 export function workBrief(id, repo, task = "") {
   const issue = id ? read(id) : null;
   if (!issue || issue.repo !== repo) return "";

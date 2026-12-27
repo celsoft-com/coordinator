@@ -327,9 +327,9 @@ export const here = {
   // The slot's worktree for `repo` (org/repo) in `group` (WORKTREE), on `branch`, made when it isn't there, origin
   // fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
   // origin's branch, else a new one from origin's default branch, else HEAD. `follow`: origin's branch is the
-  // slot's (a move), so a branch here that has diverged from it is refused. { folder }, or { missing } when the repo
-  // isn't cloned in the development folder here.
-  worktree({ repo, group, branch, development, follow = false }) {
+  // slot's (a move), so a branch here that has diverged from it is refused. `check`: only what would refuse it, nothing
+  // made. { folder }, or { missing } when the repo isn't cloned in the development folder here.
+  worktree({ repo, group, branch, development, follow = false, check = false }) {
     const checkout = join(expand(development), "repos", repo);
     const folder = worktree({ repo: repo.split("/").pop(), group });
     if (existsSync(folder)) return { folder };
@@ -339,11 +339,16 @@ export const here = {
     const ancestor = (a, b) => tryGit(checkout, "merge-base", "--is-ancestor", a, b) !== null;
     if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`) !== null) {
       if (theirs && !ancestor(theirs, branch)) {
-        if (ancestor(branch, theirs)) git(checkout, "branch", "-f", branch, theirs);
-        else if (follow) throw new Refusal(`${branch} here has diverged from origin's ${branch}: reconcile them here first.`, 3);
+        const behind = ancestor(branch, theirs);
+        if (!behind && follow) throw new Refusal(`${branch} here has diverged from origin's ${branch}: reconcile them here first.`, 3);
+        if (behind && !check) git(checkout, "branch", "-f", branch, theirs);
       }
+      const at = tryGit(checkout, "for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`);
+      if (at && check) throw new Refusal(`${branch} is checked out here in ${at}: switch that to another branch first.`, 3);
+      if (check) return { folder };
       git(checkout, "worktree", "add", "-q", folder, branch);
-    } else if (theirs) git(checkout, "worktree", "add", "-q", "--no-track", "-b", branch, folder, theirs);
+    } else if (check) return { folder };
+    else if (theirs) git(checkout, "worktree", "add", "-q", "--no-track", "-b", branch, folder, theirs);
     else {
       const base = tryGit(checkout, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD") ?? "HEAD";
       git(checkout, "worktree", "add", "-q", "--no-track", "-b", branch, folder, base);

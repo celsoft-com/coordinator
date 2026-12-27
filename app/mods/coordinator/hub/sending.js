@@ -20,8 +20,8 @@ export async function sendWaking({ from, to, message, about = null }) {
   return { m, wake };
 }
 
-// A message of Coordinator's own to a slot or the user; `step`, the Work Step it hands over (messages.js send).
-export const say = (to, message, { step } = {}) => attempt("send", { from: { name: "coordinator" }, to, message, step });
+// A message of Coordinator's own to a slot or the user, or of `from`; `step`, the Work Step it hands over (messages.js send).
+export const say = (to, message, { step, from = { name: "coordinator" } } = {}) => attempt("send", { from, to, message, step });
 
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.

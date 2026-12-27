@@ -5,7 +5,7 @@
 // The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fake } from "herdr";
@@ -142,7 +142,78 @@ test("the console moves a slot on the user's word: ended on its machine, its bra
   assert.equal(slotRecord(home, "demo@t3").machine, "mini");
 });
 
-test("a move to a machine whose branch has diverged from origin's is refused there, and the slot stays on its machine with its worktree", async (t) => {
+// The Goals the slot's Runbook holds, each by its Runbook and the issue it's for.
+const GOALS = `const { treeOf } = await import(mod + "/shared/feature-runbook.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
+  const goals = (slot) => { const s = hubLog().state(); return treeOf(s.slots[slot].plugins.runbook, s, slot).items.map((x) => [x.template, x.issue]); };`;
+const goalsOf = (home, slot) => node(home, `${GOALS} console.log(JSON.stringify(goals(${JSON.stringify(slot)})));`);
+
+test("a slot moved carries its Runbooks on as they stand: none added for its issue once its Goal for it ended, nor beside the created Goal it's on", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  for (const slug of ["t5", "t6"]) {
+    hubRun(home, "issue", "new", slug, "Move it", "--repos", "demo");
+    await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "m" });
+  }
+  const change = (slot, c) => hubRun(home, "feature", "runbook", slot, "--change", JSON.stringify(c));
+  change("demo@t5", { remove: "change" });
+  change("demo@t6", { event: "created", for: "demo#t6", source: "new" });
+  change("demo@t6", { remove: "change" });
+  for (const [slot, goals] of [["demo@t5", []], ["demo@t6", [["created", "t6"]]]]) {
+    assert.deepEqual(goalsOf(home, slot), goals);
+    const moved = asConsole(home, "move_slot", { slot, to: "mini" });
+    assert.equal(moved.code, 0, moved.stderr);
+    assert.match(moved.stdout, /started on mini/);
+    assert.deepEqual(goalsOf(home, slot), goals, slot);
+  }
+});
+
+test("a slot on no machine woken by a message, or brought back once memory clears, gets no new Goal for an issue its Goal ended for", async (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "t7", "Wake it", "--repos", "demo");
+  const r = node(home, `${GOALS} const work = await import(mod + "/hub/work.js"); const { changeFeature } = await import(mod + "/worker/records.js");
+    const kept = { peek: () => "", take: () => {}, send: () => {} };
+    const slot = work.placeSlot("demo", "default", "t7");
+    await work.workOnIssue(slot, "demo#t7");
+    changeFeature(slot, "runbook", { remove: "change" });
+    const start = { slot, issue: "demo#t7", on: "m" };
+    hubLog().append({ type: "throttle.saved", throttle: { machines: { m: { level: "ok", asked: {}, away: [], ready: [{ slot, why: "held", at: 1, start }] } } } });
+    const brought = await work.bring(slot, { kept, admit: () => ({ held: false }) });
+    const after = goals(slot);
+    hubLog().append({ type: "throttle.saved", throttle: { machines: {} } });
+    (await import(mod + "/worker/records.js")).writeSlot(slot, { machine: null });
+    const woken = await work.wake(slot, { kept, admit: () => ({ held: false }) });
+    console.log(JSON.stringify({ brought, after, woken, last: goals(slot) }));`, { COORD_START_WAIT_MS: "300" });
+  assert.match(r.brought, /started on m/);
+  assert.deepEqual(r.after, [], "brought back");
+  assert.ok(r.woken, "started for the message");
+  assert.deepEqual(r.last, [], "woken");
+});
+
+test("a slot at work whose issue waits on another now is moved like any other, its agent started there, at once or once memory clears there", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  hubRun(home, "issue", "new", "first", "First", "--repos", "demo");
+  for (const slug of ["b1", "b2"]) {
+    hubRun(home, "issue", "new", slug, "Move it", "--repos", "demo");
+    await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "m" });
+    hubRun(home, "issue", "block", `demo#${slug}`, "demo#first");
+  }
+  const where = () => agentTerminals(home).map((x) => [x.labels["coord.slot"], x.address.split("/")[0]]).sort();
+  const moved = asConsole(home, "move_slot", { slot: "demo@b1", to: "mini" });
+  assert.equal(moved.code, 0, moved.stderr);
+  assert.deepEqual(where().find(([slot]) => slot === "demo@b1"), ["demo@b1", "mini"]);
+  assert.equal(slotRecord(home, "demo@b1").machine, "mini");
+  const r = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const work = await import(mod + "/hub/work.js");
+    const kept = { peek: () => "", take: () => {}, send: () => {} };
+    let start = null;
+    const said = await work.move("demo@b2", "mini", { kept, admit: (s) => ((start = s), { held: true }) });
+    hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "ok", asked: {}, away: [{ slot: "demo@b2", why: "held", at: 1, start }], ready: [] } } } });
+    hubLog().append({ type: "throttle.saved", throttle: { machines: { mini: { level: "ok", asked: {}, away: [], ready: [{ slot: "demo@b2", why: "held", at: 1, start }] } } } });
+    console.log(JSON.stringify({ said, brought: await work.bring("demo@b2", { kept, admit: () => ({ held: false }) }) }));`, { COORD_START_WAIT_MS: "300" });
+  assert.match(r.said, /held: memory is short on mini/);
+  assert.match(r.brought, /started on mini/);
+  assert.deepEqual(where(), [["demo@b1", "mini"], ["demo@b2", "mini"]]);
+});
+
+test("a move to a machine whose branch has diverged from origin's is refused before anything ends: the slot stays on its machine with its worktree and its agent", async (t) => {
   const home = workHub(t, { machines: ["m", "mini"] });
   hubRun(home, "issue", "new", "t4", "Move it", "--repos", "demo");
   // Its branch on mini has a commit of its own, from a stint there.
@@ -155,9 +226,43 @@ test("a move to a machine whose branch has diverged from origin's is refused the
   const r = asConsole(home, "move_slot", { slot: "demo@t4", to: "mini" });
   assert.equal(r.code, 3);
   assert.match(r.stderr, /t4 here has diverged from origin's t4/);
+  assert.deepEqual(agentTerminals(home).map((x) => x.labels["coord.slot"]), ["demo@t4"], "refused before its agent is ended");
   assert.ok(existsSync(path), "its worktree stays on m");
   assert.equal(slotRecord(home, "demo@t4").machine, "m");
   assert.ok(!existsSync(join(home, "m/mini/.herdr/worktrees/demo/t4")));
+  // Its branch checked out in the main checkout there: refused the same way.
+  hubRun(home, "issue", "new", "t11", "Move it too", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t11", repos: ["demo"] }, { on: "m" });
+  execFileSync("git", ["checkout", "-q", "-b", "t11"], { cwd: join(home, "m/mini/Development/repos/org/demo"), env: env(home) });
+  const taken = asConsole(home, "move_slot", { slot: "demo@t11", to: "mini" });
+  assert.equal(taken.code, 3);
+  assert.match(taken.stderr, /t11 is checked out here in .*: switch that to another branch first/);
+  assert.ok(agentTerminals(home).some((x) => x.labels["coord.slot"] === "demo@t11"), "its agent still at work");
+});
+
+test("a move whose branch holds a private name is refused before anything ends: nothing pushed, its agent still at work", async (t) => {
+  const home = workHub(t, { machines: ["m", "mini"] });
+  const checkout = join(home, "Development/repos/org/demo");
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: env(home), encoding: "utf8" });
+  mkdirSync(join(checkout, ".coordinator"), { recursive: true });
+  writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify({ land: "push", private_names: true }));
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "-q", "-m", "settings");
+  git(checkout, "push", "-q", "origin", "main");
+  hubRun(home, "repos", "read");
+  node(home, `(await import(mod + "/worker/secrets-store.js")).change("demo", { PRIVATE_NAMES: "zorblax" }); console.log("{}");`);
+  hubRun(home, "issue", "new", "t12", "Move it", "--repos", "demo");
+  await slots.startIssue("~/Development", { slug: "t12", repos: ["demo"] }, { on: "m" });
+  const path = join(home, ".herdr/worktrees/demo/t12");
+  writeFileSync(join(path, "a.txt"), "for zorblax");
+  git(path, "add", "-A");
+  git(path, "commit", "-q", "-m", "work");
+  const r = asConsole(home, "move_slot", { slot: "demo@t12", to: "mini" });
+  assert.notEqual(r.code, 0, r.stdout);
+  assert.match(r.stderr, /private name/i);
+  assert.equal(git(path, "ls-remote", "--heads", "origin", "t12"), "", "nothing pushed");
+  assert.deepEqual(agentTerminals(home).map((x) => x.labels["coord.slot"]), ["demo@t12"]);
+  assert.equal(slotRecord(home, "demo@t12").machine, "m");
 });
 
 test("closing and moving a slot are the user's alone: an agent's bus has neither, and the hub refuses either run as a slot", (t) => {

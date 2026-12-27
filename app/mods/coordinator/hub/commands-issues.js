@@ -112,8 +112,8 @@ async function issue(args) {
     else if (sub === "start") {
       // The issue started in a slot of its repo (--slot; else the one work.js slotFor picks, of --group when one is named
       // or the caller works in one; else a new one in --group, the default group when none, on --branch, else its name),
-      // on the machine picked (--on, else the preset); --task: the user's first task, on stdin, given as a message when
-      // that slot's agent already runs.
+      // on the machine picked (--on, else the preset); --task: the first task, on stdin, signed by whoever starts it,
+      // given as a message when that slot's agent already runs.
       const task = f.task ? io().input().trim() : "";
       // --keep yes: a Kept Follower, left for the repo's next issue as it lands; no: one-off again.
       const keep = f.keep === undefined ? null : f.keep === "yes";
@@ -123,12 +123,14 @@ async function issue(args) {
       const group = f.group || (state.slots?.[me().slot] ? slotGroupOf(state, me().slot) : null);
       const at = f.slot || work.slotFor(i, { group, by: me().slot }, state);
       let said;
+      const from = me().slot ? me() : { name: "the user" };
       if (task && at && hubLog().state().agents?.[at]) {
         await work.workOnIssue(at, i.id, kept());
         work.setKeep(at, keep);
-        await call("send", { from: { name: "the user" }, to: at, about: i.id, message: task });
-        said = `${at}: running, given the task as a message`;
-      } else said = await work.startIssue(i.id, { slot: at, group, branch: f.branch || null, on: f.on || null, task, keep, kept: kept(), admit });
+        // A slot starting it in itself has its own words already.
+        if (at !== from.slot) await call("send", { from, to: at, about: i.id, message: task });
+        said = `${at}: running${at === from.slot ? "" : ", given the task as a message"}`;
+      } else said = await work.startIssue(i.id, { slot: at, group, branch: f.branch || null, on: f.on || null, task, from, keep, kept: kept(), admit });
       print(f.json ? JSON.stringify({ said }) : said);
     }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);

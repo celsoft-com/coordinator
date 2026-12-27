@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
-import { LABEL, isAgentStart, parseIssue, parseSlot, agentSlotOf, slotName, slotGroupOf, agentArgv, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
+import { LABEL, isAgentStart, parseIssue, parseSlot, agentSlotOf, slotName, slotGroupOf, agentArgv, sender, groupNameError, WORKTREE, DEFAULT_GROUP } from "../shared/shared.js";
 import { stepsOn } from "../worker/steps.js";
 import { coordOn, isSelf, agentMachines, hubKey, remove as forgetMachine, shellOn, restartCore, loginShellOn, update as updateMachine } from "../worker/machines.js";
 import { CHECK, TRUSTED, valuesOf, problemsOf, checkOf } from "../shared/checks.js";
@@ -52,6 +52,8 @@ export function closeSpace(slot, machine) {
   return ending.size;
 }
 
+// Who the user is as a message's sender.
+const USER = { name: "the user" };
 const devFolder = () => hubSettings().development ?? "~/Development";
 const fullOf = (repo) => {
   const full = repoList.byName(repo);
@@ -60,15 +62,15 @@ const fullOf = (repo) => {
 };
 
 // The slot's worktree on `on`, made when it isn't there on its branch (its record's, else its group's name); its repo
-// cloned there first when it isn't yet. Its folder.
-async function worktree(full, slot, on, follow = false) {
+// cloned there first when it isn't yet. Its folder. `follow` and `check` are the step's own (steps.js worktree).
+async function worktree(full, slot, on, { branch = null, follow = false, check = false } = {}) {
   const { group } = parseSlot(slot);
-  const branch = readSlot(slot)?.branch || group;
+  const asked = { repo: full, group, branch: branch ?? (readSlot(slot)?.branch || group), development: devFolder(), follow, check };
   const steps = stepsOn(on);
-  let w = await steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
+  let w = await steps.worktree(asked);
   if (w.missing) {
     await coordOn(on, ["github", "clone", full, "--dev", devFolder(), "--json"], 300);
-    w = await steps.worktree({ repo: full, group, branch, development: devFolder(), follow });
+    w = await steps.worktree(asked);
   }
   return w.folder;
 }
@@ -104,12 +106,12 @@ function offSync(slot, repo, on) {
 }
 
 // What the hub's server keeps for a slot, given to its agent first ({ peek, take }: the kept messages, taken once its
-// agent is up, by settle), after `handoff`, what a rested slot's fresh agent opens with. Says which it was given, by when
-// each was sent (`given`, null for none).
-async function prepare(slot, full, on, task, kept, handoff = "") {
+// agent is up, by settle), after `handoff`, what a rested slot's fresh agent opens with, and the task, signed by who
+// gave it (`from`, as a message is). Says which it was given, by when each was sent (`given`, null for none).
+async function prepare(slot, full, on, { task = "", from = USER, kept, handoff = "" }) {
   const given = keptFor(slot);
   const waiting = (await kept.peek(slot)) ?? "";
-  const first = [handoff, task && `Your first task, from the user:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
+  const first = [handoff, task && `Your first task, from ${sender(from)}:\n\n${task}`, waiting].filter(Boolean).join("\n\n");
   return { ...(await start.prepare({ slot, full, on, first, task, hub: kept.hub })), given: waiting ? given : null };
 }
 const keptFor = (slot) => hubLog().state().pending?.[slot] ?? [];
@@ -177,14 +179,15 @@ async function settle(slot, on, address, kept, given) {
 // (the Error Watcher's agent, given each error with nothing before it) or the slot rested (hub/feature-rest.js): its
 // agent then opens with its handoff and its current Step, which are cleared once it's up. Says which. `replaces`: a
 // terminal there (its own address) the new agent's start ends once it can run. A start clears the slot's `lost` badge.
-// One start of a slot at a time, so it never gets two agents: another waits for it, or with `wait` false says starting.
+// `from`: who gave the task, as a message names its sender. One start of a slot at a time, so it never gets two
+// agents: another waits for it, or with `wait` false says starting.
 export async function startSlot(repo, group, on, { wait = true, ...more }) {
   const slot = slotName(repo, group);
   mkdirSync(issues.STATE, { recursive: true });
   return (await holding(join(issues.STATE, `start-${slot}.lock`), () => startAlone(slot, repo, group, on, more), { wait })) ?? "starting";
 }
 
-async function startAlone(slot, repo, group, on, { task = "", kept, anew = false, replaces = null }) {
+async function startAlone(slot, repo, group, on, { task = "", from = USER, kept, anew = false, replaces = null }) {
   const full = fullOf(repo);
   // Started again after it was closed while its PR was watched: it stays.
   if (readSlot(slot)?.closed) writeSlot(slot, { closed: null });
@@ -196,7 +199,7 @@ async function startAlone(slot, repo, group, on, { task = "", kept, anew = false
   const state = hubLog().state();
   const rested = state.slots?.[slot]?.plugins?.rest?.rested ? state.slots[slot].plugins.rest : null;
   const handoff = rested ? handoffText(rested.handoff, stepText(state.slots[slot].plugins?.runbook, state, slot)) : "";
-  const { given } = await prepare(slot, full, on, task, kept, handoff);
+  const { given } = await prepare(slot, full, on, { task, from, kept, handoff });
   // What herdr-core left where an agent was lost, ended once this one can run.
   const left = replaces ?? slotTerminals(slot, on, all).find((t) => t.labels?.[LABEL.agent] && !isAgentStart(t.argv) && atRest(t))?.address.split("/").pop() ?? null;
   const address = openAgent(slot, on, folder, agentArgv(!anew && !rested && (before || Boolean(space)), null, left));
@@ -266,12 +269,12 @@ export async function openWatcher({ repo, slot, machine }, argv) {
 // An issue started in a slot of its repo, working on it from now: slot `slot` (named by whoever starts it, or slotFor's
 // pick), else a new one in group `group` (the default group when none) on branch `branch` (else the issue's name, or a
 // numbered one while another slot is on that, freeBranch), made as a group's + makes one (placeSlot), working on it
-// beside any other group's. On the slot's own machine when it has one, else on
-// machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor); held
-// while memory is short there unless `admitted`. Says what happened, warning of Mod sync's repo started elsewhere.
-export async function startIssue(ref, { slot: had = null, group = null, branch = null, on: picked = null, task = "", admitted = false, kept, admit, anew = false, keep = null, event = "start" }) {
+// beside any other group's. Brought up (bringUp) on the slot's own machine when it has one, else on
+// machine `on`, else Mod sync's for the repo it syncs from, else the one machine that runs agents (machineFor). Says
+// what happened.
+export async function startIssue(ref, { slot: had = null, group = null, branch = null, on: picked = null, task = "", from = USER, admitted = false, kept, admit, keep = null, event = "start" }) {
   const issue = issues.show(ref);
-  if (issue.blocked?.length) throw new Refusal(`${issue.id} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
+  notBlocked(issue);
   if (issue.state === "closed") throw new Refusal(`${issue.id} is closed: reopen it first.`, 2);
   // A group named that isn't there yet is made, named so.
   const into = group && !groups.idOf(group) ? groups.create({ name: group }).id : group;
@@ -281,13 +284,29 @@ export async function startIssue(ref, { slot: had = null, group = null, branch =
   // Its Step handed over as a plain message: this start is the one that takes it.
   await workOnIssue(slot, issue.id, { ...kept, send: kept.send && ((to, message) => kept.send(to, message)) }, event);
   setKeep(slot, keep);
-  const s = parseSlot(slot);
-  const sync = picked ? null : modSyncMachine(hubLog().state(), s.repo);
+  const sync = picked ? null : modSyncMachine(hubLog().state(), issue.repo);
   const at = readSlot(slot)?.machine ?? (sync && agentMachines().includes(sync) ? sync : machineFor(picked));
-  await ready(at);
-  if (!admitted && (await admit({ slot, issue: issue.id, on: at })).held) return `${slot}: held: memory is short on ${at}, so it starts there once it's clear${placed}.`;
-  const how = await startSlot(s.repo, s.group, at, { task, kept, anew });
-  return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, s.repo, at)}`;
+  return bringUp(slot, at, { issue: issue.id, task, from, admitted, placed, kept, admit });
+}
+
+// A start of an issue waiting on another, refused.
+function notBlocked({ id, blocked = [] }) {
+  if (blocked.length) throw new Refusal(`${id} waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`, 2);
+}
+
+// A slot's agent brought up on machine `on` for `issue` (null for none), its Runbooks carried on as they stand: only a
+// start of an issue adds Goals (startIssue). Held while memory is short there unless `admitted`, the task then kept for
+// its agent as a message from who gave it. Says what happened (`placed` after it), warning of Mod sync's repo started
+// elsewhere.
+async function bringUp(slot, on, { issue = null, task = "", from = USER, admitted = false, placed = "", kept, admit }) {
+  const { repo, group } = parseSlot(slot);
+  await ready(on);
+  if (!admitted && (await admit({ slot, ...(issue ? { issue } : {}), on })).held) {
+    if (task) await kept.send(slot, task, { from });
+    return `${slot}: held: memory is short on ${on}, so it starts there once it's clear${placed}.`;
+  }
+  const how = await startSlot(repo, group, on, { task, from, kept });
+  return `${slot}: ${how}${placed}${how === "running" ? "" : offSync(slot, repo, on)}`;
 }
 
 // A slot taking on an issue: the Runbooks bound to `event` (start, the default for issues; rescue for a stuck main
@@ -407,8 +426,8 @@ export async function wake(slot, { kept, admit, step = false }) {
   if (!w?.how) return null;
   const began = new Date().toISOString();
   try {
-    // One not started yet with nothing in its Runbooks is given its issue's.
-    if (w.how === "start" && !hasTasks(slot)) return await startIssue(w.issue, { slot, on: w.on, kept, admit });
+    // One not started yet that never held a Runbook is given its issue's.
+    if (w.how === "start" && w.issue && !onRunbook(readSlot(slot)?.plugins?.runbook)) return await startIssue(w.issue, { slot, on: w.on, kept, admit });
     if ((await admit({ slot, ...(w.issue ? { issue: w.issue } : {}), on: w.on })).held) return `held: memory is short on ${w.on}, so it starts there once it's clear`;
     return await startOn(slot, w.on, { kept, wait: !step });
   } catch (e) {
@@ -450,8 +469,8 @@ export async function bring(slot, { kept, admit }) {
   const b = bringFor(slot);
   if (!b) return null;
   if (b.how === "resume") return resume(slot, { kept });
-  if (b.start.issue && !hasTasks(slot)) return startIssue(b.start.issue, { slot, on: b.start.on ?? null, admitted: true, kept, admit });
-  // One holding Runbooks already, or held with no issue (moved while it worked on none): started on its own.
+  if (b.start.issue && !onRunbook(readSlot(slot)?.plugins?.runbook)) return startIssue(b.start.issue, { slot, on: b.start.on ?? null, admitted: true, kept, admit });
+  // One that held Runbooks already, or held with no issue (moved while it worked on none): started on its own.
   return `${slot}: ${await startOn(slot, b.start.on, { kept })}`;
 }
 
@@ -510,7 +529,7 @@ export async function adopt(local, slot, on, { kept, leaving = [] }) {
   if (!old) throw new Refusal(`There's no terminal ${local} on ${on}.`, 2);
   const { session, folder } = JSON.parse(await coordOn(on, ["session", local, "--slot", slot], 60));
   const full = fullOf(s.repo);
-  const { given } = await prepare(slot, full, on, "", kept);
+  const { given } = await prepare(slot, full, on, { kept });
   const carried = openAgent(slot, on, folder, agentArgv(true, session, local), { near: old, leaving: [address, ...leaving] });
   await settle(slot, on, carried, kept, given);
   return { slot, machine: on, session, folder };
@@ -592,23 +611,29 @@ export async function closeFollower(slot, lead, landings) {
 
 // The slot moved to machine `to`: its space's terminals ended on its machine, its branch pushed so its commits go
 // with it, its worktree made on `to` from origin's branch, the old one removed (its branch kept there), and a fresh
-// agent started on `to` opening with the task (its Claude conversation stays behind). Refused before anything ends
-// when the worktree holds more uncommitted files than `shown.dirty`; a push or worktree that fails leaves the slot on
-// its machine with its worktree, its agent ended, for Resume. Says what happened.
+// agent started on `to` opening with the task (its Claude conversation stays behind), whatever its issue waits on now,
+// since it was at work already. What would refuse it does before anything ends: more uncommitted files than
+// `shown.dirty`, a branch that can't be pushed, or one `to` can't take. Only what its agent did since then can still
+// stop it, leaving the slot on its machine with its worktree, for Resume. Says what happened.
 export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
   const s = parseSlot(slot);
   if (!s) throw new Refusal(`${slot} isn't a slot (repo@group).`, 2);
   const from = readSlot(slot)?.machine;
   if (!from) throw new Refusal(`${slot} isn't on any machine: start it on ${to} with start instead.`, 2);
   if (from === to) throw new Refusal(`${slot} is on ${to} already.`, 2);
-  if (!agentMachines().includes(to)) throw new Refusal(`${to} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
+  machineFor(to);
   const full = fullOf(s.repo);
   const uncommitted = (state) => {
     if (!state.gone && (state.dirty ?? 0) > (shown.dirty ?? 0))
       throw new Refusal(`${slot}'s worktree on ${from} has ${state.dirty} uncommitted files, and moving loses them: have its agent commit them, or send again with dirty ${state.dirty} once the user agrees to lose them.`, 3);
   };
-  uncommitted(await lose(slot));
+  const held = await lose(slot);
+  uncommitted(held);
   await ready(to);
+  if (!held.gone) {
+    const { branch } = await pushSlot(slot);
+    await worktree(full, slot, to, { branch, follow: true, check: true });
+  }
   closeSpace(slot, from);
   // Read again with its agent ended, which may have changed it since.
   const state = await lose(slot);
@@ -617,19 +642,14 @@ export async function move(slot, to, { shown = {}, task = "", kept, admit }) {
     // Its worktree on `to` on the branch it's on now (its agent may have switched).
     const { branch } = await pushSlot(slot);
     if (branch && branch !== readSlot(slot)?.branch) writeSlot(slot, { branch });
-    await worktree(full, slot, to, true);
+    await worktree(full, slot, to, { follow: true });
     await stepsOn(from).removeWorktree({ main: state.main, path: state.path, force: Boolean(state.dirty) });
     await readWorktrees(from);
   }
   // On no machine, so its start on `to` is a fresh agent's, not its old conversation carried on.
   writeSlot(slot, { machine: null });
-  // Started as its issue's slot (the throttle asked), or with none, on its own (asked the same).
   const told = [`Moved from ${from} to ${to}.`, task].filter(Boolean).join("\n\n");
-  const issue = issueFor(slot);
-  let said;
-  if (issue) said = await startIssue(issue.id, { slot, on: to, task: told, kept, admit });
-  else if ((await admit({ slot, on: to })).held) said = `held: memory is short on ${to}, so it starts there once it's clear.`;
-  else said = `${s.repo}: ${await startSlot(s.repo, s.group, to, { task: told, kept })}`;
+  const said = await bringUp(slot, to, { issue: issueFor(slot)?.id ?? null, task: told, kept, admit });
   return `moved from ${from} to ${to}: ${said}`;
 }
 

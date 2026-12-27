@@ -96,7 +96,7 @@ export const regive = (slot, give) =>
 export const knownToken = (slot) => readJson(TOKENS(), {})[slot] ?? null;
 
 // The slot prepared on machine `on`: its machine recorded, and the launch file written there with a new agent token (the
-// one before stops working, once that file is there: one that can't be delivered locks nobody out). `first`: the user's
+// one before stops working, once that file is there: one that can't be delivered locks nobody out). `first`: its
 // first task and the messages kept for it, given to its agent first; `task`: that task alone. `hub`: how its agent reaches the hub ({ url }).
 export async function prepare({ slot, full, on, first = "", task = "", hub = null }) {
   const s = parseSlot(slot);

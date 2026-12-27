@@ -4,7 +4,7 @@
 // its terminals), by the labels the Herdr app places terminals by. The mod itself opens and closes nothing.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { makeRepo, env, slotRecord, fakeTerminals, node, MOD } from "./helpers.js";
@@ -207,4 +207,36 @@ test("a lead's own slot takes an issue only when named, or for the user; its fre
   assert.match(hubRun(home, "issue", "start", "y"), /^api@lead: /, "the user's start takes the slot on it, the lead's");
   assert.match(asAgent(home, "api@lead", "start", { slug: "y", slot: "api@lead", machine: "m" }).stdout, /^api@lead: /, "named, it starts there");
   assert.deepEqual(JSON.parse(hubRun(home, "group", "team", "--json")).slots.map((x) => x.slot).sort(), ["api@k", "api@lead"], "no other slot made");
+});
+
+test("a task a lead's start gives is signed by the lead: what its new follower opens with, and the message a running one gets", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "f1", "Follow", "--repos", "demo");
+  const made = asAgent(home, "api@lead", "start", { slug: "f1", task: "Do the first half.", machine: "m" });
+  assert.equal(made.code, 0, made.stderr);
+  assert.match(made.stdout, /^demo@f1: started on m/);
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/f1/launch.json"), "utf8"));
+  assert.match(launch.first, /^Your first task, from api@lead:\n\nDo the first half\./);
+  const r = node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); const { runHere } = await import(mod + "/worker/coord.js");
+    hubLog().append({ type: "agents.read", agents: { "demo@f1": { machine: "m", address: "t9", status: "idle" } } });
+    const sent = [];
+    const out = await runHere(["issue", "start", "demo#f1", "--task"], { as: "api@lead", input: "Now the second half.", methods: { send: (p) => (sent.push(p), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /demo@f1: running, given the task as a message/);
+  assert.deepEqual(r.sent.map((m) => [m.to, m.message, m.from.slot]), [["demo@f1", "Now the second half.", "api@lead"]]);
+});
+
+test("a slot starting an issue in itself with a task is sent no message of its own words", async (t) => {
+  const home = workHub(t);
+  await ledTeam(home);
+  hubRun(home, "issue", "new", "own", "Mine", "--repos", "api");
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "api@lead": { machine: "m", address: "t9", status: "idle" } } });`);
+  const r = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
+    const out = await runHere(["issue", "start", "api#own", "--slot", "api@lead", "--task"], { as: "api@lead", input: "Do it myself.", methods: { send: (p) => (sent.push(p.message), { state: "delivered" }), admit: () => ({ held: false }), peek: () => "", take: () => {} } });
+    console.log(JSON.stringify({ ...out, sent }));`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "api@lead: running");
+  assert.ok(!r.sent.includes("Do it myself."), r.sent.join("\n"));
 });
