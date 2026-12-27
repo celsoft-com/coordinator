@@ -35,6 +35,21 @@ test("an agent turns its own wake-up on, changes it and turns it off through its
   assert.deepEqual(r.sent.map((m) => [m.to, m.message]), [[SLOT, "The user turned on your wake-up: each time you've rested 20 minutes, you're woken. Send wake with off true to stop it."]], "only the user's change told");
 });
 
+test("a wake-up at or above the hub's rest_after is refused, saying it would never fire; with rest off any is taken", (t) => {
+  const r = hubCalls(t, [
+    ["bus", "wake", { every: 60 }],
+    ["bus", "wake", { every: 55 }],
+    ["bus", "wake", { every: 54 }],
+    ["user", ["hub", "settings", "--set", JSON.stringify({ rest_after: 0 })]],
+    ["bus", "wake", { every: 60 }],
+  ]);
+  const [over, at, under, off, free] = r.results;
+  assert.deepEqual([over.code, over.stderr.trim()], [2, "A wake-up every 60 minutes would never fire: an agent that has rested 55 minutes (the hub's rest_after) is asked for its handoff and shut down, and a slot with no agent is never woken. Give an every under 55."]);
+  assert.equal(at.code, 2);
+  for (const x of [under, off, free]) assert.equal(x.code, 0, x.stderr);
+  assert.equal(r.plugins.wake.every, 60);
+});
+
 test("the hub's server wakes a resting agent whose wake-up is on, each time it has rested its minutes, through herdr-core; never while it works or is blocked; and no more once it's off", (t) => {
   const home = hubHome(t);
   node(home, `(await import(mod + "/worker/hub-log.js")).hubLog().append({ type: "repos.set", repos: ["org/demo"] });

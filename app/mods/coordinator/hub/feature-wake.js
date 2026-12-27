@@ -7,7 +7,8 @@
 
 import { wakeText } from "../shared/feature-wake.js";
 import { limitedOn } from "../shared/feature-limit.js";
-import { askRest, askedOf, owed, restable, wakeLimit } from "./feature-rest.js";
+import { wakeLimit } from "../shared/feature-rest.js";
+import { askRest, askedOf, owed, restable } from "./feature-rest.js";
 
 const resting = (status) => status === "idle" || status === "done";
 

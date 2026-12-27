@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { askText, REST_AFTER, WAKE_LIMIT } from "../shared/feature-rest.js";
+import { askText, restAfter, wakeLimit } from "../shared/feature-rest.js";
 import { parseSlot } from "../shared/shared.js";
 import { hc } from "../worker/hc.js";
 import { startable } from "./work.js";
@@ -21,9 +21,6 @@ const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
 const AS_USER = { ...process.env, COORD_AS_SLOT: "" };
 
 const resting = (status) => status === "idle" || status === "done";
-const setting = (state, name, dflt) => (Number.isInteger(state.hub?.[name]) ? state.hub[name] : dflt);
-export const restAfter = (state) => setting(state, "rest_after", REST_AFTER);
-export const wakeLimit = (state) => setting(state, "wake_limit", WAKE_LIMIT);
 
 // When each slot's agent was asked for its handoff, by the hub's clock: shared by both watchers, one hub server each.
 const asked = new Map();
@@ -31,7 +28,7 @@ export const askedOf = (slot) => asked.has(slot);
 
 // Whether a slot's agent may be rested at all.
 export const restable = (state, slot) => parseSlot(slot)?.group !== WATCH_GROUP && startable(slot, state);
-// Whether a slot's agent has something to be told of a follower (hub/feature-led.js), so it isn't asked to end first.
+// Whether a slot's agent has something to be told as a lead (hub/feature-led.js), so it isn't asked to end first.
 export const owed = (state, slot) => untold(state, slot).length > 0;
 
 const feature = (slot, args, input) => {

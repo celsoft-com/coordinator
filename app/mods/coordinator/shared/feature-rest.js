@@ -9,6 +9,9 @@ const MOST = 4000;
 // its handoff; 0 turns either off.
 export const REST_AFTER = 55;
 export const WAKE_LIMIT = 3;
+const setting = (state, name, dflt) => (Number.isInteger(state.hub?.[name]) ? state.hub[name] : dflt);
+export const restAfter = (state) => setting(state, "rest_after", REST_AFTER);
+export const wakeLimit = (state) => setting(state, "wake_limit", WAKE_LIMIT);
 
 // What a resting agent is typed as it's asked for its handoff (`why`: what it has done, such as rested 30 minutes).
 export const askText = (why) =>
