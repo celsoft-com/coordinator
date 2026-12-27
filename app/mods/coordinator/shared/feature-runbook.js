@@ -420,8 +420,10 @@ export function leftBeside(state, slot, action) {
 export const hasGoal = (state, slot, slug) => (state.slots?.[slot]?.plugins?.runbook?.sections?.[""] ?? []).some((o) => o.add?.include && o.add.issue === slug);
 
 // Whether a slot is done with the issue `id` (repo#slug) its record names, without having landed for it: each Goal it had
-// for it is finished or removed, no landing for it is under way, and no land Step still to run would be recorded on it.
-// Never one whose Runbooks held no Goal for it (a slot from before Goals), nor one whose Runbook can't be read.
+// for it is finished or removed, no landing for it is under way, and nothing else unfinished in its Runbook is for it
+// (issueFor), such as a task its agent added itself. A lead's own tasks are its group's work, never its work on an
+// issue, so of them only a land Step, whose landing would be recorded on it, counts. Never one
+// whose Runbooks held no Goal for it (a slot from before Goals), nor one whose Runbook can't be read.
 export const LANDING = ["waiting", "rebase", "pr"];
 export function endedOn(state, slot, id) {
   const r = state.slots?.[slot] ?? {};
@@ -431,7 +433,9 @@ export function endedOn(state, slot, id) {
   if (LANDING.includes(r.landing?.state) && (r.landing.issue ?? r.issue) === id) return false;
   try {
     const tree = treeOf(runbook, state, slot);
-    return !openGoals(runbook, state, slot, slug).length && !stepsIn(tree.items).some((x) => x.kind === "action" && x.with?.action === "land" && !finished(x) && issueFor(state, slot, tree, x) === id);
+    const lead = roleOf(state, slot) === "lead";
+    const counts = (x) => !lead || (x.kind === "action" && x.with?.action === "land");
+    return !openGoals(runbook, state, slot, slug).length && !stepsIn(tree.items).some((x) => !finished(x) && counts(x) && issueFor(state, slot, tree, x) === id);
   } catch {
     return false;
   }

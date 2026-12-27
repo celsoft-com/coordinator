@@ -163,3 +163,13 @@ test("an issue that waits on another, or one a slot is on or holds for later, ar
   assert.deepEqual(r.map((x) => x.sent.map((m) => m.to)), [[], [], [], [], [], [LEAD], [], [], []]);
   assert.match(r[5].sent[0].text, /^An open issue has no slot working on it:\n- demo#b: Issue b\n/);
 });
+
+test("an issue a follower holds a task of its own for, behind another issue's Goal, isn't told as one no slot is on until that task is done", (t) => {
+  const home = group(t, ["a"]);
+  node(home, `${issue("mine", 'i.close("demo#a", {});')} i.create({ slug: "next", title: "Issue next", repos: ["demo"] }); console.log("{}");`);
+  change(home, ["demo@a", { use: "orient", for: "mine" }], ["demo@a", { close: "orient/look" }], ["demo@a", work("one")], ["demo@a", work("two")], ["demo@a", { use: "change", for: "next", next: true }], ["demo@a", { close: "one" }]);
+  assert.equal(node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state().slots["demo@a"].issue));`), "demo#next", "its record moved on");
+  const r = steps(home, [{ at: 0, agents: { [LEAD]: "idle", "demo@a": "working" } }, { at: 1000 }, { at: 1010, before: [["demo@a", { skip: "two", why: "Not needed." }]] }, { at: 2000 }]);
+  assert.deepEqual(r.map((x) => x.sent.length), [0, 0, 0, 1]);
+  assert.match(r[3].sent[0].text, /^An open issue has no slot working on it:\n- demo#mine: Issue mine\n/);
+});

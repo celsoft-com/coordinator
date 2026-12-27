@@ -87,3 +87,36 @@ test("a slot from before Goals, its Runbook holding none for its issue, still wo
   runbook(home, "demo@old", { add: { kind: "work", text: "Go on." } });
   assert.deepEqual([issue(home, "old").state, statuses(home, "old")], ["held", [["demo@old", "stopped"]]]);
 });
+
+test("a follower on a task it added itself, its Goal for the issue finished, still works on it: its comment tells no lead that no slot does", (t) => {
+  const home = workHub(t);
+  hubRun(home, "issue", "new", "x", "Issue x", "--repos", "demo");
+  startSlot(home, "demo", "lead", "team");
+  hubRun(home, "group", "lead", "team", LEAD);
+  // What the user may bind: an issue's start gives its slot no Goal but to look, its agent adding the work itself.
+  for (const [bind, on] of [["orient", ["start", "agent"]], ["change", []]]) hubRun(home, "feature", "templates", "hub", "--change", JSON.stringify({ bind, on }));
+  const as = (type, body) => {
+    const r = asAgent(home, "demo@x", type, body);
+    assert.equal(r.code, 0, r.stderr);
+    return r.stdout;
+  };
+  const started = asAgent(home, LEAD, "start", { slug: "x", machine: "m" });
+  assert.equal(started.code, 0, started.stderr);
+  node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append({ type: "agents.read", agents: { "demo@x": { machine: "m", address: "t1", status: "working", turn: 1 } } }); console.log("{}");`);
+  const status = () => {
+    const s = stateOf(home);
+    const { issues, slots } = groupOf(s, "team");
+    return { issue: statuses(home, "x"), group: slots.find((x) => x.slot === "demo@x").status, on: issues.map((i) => i.id) };
+  };
+  const working = { issue: [["demo@x", "working"]], group: "working", on: ["demo#x"] };
+  as("step", { close: true, note: "Fresh." });
+  as("step", { change: { add: { id: "check", kind: "work", text: "Check it." } } });
+  assert.match(as("step", {}), /^Your current Step, check:/);
+  const told = node(home, `const { runHere } = await import(mod + "/worker/coord.js"); const sent = [];
+    const r = await runHere(["issue", "comment", "x", "checked"], { as: "demo@x", methods: { send: (m) => (sent.push([m.to, m.message]), { state: "delivered" }) } });
+    console.log(JSON.stringify({ code: r.code, sent }));`);
+  assert.deepEqual(told, { code: 0, sent: [] }, "told to nobody: the one slot on it wrote it");
+  assert.deepEqual(status(), working);
+  as("step", { close: true });
+  assert.deepEqual(status().issue, [["demo@x", "ended"]], "its last task for it done");
+});

@@ -23,18 +23,21 @@ function perState(fn) {
 // A slot's record: its machine, stage, landing and badges ({} parts when there's none).
 export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null, badges: [], ...(state.slots?.[slot] ?? {}) });
 
+// How a slot stands, whatever it works on: working while its agent runs (the hub reads it from herdr-core), failed when
+// its last start ended before Claude came up there, stopped once started (the hub prepared it on a machine, which its
+// record names) with no agent running, else not started.
+const standsAt = (state, slot, r) => (state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started");
+
 // A slot's status on issue `id` (repo#slug): landed once it landed for it; for the issue it works on now (its record's
-// issue), working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it
-// on a machine, which its record names) with no agent running, or failed when its last start ended before Claude came
-// up there, but ended once its Goals for it are (endedOn), its record still naming it for a landing of its own; else
-// not started.
+// issue), how it stands (standsAt), but ended once its Goals for it are (endedOn), its record
+// still naming it for a landing of its own; else not started.
 function slotOn(state, slot, id) {
   const r = slotRecordOf(state, slot);
   const mine = r.issue === id;
   const landed = r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue) === id ? r.landing : null;
   const ended = !landed && mine && endedOn(state, slot, id);
   const failed = !landed && mine && r.machine && r.failed ? r.failed : null;
-  const status = landed ? "landed" : !mine ? "not started" : ended ? "ended" : state.agents?.[slot] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
+  const status = landed ? "landed" : !mine ? "not started" : ended ? "ended" : standsAt(state, slot, r);
   return { r, landed, failed, status };
 }
 
@@ -148,7 +151,7 @@ function groupWorkedOut(state, id) {
   const slots = [...own, ...movedIn].map(([repo, part]) => {
     const slot = `${repo}@${part}`;
     const r = slotRecordOf(state, slot);
-    const status = state.agents?.[slot] ? "working" : r.machine && r.failed ? "failed" : r.machine ? "stopped" : "not started";
+    const status = standsAt(state, slot, r);
     return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
   });
   // The issues its slots work on now.
