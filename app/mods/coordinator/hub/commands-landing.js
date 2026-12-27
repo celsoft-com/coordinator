@@ -63,7 +63,7 @@ async function land(args) {
   // [--issue <id>]: a slot's landing recorded on its issue (its Runbook's settle Step).
   const sub = ["update", "withdraw", "settle"].includes(f.rest[0]) ? f.rest[0] : null;
   if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
-  const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
+  const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null, issue: f.issue ?? null };
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
   if (!existsSync(HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
   // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the

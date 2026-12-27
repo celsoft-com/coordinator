@@ -134,11 +134,12 @@ function applied(items, ops) {
     }
     const x = at.list[at.i];
     if (verb === "remove") at.list.splice(at.i, 1);
-    // An edit's {original} is the text of the task it replaces.
+    // An edit's {original} is the text of the task it replaces. It is the whole Step, what it leaves out taken off, but
+    // its kind: one giving none keeps the kind it had, since a Step with none is no one's to do.
     if (verb === "edit") {
       const step = copy(op.step);
       if (typeof step.text === "string") step.text = step.text.replaceAll("{original}", x.text ?? "");
-      at.list[at.i] = { ...step, id: x.id, ...(x.chosen ? { chosen: x.chosen } : {}) };
+      at.list[at.i] = { ...(x.kind && !step.kind && !step.include && !step.lanes ? { kind: x.kind } : {}), ...step, id: x.id, ...(x.chosen ? { chosen: x.chosen } : {}) };
     }
     if (verb === "choose") at.list[at.i] = { ...x, chosen: { ...x.chosen, [op.option]: { value: op.value, by: op.by ?? null, why: op.why ?? null } } };
     if (verb === "move") {
@@ -291,9 +292,23 @@ export function resultNamed(tree, x, value) {
   return itemAt(tree, name) ? name : null;
 }
 
+// Whether a Step waits on someone: a Wait running, or a script waiting for the user's review.
+const asks = (x) => x.state === "running" && (x.kind === "wait" || x.waiting === "review");
+// Whether a landing is a Goal's next thing: its land Step running or stopped short (its fix Step then the agent's), or
+// such a wait running with nothing left to its agent before that Step, so what lands is what the user saw as they answered.
+const lands = (x) => x.kind === "action" && x.with?.action === "land";
+function landing(goal) {
+  const left = stepsIn(withSkipped([goal])).filter((x) => !FINISHED.has(x.state) && !x.beside);
+  return left.some((x, i) => (lands(x) ? x.state === "running" || Boolean(x.failed) : asks(x) && lands(left.slice(i + 1).find((y) => agentsStep(y) || lands(y)) ?? {})));
+}
+// Whether all a Goal runs now is waits, so the slot's agent goes on to the next one.
+const waits = (running) => running.length > 0 && running.every(asks);
+
 // Where a resolved Runbook stands: every Step running, wherever it sits (one may be added or moved ahead of a running
 // Step), every Step ready (the first unfinished one of each path, none while the Runbook is held), and whether all is
-// done. Worked out once per tree, which is never changed in place.
+// done. A slot's Goals run in order, but a Wait holds only its own Goal: the ones after go on meanwhile. The slot has
+// one branch, so a Goal whose landing is next holds them all: those after it, and any before it whose Wait is over since.
+// A Wait in no Goal holds what follows it. Worked out once per tree, which is never changed in place.
 const nexts = new WeakMap();
 export function next(tree) {
   if (!nexts.has(tree)) nexts.set(tree, nextOf(tree));
@@ -328,15 +343,29 @@ function nextOf(tree) {
     }
     return true;
   };
-  const find = (items) => {
+  const find = (items, into) => {
     for (const x of items) {
-      if (x.state === "running" && (x.kind !== "section" || x.to)) running.push(x);
-      else if (!x.to) find(x.kind === "section" ? x.items : (x.lanes ?? []));
+      if (x.state === "running" && (x.kind !== "section" || x.to)) into.push(x);
+      else if (!x.to) find(x.kind === "section" ? x.items : (x.lanes ?? []), into);
     }
+    return into;
   };
-  const done = walk(tree.items) && !open;
-  find(tree.items);
-  return { done, running, ready: tree.held ? [] : ready };
+  find(tree.items, running);
+  // A Runbook from before (`template`) is one Goal itself.
+  const goal = (x) => !tree.template && x.kind === "section" && !x.to;
+  const lander = tree.items.findIndex((x) => goal(x) && landing(x));
+  let done = true;
+  for (const [i, x] of tree.items.entries()) {
+    if (i < lander && goal(x) && stepsIn([x]).some((s) => s.kind === "wait" && s.state === "done")) {
+      done &&= finished(x);
+      continue;
+    }
+    const before = ready.length;
+    if (walk([x])) continue;
+    done = false;
+    if (!goal(x) || ready.length > before || i === lander || !waits(find([x], []))) break;
+  }
+  return { done: done && !open, running, ready: tree.held ? [] : ready };
 }
 
 // The Steps to start now: every ready Step Coordinator runs itself, and the first ready Work Step while none runs,
@@ -510,7 +539,8 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
   } else if (c.begin) {
     user("begin a Step");
     const x = find(c.begin);
-    if (!due(tree).some((d) => d.address === c.begin)) refuse(`${c.begin} isn't due.`);
+    // One the hub began is never checked again as it replays, since what is due then may be ruled otherwise now.
+    if (strict && !due(tree).some((d) => d.address === c.begin)) refuse(`${c.begin} isn't due.`);
     state(x.address, { state: "running" });
   } else if (c.close) {
     const x = find(c.close);

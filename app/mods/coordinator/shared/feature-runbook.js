@@ -397,10 +397,20 @@ export function openGoals(runbook, state, slot, slug) {
   return treeOf(runbook, state, slot).items.filter((x) => x.kind === "section" && x.issue === slug && !next({ items: [x] }).done);
 }
 
+// What a slot's Runbook still holds unfinished (its Goals and its own tasks, by address) beside the one whose Action Step
+// runs `action` now; nothing when none does.
+export function leftBeside(state, slot, action) {
+  const runbook = state.slots?.[slot]?.plugins?.runbook;
+  if (!onRunbook(runbook)) return [];
+  const runs = (x) => stepsIn([x]).some((s) => s.state === "running" && s.with?.action === action);
+  const { items } = treeOf(runbook, state, slot);
+  return items.some(runs) ? items.filter((x) => !finished(x) && !runs(x)).map((x) => x.address) : [];
+}
+
 // Whether a slot is done with the issue `id` (repo#slug) its record names, without having landed for it: each Goal it had
 // for it is finished or removed, no landing for it is under way, and no land Step still to run would be recorded on it.
 // Never one whose Runbooks held no Goal for it (a slot from before Goals), nor one whose Runbook can't be read.
-const LANDING = ["waiting", "rebase", "pr"];
+export const LANDING = ["waiting", "rebase", "pr"];
 export function endedOn(state, slot, id) {
   const r = state.slots?.[slot] ?? {};
   const runbook = r.plugins?.runbook;

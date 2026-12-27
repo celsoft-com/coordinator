@@ -336,7 +336,8 @@ async function run(slot, { address }, { change, bus }) {
       const { clear } = await import("./watcher.js");
       return clear(agent.address) ? done("Its conversation is cleared.") : x.waiting?.clear ? { address, waiting: x.waiting } : waiting({ clear: true });
     }
-    const r = await bus(slot, action, body);
+    // Run for the issue its Goal is for, whatever the slot's agent is on meanwhile.
+    const r = await bus(slot, action, body, issueFor(state, slot, treeOf(runbook, state, slot), x) ?? undefined);
     if (r.code) return failed(end(r.stderr || r.stdout, 20) || `${action} was refused`);
     const said = String(r.stdout ?? "").trim().split("\n")[0].slice(0, 200) || `${action} done.`;
     // Its slot closed by it (finish): nothing left to close.

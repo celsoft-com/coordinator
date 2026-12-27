@@ -92,7 +92,7 @@ test("an agent gets one Work Step at a time, even when Lanes have several ready"
   assert.deepEqual(ids(due(resolve(r, l))), ["both/a/do"]);
   r = run(r, l, { begin: "both/a/do" });
   assert.deepEqual(due(resolve(r, l)), [], "the other waits while one is running");
-  refused(() => run(r, l, { begin: "both/b/do" }), "isn't due");
+  refused(() => change(r, { begin: "both/b/do" }, { at: AT, lib: l, strict: true }), "isn't due");
 });
 
 test("Options fill a Step's text and with; the agent picks with a reason, an Option the user owns is theirs alone", () => {
@@ -412,4 +412,92 @@ test("one Work Step runs at a time wherever Steps sit: an add with no after goes
   assert.deepEqual(ids(next(resolve(stuck, l)).running), ["s1", "s2", "s3"]);
   const closed = run(stuck, l, [{ close: "s1" }, AGENT]);
   assert.deepEqual(ids(next(resolve(closed, l)).running), ["s2", "s3"], "the next running one is the agent's");
+});
+
+// Goals in one slot, each waiting on the user in its own way.
+const goals = () => ({
+  planned: { items: [{ id: "write", kind: "work", text: "Write." }, { id: "ok", kind: "wait", text: "Wait.", with: { for: "document", document: "d" } }, { id: "build", kind: "work", text: "Build." }] },
+  ship: { items: [{ id: "summary", kind: "work", text: "Say." }, { id: "approve", kind: "wait", text: "Land?", with: { for: "user" } }, { id: "tag", kind: "script", text: "Tag.", with: { script: "tag" } }, { id: "go", kind: "action", text: "Land.", with: { action: "land" } }] },
+  asks: { items: [{ id: "q", kind: "wait", text: "Which?", with: { for: "user" } }, { id: "act", kind: "work", text: "Act." }] },
+  script: { items: [{ id: "run", kind: "script", text: "Run.", with: { script: "s" } }, { id: "read", kind: "work", text: "Read." }] },
+});
+const goalsOf = (l, ...names) => names.reduce((r, name) => adding(r, name, { at: AT, lib: l }), null);
+const dueIn = (r, l) => ids(due(resolve(r, l)));
+
+test("a Wait holds only its own Goal: the next Goal's Step is due while it waits, nothing after the Wait in its Goal starts early, and that goes on, one Work Step at a time, once it's over", () => {
+  const l = lib(goals());
+  let r = run(goalsOf(l, "planned", "planned", "asks"), l, { begin: "planned/write" }, { close: "planned/write" });
+  assert.deepEqual(dueIn(r, l), ["planned/ok"], "nothing later before the Wait itself has begun");
+  r = run(r, l, { begin: "planned/ok" });
+  assert.deepEqual(dueIn(r, l), ["planned-2/write"]);
+  r = run(r, l, { begin: "planned-2/write" });
+  assert.deepEqual(dueIn(r, l), []);
+  const approved = run(r, l, { close: "planned/ok" });
+  assert.deepEqual(dueIn(approved, l), [], "the first goes on only once the agent's Step is closed");
+  assert.deepEqual(dueIn(run(approved, l, { close: "planned-2/write" }), l), ["planned/build"]);
+  r = run(r, l, { close: "planned-2/write" }, { begin: "planned-2/ok" });
+  assert.deepEqual(dueIn(r, l), ["asks/q"], "past every waiting Goal");
+  r = run(r, l, { begin: "asks/q" });
+  assert.deepEqual(dueIn(r, l), []);
+  assert.equal(next(resolve(r, l)).done, false, "waiting everywhere is never done");
+});
+
+test("a script waiting for the user's review holds only its own Goal; one running holds the slot, as does a Wait in no Goal", () => {
+  const l = lib(goals());
+  let r = run(goalsOf(l, "script", "planned"), l, { begin: "script/run" });
+  assert.deepEqual(dueIn(r, l), [], "running");
+  assert.deepEqual(dueIn(run(r, l, { waiting: "script/run", on: "review" }), l), ["planned/write"]);
+  assert.deepEqual(dueIn(run(r, l, { waiting: "script/run", on: { landing: true } }), l), [], "a wait that isn't on the user");
+  r = run({ template: null, held: false, sections: {}, states: {}, next: 1 }, l, { add: { kind: "wait", text: "Go ahead?", with: { for: "user" } } }, { begin: "s1" });
+  assert.deepEqual(dueIn(adding(r, "planned", { at: AT, lib: l }), l), []);
+});
+
+test("a Wait right before a landing holds the slot until that has landed: no later Goal starts, and an earlier one whose Wait is over goes on only after it, a failed landing's fix first", () => {
+  const l = lib(goals());
+  let r = run(goalsOf(l, "planned", "ship", "asks"), l, { begin: "planned/write" }, { close: "planned/write" }, { begin: "planned/ok" }, { begin: "ship/summary" }, { close: "ship/summary" }, { begin: "ship/approve" });
+  assert.deepEqual(dueIn(r, l), [], "asks waits: its commits would go in with what the user approves");
+  r = run(r, l, { close: "planned/ok" });
+  assert.deepEqual(dueIn(r, l), [], "as does the first Goal, its plan approved meanwhile");
+  assert.throws(() => change(r, { begin: "planned/build" }, { at: AT, lib: l, strict: true }), /planned\/build isn't due/);
+  r = run(r, l, { close: "ship/approve" }, { begin: "ship/tag" }, { close: "ship/tag" }, { begin: "ship/go" });
+  assert.deepEqual(dueIn(r, l), [], "nor while it lands");
+  assert.deepEqual(dueIn(run(r, l, { fail: "ship/go", why: "a rebase" }), l), ["ship/fix-1"]);
+  assert.deepEqual(dueIn(run(r, l, { close: "ship/go" }), l), ["planned/build"]);
+});
+
+test("an Event that began a Step before a rule on what's due replays as it was", () => {
+  const l = lib(goals());
+  const r = run(goalsOf(l, "planned", "ship"), l, { begin: "planned/write" }, { close: "planned/write" }, { begin: "planned/ok" }, { begin: "ship/summary" }, { close: "ship/summary" }, { begin: "ship/approve" }, { close: "planned/ok" }, { begin: "planned/build" });
+  assert.equal(r.states["planned/build"].state, "running");
+});
+
+test("a Runbook's edit giving no kind keeps the kind the Step had, so it's still the agent's to close; it's the whole Step otherwise, an if, an Option or a with it leaves out taken off", () => {
+  const base = { planned: { items: [
+    { id: "write", kind: "work", text: "Write.", if: "{leash}=gated", options: { size: { choices: ["small", "big"] } } },
+    { id: "ok", kind: "wait", text: "Wait.", with: { for: "document", document: "d" }, if: "{leash}=gated" },
+    { id: "more", include: ["lint"] },
+  ] }, lint: shipped().lint };
+  const edited = (...overrides) => {
+    const l = lib({ planned: { from: "planned", overrides } }, base);
+    return [l, goalsOf(l, "planned")];
+  };
+  const kept = ([, r]) => r.copies.planned.items;
+  const [l, r] = edited({ edit: "write", step: { text: "First: {original}" } });
+  assert.deepEqual(kept([l, r])[0], { id: "write", kind: "work", text: "First: Write." }, "only its kind kept");
+  assert.equal(run(r, l, { begin: "planned/write" }, [{ close: "planned/write" }, AGENT]).states["planned/write"].state, "done");
+  assert.deepEqual(kept(edited({ edit: "ok", step: { kind: "work", text: "Read it." } }))[1], { id: "ok", kind: "work", text: "Read it." }, "a Wait made work keeps none of its with");
+  assert.deepEqual(kept(edited({ edit: "write", step: { kind: "work", text: "Write." } }))[0], { id: "write", kind: "work", text: "Write." }, "its if and Options off");
+  assert.deepEqual(kept(edited({ edit: "more", step: { include: ["lint"], goal: "Lint" } }))[2], { id: "more", include: ["lint"], goal: "Lint" }, "an Include has no kind to keep");
+});
+
+test("a slot holding a copy with a Step of no kind, begun and no one's to do, gets out by re-applying its Runbook or giving the Step its kind", () => {
+  const l = lib(goals());
+  const stuck = run(goalsOf(l, "planned"), l, { begin: "planned/write" });
+  stuck.copies.planned.items[0] = { id: "write", text: "Write." };
+  refused(() => run(stuck, l, [{ close: "planned/write" }, AGENT]), "An agent closes only its running Work Step");
+  for (const out of [{ reapply: "planned" }, { edit: "planned/write", step: { kind: "work" } }]) {
+    const r = run(stuck, l, [out, AGENT]);
+    assert.equal(itemAt(resolve(r, l), "planned/write").state, "running");
+    assert.equal(run(r, l, [{ close: "planned/write" }, AGENT]).states["planned/write"].state, "done");
+  }
 });

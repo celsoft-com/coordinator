@@ -5,7 +5,7 @@
 // them (a group's own agent being its lead), `run` given the record's key (the slot, or the group's id), its input
 // (JSON), `change(feature, change, at?)`, which changes a Feature's data on that record (or the one `at` names) as `--change`
 // does (told as that Feature says), `changes([{ feature, change, at? }])`, several on records of their own made together
-// or none, `bus(slot, type, body)`, a bus type run as that slot, `send(to, message)`, a message from whoever runs it, `message(to, text)`, one sent as `coord send` sends it
+// or none, `bus(slot, type, body, issue)`, a bus type run as that slot (for the slot's issue, unless one is given), `send(to, message)`, a message from whoever runs it, `message(to, text)`, one sent as `coord send` sends it
 // (a slot with no agent started or resumed for it, answering { m, wake }), `tell(to, message)`, the same from the
 // coordinator itself, whoever runs it, and `by`, the agent's slot running it (null for
 // the user), and answering what it did (JSON). Run by `coord feature <name> <slot | group> --action <action>`, its

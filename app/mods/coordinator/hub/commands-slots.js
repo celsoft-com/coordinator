@@ -2,7 +2,9 @@
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { leftBeside } from "../shared/feature-runbook.js";
 import { parseSlot } from "../shared/shared.js";
+import { hubLog } from "../worker/hub-log.js";
 import { STATE } from "../worker/issues.js";
 import { exclusive } from "../worker/lock.js";
 import { Exit, USAGE, fail, failed, flags, io, me, print } from "../worker/run.js";
@@ -89,7 +91,10 @@ async function finish() {
   const slot = io().as();
   if (!slot) fail("A slot finishes itself, from its Runbook's finish Step.", 2);
   try {
-    print(JSON.stringify(await work.close(slot, {})));
+    // One whose Runbook holds more than this Goal (a plan waiting for the user, say) stays for it.
+    const more = leftBeside(hubLog().state(), slot, "finish");
+    if (more.length) print(`${slot} stays open: its Runbook still holds ${more.join(", ")}.`);
+    else print(JSON.stringify(await work.close(slot, {})));
   } catch (e) {
     failed(e);
   }

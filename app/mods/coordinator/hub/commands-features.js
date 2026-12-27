@@ -61,7 +61,7 @@ async function feature(args) {
         send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
         message: (to, message) => sendWaking({ from: io().as() ? me() : { name: "the user" }, to, message }),
         tell: (to, message) => sendWaking({ from: { name: "coordinator" }, to, message }),
-        bus: (slot, type, body) => bus.handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), undefined, { runbook: true }),
+        bus: (slot, type, body, issue) => bus.handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), issue, { runbook: true }),
         by: io().as(),
       };
       print(JSON.stringify(await action.run(key, JSON.parse(io().input() || "{}"), ctx), null, 2));

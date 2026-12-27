@@ -565,3 +565,60 @@ test("a document Wait that fails as it begins has its fix Step begun and handed 
   assert.equal(stateOf(r, "plan/fix-1").state, "running", "its fix Step begun");
   assert.match(r.results[1].stdout, /Your current Step, plan\/fix-1:\nplan\/approve failed: .*No document nope on demo#t1/, "and handed in the answer to the agent's close");
 });
+
+const useFor = (template, issue) => ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ use: template, for: issue })]];
+
+test("two plan Goals queued: closing the first's write hands the agent the second's while the first waits, the slot's issue following; the first still closes on the user's approval", (t) => {
+  const r = drive(t, SHIPPED, [
+    ["user", ["issue", "new", "t2", "Other", "--repos", "demo"]],
+    useFor("plan", "demo#t1"),
+    useFor("plan", "demo#t2"),
+    ["bus", "doc", { name: "first", title: "First", path: planAt("The first.") }],
+    ["agent", { close: true, result: "first" }],
+    ["js", `const s = hubLog().state(); return [s.slots["demo@t1"].issue, s.slots["demo@t1"].plugins.runbook.states];`],
+    ["user", ["plan", "approve", "first", "--issue", "demo#t1", "--json"]],
+    ["watch"],
+  ]);
+  for (const i of [1, 2, 3, 4, 6]) assert.equal(r.results[i].code ?? 0, 0, JSON.stringify(r.results[i]));
+  assert.match(r.results[4].stdout, /^Your current Step, plan-2\/write:/, "handed in the answer to its close");
+  const [issue, states] = r.results[5];
+  assert.equal(issue, "demo#t2");
+  assert.equal(states["plan/approve"].state, "running");
+  assert.equal(states["plan-2/write"].state, "running");
+  assert.deepEqual(r.results[7], [[SLOT, { close: "plan/approve" }]]);
+  assert.equal(stateOf(r, "plan/approve").state, "done");
+  assert.match(toSlot(r).at(-1), /- plan\/approve \(.*\) finished: its wait is over\nYour current Step, plan-2\/write:/, "told, and still on the second");
+});
+
+test("a landing is recorded on its own Goal's issue, whatever issue the slot is on as it lands, straight away or once its Turn comes", (t) => {
+  const other = `(await import(mod + "/worker/records.js")).writeSlot("demo@t1", { issue: "demo#t2" });`;
+  const start = [["user", ["issue", "new", "t2", "Other", "--repos", "demo"]], useFor("land", "demo#t1"), ["agent", { close: true, result: "Adds work.txt." }], ["js", other]];
+  const landing = ["js", `const s = hubLog().state(); return [s.slots["demo@t1"].landing, s.changes?.demo ?? s.changes];`];
+  const r = drive(t, SHIPPED, [...start, ["run", SLOT, "land/go"], landing], { work: "hello", leash: "free" });
+  ran(r, 4);
+  assert.equal(r.results[5][0].state, "landed", JSON.stringify(r.results[4]));
+  assert.equal(r.results[5][0].issue, "demo#t1");
+
+  const held = `hubLog().append({ type: "watch.put", kind: "queues", key: "demo", value: { turn: { slot: "demo@lead", since: new Date().toISOString(), step: "landing", pid: process.pid, land: {} }, waiting: [] } });`;
+  const turn = `const q = hubLog().state().queues.demo; hubLog().append({ type: "watch.put", kind: "queues", key: "demo", value: { turn: { slot: q.waiting[0].slot, land: q.waiting[0].land, since: new Date().toISOString(), step: "landing", pid: null }, waiting: [] } });`;
+  const queued = drive(t, SHIPPED, [...start, ["js", held], ["run", SLOT, "land/go"], landing, ["js", other], ["js", turn], ["js", `const { runHere } = await import(mod + "/worker/coord.js"); return runHere(["land", "--queued"], { as: "demo@t1", methods: { send: () => ({ state: "delivered" }) } });`], landing], { work: "hello", leash: "free", led: true });
+  assert.deepEqual([queued.results[6][0].state, queued.results[6][0].issue], ["waiting", "demo#t1"], JSON.stringify(queued.results[5]));
+  assert.deepEqual([queued.results[10][0].state, queued.results[10][0].issue], ["landed", "demo#t1"], JSON.stringify(queued.results[9]));
+});
+
+test("a one-off follower whose Runbook still holds another Goal isn't closed as one lands, so a plan waiting for the user is never lost with it", (t) => {
+  const r = drive(t, SHIPPED, [
+    ["user", ["issue", "new", "t2", "Other", "--repos", "demo"]], ["user", ["issue", "leash", "demo#t2", "gated"]],
+    useFor("plan", "demo#t2"),
+    ["bus", "doc", { name: "second", title: "Second", path: planAt("The second.") }],
+    ["agent", { close: true, result: "second" }],
+    useFor("land", "demo#t1"),
+    ["agent", { close: true, result: "Adds work.txt." }],
+    ["run", SLOT, "land/go"], ["run", SLOT, "land/landed/settle"], ["run", SLOT, "land/landed/tell"], ["run", SLOT, "land/landed/finish"],
+  ], { work: "hello", leash: "free", led: true });
+  ran(r, 10);
+  assert.ok(r.slots[SLOT], "the slot stays");
+  assert.equal(stateOf(r, "plan/approve").state, "running");
+  assert.equal(stateOf(r, "land/landed/finish").state, "done");
+  assert.match(stateOf(r, "land/landed/finish").note, /stays open: its Runbook still holds plan/);
+});

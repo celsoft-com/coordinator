@@ -20,6 +20,7 @@ import { values } from "../worker/secrets-store.js";
 import * as repoList from "../worker/repo-list.js";
 import { report } from "../worker/errors.js";
 import { repoSettingsOf, shownGroupOf, workingOn } from "../shared/derive.js";
+import { LANDING } from "../shared/feature-runbook.js";
 import { secretFor, landingSecret } from "./feature-scripts.js";
 
 const STAGE = LABEL.stage;
@@ -202,13 +203,13 @@ export class Landings {
 
   // The slot holding its repo's Turn, behind what landed before it, keeps it while its agent rebases: the refusal
   // that tells it so. An approved landing stays approved through the rebase (its Turn keeps the approval).
-  toRebase(repo, name, base, more, approved) {
+  toRebase(repo, name, base, more, approved, issue) {
     this.store.locked(() => {
       const q = this.queue(repo);
       if (q.turn?.slot === name) this.setQueue(repo, { ...q, turn: { ...q.turn, step: "rebase", since: new Date().toISOString(), pid: null } });
     });
     this.stage(name, "rebase");
-    this.record(name, { method: "push", state: "rebase", more });
+    this.record(name, { method: "push", state: "rebase", more }, issue);
     const then = `rebase onto it now, once, and rerun the tests for what you changed (the whole suite only when the rebase had conflicts), then close the Step it gives you for this: your Runbook's land Step lands again${approved ? ", and your landing is approved and stays approved" : ""}.`;
     return new Refusal(`origin/${base} has moved on: ${then} You hold ${repo}'s Turn, so nothing else lands there meanwhile; it goes to the next slot after ${REBASE_FOR / 60_000} minutes, or if your agent stops.`, BEHIND);
   }
@@ -337,9 +338,14 @@ export class Landings {
     this.tell("user", said);
   }
 
-  // The slot's landing kept on its record, with the issue it was for.
-  record(name, landing) {
-    const issue = readSlot(name).issue ?? null;
+  // The issue the slot's landing is for: that of the one under way, whatever the slot works on since, else the slot's.
+  issueOf(name) {
+    const { landing, issue = null } = readSlot(name);
+    return (LANDING.includes(landing?.state) && landing.issue) || issue;
+  }
+
+  // The slot's landing kept on its record, with the issue it's for.
+  record(name, landing, issue = this.issueOf(name)) {
     writeSlot(name, { landing: { ...landing, ...(issue ? { issue } : {}), at: new Date().toISOString() } });
   }
 
@@ -360,10 +366,11 @@ export class Landings {
   // A slot's work landed, the git work on the slot's machine: `slot` (repo@group), or `cwd` (its worktree, here).
   // `expect`: the commit the user approved, refused when its branch isn't there; `approved`: how the user approved
   // it ({ from: "coordinator" }, or { words } they said in the agent's session), kept on its Change Summary.
-  async land({ slot: given = null, cwd = null, more = false, title = null, summary = null, built = null, challenges = null, expect = null, approved = null }) {
+  async land({ slot: given = null, cwd = null, more = false, title = null, summary = null, built = null, challenges = null, expect = null, approved = null, issue: asked = null }) {
     const slot = given ? parseSlot(given) : slotOf(cwd);
     if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<group>.");
     const name = slotName(slot.repo, slot.group);
+    const issue = asked ?? this.issueOf(name);
     const machine = machineOf(name);
     const steps_ = this.stepsFor(machine);
     const mine = own(slot.repo);
@@ -386,21 +393,21 @@ export class Landings {
       if (waits) {
         if (waits.free) this.advance(slot.repo);
         this.stage(name, "waiting");
-        this.record(name, { method: "push", state: "waiting", more });
+        this.record(name, { method: "push", state: "waiting", more }, issue);
         return { slot: name, method: "push", waiting: waits.place, behind: waits.behind };
       }
-      if (c.behind) throw this.toRebase(slot.repo, name, c.base, more, approved);
+      if (c.behind) throw this.toRebase(slot.repo, name, c.base, more, approved, issue);
     }
     this.stage(name, "landing");
     let w;
     try {
-      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue: readSlot(name).issue ?? null, secret: landingSecret(slot.repo, "pre_land"), names: privateNames(slot.repo) });
+      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue, secret: landingSecret(slot.repo, "pre_land"), names: privateNames(slot.repo) });
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
-      if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more, approved);
+      if (queued && e.code === BEHIND) throw this.toRebase(slot.repo, name, c.base, more, approved, issue);
       // Kept on its record, so what the user approved before doesn't land once it's changed (feature-runbook.js gated).
-      if (e.code === PRIVATE) this.record(name, { method: c.method, state: "refused", private: true, note: e.message, more });
+      if (e.code === PRIVATE) this.record(name, { method: c.method, state: "refused", private: true, note: e.message, more }, issue);
       if (queued) this.release(slot.repo, name);
       throw e;
     }
@@ -410,9 +417,9 @@ export class Landings {
     const by = approved ? { approved } : {};
     if (w.method === "push") {
       const stuck = await this.keepCurrent(machine, w.checkout, w.base, name);
-      const change = this.remember(slot.repo, { slot: name, issue: readSlot(name).issue ?? null, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
+      const change = this.remember(slot.repo, { slot: name, issue, method: "push", title: w.title, summary, built, challenges, commit: w.commit, link: null, ...by });
       this.stage(name, "landed");
-      this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
+      this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more }, issue);
       this.release(slot.repo, name);
       this.followRuns(name, { oid: w.oid, machine, checkout: w.checkout, base: w.base, repo: slot.repo });
       await this.after(machine, name, w.post_land, w.checkout);
@@ -424,7 +431,7 @@ export class Landings {
     const told = before?.url === w.url ? (before.told ?? {}) : {};
     this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told, repo: slot.repo, summary: summary ? { title, summary, built, challenges, ...by } : null });
     this.stage(name, "pr");
-    this.record(name, { method: "pr", state: "pr", url: w.url, more });
+    this.record(name, { method: "pr", state: "pr", url: w.url, more }, issue);
     return { slot: name, method: "pr", url: w.url };
   }
 
