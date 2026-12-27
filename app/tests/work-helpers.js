@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fake } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, appMods, API, fakeHubApi, setHub, standIns, fakeTerminals, putTerminal, putMachine, node, placeOn } from "./helpers.js";
+import { HC_FILE, setTerminal } from "./hc-file.js";
 import { until, UNTIL } from "./until.js";
 
 export const resetFake = () => {
@@ -92,11 +93,7 @@ export async function herdrRuns(t, home, term, login) {
     p.on("exit", resolve);
   });
   const ran = existsSync(join(home, "claude.args"));
-  const file = join(home, ".fake-hc.json");
-  const kept = JSON.parse(readFileSync(file, "utf8"));
-  const terminal = kept.terminals.find((x) => x.address === term.address);
-  Object.assign(terminal, ran ? { status: "working" } : { state: "finished", exit_code: code, screen: out });
-  writeFileSync(file, JSON.stringify(kept));
+  setTerminal(home, term.address, ran ? { status: "working" } : { state: "finished", exit_code: code, screen: out });
   return { code, out, args: ran ? readFileSync(join(home, "claude.args"), "utf8") : null };
 }
 
@@ -168,28 +165,11 @@ export const onHub = (home, code, more) => node(home, `
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { HC } = await import(mod + "/worker/hc.js");
   const { execFileSync } = await import("node:child_process");
-  const { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, rmdirSync } = await import("node:fs");
+  const { readFileSync } = await import("node:fs");
   const hc = (...a) => execFileSync(HC(), a, { encoding: "utf8" });
   const listed = () => readFileSync(process.env.HOME + "/.fake-hc.json", "utf8");
-  // The stand-in hc's file changed as herdr-core's state changes, holding its lock, since hc calls run meanwhile.
-  const hcEdit = (change) => {
-    const file = process.env.HOME + "/.fake-hc.json";
-    const lock = file + ".lock";
-    for (let i = 0; ; i++) {
-      try { mkdirSync(lock); break; } catch {
-        if (i > 2000) { rmSync(lock, { recursive: true, force: true }); continue; }
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-      }
-    }
-    try {
-      const k = JSON.parse(listed());
-      change(k);
-      writeFileSync(file + ".tmp", JSON.stringify(k));
-      renameSync(file + ".tmp", file);
-    } finally {
-      rmdirSync(lock);
-    }
-  };
+  const { editHc } = await import(${JSON.stringify(HC_FILE)});
+  const hcEdit = (change) => editHc(process.env.HOME, change);
   const mail = messages({ log: hubLog(), agents: () => inSlots(JSON.parse(hc()).terminals), hc, deliver });
   const hooks = [() => mail.release()];
   const keep = () => agentKeeper(hubLog(), (done) => done(hc()), hooks).read();
@@ -255,11 +235,9 @@ export const recoverRun = (home, pairs, { held = false } = {}) =>
 export async function runningAgent(t, home, slug) {
   hubRun(home, "issue", "new", slug, "Fix it", "--repos", "demo");
   await slots.startIssue("~/Development", { slug, repos: ["demo"] }, { on: "m" });
-  const file = join(home, ".fake-hc.json");
-  const kept = JSON.parse(readFileSync(file, "utf8"));
-  const term = kept.terminals.find((x) => x.labels["coord.slot"] === `demo@${slug}`);
+  const term = fakeTerminals(home).find((x) => x.labels["coord.slot"] === `demo@${slug}`);
   Object.assign(term, { status: "working", foreground: { argv: term.argv, pid: term.pid } });
-  writeFileSync(file, JSON.stringify(kept));
+  setTerminal(home, term.address, term);
   const read = keeperRead(home);
   assert.deepEqual(Object.keys(read.agents), [`demo@${slug}`]);
   assert.equal(fakeTerminals(home).find((x) => x.address === term.address).labels["coord.agent"], "1", "labelled coord's own agent start");

@@ -4,6 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { editHc, setTerminal } from "./hc-file.js";
 
 // A start doesn't wait for Claude to come up in a stand-in terminal, which nothing runs, unless a test says so.
 process.env.COORD_START_WAIT_MS ??= "0";
@@ -297,9 +298,8 @@ export function fakeHubApi(fake, mod = MOD) {
 }
 
 // The stand-in hc's lock on its file (fs and file in scope): taken at once, waited for while another holds it (taken
-// over after 10 seconds, its holder gone), let go as the process exits. Tests that change the file while hc calls run
-// take it too (hcEdit).
-export const HC_LOCK = `const lock = file + ".lock";
+// over after 10 seconds, its holder gone), let go as the process exits. A test's own change takes it too (hc-file.js).
+const HC_LOCK = `const lock = file + ".lock";
 for (let i = 0; ; i++) {
   try { fs.mkdirSync(lock); break; } catch {
     if (i > 2000) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
@@ -312,14 +312,36 @@ process.on("exit", () => { try { fs.rmdirSync(lock); } catch {} });`;
 const FAKE_HC = `#!/usr/bin/env node
 const fs = require("fs"), { spawnSync } = require("child_process"), path = require("path");
 const file = path.join(process.env.HOME, ".fake-hc.json");
+const a = process.argv.slice(2);
+fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
+// As herdr-core: the terminals once, then each one's change as it comes, for as long as who follows them runs. It only
+// reads the file, always written whole, so it never holds the lock.
+if (a[0] === "events") {
+  const read = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "{}");
+  const say = (line) => console.log(JSON.stringify(line));
+  const follower = process.ppid;
+  let text = read(), was = JSON.parse(text).terminals ?? [], seq = 0;
+  say({ channel: "events", seq, terminals: was });
+  setInterval(() => {
+    if (process.ppid !== follower) process.exit(0);
+    const next = read();
+    if (next === text) return;
+    const now = JSON.parse(next).terminals ?? [];
+    for (const t of now) {
+      const before = was.find((x) => x.address === t.address) ?? {};
+      for (const type of ["status", "turn", "labels"])
+        if (JSON.stringify(before[type] ?? null) !== JSON.stringify(t[type] ?? null)) say({ jsonrpc: "2.0", method: "event", params: { type, terminal: t.address, seq: ++seq, data: { [type]: t[type] ?? null } } });
+    }
+    [text, was] = [next, now];
+  }, 50);
+  return;
+}
 // One hc at a time on this file, as herdr-core is one process: each holds it from its read to its exit, and writes it
 // whole (renamed into place), so calls made at once never lose each other's changes or read it half written.
 ${HC_LOCK}
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
-const a = process.argv.slice(2);
 state.terminals ??= [];
 const save = () => { fs.writeFileSync(file + ".tmp", JSON.stringify(state)); fs.renameSync(file + ".tmp", file); };
-fs.appendFileSync(path.join(process.env.HOME, "hc.log"), JSON.stringify(a) + "\\n");
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
 // Terminals: the live ones listed whole with their labels and process ids by hc with no command, and by ls --json with
 // only the fields the real one gives (no labels, no pid), each counting the finished it leaves out, which only ls --all
@@ -418,12 +440,12 @@ if (a[0] === "machine" && a[1] === "add") {
   const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
   if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
   state.machines.push({ name, target, via: null });
-  fs.writeFileSync(file, JSON.stringify(state));
+  save();
   process.exit(0);
 }
 if (a[0] === "machine" && a[1] === "rm") {
   state.machines = state.machines.filter((m) => m.name !== a[2]);
-  fs.writeFileSync(file, JSON.stringify(state));
+  save();
   process.exit(0);
 }
 if (a[0] === "exec") {
@@ -507,16 +529,14 @@ export const fakeTerminals = (home, { all = false } = {}) =>
 export const agentTerminals = (home) => fakeTerminals(home).filter((t) => !t.labels?.["coord.shell"]);
 // A machine under the hub, in its stand-in herdr-core, reached as u@<name> (the stand-in ssh's home <home>/m/<name>).
 export function putMachine(home, name) {
-  const file = join(home, ".fake-hc.json");
-  const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
-  if (!state.machines.some((m) => m.name === name)) state.machines.push({ name, target: `u@${name}` });
-  writeFileSync(file, JSON.stringify(state));
+  editHc(home, (state) => {
+    if (!state.machines.some((m) => m.name === name)) state.machines.push({ name, target: `u@${name}` });
+  });
 }
 export function putTerminal(home, t) {
-  const file = join(home, ".fake-hc.json");
-  const state = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { machines: [] };
-  state.terminals = [...(state.terminals ?? []), { labels: {}, status: null, state: "live", ...t }];
-  writeFileSync(file, JSON.stringify(state));
+  editHc(home, (state) => {
+    state.terminals = [...(state.terminals ?? []), { labels: {}, status: null, state: "live", ...t }];
+  });
 }
 
 // The Herdr app's layout of a machine's spaces ("" the hub's own), the document herdr-app it keeps in that machine's
@@ -581,11 +601,7 @@ export function panesIn(home, space, on = "") {
 // What herdr-core does when it loses a kept terminal's program (its machine restarted, or a signal killed it): the
 // terminal stays live, the machine's shell running in its place, alone in it, its labels kept.
 export function loseProgram(home, address) {
-  const file = join(home, ".fake-hc.json");
-  const state = JSON.parse(readFileSync(file, "utf8"));
-  const t = state.terminals.find((x) => x.address === address);
-  Object.assign(t, { argv: ["/bin/zsh", "-l"], status: null, state: "live", pid: 9000, foreground: { argv: ["/bin/zsh", "-l"], pid: 9000 } });
-  writeFileSync(file, JSON.stringify(state));
+  setTerminal(home, address, { argv: ["/bin/zsh", "-l"], status: null, state: "live", pid: 9000, foreground: { argv: ["/bin/zsh", "-l"], pid: 9000 } });
 }
 
 // A slot's record as the hub's State keeps it (read through its log, as the hub does).

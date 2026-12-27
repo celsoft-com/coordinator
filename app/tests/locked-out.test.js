@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, readdirSync, rmdirSync, writeFileSync } from "
 import { join } from "node:path";
 import { env, fakeTerminals, freePort, MOD, node, placeOn, putMachine, putTerminal, setHub, slotRecord } from "./helpers.js";
 import { hubRun, keeperRead, resetFake, runningAgent, stateOf, workHub } from "./work-helpers.js";
+import { setTerminal } from "./hc-file.js";
 import { until } from "./until.js";
 
 test.beforeEach(resetFake);
@@ -30,13 +31,6 @@ function block(home, slot) {
   const inWay = `${launchAt(home, slot)}.coord`;
   mkdirSync(inWay);
   return () => rmdirSync(inWay);
-}
-
-function setTerminal(home, address, fields) {
-  const file = join(home, ".fake-hc.json");
-  const kept = read(file);
-  Object.assign(kept.terminals.find((x) => x.address === address), fields);
-  writeFileSync(file, JSON.stringify(kept));
 }
 
 // Everything the hub and herdr-core wrote, but the two files that hold a token or its hash by design.
