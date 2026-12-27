@@ -13,6 +13,8 @@
 // process is gone (killed, or its hub's server stopped under it) is seen, whatever hub's server runs then: run again when
 // that's safe, else failed, saying it was cut off, and never run by two at once. All are watched with the agents
 // (`watchAgents`), from State in memory; what's over is closed by `coord feature runbook` as the user, or run again, in a process of its own.
+// A Step due that nothing began (the process that made it due gone before it could, or due by State alone, such as a
+// value its `if` waited on) is begun the same way, by the action `begin`, once it has stood so for START_MS.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -30,6 +32,7 @@ import { leftOpen } from "../shared/derive.js";
 import { scriptIn } from "../shared/feature-scripts.js";
 import { libraryOf } from "../shared/feature-templates.js";
 import { currentOf, stepText, treeOf, finishedText, queuedText, issueFor, goalIssueOf, landingEnded, roleOf, factsOf } from "../shared/feature-runbook.js";
+import { limitedOn, refused } from "../shared/feature-limit.js";
 import { placeSlot, freeBranch, dueStart } from "./work.js";
 import { scriptFor, runFor } from "./feature-scripts.js";
 import { listed } from "./feature-led.js";
@@ -39,7 +42,7 @@ const RUN = fileURLToPath(new URL("./hub-run.js", import.meta.url));
 // How long what's asked of a process is left to it before it's asked again.
 const AGAIN_MS = 60_000;
 const AS_USER = { ...process.env, COORD_AS_SLOT: "" };
-// How long a process launched for a Step has to take it up.
+// How long a process launched for a Step has to take it up, and one that made a Step due to begin it.
 const START_MS = 30_000;
 // The actions run again when they're cut off, since doing one twice does no harm (a message at worst said twice), and how
 // many times at most.
@@ -206,6 +209,24 @@ export function waitsOver(state, now = Date.now()) {
   });
 }
 
+// Each slot with Steps due in its Runbook that nothing has begun, as [slot, their addresses]. Never a slot Claude
+// refuses, whose Steps wait until it answers again, one closed, nor the Error Watcher's, whose own passes begin its
+// Steps; a held Runbook has none due.
+export function unbegun(state, now = Date.now()) {
+  return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
+    const runbook = r.plugins?.runbook;
+    if (!onRunbook(runbook) || r.closed || state.errorWatch?.slot === slot) return [];
+    const agent = state.agents?.[slot];
+    if (refused(agent) || limitedOn(state, agent?.machine ?? r.machine, now)) return [];
+    try {
+      const steps = due(treeOf(runbook, state, slot));
+      return steps.length ? [[slot, steps.map((x) => x.address)]] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 // Whether a slot's Runbook holds the Runbook `name` at its root, not finished yet.
 function unfinished(state, slot, name) {
   const runbook = state.slots?.[slot]?.plugins?.runbook;
@@ -221,14 +242,18 @@ function unfinished(state, slot, name) {
 export const ask = (slot, change) =>
   spawn(process.execPath, [RUN, "feature", "runbook", slot, "--change", JSON.stringify(change)], { detached: true, stdio: "ignore", env: AS_USER }).unref();
 
+// The slot's due Steps begun and handed over (handOver), in a process of its own.
+const beginIn = (slot) => spawn(process.execPath, [RUN, "feature", "runbook", slot, "--action", "begin"], { detached: true, stdio: "ignore", env: AS_USER }).unref();
+
 // What's watched with the agents: each wait that's over closed (or its Step run again), and each Step cut off run again, once,
-// asked again only after AGAIN_MS; each slot with no agent that keeps the message of a Work Step due for one started for
+// asked again only after AGAIN_MS; each slot's due Steps nothing began begun (unbegun); each slot with no agent that keeps the message of a Work Step due for one started for
 // it, as often, until it runs or its start fails (a hub restarted, memory cleared or a blocker landed meanwhile is seen
 // here too); and a slot whose agent started while watching given the Runbook run when an agent starts, next, unless it
 // has it unfinished. Slots as they were when watching began are left as they are. (An issue a slot takes on is no event
 // watched here: hub/work.js `takeOn` adds its Runbooks as it happens.)
-export function watcher(run = ask) {
+export function watcher(run = ask, begins = beginIn) {
   const asked = new Map();
+  let since = new Map();
   let agents = null;
   return ({ state, now }) => {
     for (const [slot, address, how, said] of waitsOver(state, now)) {
@@ -239,6 +264,15 @@ export function watcher(run = ask) {
       else if (how === "fail") run(slot, { fail: address, why: said });
       else run(slot, { close: address, ...said });
     }
+    const stood = new Map();
+    for (const [slot, steps] of unbegun(state, now)) {
+      const key = `${slot} begin ${steps.join(" ")}`;
+      stood.set(key, since.get(key) ?? now);
+      if (now - stood.get(key) < START_MS || now - (asked.get(key) ?? -Infinity) < AGAIN_MS) continue;
+      asked.set(key, now);
+      begins(slot);
+    }
+    since = stood;
     for (const slot of Object.keys(state.pending ?? {})) {
       const key = `${slot} start`;
       if (now - (asked.get(key) ?? -Infinity) < AGAIN_MS || !dueStart(slot, state)?.how) continue;
@@ -419,9 +453,13 @@ async function move(slot, { address, to }, { changes }) {
   return { moved: address, to };
 }
 
+// The slot's due Steps begun and its agent handed the one it's on, from Coordinator: { handed }. sending.js loads the
+// Features, this one among them, so it's read as this runs.
+const beginDue = async (slot) => handOver(slot, { send: (await import("./sending.js")).say });
+
 export default {
   name: "runbook",
-  actions: { run: { writers: "user", run }, move: { writers: "user", run: move } },
+  actions: { run: { writers: "user", run }, begin: { writers: "user", run: beginDue }, move: { writers: "user", run: move } },
   watchAgents: () => watcher(),
   changed: async (slot, asked, before, after, { state, by, send, message, tell }) => {
     followGoal(slot);

@@ -405,6 +405,36 @@ test("the watcher closes each wait that's over once, asking again only after a m
   assert.equal(closed.length, 2);
 });
 
+test("the watcher begins what's due once it stood unbegun for 30 seconds, asking again only after a minute; never a held Runbook, a slot Claude refuses or its machine's limit stops, one closed, the Error Watcher's, or one with nothing due", () => {
+  const bound = templatesIn({ ...UNBOUND, two: { items: [{ id: "one", kind: "work", text: "One." }, { id: "two", kind: "work", text: "Two." }] } });
+  const at = "2026-12-19T10:00:00.000Z";
+  const runbook = (states, more = {}) => ({ template: "two", held: false, next: 1, sections: {}, states, ...more });
+  const stalled = runbook({ one: { state: "done", at } });
+  // What each look asked for: the slot's record, its agent and the rest of State, at each of `times` (seconds).
+  const asks = (r, times, { agent = null, ...more } = {}) => {
+    const asked = [];
+    const watch = watcher(() => {}, (slot) => asked.push(slot));
+    return times.map((s) => {
+      watch({ state: { ...bound, slots: { "demo@a": r }, agents: agent ? { "demo@a": { machine: "mini", address: "t1", ...agent } } : {}, ...more }, now: Date.parse(at) + s * 1000 });
+      return asked.splice(0).length;
+    });
+  };
+  const times = [0, 20, 40, 70, 110];
+  const on = (book, more = {}) => ({ machine: "mini", plugins: { runbook: book }, ...more });
+  assert.deepEqual(asks(on(stalled), times), [0, 0, 1, 0, 1]);
+  assert.deepEqual(asks(on(stalled), times, { agent: { status: "idle" } }), [0, 0, 1, 0, 1]);
+  const none = [0, 0, 0, 0, 0];
+  const limit = { hubPlugins: { hub: { plugins: { limit: { limits: { mini: { since: 0, said: "You've hit your 5-hour limit", tries: 0, next: Date.parse(at) + 3600_000 } } } } } } };
+  assert.deepEqual(asks(on(runbook({ one: { state: "running", at } })), times), none, "begun already");
+  assert.deepEqual(asks(on(runbook({ one: { state: "done", at }, two: { state: "done", at } })), times), none, "all done");
+  assert.deepEqual(asks(on({ ...stalled, held: true }), times), none, "held");
+  assert.deepEqual(asks(on(stalled), times, { agent: { status: "error", said: "You've hit your 5-hour limit" } }), none, "Claude refused its agent");
+  assert.deepEqual(asks(on(stalled), times, limit), none, "its machine's account is limited, no agent running");
+  assert.deepEqual(asks(on(stalled), times, { agent: { status: "idle" }, ...limit }), none, "its account is limited");
+  assert.deepEqual(asks(on(stalled, { closed: at }), times), none, "closed");
+  assert.deepEqual(asks(on(stalled), times, { errorWatch: { slot: "demo@a" } }), none, "the Error Watcher's");
+});
+
 test("a Step waiting for the user shows Approve, and is posted as a notice once per time it began", async () => {
   const runbook = waiting("you");
   const { view, theme } = await slotView({ runbook }, { state: templatesIn(WAITS) });

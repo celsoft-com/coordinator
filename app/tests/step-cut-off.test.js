@@ -1,6 +1,7 @@
 // A Step Coordinator runs itself (hub/feature-runbook.js) whose process is gone before it finished the Step: seen by the
 // hub's watch, run again when that's safe, else failed with a fix Step. Each Step is run by the real process a launch
-// starts, on a real hub, its server a stand-in on the real socket that answers, holds or drops what it's sent.
+// starts, on a real hub, its server a stand-in on the real socket that answers, holds or drops what it's sent. And a Step
+// due that nothing began, its Runbook's change cut off before it could.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -11,6 +12,7 @@ import { UNTIL } from "./until.js";
 const SLOT = "demo@t1";
 const LEAD = "demo@lead";
 const TELL = { id: "tell", kind: "action", text: "Tell the lead.", with: { action: "message", to: LEAD, text: "It landed." } };
+const FIRST = { id: "first", kind: "work", text: "First." };
 const AFTER = { id: "after", kind: "work", text: "After." };
 // Notes that it ran in the file it's given, then goes on a while.
 const SLOW = 'import { appendFileSync } from "node:fs"; appendFileSync(process.argv[2], "ran\\n"); setTimeout(() => {}, 4000);\n';
@@ -44,7 +46,7 @@ async function cutOff(t, items, code) {
     const { runHere } = await import(mod + "/worker/coord.js");
     const { hashOf } = await import(mod + "/worker/scripts.js");
     const runbook = await import(mod + "/hub/feature-runbook.js");
-    const server = { mode: "answer", got: 0 }; const told = [];
+    const server = { mode: "answer", got: 0 }; const told = []; const handed = [];
     const socket = createServer((conn) => { conn.on("error", () => {}); conn.on("data", (d) => {
       const { method, params } = JSON.parse(String(d));
       const say = (result) => conn.write(JSON.stringify({ result }) + "\\n");
@@ -55,6 +57,7 @@ async function cutOff(t, items, code) {
         if (server.mode === "drop") return conn.end();
         told.push(params.message);
       }
+      if (method === "send" && params.step) handed.push([params.to, params.step, params.from.name]);
       say({ state: "delivered", to: params?.to });
     }); });
     await new Promise((r) => socket.listen(SOCKET(), r));
@@ -84,6 +87,15 @@ async function cutOff(t, items, code) {
     await as(["feature", "templates", "hub", "--change", JSON.stringify({ ship: { demo: { items: ${JSON.stringify(items)} } } })]);
     const begin = () => change({ use: "demo" });
     const fixes = () => (all().sections.demo ?? []).filter((o) => o.add?.id.startsWith("fix-")).map((o) => o.add.text);
+    // The slot's running Step closed as its agent does, by the command's own process, killed as its Event is on the log.
+    const closeCutOff = async (id) => {
+      const killed = "data:text/javascript," + encodeURIComponent('const log = (await import(' + JSON.stringify("file://" + mod + "/worker/hub-log.js") + ')).hubLog(); const { append } = log; log.append = (e) => { const r = append(e); if (e.change?.close) process.kill(process.pid, "SIGKILL"); return r; };');
+      const p = spawn(process.execPath, ["--import", killed, mod + "/hub/hub-run.js", "feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ close: "demo/" + id })], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, COORD_AS_SLOT: ${JSON.stringify(SLOT)} } });
+      let err = ""; p.stderr.on("data", (d) => (err += d));
+      await came(() => p.exitCode !== null || p.signalCode !== null, "the closing process ending");
+      if (p.signalCode !== "SIGKILL") throw new Error("The closing process wasn't cut off: " + err);
+      return { signal: p.signalCode, closed: step(id).state, begun: Object.values(all().states).filter((x) => x.state === "running").length };
+    };
     const { readFileSync, existsSync } = await import("node:fs"); const { homedir } = await import("node:os");
     const ran = () => (existsSync(homedir() + "/ran") ? readFileSync(homedir() + "/ran", "utf8").trim().split("\\n").length : 0);
     const said = await (async () => { ${code} })();
@@ -263,5 +275,52 @@ test("a land Step cut off goes on from its landing once that's recorded, and fai
   assert.deepEqual([open.land.state, open.land.waiting], ["running", { landing: true }]);
   assert.equal(none.fixes.length, 1);
   assert.match(none.fixes[0], /cut off/);
+});
+
+test("a Step due whose Runbook's change was cut off before it was begun is begun within a minute, once, and handed to its agent; a hub restarted between or not", async (t) => {
+  const cut = (between) => cutOff(t, [FIRST, AFTER], `
+    await begin();
+    handed.length = 0;
+    const left = await closeCutOff("first");
+    watch(); watch(5000);
+    const early = step("after").state ?? null;
+    ${between}
+    watch(40000);
+    await until(() => handed.length);
+    const at = step("after").at;
+    watch(80000); watch(200000); watch(400000);
+    return { left, early, state: step("after"), at, handed };`);
+  for (const r of await Promise.all([cut(""), cut("restart(); watch(6000);")])) {
+    assert.deepEqual(r.left, { signal: "SIGKILL", closed: "done", begun: 0 }, "closed, and nothing begun after it");
+    assert.equal(r.early, null, "its own process is given time to begin it");
+    assert.deepEqual([r.state.state, r.state.at], ["running", r.at]);
+    assert.deepEqual(r.handed, [[SLOT, "demo/after", "coordinator"]]);
+  }
+});
+
+test("a Step Coordinator runs that was due and never begun is begun and run, and what follows it too", async (t) => {
+  const r = await cutOff(t, [FIRST, TELL, AFTER], `
+    await begin();
+    await closeCutOff("first");
+    watch(); watch(40000);
+    await until(() => step("after").state === "running");
+    return { told, tell: step("tell").state };`);
+  assert.deepEqual([r.told, r.tell], [["It landed."], "done"]);
+});
+
+test("a due Step several processes begin at once is begun once, and one begun already never again", async (t) => {
+  const r = await cutOff(t, [FIRST, AFTER], `
+    await begin();
+    handed.length = 0;
+    await closeCutOff("first");
+    const go = () => new Promise((r) => { const p = spawn(process.execPath, [mod + "/hub/hub-run.js", "feature", "runbook", "${SLOT}", "--action", "begin"], { stdio: ["ignore", "ignore", "ignore"], env: { ...process.env, COORD_AS_SLOT: "" } }); p.on("exit", r); });
+    const codes = await Promise.all([go(), go(), go(), go()]);
+    const seq = () => hubLog().state().seq;
+    const { at } = step("after"); const n = seq();
+    codes.push(await go());
+    return { codes, handed, same: step("after").at === at, wrote: seq() - n };`);
+  assert.deepEqual(r.codes, [0, 0, 0, 0, 0]);
+  assert.equal(r.handed.length, 1);
+  assert.deepEqual([r.same, r.wrote], [true, 0], "nothing written with nothing due");
 });
 });
