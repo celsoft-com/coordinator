@@ -82,6 +82,17 @@ run; the user approves the code, and it gets the secrets it names and no other.
   with its `path`); `script` without `path` runs what they approved until they approve the change. Keep a managed script small, read its secrets from its
   environment, and print only what you need to see.
 
+- **The user may be asked each time.** Two switches on a script, theirs alone to set (`scripts` says
+  which are on, `asks_user`):
+  - *Before it runs:* each run waits for their click as a task in your Runbook, and covers only that
+    run with those arguments. `script` answers `asked`; the result, or their decline, is that task's.
+  - *Before you see its output:* it runs at once, and you're told only whether it succeeded. If they
+    share the output it becomes the task's result; if they keep it private you never get it. Never
+    run it again, or another script, to see what they kept.
+- **Propose removing one of your repo's:** `script_remove` with its `name` and a `reason`. The user
+  sees what still uses it, and only they remove it. Another repo's script is its own slots' to
+  propose.
+
 ## Naming a secret a script needs
 
 Name it so every repo's scripts can share it, in this order of preference:
