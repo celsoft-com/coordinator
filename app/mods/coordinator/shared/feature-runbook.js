@@ -451,6 +451,9 @@ export default {
     const lib = libraryOf(state, slot);
     const named = typeof c.goal === "string" && c.goal.trim() ? { goal: c.goal.trim() } : {};
     if (strict && c.use && c.goal !== undefined && !named.goal) refuse("A Runbook's goal is a few words saying what it's for.");
+    // A Goal keeps its issue by its name in the slot's own repo.
+    const other = strict ? parseIssue(c.for)?.repo : null;
+    if (other && other !== parseSlot(slot)?.repo) refuse(`${c.for} is ${other}'s issue: a slot takes Goals only for its own repo's issues, and ${slot} works in ${parseSlot(slot)?.repo}.`);
     if (c.use) return { ...adding(runbook, c.use, { at, by, lib, next: Boolean(c.next), ...goalOf(state, c.for, slot), ...named }), ...(c.for ? { for: c.for } : {}) };
     // A slot made lead: every Runbook bound to lead put next, but one it holds unfinished.
     if (c.event === "lead") return bound(lib, "lead").reduce((r, name) => (holds(r, state, slot, name, undefined) ? r : adding(r, name, { at, by, lib, next: true })), runbook);

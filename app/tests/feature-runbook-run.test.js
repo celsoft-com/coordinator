@@ -498,6 +498,21 @@ test("a plan a slot published for another issue: from a slot on issue y, `doc` r
   assert.equal(stateOf(r, "ask/ok").state, "running");
 });
 
+test("a slot takes Goals only for its own repo's issues: a Runbook added for another repo's is refused, by its agent or an event, adding nothing", (t) => {
+  const r = drive(t, SHIPPED, [
+    ["agent", { change: { use: "plan", for: "other#t1", next: true } }],
+    ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ event: "start", for: "other#t1" })]],
+    ["js", "return hubLog().state().slots['demo@t1'].plugins?.runbook?.sections ?? {}"],
+    ["agent", { change: { use: "plan", for: "demo#t1" } }],
+  ]);
+  for (const i of [0, 1]) {
+    assert.notEqual(r.results[i].code, 0);
+    assert.match(r.results[i].stderr, /other#t1 is other's issue: a slot takes Goals only for its own repo's issues, and demo@t1 works in demo/);
+  }
+  assert.deepEqual(r.results[2], {}, "nothing added");
+  ran(r, 3);
+});
+
 test("a document name a slot could mean on two issues (a Wait on it for one, the Work Step it's on for another) is refused until the agent names the issue with slug", (t) => {
   const r = drive(t, SHIPPED, [
     ["user", ["issue", "new", "t2", "Planned", "--repos", "demo"]],
