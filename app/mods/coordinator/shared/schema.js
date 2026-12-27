@@ -203,6 +203,8 @@ export const DATA = [
   "server.code.**",
   "worktrees.*.[].path", "worktrees.*.[].branch", "checks.*.**",
   "agents.*.address", "agents.*.status", "agents.*.turn",
+  // What an agent whose turn failed (status error) says of it, and since when.
+  "agents.*.said", "agents.*.at",
   "signIn.state", "signIn.code", "signIn.login", "signIn.error", "signIn.at", "signIn.for",
   "github.accounts.**", "github.orgs.*.name", "github.orgs.*.email", "github.orgs.*.ssh", "github.orgs.*.from",
   // Each Feature's data on its records, as it declares it (shared/features.js).

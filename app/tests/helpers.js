@@ -336,7 +336,7 @@ const listing = (all = false, labels = {}) => {
   return { hidden_finished: found.length - terminals.length, machines: state.machines.map(({ stalled: _, ...m }) => ({ state: "connected", ...m })), terminals };
 };
 if (!a.length || (a.length === 1 && a[0] === "--json")) { console.log(JSON.stringify(listing())); process.exit(0); }
-const named = ["send", "label", "get", "read", "kill", "rm"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
+const named = ["send", "keys", "label", "get", "read", "kill", "rm"].includes(a[0]) ? (a[0] === "send" && a[1] === "--if" ? a[3] : a[1]) : null;
 if (named && stalled(named)) { fs.rmdirSync(lock); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
 const lost = named && away(named);
 if (lost) { console.error(JSON.stringify({ error: { hint: "hc machine ls shows when it comes back", kind: "unavailable", message: lost.name + " is unreachable" } })); process.exit(5); }
@@ -366,13 +366,16 @@ if (a[0] === "send") {
   const t = state.terminals.find((t) => t.address === rest[0]);
   if (!t) { console.error("no terminal " + rest[0]); process.exit(1); }
   if (t.state === "finished") { console.error(JSON.stringify({ error: { hint: "hc read " + t.address, kind: "finished", message: t.address + " has finished" } })); process.exit(9); }
-  if (t.status === "blocked") { console.error(JSON.stringify({ error: { hint: "typing would answer its dialog; read its screen first (hc read " + t.address + "), or --force", kind: "blocked", message: t.address + " is blocked (permission)" } })); process.exit(9); }
+  const status = t.status?.state ?? t.status;
+  if (status === "blocked") { console.error(JSON.stringify({ error: { hint: "typing would answer its dialog; read its screen first (hc read " + t.address + "), or --force", kind: "blocked", message: t.address + " is blocked (permission)" } })); process.exit(9); }
   if (t.starting) { console.error(JSON.stringify({ error: { hint: "nothing was typed; check hc read " + t.address + ", then retry", kind: "unavailable", message: t.address + " is still starting: its output has not settled" } })); process.exit(9); }
-  if (only && t.status !== only) { console.error("not " + only); process.exit(1); }
+  if (only && status !== only) { console.error("not " + only); process.exit(1); }
   (t.typed ??= []).push(rest[1]);
   save();
   process.exit(0);
 }
+// Keys pressed in a terminal, kept as its keys.
+if (a[0] === "keys") { const t = state.terminals.find((t) => t.address === a[1]); if (!t) process.exit(1); (t.keys ??= []).push(...a.slice(2)); save(); process.exit(0); }
 // As herdr-core: a restart from a healthy login (the stand-in ssh's, from the hub) gives what it starts that login;
 // a machine whose login a test ended (<its home>/.login-lost, read by the tests' stand-in id) has it again.
 if (a[0] === "server" && a[1] === "restart") { fs.rmSync(path.join(process.env.HOME, ".login-lost"), { force: true }); process.exit(0); }

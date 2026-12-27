@@ -147,17 +147,18 @@ const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String
 export const inSlots = (terminals) =>
   terminals.filter((t) => t.status && agentSlotOf(t)).map((t) => {
     const s = agentSlotOf(t);
-    return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
+    return { ...s, slot: slotName(s.repo, s.group), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0, ...(t.status?.msg ? { said: t.status.msg } : {}) };
   });
 
 // Each slot's agent running now, from herdr-core's terminals (those of this machine and the machines agents run on):
 // { slot: { machine, address, status, turn } }, the machine named as the hub's settings name it, `turn` herdr-core's count
-// of the turns its agent has ended (none before its first).
+// of the turns its agent has ended (none before its first),
+// `said` and `at` what one whose turn failed (status error) says of it and since when.
 export function slotAgents(terminals, mine = (t) => ownTerminal(t) || onAgentMachine(t), self = selfName()) {
   const out = {};
   for (const a of inSlots(terminals.filter(mine))) {
     const at = String(a.address);
-    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status, ...(a.turn ? { turn: a.turn } : {}) };
+    out[a.slot] = { machine: at.includes("/") ? at.split("/")[0] : self, address: a.address, status: a.status, ...(a.turn ? { turn: a.turn } : {}), ...(a.status === "error" ? { said: String(a.said ?? "").slice(0, 200), at: a.idleSince } : {}) };
   }
   return out;
 }
@@ -366,14 +367,14 @@ export const deliver = (address, text, failed, { only, sent } = {}) =>
   });
 
 // The Features' hooks on each read of the slots' agents (hub/features.js `watchAgents`), each made once, each failing
-// alone.
-export function agentWatchers(features = HUB_FEATURES, send = deliver, clock = Date.now) {
+// alone; `tell` sends the user a message.
+export function agentWatchers(features = HUB_FEATURES, send = deliver, clock = Date.now, tell = () => {}) {
   const watchers = features.filter((f) => f.watchAgents).map((f) => ({ name: f.name, watch: f.watchAgents() }));
   return (log) => {
-    const ctx = { state: log.state(), now: clock(), deliver: (address, text, { only } = {}) => send(address, text, () => {}, { only }) };
+    const ctx = { state: log.state(), now: clock(), tell, deliver: (address, text, { only, sent, failed = () => {} } = {}) => send(address, text, failed, { only, sent }) };
     for (const w of watchers) {
       try {
-        w.watch(ctx);
+        w.watch({ ...ctx, change: (change) => log.append({ type: "plugin.changed", feature: w.name, hub: "hub", change, by: null }) });
       } catch (e) {
         report(`the ${w.name} Feature`, e);
       }
@@ -448,7 +449,7 @@ export function serve(path) {
     }
   };
   const withAddress = (from) => addressed(from, agents);
-  const watchAgents = agentWatchers();
+  const watchAgents = agentWatchers(undefined, undefined, undefined, (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }));
   const landingStore = logStore();
   rmSync(SOCKET, { force: true });
   const version = codeVersion();

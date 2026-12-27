@@ -41,9 +41,9 @@ if (process.argv[2] === "--stale") {
 
 const ID = `check-${randomBytes(4).toString("hex")}`;
 const LABEL = `coord.check=${ID}`;
-// A program that reports the state=<word> in each line it's sent as its status (herdr-core's OSC 7501), as Claude
-// Code reports its own; herdr-core wraps what's sent into a working terminal from another in <hc from="t7">…</hc>.
-const REPORTER = ["sh", "-c", `while read -r l; do printf '\\033]7501;%s\\007' "$(printf %s "$l" | sed -n 's/.*\\(state=[a-z]*\\).*/\\1/p')"; done`];
+// A program that reports the state=<word> (and :msg=<base64>) in each line it's sent as its status (herdr-core's OSC
+// 7501), as Claude Code reports its own; herdr-core wraps what's sent into a working terminal from another in <hc from="t7">…</hc>.
+const REPORTER = ["sh", "-c", `while read -r l; do printf '\\033]7501;%s\\007' "$(printf %s "$l" | sed -n 's/.*\\(state=[a-z]*\\(:msg=[A-Za-z0-9+=]*\\)\\{0,1\\}\\).*/\\1/p')"; done`];
 const started = new Set();
 const results = [];
 
@@ -299,6 +299,24 @@ async function here() {
     } catch {}
     hc(["send", "--force", t, "state=done"]);
     return [...(r.code === 0 ? ["it typed into a blocked program"] : []), ...(kind === "blocked" ? [] : [`its refusal's kind is ${JSON.stringify(kind)}, not blocked: ${r.err.trim()}`])];
+  });
+
+  await check("hc (no command): a failed turn's status, with what its program says of it; text sent then is taken", "server.js slotAgents (said, at), feature-limit.js", async () => {
+    const says = `You've hit it ${ID}`;
+    hc(["send", t, `state=error:msg=${Buffer.from(says).toString("base64")}`]);
+    await pause(500);
+    const mine = listed(t);
+    const r = hc(["send", t, "state=done"]);
+    return [...shape(mine, { status: { state: "string", msg: "string" }, status_ms: "number" }), ...(mine?.status?.state === "error" && mine.status.msg === says ? [] : [`status is ${JSON.stringify(mine?.status)}`]), ...(r.code === 0 ? [] : [`refused after an error: ${(r.err || r.out).trim()}`])];
+  });
+
+  await check("hc keys 2", "feature-limit.js: the row of Claude Code's limit menu that waits", async () => {
+    const before = json(["read", t, "--json"]).text ?? "";
+    const r = hc(["keys", t, "2"]);
+    await pause(300);
+    const after = json(["read", t, "--json"]).text ?? "";
+    hc(["keys", t, "enter"]);
+    return [...(r.code === 0 ? [] : [`exited ${r.code}: ${(r.err || r.out).trim()}`]), ...(after.trimEnd() !== before.trimEnd() && after.trimEnd().endsWith("2") ? [] : ["the key wasn't pressed"])];
   });
 
   await check("hc keys esc", "throttle.js", () => {

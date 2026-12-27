@@ -12,9 +12,11 @@
 // input on stdin. Optionally `bus`, a bus type (or a list of them) for agents running one of its actions for their own slot (or their
 // group, `on: "groups"`): `{ type, action, about, short, body, required }`, the body its input (bus.js). Optionally
 // `watchAgents()`, made once per hub server, giving a function called after each read of the slots' agents (every 10
-// seconds, and soon after herdr-core reports a change) with { state, deliver(address, text, { only }), now }: State
-// as it is (its `agents` just read), and the hub's delivery into a terminal (hc send, never waiting; `only` a status
-// it must still have). It keeps its own memory and runs quick, in the server, writing nothing unless it must.
+// seconds, and soon after herdr-core reports a change) with { state, deliver(address, text, { only, sent, failed }),
+// change(change), tell(message), now }: State as it is (its `agents` just read), the hub's delivery into a terminal (hc
+// send, never waiting; `only` a status it must still have, `sent` and `failed` called once it's typed in or refused), a
+// change to its Feature's data on the hub's record (one kept `on: "hub"`), and a message to the user. It keeps its own memory
+// and runs quick, in the server, writing nothing unless it must.
 // Optionally `changed(key, change, before, after, { state, by, change, send, message, tell })`, run on the hub after its
 // Feature's data on a record changed by `coord feature --change` (or an action's change): what follows from it on other
 // records (`change`, as an action's, as whoever changed it) and what to tell whom, sent with `send(to, message, { step })`
@@ -34,8 +36,9 @@ import runbook from "./feature-runbook.js";
 import rest from "./feature-rest.js";
 import prUpdate from "./feature-pr-update.js";
 import led from "./feature-led.js";
+import limit from "./feature-limit.js";
 
-export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, prUpdate, led];
+export const HUB_FEATURES = [feedback, planFeedback, followers, scripts, wake, rest, tenets, runbook, prUpdate, led, limit];
 
 const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null;
 
