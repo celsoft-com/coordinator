@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hubHome, node, putTerminal, MOD } from "./helpers.js";
+import { UNTIL } from "./until.js";
 
 const { resetsAt, waitKey } = await import(join(MOD, "hub/feature-limit.js"));
 const { limited, whoOf } = await import(join(MOD, "shared/feature-limit.js"));
@@ -192,7 +193,8 @@ test("Claude Code's limit menu, which holds the prompt: waiting picked once, and
     set("b", { state: "blocked", msg: "dialog open" }, { screen: "Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n\\nenter to confirm · esc to cancel" });
     const pressed = () => Object.fromEntries(JSON.parse(listed()).terminals.map((x) => [x.address, x.keys ?? []]));
     await tick(0.2);
-    for (let i = 0; i < 100 && !pressed()["t-a"].length; i++) await rest(50);
+    const { until } = await import(${JSON.stringify(UNTIL)});
+    await until(() => pressed()["t-a"].length, "the menu answered");
     menu = false;
     stop("a");
     await through(0.4, 3);
