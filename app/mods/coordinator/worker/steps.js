@@ -52,13 +52,26 @@ const tryGit = (cwd, ...args) => {
   }
 };
 
+// Origin fetched: null, or why it can't be. Git fails a fetch when another in the same clone moves a ref first, as slots
+// started at once do, so one that only lost that race is made again.
+function fetchOrigin(cwd, tries = 5) {
+  try {
+    git(cwd, "fetch", "-q", "origin");
+    return null;
+  } catch (e) {
+    if (tries > 1 && e.message.includes("cannot lock ref")) return fetchOrigin(cwd, tries - 1);
+    return e.message.replace(/^git fetch failed/, "origin can't be fetched").replace(/\s*\n\s*/g, " ");
+  }
+}
 
-// The main checkout brought up to the landed default branch: null when it is, else why it can't be (it isn't on
-// that branch, it has uncommitted changes to tracked files, naming them, or git refuses the fast-forward, saying why).
+// The main checkout brought up to the landed default branch: null when it is, else why it can't be (origin can't be
+// fetched, it isn't on that branch, it has uncommitted changes to tracked files, naming them, or git refuses the
+// fast-forward, saying why).
 // Untracked files never stop it (Claude Code's own .claude/worktrees/ among them): git refuses by itself, naming
 // them, only when the merge would overwrite one.
 function fastForward(checkout, base) {
-  tryGit(checkout, "fetch", "-q", "origin");
+  const unfetched = fetchOrigin(checkout);
+  if (unfetched) return unfetched;
   const on = tryGit(checkout, "branch", "--show-current");
   if (on !== base) return `it's on ${on || "no branch"}, not ${base}`;
   const changed = (tryGit(checkout, "status", "--porcelain", "--untracked-files=no") ?? "").split("\n").filter(Boolean).map((l) => l.replace(/^\s*\S+\s+/, ""));
@@ -77,9 +90,10 @@ function fastForward(checkout, base) {
 // checked byte for byte against that commit just before each is restored in the checkout. Says { moved, commit };
 // { none } with nothing uncommitted in the way (or on another branch); { recent } while one changed within `quiet` ms,
 // since someone may be editing it; { changed } when one changed while it was moved (the branch deleted, the
-// checkout untouched).
+// checkout untouched). Refused when origin can't be fetched, since what's in the way can't be told.
 function rescue(checkout, base, branch, quiet) {
-  tryGit(checkout, "fetch", "-q", "origin");
+  const unfetched = fetchOrigin(checkout);
+  if (unfetched) throw new Refusal(unfetched);
   if (tryGit(checkout, "branch", "--show-current") !== base) return { none: true };
   const list = (...args) => git(checkout, ...args).split("\n").filter(Boolean);
   const incoming = new Set(list("diff", "--name-only", "--no-renames", "HEAD", `origin/${base}`));
@@ -139,7 +153,8 @@ function ready({ name, cwd, mine, expect }) {
   if (branch === base) throw new Refusal(`This worktree is on ${base}, the default branch: switch to a branch of your own, then land.`);
   if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
   if (expect && git(cwd, "rev-parse", "HEAD") !== expect) throw new Refusal(`${name}'s branch has moved since it asked to land (it asked at ${expect.slice(0, 7)}, it's at ${git(cwd, "rev-parse", "--short", "HEAD")}), so nothing was landed: ask again with what's there now.`);
-  git(cwd, "fetch", "-q", "origin");
+  const unfetched = fetchOrigin(cwd);
+  if (unfetched) throw new Refusal(unfetched);
   if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
   const settings = mine === undefined ? effective(slot.repo, checkout, base) : effective(slot.repo, checkout, base, mine);
   return { cwd, checkout, branch, base, settings };
@@ -356,17 +371,20 @@ export const here = {
   // The slot's worktree for `repo` (org/repo) in `group` (WORKTREE), on `branch`, made when it isn't there, origin
   // fetched first: a branch here is checked out (fast-forwarded when it's behind origin's), else
   // origin's branch, else a new one from origin's default branch, else HEAD. `follow`: origin's branch is the
-  // slot's (a move), so a branch here that has diverged from it is refused. `check`: only what would refuse it, nothing
-  // made. { folder }, or { missing } when the repo isn't cloned in the development folder here.
+  // slot's (a move), so a branch here that has diverged from it is refused. With origin out of reach a branch here is used
+  // as it is, and one that isn't here, or that a move follows, is refused. `check`: only what would refuse it, nothing made.
+  // { folder }, or { missing } when the repo isn't cloned in the development folder here.
   worktree({ repo, group, branch, development, follow = false, check = false }) {
     const checkout = join(expand(development), "repos", repo);
     const folder = worktree({ repo: repo.split("/").pop(), group });
     if (existsSync(folder)) return { folder };
     if (!existsSync(join(checkout, ".git"))) return { missing: true };
-    tryGit(checkout, "fetch", "-q", "origin");
+    const mine = tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`) !== null;
+    const unfetched = fetchOrigin(checkout);
+    if (unfetched && (!mine || follow)) throw new Refusal(`Can't tell whether origin has ${mine ? `more on ${branch} than here` : `a branch ${branch}`}: ${unfetched}`, 3);
     const theirs = tryGit(checkout, "rev-parse", "-q", "--verify", `refs/remotes/origin/${branch}`);
     const ancestor = (a, b) => tryGit(checkout, "merge-base", "--is-ancestor", a, b) !== null;
-    if (tryGit(checkout, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`) !== null) {
+    if (mine) {
       if (theirs && !ancestor(theirs, branch)) {
         const behind = ancestor(branch, theirs);
         if (!behind && follow) throw new Refusal(`${branch} here has diverged from origin's ${branch}: reconcile them here first.`, 3);

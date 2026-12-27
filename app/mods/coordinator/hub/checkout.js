@@ -4,7 +4,8 @@
 // landing slot worked in when that group has a lead, else a loose slot, with the Runbooks bound to `rescue`
 // (Coordinator's rescue Runbook tells its lead, else the user, and has its agent sort it out). When uncommitted files
 // keep it behind, they're moved into that slot's branch first (steps.js rescue), never while one changed in the last
-// half hour, and the checkout fast-forwarded; any other cause is the slot's task with nothing moved. A start that
+// half hour, and the checkout fast-forwarded; any other cause is the slot's task with nothing moved, unless it's over by
+// then (origin couldn't be fetched, say), when the record is let go and nothing opened. A start that
 // fails is told to its lead, else the user.
 // Run by Node on the hub, never loaded by the mod.
 
@@ -37,8 +38,14 @@ export async function rescue(key, { kept, admit, say }) {
   if (r.recent) return { recent: true };
   if (r.changed) return { changed: r.changed };
   const moved = r.moved ?? [];
+  // With nothing to move, tried again first: what kept it behind may be over, such as origin out of reach a moment.
+  const why = moved.length ? s.why : await steps.fastForward({ checkout: s.checkout, base: s.base });
+  if (!why) {
+    hubLog().append({ type: "watch.put", kind: "stuck", key, value: null });
+    return null;
+  }
   const body = [
-    `The hub couldn't bring the main checkout ${s.checkout}${where} up to origin/${s.base}${s.slot ? ` after ${s.slot} landed` : ""}: ${s.why}.`,
+    `The hub couldn't bring the main checkout ${s.checkout}${where} up to origin/${s.base}${s.slot ? ` after ${s.slot} landed` : ""}: ${why}.`,
     moved.length
       ? `Its uncommitted files were moved out of it, unchanged, and committed on this slot's branch ${slug} (${r.commit.slice(0, 7)}, from the checkout's own commit), then the checkout was restored and brought up to date: ${moved.join(", ")}.`
       : "Nothing was moved: the main checkout is as it was, still retried each minute.",
@@ -60,7 +67,7 @@ export async function rescue(key, { kept, admit, say }) {
   try {
     said = await startIssue(id, { slot, on: machine, kept, admit, event: "rescue" });
   } catch (e) {
-    said = `The main checkout ${s.checkout}${where} was left behind (${s.why}), so ${id} was opened${moved.length ? ` and its uncommitted files moved to ${slot}'s branch` : ""}, but ${slot} didn't start: ${e.message}`;
+    said = `The main checkout ${s.checkout}${where} was left behind (${why}), so ${id} was opened${moved.length ? ` and its uncommitted files moved to ${slot}'s branch` : ""}, but ${slot} didn't start: ${e.message}`;
     await say(lead ?? "user", said);
   }
   return { slot, issue: id, moved, said };

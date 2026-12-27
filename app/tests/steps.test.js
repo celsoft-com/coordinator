@@ -22,6 +22,12 @@ function machine(t, land = "push") {
     const r = spawnSync("node", [join(MOD, "worker/coord.js"), "step", name], { cwd: home, env: { ...e, PATH: `${bin}:${e.PATH}` }, input: JSON.stringify(input), encoding: "utf8" });
     return r.status === 0 ? JSON.parse(r.stdout) : { refused: r.stderr.trim(), code: r.status };
   };
+  // Origin out of reach, until the function this gives puts it back.
+  const cutOff = () => {
+    const url = run(checkout)("git remote get-url origin");
+    run(checkout)(`git remote set-url origin "${home}/gone.git"`);
+    return () => run(checkout)(`git remote set-url origin "${url}"`);
+  };
   // gh answering as `script` (a sh case on its whole arguments) says, each call kept in gh.log.
   const gh = (script) => {
     mkdirSync(bin, { recursive: true });
@@ -38,7 +44,7 @@ function machine(t, land = "push") {
     return sh(home, `git add -A && git commit -q -m 'Their ${file}' && git push -q origin ${branch} && git rev-parse HEAD`, other).trim();
   };
   const origin = (ref) => sh(home, `git --git-dir="${home}/remotes/demo.git" rev-parse -q --verify ${ref} || true`).trim();
-  return { home, checkout, step, gh, ghLog, theirs, origin, inCheckout: run(checkout), at: run };
+  return { home, checkout, step, cutOff, gh, ghLog, theirs, origin, inCheckout: run(checkout), at: run };
 }
 
 // A slot demo@w1 on that machine, with a commit of its own adding mine.txt.
@@ -128,6 +134,22 @@ test("fastForward brings the main checkout up, or leaves it as it was, saying wh
   assert.equal(m.inCheckout("git log -1 --format=%s"), "Mine alone", "and left as it was");
 });
 
+test("fastForward and rescue say origin can't be fetched, never that a checkout they can't compare is current or clear", (t) => {
+  const m = machine(t);
+  const input = { checkout: m.checkout, base: "main" };
+  const was = m.inCheckout("git rev-parse HEAD");
+  const landed = m.theirs("theirs.txt");
+  m.inCheckout("echo mine > theirs.txt");
+  const back = m.cutOff();
+  assert.match(m.step("fastForward", input), /^origin can't be fetched: .*gone\.git/);
+  assert.match(m.step("rescue", { ...input, branch: "rescued", quiet: 0 }).refused ?? "", /origin can't be fetched: .*gone\.git/);
+  assert.deepEqual([m.inCheckout("git rev-parse HEAD"), m.inCheckout("cat theirs.txt"), m.inCheckout("git branch --list rescued")], [was, "mine", ""], "left as it was");
+  back();
+  assert.deepEqual(m.step("rescue", { ...input, branch: "rescued", quiet: 0 }).moved, ["theirs.txt"]);
+  assert.equal(m.step("fastForward", input), null);
+  assert.equal(m.inCheckout("git rev-parse HEAD"), landed);
+});
+
 test("rescue has nothing to move from a clean checkout, one with only files of its own, or one on another branch", (t) => {
   const m = machine(t);
   const input = { checkout: m.checkout, base: "main", branch: "rescued", quiet: 0 };
@@ -173,6 +195,40 @@ test("worktree uses a branch here that diverged from origin's as it is, but refu
   assert.match(refused.refused, /d here has diverged from origin's d: reconcile them here first/);
   assert.ok(!existsSync(join(m.home, ".herdr/worktrees/demo/d")), "nothing made");
   assert.equal(m.at(m.step("worktree", input).folder)("git rev-parse HEAD"), mine);
+});
+
+test("worktree with origin out of reach refuses a branch that isn't here, and one a move follows, saying why; one here still gets its worktree", (t) => {
+  const m = machine(t);
+  const ask = (branch, more = {}) => m.step("worktree", { repo: "org/demo", group: branch, branch, development: DEV, ...more });
+  const folder = (branch) => join(m.home, ".herdr/worktrees/demo", branch);
+  m.inCheckout("git branch here");
+  const pushed = m.theirs("b.txt", "b\n", "b");
+  const back = m.cutOff();
+  for (const [branch, more] of [["b", {}], ["b", { check: true }], ["here", { follow: true }], ["here", { follow: true, check: true }]]) {
+    const r = ask(branch, more);
+    assert.equal(r.code, 3, JSON.stringify([branch, more, r]));
+    assert.match(r.refused, new RegExp(`Can't tell whether origin has .*${branch}.*: origin can't be fetched: .*gone\\.git`));
+    assert.ok(!existsSync(folder(branch)), "nothing made");
+  }
+  assert.equal(m.inCheckout("git branch --list b"), "", "no branch made");
+  assert.deepEqual(ask("here"), { folder: folder("here") });
+  back();
+  assert.equal(m.at(ask("b").folder)("git rev-parse HEAD"), pushed, "made once origin answers");
+});
+
+test("worktree isn't refused because another fetch in the same clone finished first, as slots started at once make them", (t) => {
+  const m = machine(t);
+  const pushed = m.theirs("b.txt", "b\n", "b");
+  m.theirs("theirs.txt");
+  // Origin's side of the first fetch lets another fetch run whole once it has answered, before the first moves its refs.
+  const raced = join(m.home, "raced");
+  const uploadPack = join(m.home, "upload-pack");
+  writeFileSync(uploadPack, `#!/bin/sh\ngit-upload-pack "$@"\n[ -e "${raced}" ] && exit 0\ntouch "${raced}"\nenv -u GIT_DIR git -C "${m.checkout}" fetch -q origin </dev/null >/dev/null 2>&1\n`, { mode: 0o755 });
+  m.inCheckout(`git config remote.origin.uploadpack "${uploadPack}"`);
+  const made = m.step("worktree", { repo: "org/demo", group: "b", branch: "b", development: DEV });
+  assert.ok(existsSync(raced), "another fetch ran meanwhile");
+  assert.equal(made.refused, undefined);
+  assert.equal(m.at(made.folder)("git rev-parse HEAD"), pushed);
 });
 
 test("worktree asked only to check makes and moves nothing: it says where one would be, or refuses a branch diverged or checked out here", (t) => {

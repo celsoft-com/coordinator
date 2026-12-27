@@ -137,3 +137,23 @@ test("a main checkout on another branch: an issue and a slot, nothing moved, and
     console.log(JSON.stringify({ rescued }));`);
   assert.deepEqual(node2.rescued, [], "the minute's retry hands off no more once it has its issue");
 });
+
+test("a main checkout left behind only because origin couldn't be fetched is let go once it can be: no issue, no slot", async (t) => {
+  let url;
+  const { home, checkout, key, stuck } = await landed(t, {
+    dirty: (c) => {
+      // The landing reaches origin through its push address; only fetching from this checkout fails, once it has landed.
+      url = execFileSync("git", ["remote", "get-url", "origin"], { cwd: c, encoding: "utf8" }).trim();
+      writeFileSync(join(c, ".git/hooks/pre-push"), `#!/bin/sh\ngit config remote.origin.pushurl "${url}"\ngit config remote.origin.url "${c}/gone.git"\n`, { mode: 0o755 });
+    },
+  });
+  assert.match(stuck.why, /^origin can't be fetched: /);
+  const issues = Object.keys(stateOf(home).issues.demo);
+  assert.throws(() => rescueRun(home, key), /origin can't be fetched/, "still out of reach");
+  assert.ok(stateOf(home).stuck[key], "still retried");
+  execFileSync("git", ["config", "remote.origin.url", url], { cwd: checkout });
+  assert.equal(rescueRun(home, key).out, null);
+  const state = stateOf(home);
+  assert.deepEqual([state.stuck, Object.keys(state.issues.demo)], [{}, issues]);
+  assert.equal(git(home, checkout, "rev-parse", "HEAD"), git(home, checkout, "rev-parse", "origin/main"));
+});
