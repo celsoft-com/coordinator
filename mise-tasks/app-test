@@ -2,10 +2,19 @@
 #MISE description="Every test of the Herdr app mods (app/tests/*.test.js): Node's own runner, Herdr's modules faked; fails when the run leaves the checkout changed or a process running"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
+# One run at a time in a checkout, since each ends by killing what still runs of its mod code. The lock is the kernel's,
+# held by this shell alone (never what it starts), so it's gone with the run however that ends.
+lock="$(git rev-parse --absolute-git-dir)/app-test.lock"
+exec 9>>"$lock"
+if ! perl -MFcntl=:flock -e 'open(my $f, ">>&=", 9) or die $!; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)'; then
+  printf 'Another mise run app-test is running in this checkout (process %s): wait for it to end, or give one run every file (mise run app-test <file> <file>).\n' "$(cat "$lock")" >&2
+  exit 1
+fi
+echo $$ >"$lock"
 if [ $# -eq 0 ]; then set -- "app/tests/*.test.js"; fi
 before=$(git status --porcelain --untracked-files=all)
 code=0
-node --test --test-concurrency=8 --test-reporter=spec --import ./app/tests/fakes/register.js "$@" || code=$?
+node --test --test-concurrency=8 --test-reporter=spec --import ./app/tests/fakes/register.js "$@" 9>&- || code=$?
 left=$(comm -13 <(printf '%s\n' "$before" | sort) <(git status --porcelain --untracked-files=all | sort))
 if [ -n "$left" ]; then
   printf 'The test run left the checkout changed; tests write only into scratch homes:\n%s\n' "$left" >&2
