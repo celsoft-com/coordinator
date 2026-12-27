@@ -8,6 +8,7 @@ import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { STATE } from "../worker/folders.js";
 import { hc, HC } from "../worker/hc.js";
 import { live } from "../worker/install-code.js";
 import { Refusal } from "../worker/refusal.js";
@@ -184,8 +185,8 @@ async function settle(slot, on, address, kept, given) {
 // agents: another waits for it, or with `wait` false says starting.
 export async function startSlot(repo, group, on, { wait = true, ...more }) {
   const slot = slotName(repo, group);
-  mkdirSync(issues.STATE, { recursive: true });
-  return (await holding(join(issues.STATE, `start-${slot}.lock`), () => startAlone(slot, repo, group, on, more), { wait })) ?? "starting";
+  mkdirSync(STATE(), { recursive: true });
+  return (await holding(join(STATE(), `start-${slot}.lock`), () => startAlone(slot, repo, group, on, more), { wait })) ?? "starting";
 }
 
 async function startAlone(slot, repo, group, on, { task = "", from = USER, kept, anew = false, replaces = null }) {
@@ -913,7 +914,7 @@ async function idle(address) {
     const t = listing().find((x) => x.address === address);
     if (!t) return false;
     if (t.status?.state !== "working") return true;
-    await new Promise((resolve) => execFile(HC, ["wait", address, "--timeout", "600"], () => resolve()));
+    await new Promise((resolve) => execFile(HC(), ["wait", address, "--timeout", "600"], () => resolve()));
   }
 }
 

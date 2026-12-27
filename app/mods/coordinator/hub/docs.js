@@ -6,7 +6,8 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { HUB, show, setPlans, openComments, handleComments } from "../worker/issues.js";
+import { HUB } from "../worker/folders.js";
+import { show, setPlans, openComments, handleComments } from "../worker/issues.js";
 import { parseIssue, commentText } from "../shared/shared.js";
 import { planProblems, notAPlan } from "../shared/plan-format.js";
 import { unpack } from "../worker/skills.js";
@@ -19,7 +20,7 @@ const MAX_BYTES = 64 * 1024 * 1024;
 // An issue's documents' folder: by its repo and name.
 const root = (id) => {
   const { repo, slug } = parseIssue(id);
-  return join(HUB, "docs", repo, slug);
+  return join(HUB(), "docs", repo, slug);
 };
 const folder = (id, name) => join(root(id), name);
 const now = () => new Date().toISOString();

@@ -7,10 +7,11 @@
 
 import { createServer } from "node:net";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SOCKET, STATE, isHub } from "../worker/folders.js";
 import { parseSlot, slotName, slotOfTerminal, agentSlotOf, sender, LABEL, UNREACHABLE, LOCKED, isAgentStart } from "../shared/shared.js";
 import { logStore } from "./land.js";
 import { changes } from "./changes.js";
@@ -20,7 +21,6 @@ import { messages, sendArgs } from "./messages.js";
 import { hubLog as openHubLog } from "../worker/hub-log.js";
 import { hubSettings } from "../worker/hub-settings.js";
 import { Throttles, stats } from "../worker/throttle.js";
-import { HUB } from "../worker/issues.js";
 import { hc, HC } from "../worker/hc.js";
 import { Refusal } from "../worker/refusal.js";
 import { live, liveVersion, versionOf, versionFile, ROOT } from "../worker/install-code.js";
@@ -36,9 +36,7 @@ import { FEATURES } from "../shared/features.js";
 import { limitedOn } from "../shared/feature-limit.js";
 import { createInterface } from "node:readline";
 
-import { STATE, SOCKET } from "../worker/issues.js";
 import { report } from "../worker/errors.js";
-export { STATE, SOCKET };
 const WATCH_MS = 60_000;
 const REPOS_MS = 2 * 60_000;
 const GIVE_MS = 10 * 60_000;
@@ -140,7 +138,7 @@ export const ownTerminal = (t) => !String(t.address ?? "").includes("/");
 
 
 // On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
-const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
+const onAgentMachine = (t) => isHub() && agentMachines().includes(String(t.address ?? "").split("/")[0]);
 
 // The agents in slots among herdr-core's terminals, as hc with no command lists them (with their labels, which
 // ls --json leaves out): each terminal whose program reports a status and whose slot its own start labelled, but its
@@ -189,7 +187,7 @@ export function silentAgents(before, { terminals, machines }) {
 // answers nothing, a working one within milliseconds.
 const ANSWER_MS = 2000;
 const hasEnded = (address, done) =>
-  execFile(HC, ["get", address, "--json"], { encoding: "utf8", timeout: ANSWER_MS }, (e, out, err) => done(e ? refusalKind(err) === "not_found" : JSON.parse(out).state === "finished"));
+  execFile(HC(), ["get", address, "--json"], { encoding: "utf8", timeout: ANSWER_MS }, (e, out, err) => done(e ? refusalKind(err) === "not_found" : JSON.parse(out).state === "finished"));
 
 // This machine's own agents, and on the hub, those on every machine agents run on.
 const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)));
@@ -203,7 +201,7 @@ const AGENTS_SOON_MS = 300;
 const AGENTS_MS = 10_000;
 // herdr-core's live events, each reading the slots' agents again soon, followed again should they stop.
 function followTurns(changed = () => {}) {
-  const child = spawn(HC, ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(HC(), ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
   createInterface({ input: child.stdout }).on("line", () => changed());
   child.on("exit", () => setTimeout(() => followTurns(changed), 5000).unref?.());
 }
@@ -225,7 +223,7 @@ export function lostAgents(before, terminals, now) {
 export const unlabelled = (terminals) => terminals.filter((t) => t.status && isAgentStart(t.argv) && !t.labels?.[LABEL.agent] && slotOfTerminal(t)).map((t) => t.address);
 
 // An agent terminal labelled coord.agent, without holding the server up.
-export const labelAgent = (address) => execFile(HC, ["label", address, `${LABEL.agent}=1`], () => {});
+export const labelAgent = (address) => execFile(HC(), ["label", address, `${LABEL.agent}=1`], () => {});
 // Lost Agents' slots brought back in a process of the hub's own (coord slot recover), one at a time.
 export const recoverLost = (gone) =>
   spawn(process.execPath, [live("hub/hub-run.js"), "slot", "recover", ...gone.map((g) => `${g.slot}=${g.address}`)], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
@@ -240,7 +238,7 @@ export const readmitLocked = (done) =>
 // in `after` runs after each listing, each failing alone (messages held for an agent blocked on a prompt typed in once
 // it isn't, the Features' watchAgents); lost()
 // is told the Lost Agents a listing finds, before State drops them, and label() each agent terminal to label.
-export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), after = [], { lost = () => {}, label = () => {} } = {}) {
+export function agentKeeper(log, list = (done) => execFile(HC(), [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), after = [], { lost = () => {}, label = () => {} } = {}) {
   let reading = false;
   let again = false;
   let timer = null;
@@ -307,7 +305,7 @@ export function agentKeeper(log, list = (done) => execFile(HC, [], { encoding: "
 }
 // Each agent's turns counted from herdr-core's listing, and the reminders due kept for its slot (reminders.js), given
 // with the answer to its next bus call (api.js).
-export function remindAll(list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), file = REMINDING) {
+export function remindAll(list = (done) => execFile(HC(), [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), file = REMINDING()) {
   list((out) => {
     if (!out) return;
     let terminals;
@@ -361,7 +359,7 @@ const refusalKind = (err) => {
   }
 };
 export const deliver = (address, text, failed, { only, sent } = {}) =>
-  execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
+  execFile(HC(), sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
     if (!e) return sent?.();
     if (!only && !HELD_KINDS.includes(refusalKind(err))) report(`delivering to ${address}`, String(err || e.message));
     failed();
@@ -386,9 +384,9 @@ export function agentWatchers(features = HUB_FEATURES, send = deliver, clock = D
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
 export function serve(path) {
   if (path) process.env.PATH = path;
-  mkdirSync(STATE, { recursive: true });
+  mkdirSync(STATE(), { recursive: true });
   // The hub's State, changed only by Events on its log (log.js); seeded the first time from the files kept before it.
-  const hubLog = openHubLog(join(STATE, "log"));
+  const hubLog = openHubLog(join(STATE(), "log"));
   // Events other processes append (coord land, the PR watcher) reach the mod's waiting requests at once.
   hubLog.follow();
   const mail = messages({ log: hubLog, agents, hc, deliver });
@@ -402,7 +400,7 @@ export function serve(path) {
   const throttle = new Throttles(hubLog.state().throttle ?? {}, {
     self: selfName(),
     // On its own, never waiting here (closing an agent waits while the user has a draft in its terminal).
-    hc: (...a) => execFile(HC, a, () => {}),
+    hc: (...a) => execFile(HC(), a, () => {}),
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
     user: (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }),
     // Every agent in a slot, on every machine herdr-core reaches, with its status, idle since, and machine.
@@ -453,7 +451,7 @@ export function serve(path) {
   const withAddress = (from) => addressed(from, agents);
   const watchAgents = agentWatchers(undefined, undefined, undefined, (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }));
   const landingStore = logStore();
-  rmSync(SOCKET, { force: true });
+  rmSync(SOCKET(), { force: true });
   const version = codeVersion();
   const fresh = () => liveVersion() === version;
   // Another Version current: this server stops, and its loop (server-link.js SERVER_LOOP) starts the current one.
@@ -546,7 +544,7 @@ export function serve(path) {
       }
     });
   });
-  server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
+  server.listen(SOCKET(), () => console.log(`coord serving on ${SOCKET()} (${version})`));
   // Landings watched from a process of its own (coord landings watch), never in this one.
   const watch = () => spawn(process.execPath, [live("hub/hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
@@ -562,7 +560,7 @@ export function serve(path) {
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {
-    if (!existsSync(HUB)) return;
+    if (!isHub()) return;
     spawn(process.execPath, [live("hub/hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
   };
   setInterval(giveGithub, GIVE_MS);

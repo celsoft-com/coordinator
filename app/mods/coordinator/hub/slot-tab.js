@@ -9,8 +9,8 @@
 // app place them itself. Run by Node on the hub, never loaded by the mod.
 
 import { randomBytes } from "node:crypto";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { HUB } from "../worker/folders.js";
 import { api, hc } from "../worker/hc.js";
 import { report } from "../worker/errors.js";
 import { lockedSync } from "../worker/lock.js";
@@ -147,7 +147,7 @@ function arrange(slot, machine, where) {
 // whose tab is taken over when nothing of the slot's still runs. { agent, lower }: their addresses, agent
 // the one running already when `argv` starts none.
 export function openTab(slot, machine, folder, { argv = null, near = null, leaving = [], watcher = null, ended = [], lower: wants = true } = {}) {
-  return lockedSync(join(homedir(), ".local/state/coordinator/hub", `tab-${slot.replaceAll("/", "-")}.lock`), () => {
+  return lockedSync(join(HUB(), `tab-${slot.replaceAll("/", "-")}.lock`), () => {
     const all = listing();
     const here = all.filter(onMachine(machine));
     const mine = slotTerminals(slot, machine, all);

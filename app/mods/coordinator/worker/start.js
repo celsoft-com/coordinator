@@ -8,7 +8,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HUB, workBrief } from "./issues.js";
+import { HUB } from "./folders.js";
+import { workBrief } from "./issues.js";
 import { leadBrief } from "./groups.js";
 import { Refusal } from "./refusal.js";
 import { development } from "./hub-settings.js";
@@ -24,7 +25,7 @@ import { exclusive, lockedSync } from "./lock.js";
 import { writePrivate } from "./secrets.js";
 import { execFileSync } from "node:child_process";
 
-const TOKENS = () => join(HUB, "agents.json");
+const TOKENS = () => join(HUB(), "agents.json");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const readJson = (file, or) => {
   try {
@@ -76,7 +77,7 @@ const freshToken = () => randomBytes(32).toString("hex");
 const DELIVER_S = 120;
 async function changingToken(slot, work) {
   let out;
-  const held = () => exclusive(join(HUB, `token-${slot}.lock`), { stale: (DELIVER_S + 60) * 1000 }, async () => void (out = await work()), () => new Promise((r) => setTimeout(r, 100)));
+  const held = () => exclusive(join(HUB(), `token-${slot}.lock`), { stale: (DELIVER_S + 60) * 1000 }, async () => void (out = await work()), () => new Promise((r) => setTimeout(r, 100)));
   while (!(await held()));
   return out;
 }

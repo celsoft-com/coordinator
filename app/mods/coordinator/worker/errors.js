@@ -4,11 +4,11 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { STATE, isHub } from "./folders.js";
 import { errorLine, isBug, ERROR_LOG_MAX } from "../shared/errors.js";
 import { versionOf } from "./install-code.js";
 
-export const errorLog = () => join(homedir(), ".local/state/coordinator/errors.log");
+export const errorLog = () => join(STATE(), "errors.log");
 
 export function logLine(line) {
   const f = errorLog();
@@ -30,7 +30,7 @@ const version = () => {
 };
 
 // Where a line from this machine comes from: the hub (its server and every hub command), or coord on a machine.
-const place = () => (existsSync(join(homedir(), ".local/state/coordinator/hub")) ? "hub" : "coord");
+const place = () => (isHub() ? "hub" : "coord");
 
 // `error` logged from `source`.
 export const logError = (error, source) => logLine(errorLine({ place: place(), version: version(), source, error }));

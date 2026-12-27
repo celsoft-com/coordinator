@@ -4,14 +4,14 @@
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HUB } from "./issues.js";
+import { HUB } from "./folders.js";
 import { lockedSync } from "./lock.js";
 import { checkoutOf } from "./repo-settings.js";
 import * as repoList from "./repo-list.js";
 import { NAME, parse, format, writePrivate } from "./secrets.js";
 import { Refusal } from "./refusal.js";
 
-const dir = () => join(HUB, "secrets");
+const dir = () => join(HUB(), "secrets");
 const fileOf = (repo) => join(dir(), `${repo}.env`);
 const read = (repo) => (existsSync(fileOf(repo)) ? parse(readFileSync(fileOf(repo), "utf8")) : new Map());
 

@@ -12,7 +12,6 @@ import { hubSettings } from "./hub-settings.js";
 import { hubLog } from "./hub-log.js";
 import { PACKAGE, SHIM } from "../shared/shared.js";
 import { live, liveRoot } from "./install-code.js";
-import { HUB } from "./issues.js";
 
 const SSH = () => join(homedir(), ".ssh");
 const KEY = () => join(SSH(), "id_ed25519");
@@ -35,7 +34,7 @@ const run = (program, args, { input, timeoutSeconds = 600 } = {}) =>
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
-const hc = (args, options) => run(HC, args, options);
+const hc = (args, options) => run(HC(), args, options);
 
 // The hub's public SSH key, made the first time (ssh's own default, so herdr-core's ssh uses it as it is).
 export function hubKey() {

@@ -6,12 +6,12 @@
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HUB } from "../worker/issues.js";
+import { HUB } from "../worker/folders.js";
 import { Refusal } from "../worker/refusal.js";
 
 // Where Tailscale's command is: on PATH, else where its installers put it (a server's PATH may lack them).
 const BINARIES = ["tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
-const TLS = () => join(HUB, "tls");
+const TLS = () => join(HUB(), "tls");
 export const CERT = () => join(TLS(), "hub.crt");
 export const KEY = () => join(TLS(), "hub.key");
 

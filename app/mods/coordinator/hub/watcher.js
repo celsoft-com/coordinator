@@ -126,12 +126,12 @@ export function clear(address) {
   const env = { ...process.env, HC_TERMINAL_ID: "" };
   let status = null;
   try {
-    const t = JSON.parse(execFileSync(HC, ["get", address, "--json"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }));
+    const t = JSON.parse(execFileSync(HC(), ["get", address, "--json"], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }));
     status = t.status?.state ?? t.status ?? null;
   } catch {}
   if (!resting(status)) return false;
   try {
-    execFileSync(HC, ["send", ...(status === "idle" ? ["--if", "idle"] : []), address, "/clear"], { stdio: "ignore", env });
+    execFileSync(HC(), ["send", ...(status === "idle" ? ["--if", "idle"] : []), address, "/clear"], { stdio: "ignore", env });
     return true;
   } catch {
     return false;

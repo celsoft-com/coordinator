@@ -2,8 +2,7 @@
 // machine has cloned has nothing to do with it; a repo is cloned where work needs it.
 // Run by Node on the hub, never loaded by the mod.
 
-import { existsSync } from "node:fs";
-import { HUB } from "./issues.js";
+import { isHub } from "./folders.js";
 import { Refusal } from "./refusal.js";
 import { hubLog, hubState } from "./hub-log.js";
 import { hubSettings } from "./hub-settings.js";
@@ -20,7 +19,7 @@ export function repoName(text) {
 export const list = () => hubState().repos ?? [];
 
 function save(repos) {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't the hub.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
   hubLog().append({ type: "repos.set", repos: [...new Set(repos)].sort((a, b) => a.localeCompare(b)) });
 }
 
@@ -35,7 +34,7 @@ export function add(text, { create = null } = {}) {
   const development = hubSettings().development ?? "~/Development";
   if (create) createOnGithub(repo, create, development);
   else onGithub(repo, development);
-  return existsSync(HUB) ? hubLog().locked(() => add_(repo, create)) : add_(repo, create);
+  return isHub() ? hubLog().locked(() => add_(repo, create)) : add_(repo, create);
 }
 
 // Whether it's on the list already; refused when another org's repo of its name is.
@@ -55,7 +54,7 @@ function add_(repo, create) {
 
 // Taken off the list: State takes out everything naming it (its issues' share, its slots, settings and history;
 // schema.js). Its clones stay on the machines; the mod decides on its worktrees first.
-export const remove = (repo) => (existsSync(HUB) ? hubLog().locked(() => remove_(repo)) : remove_(repo));
+export const remove = (repo) => (isHub() ? hubLog().locked(() => remove_(repo)) : remove_(repo));
 function remove_(repo) {
   const now = list();
   const found = now.find((r) => r.toLowerCase() === String(repo ?? "").toLowerCase() || r.split("/")[1] === repo);

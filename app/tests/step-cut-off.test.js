@@ -39,7 +39,7 @@ async function cutOff(t, items, code) {
   const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const { createServer } = await import("node:net"); const { spawn } = await import("node:child_process");
     const { hubLog } = await import(mod + "/worker/hub-log.js");
-    const { SOCKET } = await import(mod + "/worker/issues.js");
+    const { SOCKET } = await import(mod + "/worker/folders.js");
     const { liveVersion } = await import(mod + "/worker/install-code.js");
     const { runHere } = await import(mod + "/worker/coord.js");
     const { hashOf } = await import(mod + "/worker/scripts.js");
@@ -57,7 +57,7 @@ async function cutOff(t, items, code) {
       }
       say({ state: "delivered", to: params?.to });
     }); });
-    await new Promise((r) => socket.listen(SOCKET, r));
+    await new Promise((r) => socket.listen(SOCKET(), r));
     const { until: came } = await import(${JSON.stringify(UNTIL)});
     const procs = [];
     const launch = (slot, address) => {

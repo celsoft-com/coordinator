@@ -6,24 +6,19 @@
 // closed once each slot that worked on it has landed for it (or by hand). Kept in the hub's State (changed only by Events on its log). Read
 // and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { isHub } from "./folders.js";
 import { slugError, titleError, priorityError, PRIORITY, parseIssue, issueId, parseSlot } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
 import { issueOf, issuesOf, issueRefOf, workingOn } from "../shared/derive.js";
 
-export const HUB = join(homedir(), ".local/state/coordinator/hub");
-// Where coord keeps its state on a machine, and the hub's server's socket there.
-export const STATE = join(homedir(), ".local/state/coordinator");
-export const SOCKET = join(STATE, "coord.sock");
 const REPO = /^[A-Za-z0-9._-]+$/;
 export const TYPES = ["bug", "feature", "task", "chore"];
 
 function hub() {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
 }
 
 // The issue's id that `ref` names (repo#slug, or a slug in `repo`, else in the one repo that has it), refused when
@@ -129,7 +124,7 @@ export const reopen = atomic(reopen_);
 // After a slot's landing (recorded on its slot record, for the issue it works on): that issue closes, landed by it,
 // once no other slot still works on it. Nothing when the slot works on no open issue. Says the issue as it stands after.
 function settleLanding_(slot, id = readSlot(slot).issue) {
-  if (!id || !existsSync(HUB)) return null;
+  if (!id || !isHub()) return null;
   const issue = read(id);
   const mine = issue?.slots.find((s) => s.slot === slot);
   if (!issue || !mine || issue.state === "closed") return null;

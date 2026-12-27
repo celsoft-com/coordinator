@@ -2,13 +2,10 @@
 // which of the user's accounts acts for each org), in its State: changed only by Events on its log. On a machine
 // that isn't the hub there are none. Run by Node on the hub, never loaded by the mod.
 
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isHub } from "./folders.js";
 import { hubLog } from "./hub-log.js";
 import { Refusal } from "./refusal.js";
-
-const isHub = () => existsSync(join(homedir(), ".local/state/coordinator/hub"));
 
 export const hubSettings = () => (isHub() ? hubLog().state().hub ?? {} : {});
 

@@ -4,7 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { STATE } from "./issues.js";
+import { STATE } from "./folders.js";
 
 // The profiles' reminders as one list: the same text at the same pace once, naming every profile that gives it.
 export function gather(reminders) {
@@ -30,7 +30,7 @@ export function step(counting, agent, reminders) {
 }
 
 // Each slot's count, kept in `file` (reminding.json, by slot), so counting never touches a slot's record.
-export const REMINDING = join(STATE, "reminding.json");
+export const REMINDING = () => join(STATE(), "reminding.json");
 const counts = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
 export function keep(file, slot, c) {
   const all = counts(file);

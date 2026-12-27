@@ -623,10 +623,10 @@ export function planIn(dir, words = "The plan.", more = {}, files = {}) {
 // the version says of being a plan, such as { plan: true }; nothing from before plans had one format.
 export const publishedBefore = (home, slug, name, files, noted = {}) => node(home, `
   const { mkdirSync, writeFileSync } = await import("node:fs");
-  const { show, HUB } = await import(mod + "/worker/issues.js");
+  const { show } = await import(mod + "/worker/issues.js"); const { HUB } = await import(mod + "/worker/folders.js");
   const { hubLog } = await import(mod + "/worker/hub-log.js");
   const i = show(${JSON.stringify(slug)});
-  const dir = [HUB, "docs", i.repo, i.slug, ${JSON.stringify(name)}, "1"].join("/");
+  const dir = [HUB(), "docs", i.repo, i.slug, ${JSON.stringify(name)}, "1"].join("/");
   for (const [path, text] of Object.entries(${JSON.stringify(files)})) {
     mkdirSync((dir + "/" + path).replace(/\\/[^/]*$/, ""), { recursive: true });
     writeFileSync(dir + "/" + path, text);

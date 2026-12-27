@@ -4,7 +4,6 @@
 // loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { announce } from "../worker/records.js";
 import { hubLog } from "../worker/hub-log.js";
 

@@ -9,8 +9,9 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
+import { STATE } from "./folders.js";
 import { Refusal } from "./refusal.js";
 import { kindOf } from "../shared/feature-scripts.js";
 
@@ -68,7 +69,7 @@ export function runScript({ path, root, cwd, slot, phase, issue = null, args = [
 
 // Where a managed script's output too long to answer in a message is kept whole on the slot's machine, for its agent
 // to read with its own tools; each kept a week.
-export const outputDir = () => join(homedir(), ".local/state/coordinator/script-output");
+export const outputDir = () => join(STATE(), "script-output");
 const KEPT_MS = 7 * 24 * 60 * 60_000;
 
 // `run`'s output kept whole in a file of its own (600, in a 700 folder), older ones pruned: { ...run, output: null, file }.

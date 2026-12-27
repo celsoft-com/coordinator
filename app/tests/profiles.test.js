@@ -166,7 +166,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and gives tho
     writeSlot("demo@t9", { reminders: rs });
     // Its terminal as hc lists it, labelled with its slot by its start, its turn as herdr-core counts.
     const at = (turn, state) => remindAll((done) => done(JSON.stringify({ terminals: [{ address: "t5", cwd: process.env.HOME, labels: { "coord.slot": "demo@t9" }, status: { state }, turn }] })));
-    const due = () => (countOf(REMINDING, "demo@t9")?.due ?? []).map((d) => d.text);
+    const due = () => (countOf(REMINDING(), "demo@t9")?.due ?? []).map((d) => d.text);
     at(3, "working");
     for (let x = 4; x <= 12; x++) at(x, "working");
     const nine = due();

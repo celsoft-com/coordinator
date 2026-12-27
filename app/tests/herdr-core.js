@@ -19,7 +19,7 @@ import { arranged } from "../mods/coordinator/hub/slot-tab.js";
 
 const CHECKED = join(dirname(fileURLToPath(import.meta.url)), "herdr-core-checked.json");
 const version = () => {
-  const r = spawnSync(HC, ["--version"], { encoding: "utf8" });
+  const r = spawnSync(HC(), ["--version"], { encoding: "utf8" });
   if (r.error || r.status !== 0) return null;
   return r.stdout.trim().split(/\s+/).pop();
 };
@@ -28,7 +28,7 @@ if (process.argv[2] === "--stale") {
   const have = version();
   const want = JSON.parse(readFileSync(CHECKED, "utf8")).hc;
   if (!have) {
-    console.error(`herdr-core isn't installed here (no hc at ${HC}); Coordinator was checked against ${want}.`);
+    console.error(`herdr-core isn't installed here (no hc at ${HC()}); Coordinator was checked against ${want}.`);
     process.exit(1);
   }
   if (have !== want) {
@@ -48,7 +48,7 @@ const started = new Set();
 const results = [];
 
 const hc = (args, input) => {
-  const r = spawnSync(HC, args, { encoding: "utf8", input, timeout: 90_000, maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync(HC(), args, { encoding: "utf8", input, timeout: 90_000, maxBuffer: 16 * 1024 * 1024 });
   return { code: r.status, out: r.stdout ?? "", err: (r.stderr ?? "") + (r.error ? String(r.error) : "") };
 };
 const json = (args) => {
@@ -90,7 +90,7 @@ async function check(call, readBy, run) {
 
 // Every line hc events --json gives (filtered to this check's terminals), as it arrives.
 function follow() {
-  const child = spawn(HC, ["events", "--json", "--label", LABEL], { stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(HC(), ["events", "--json", "--label", LABEL], { stdio: ["ignore", "pipe", "ignore"] });
   const lines = [];
   createInterface({ input: child.stdout }).on("line", (l) => lines.push(l));
   const waitFor = async (test, ms = 8000) => {
@@ -264,7 +264,7 @@ async function here() {
     // A message typed into the terminal this check runs in ends the wait too (reason message), so it waits again, as idle does.
     const waited = async () => {
       for (;;) {
-        const said = await new Promise((resolve) => execFile(HC, ["wait", t, "--json", "--timeout", "30"], (e, out, err) => resolve(out.trim() || err.trim() || String(e))));
+        const said = await new Promise((resolve) => execFile(HC(), ["wait", t, "--json", "--timeout", "30"], (e, out, err) => resolve(out.trim() || err.trim() || String(e))));
         const state = listed(t)?.status?.state;
         let reason = said;
         try {
@@ -468,7 +468,7 @@ async function link() {
     mkdirSync(join(home, "r"), { recursive: true });
     const { HC_TERMINAL_ID: _t, HC_SOCKET: _s, ...rest } = process.env;
     const env = { ...rest, HOME: home, HC_SESSION: name, XDG_RUNTIME_DIR: join(home, "r"), XDG_STATE_HOME: join(home, "s"), XDG_DATA_HOME: join(home, "d"), XDG_CONFIG_HOME: join(home, "c"), XDG_CACHE_HOME: join(home, "k") };
-    const run = (...args) => spawnSync(HC, args, { encoding: "utf8", env, timeout: 30_000 });
+    const run = (...args) => spawnSync(HC(), args, { encoding: "utf8", env, timeout: 30_000 });
     return { home, env, run, list: () => JSON.parse(run("--json").stdout) };
   };
   const [near, far] = [core("a"), core("b")];
@@ -505,7 +505,7 @@ async function link() {
       out.push(...is("back", await until("connected"), "connected", true));
       const line = Number(readFileSync(pids, "utf8").trim().split("\n").pop());
       const get = (at) => {
-        const r = spawnSync(HC, ["get", at, "--json"], { encoding: "utf8", env: near.env, timeout: 2000 });
+        const r = spawnSync(HC(), ["get", at, "--json"], { encoding: "utf8", env: near.env, timeout: 2000 });
         return r.error?.code === "ETIMEDOUT" ? "no answer" : r.status === 0 ? JSON.parse(r.stdout).state : JSON.parse(r.stderr).error?.kind;
       };
       const says = (at, got, want) => (got === want ? [] : [`hc get, ${at}: ${got}, not ${want}`]);
@@ -534,7 +534,7 @@ async function link() {
 const only = ["--layout", "--link"].find((x) => x === process.argv[2]) ?? null;
 const hcVersion = version();
 if (!hcVersion) {
-  console.error(`herdr-core isn't installed here (no hc at ${HC}).`);
+  console.error(`herdr-core isn't installed here (no hc at ${HC()}).`);
   process.exit(1);
 }
 let machines = [];

@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { STATE } from "./folders.js";
 import { LABEL, parseSlot, slotName, slotOf } from "../shared/shared.js";
 import { HC } from "./hc.js";
-import { STATE } from "./issues.js";
 import { USAGE, cwd, fail, failed, flags, io, print } from "./run.js";
 import { call } from "./server-link.js";
 
@@ -28,21 +28,21 @@ async function agent(args) {
   if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<group>.", 2);
   // The launch file the hub left for it (start.js): its messages are given once, then cleared from the file.
   const start = await import("./start.js");
-  const handed = start.readLaunch(STATE, slot.repo, slot.group);
+  const handed = start.readLaunch(STATE(), slot.repo, slot.group);
   // Its terminal marked as Coordinator's, with the stage the hub keeps for it: herdr-core here, no server.
   if (process.env.HC_TERMINAL_ID) {
     const stage = handed?.stage ?? { name: "", text: "" };
     try {
-      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.slot}=${slotName(slot.repo, slot.group)}`], { stdio: "ignore" });
+      execFileSync(HC(), ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.slot}=${slotName(slot.repo, slot.group)}`], { stdio: "ignore" });
     } catch {}
   }
   // Every start and resume is prepared by the hub first, which leaves it.
   if (!handed) fail(`The hub hasn't prepared ${slotName(slot.repo, slot.group)} here: start or resume it from Coordinator.`, 3);
   const first = handed.first ?? "";
-  if (first) start.receive(STATE, slotName(slot.repo, slot.group), JSON.stringify({ ...handed, first: "" }));
+  if (first) start.receive(STATE(), slotName(slot.repo, slot.group), JSON.stringify({ ...handed, first: "" }));
   const { launch } = await import("./launch.js");
   const f = flags(args);
-  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: f.session || Boolean(f.resume), replaces: f.replaces || null, first, handed }));
+  process.exit(launch({ slot, cwd: cwd(), state: STATE(), resume: f.session || Boolean(f.resume), replaces: f.replaces || null, first, handed }));
 }
 
 // On a slot's machine: its launch file, prepared by the hub, kept; read from stdin.
@@ -51,7 +51,7 @@ async function receive(args) {
   const slot = flags(args.slice(1)).rest[0];
   if (!slot) fail(USAGE, 2);
   try {
-    print(JSON.stringify(start.receive(STATE, slot, io().input())));
+    print(JSON.stringify(start.receive(STATE(), slot, io().input())));
   } catch (e) {
     failed(e);
   }
@@ -70,7 +70,7 @@ async function session(args) {
   // hc get, not ls: only it gives the terminal's process.
   let term = null;
   try {
-    term = JSON.parse(execFileSync(HC, ["get", address, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    term = JSON.parse(execFileSync(HC(), ["get", address, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
   } catch {}
   if (!term?.pid) fail(`${address} isn't a terminal here.`, 3);
   const { sessionIn } = await import("./launch.js");
@@ -96,7 +96,7 @@ async function remind() {}
 // since ls --json leaves them out.
 async function stats() {
   const { stats } = await import("./throttle.js");
-  print(JSON.stringify(stats(JSON.parse(execFileSync(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })).terminals)));
+  print(JSON.stringify(stats(JSON.parse(execFileSync(HC(), [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })).terminals)));
 }
 
 async function status() {

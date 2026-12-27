@@ -6,10 +6,10 @@
 // then the user's, by name. Run by Node, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { HUB } from "./issues.js";
+import { isHub } from "./folders.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { hubLog, hubState } from "./hub-log.js";
@@ -148,7 +148,7 @@ export function setupFlags(agent) {
 // Saves (or, with null, deletes) one of the user's own profiles on this hub.
 export function save(name, profile) {
   if (!NAME.test(name ?? "")) throw new Refusal("A profile's name is lowercase letters, digits and single dashes.", 2);
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't a hub.", 6);
   if (profile === null) hubLog().append({ type: "profile.saved", name, profile: null });
   else {
     const { name: _n, from: _f, ...kept } = profile;

@@ -5,7 +5,7 @@
 // time. Every command takes a group by its id or its name. Kept in the hub's State (changed only by Events on its log);
 // read and written only by coord on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
-import { existsSync } from "node:fs";
+import { isHub } from "./folders.js";
 import { groupError, groupNameError, branchError, slotName, parseSlot, slotGroupOf, GROUP_COLORS, DEFAULT_GROUP } from "../shared/shared.js";
 import { isIcon } from "../shared/icons.js";
 import { groupOf, groupsOf, groupIdOf, groupNameTaken, newGroupId, placeId, shownGroupOf } from "../shared/derive.js";
@@ -13,13 +13,12 @@ export { placeId };
 import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce } from "./records.js";
 import { hubLog, hubState } from "./hub-log.js";
-import { HUB } from "./issues.js";
 
 const now = () => new Date().toISOString();
 const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
 
 function hub() {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; groups live on a hub, switched on in Coordinator's Settings.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't a hub; groups live on a hub, switched on in Coordinator's Settings.", 6);
 }
 
 const kept = (id) => hubLog().state().groups?.[id] ?? null;

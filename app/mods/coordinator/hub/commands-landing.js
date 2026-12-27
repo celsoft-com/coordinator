@@ -1,14 +1,14 @@
 // The hub's commands on landings, a slot's branch pushed, and what has landed (coord.js main).
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { STATE, isHub } from "../worker/folders.js";
 import { ordinal, parseSlot, slotName, slotOf } from "../shared/shared.js";
 import { HC } from "../worker/hc.js";
 import { hubLog } from "../worker/hub-log.js";
 import { live } from "../worker/install-code.js";
-import { HUB, STATE } from "../worker/issues.js";
 import { exclusive } from "../worker/lock.js";
 import { handlersFor } from "../worker/profiles.js";
 import { Refusal } from "../worker/refusal.js";
@@ -37,7 +37,7 @@ export async function landingsHere(more = {}) {
   const told = [];
   const agents = (await attempt("ls")) ?? [];
   const landings = new Landings(logStore(), {
-    hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
+    hc: (...a) => execFileSync(HC(), a, { stdio: "ignore" }),
     tell: (to, message) => told.push(say(to, message)),
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
     history: history(),
@@ -65,7 +65,7 @@ async function land(args) {
   if (sub === "update" && io().as()) fail("Only the user updates a landing PR.", 2);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null, issue: f.issue ?? null };
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
-  if (!existsSync(HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
+  if (!isHub()) fail("Landing is the hub's: agents land with land on the bus.", 3);
   // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the
   // server is asked only for quick things: the agents there are, and messages to send.
   const { landings, told } = await landingsHere();
@@ -143,8 +143,8 @@ async function land(args) {
 async function handOut(args) {
   if (io().as()) fail("Only the hub hands a stuck checkout to a slot.", 2);
   if (!args[1]) fail("coord landings rescue <key>", 2);
-  mkdirSync(STATE, { recursive: true });
-  await exclusive(join(STATE, "rescue.lock"), { stale: 15 * 60_000 }, async () => {
+  mkdirSync(STATE(), { recursive: true });
+  await exclusive(join(STATE(), "rescue.lock"), { stale: 15 * 60_000 }, async () => {
     print(JSON.stringify(await rescue(args[1], { kept: kept(), admit, say })));
   }, async () => {});
 }
@@ -152,7 +152,7 @@ async function handOut(args) {
 // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
 // server starts it each minute; one still running when the next is due lets it go).
 async function watch() {
-  await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
+  await exclusive(join(STATE(), "watch.lock"), { stale: 30 * 60_000 }, async () => {
     const { landings, told } = await landingsHere({ running: (slot) => slot in (hubLog().state().agents ?? {}) || Boolean(dueStart(slot)?.how) });
     await landings.watch();
     await Promise.all(told);

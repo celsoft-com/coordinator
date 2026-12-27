@@ -62,7 +62,7 @@ test("a Version whose server can't stay up is marked bad, and the loop goes back
 });
 
 test("the server's PATH holds each folder once, however many restarts feed it back", () => {
-  const hc = dirname(HC);
+  const hc = dirname(HC());
   const node = dirname(process.execPath);
   const grown = [hc, node, hc, node, "/usr/bin", hc, "", "/bin", node, "/usr/bin"].join(delimiter);
   const path = serverPath(grown);

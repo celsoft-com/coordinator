@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HUB } from "./issues.js";
+import { HUB, STATE, isHub } from "./folders.js";
 import { Refusal } from "./refusal.js";
 import { hubLog, hubState } from "./hub-log.js";
 import * as machines from "./machines.js";
@@ -57,7 +57,7 @@ function skillsUnder(folder) {
 // The shipped skills unpacked into coord's state folder, once per bundle: their folder.
 export function unpack() {
   const bundle = join(HERE, "skills-bundle.json");
-  const dir = join(homedir(), ".local/state/coordinator/skills-shipped");
+  const dir = join(STATE(), "skills-shipped");
   if (!existsSync(bundle)) return dir;
   const text = readFileSync(bundle, "utf8");
   const sum = createHash("sha256").update(text).digest("hex");
@@ -111,7 +111,7 @@ export const list = () => hubState().skills ?? [];
 const status = () => hubState().skillsStatus ?? {};
 
 function save(installs) {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't the hub.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
   hubLog().append({ type: "skills.set", installs });
 }
 
@@ -209,7 +209,7 @@ export function uninstallHere(install) {
 // just before an install was added. A failed try begun since this sync was asked for (`asked`, ms) already answers it, so
 // it isn't made again; one begun before that is.
 export async function sync(asked = Date.now()) {
-  const lock = join(HUB, "skills-sync.lock");
+  const lock = join(HUB(), "skills-sync.lock");
   const work = async () => {
     const tried = new Set();
     for (;;) {

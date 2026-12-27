@@ -185,7 +185,7 @@ export function launch(opts) {
   } catch {}
   if (opts.replaces) {
     try {
-      execFileSync(HC, ["kill", opts.replaces], { stdio: "ignore" });
+      execFileSync(HC(), ["kill", opts.replaces], { stdio: "ignore" });
     } catch {}
   }
   if (typeof opts.resume === "string") whenFree(opts.resume);

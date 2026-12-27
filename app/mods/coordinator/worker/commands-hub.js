@@ -1,7 +1,6 @@
 // The hub command: how the user's app finds this machine's hub, sets it up and reaches it (coord.js main).
 
-import { existsSync } from "node:fs";
-import { HUB } from "./issues.js";
+import { isHub } from "./folders.js";
 import { USAGE, fail, failed, flags, print } from "./run.js";
 import { call } from "./server-link.js";
 
@@ -19,7 +18,7 @@ async function token() {
 
 // The address of the hub's API, for the mod, through Herdr, when it can't reach the address it kept.
 async function url() {
-  if (!existsSync(HUB)) fail("This machine isn't the hub.", 6);
+  if (!isHub()) fail("This machine isn't the hub.", 6);
   try {
     const r = (await import("../hub/api.js")).reach();
     if (!r) fail("The hub's API isn't set up yet: it has no token.", 3);

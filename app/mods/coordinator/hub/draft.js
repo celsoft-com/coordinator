@@ -2,11 +2,12 @@
 // both the console and Create issue write issues. Run by Node on the hub, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isHub } from "../worker/folders.js";
 import { Refusal } from "../worker/refusal.js";
-import { HUB, TYPES, takenNames } from "../worker/issues.js";
+import { TYPES, takenNames } from "../worker/issues.js";
 import { slugError, titleError, PRIORITIES, PRIORITY } from "../shared/shared.js";
 
 // How an issue is written: the one definition every draft is given.
@@ -52,7 +53,7 @@ function ask(text, taken) {
 // about:
 // asked again with every taken name when its name is taken or breaks the rule, up to three times, then numbered.
 export function draft(text) {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
   if (!text?.trim()) throw new Refusal("Say what it's about first.", 2);
   const taken = takenNames();
   let d = {};

@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const TREE_MAX = 20 * 1024 * 1024;
+import { STATE } from "./folders.js";
 import { WORKTREE, parseSlot } from "../shared/shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
@@ -17,7 +18,6 @@ import { coordOn, isSelf } from "./machines.js";
 import { runScript, runContent, inRepo, readForReview } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import { WORKTREES } from "../shared/checks.js";
-import { STATE } from "./issues.js";
 import { readErrors } from "./errors.js";
 import { putToken, refusedOf } from "./start.js";
 import { checkNames } from "./private-names.js";
@@ -308,7 +308,7 @@ export const here = {
   // An issue's document's files, from the hub, kept on this machine for its agents to read: under coordinator's
   // state, at `rel` (repo/issue/name/version), written whole each time. Says where.
   writeTree({ rel, files }) {
-    const docs = join(STATE, "docs");
+    const docs = join(STATE(), "docs");
     const into = resolve(docs, rel);
     if (!into.startsWith(`${docs}/`)) throw new Refusal(`${rel} isn't a document's folder.`, 2);
     const staged = `${into}.new`;
@@ -468,7 +468,7 @@ export const here = {
   // This machine's error log, the lines after `since`, for the hub's `errors`.
   errors: ({ since = null } = {}) => readErrors({ since }),
   launchUrl({ url }) {
-    const root = join(STATE, "launch");
+    const root = join(STATE(), "launch");
     let rewritten = 0;
     const walk = (dir) => {
       for (const e of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
@@ -487,9 +487,9 @@ export const here = {
   },
   // Of these slots ({ slot: the hash the hub knows its agent by, or null }), those whose launch file here holds a token the
   // hub refuses: { refused } (hub/readmit.js).
-  refusedTokens: ({ known }) => ({ refused: refusedOf(STATE, known) }),
+  refusedTokens: ({ known }) => ({ refused: refusedOf(STATE(), known) }),
   // A fresh token put in such a slot's launch file: { given }, false when the one there isn't refused any more.
-  putToken: ({ slot, known, token }) => ({ given: putToken(STATE, slot, known, token) }),
+  putToken: ({ slot, known, token }) => ({ given: putToken(STATE(), slot, known, token) }),
   settings({ repo, checkout, base, mine }) {
     try {
       return effective(repo, checkout, base, mine);

@@ -2,10 +2,10 @@
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { STATE } from "../worker/folders.js";
 import { leftBeside } from "../shared/feature-runbook.js";
 import { parseSlot } from "../shared/shared.js";
 import { hubLog } from "../worker/hub-log.js";
-import { STATE } from "../worker/issues.js";
 import { exclusive } from "../worker/lock.js";
 import { Exit, USAGE, fail, failed, flags, io, me, print } from "../worker/run.js";
 import { attempt, call } from "../worker/server-link.js";
@@ -182,9 +182,9 @@ async function throttle(args) {
 async function bring(args) {
   const slot = args[1];
   if (!slot) fail("coord throttle bring <slot>", 2);
-  mkdirSync(STATE, { recursive: true });
+  mkdirSync(STATE(), { recursive: true });
   let failed = null;
-  await exclusive(join(STATE, `bring-${slot}.lock`), { stale: 15 * 60_000 }, async () => {
+  await exclusive(join(STATE(), `bring-${slot}.lock`), { stale: 15 * 60_000 }, async () => {
     try {
       print(JSON.stringify({ said: await work.bring(slot, { kept: kept(), admit }) }));
     } catch (e) {

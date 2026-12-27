@@ -102,13 +102,13 @@ function nextTry(stopped, now, otherwise) {
 // A blocked agent's screen read, and Claude Code's limit menu answered with waiting as soon as it's read there:
 // done("answered"), "unknown" for a prompt about a limit with no row it knows, or null for any other screen.
 function answerMenu(address, done) {
-  execFile(HC, ["read", address, "--json"], { encoding: "utf8" }, (e, out) => {
+  execFile(HC(), ["read", address, "--json"], { encoding: "utf8" }, (e, out) => {
     let text = "";
     try {
       text = e ? "" : (JSON.parse(out).text ?? "");
     } catch {}
     const key = waitKey(text);
-    if (key) execFile(HC, ["keys", address, key], () => {});
+    if (key) execFile(HC(), ["keys", address, key], () => {});
     done(key ? "answered" : asksOfLimit(text) ? "unknown" : null);
   });
 }

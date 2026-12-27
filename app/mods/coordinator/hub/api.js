@@ -8,11 +8,11 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:https";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { HUB } from "../worker/issues.js";
+import { HUB, isHub } from "../worker/folders.js";
 import { hubLog } from "../worker/hub-log.js";
 import { Refusal } from "../worker/refusal.js";
 import { slotOfToken } from "../worker/start.js";
@@ -24,7 +24,7 @@ import { live } from "../worker/install-code.js";
 import { slowOf, quickOf } from "./features.js";
 import { tailnet, certify, credentials } from "./tailnet.js";
 
-const FILE = () => join(HUB, "api.json");
+const FILE = () => join(HUB(), "api.json");
 export const PORT = 7787;
 // coord's files in the current Version (install-code.js), for the processes this server starts.
 const COORD = () => live("worker/coord.js");
@@ -50,10 +50,10 @@ export function reach() {
 
 // A new token for the user's mod: { url, token }, the token printed only now. The one before stops working.
 export function newToken() {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't the hub.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't the hub.", 6);
   const token = randomBytes(32).toString("hex");
   const port = kept()?.port ?? Number(process.env.COORD_API_PORT || PORT);
-  mkdirSync(HUB, { recursive: true });
+  mkdirSync(HUB(), { recursive: true });
   const url = urlOf(port);
   writeFileSync(FILE(), `${JSON.stringify({ port, token_sha256: sha(token).toString("hex") }, null, 2)}\n`, { mode: 0o600 });
   return { url, token };
@@ -340,7 +340,7 @@ export async function listen(log = () => {}, current = () => true, methods = () 
         if (call.type === "tool") return reply(200, { code: 0, stdout: JSON.stringify(AGENT_TOOL()), stderr: "" });
         const r = await ask(agent, call.type, call.body, (args, env, input) => answer(args, input, env.COORD_AS_SLOT, methods()));
         // The reminders due for its slot, given with this answer (never typed into its terminal).
-        const due = takeDue(REMINDING, agent);
+        const due = takeDue(REMINDING(), agent);
         return reply(200, due.length ? { ...r, stdout: [String(r.stdout ?? "").trim(), ...due].filter(Boolean).join("\n\n") } : r);
       }
       if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return reply(400, { error: "args is a list of strings" });

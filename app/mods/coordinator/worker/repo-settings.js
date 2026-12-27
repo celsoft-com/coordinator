@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HUB } from "./issues.js";
+import { isHub } from "./folders.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { development } from "./hub-settings.js";
@@ -46,7 +46,7 @@ export function effective(repo, checkout, base, mine = own(repo)) {
 
 // Sets (or, with null in `clear`, removes) the user's own settings for a repo on this hub.
 export const set = (repo, change) => {
-  if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub.", 6);
+  if (!isHub()) throw new Refusal("This machine isn't a hub.", 6);
   return hubLog().locked(() => set_(repo, change));
 };
 function set_(repo, change) {

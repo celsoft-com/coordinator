@@ -1,7 +1,6 @@
 // GitHub's command: the accounts of the hub and of each machine (coord.js main).
 
-import { existsSync } from "node:fs";
-import { HUB } from "./issues.js";
+import { isHub } from "./folders.js";
 import * as repoSettings from "./repo-settings.js";
 import { fail, failed, flags, io, print } from "./run.js";
 import { call } from "./server-link.js";
@@ -32,7 +31,7 @@ async function github(args) {
       print(f.json ? JSON.stringify(r) : `Orgs: ${r.orgs.join(", ") || "none"}.`);
     } else if (sub === "give") {
       // On the hub: its accounts given to one machine (named), else every machine agents run on but its own.
-      if (!existsSync(HUB)) fail("This machine isn't the hub.", 6);
+      if (!isHub()) fail("This machine isn't the hub.", 6);
       const machines = await import("./machines.js");
       const names = org ? [org] : machines.agentMachines().filter((m) => !machines.isSelf(m));
       const r = await accounts.giveAll(names, machines.coordOn, dev);
@@ -41,7 +40,7 @@ async function github(args) {
       print(JSON.stringify(accounts.givenOut()));
     } else if (sub === "forget") {
       const r = accounts.forget(org);
-      if (existsSync(HUB)) accounts.recordGithub(dev);
+      if (isHub()) accounts.recordGithub(dev);
       print(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
     } else if (sub === "clone") {
       const to = accounts.clone(org, dev);

@@ -156,7 +156,7 @@ export const stateOf = (home) => node(home, `const { hubLog } = await import(mod
 export const keepAgents = (home) => node(home, `const { agentKeeper } = await import(mod + "/hub/server.js"); const { hubLog } = await import(mod + "/worker/hub-log.js");
   const { execFileSync } = await import("node:child_process"); const { HC } = await import(mod + "/worker/hc.js");
   const before = hubLog().state().seq;
-  const keeper = agentKeeper(hubLog(), (done) => done(execFileSync(HC, [], { encoding: "utf8" })));
+  const keeper = agentKeeper(hubLog(), (done) => done(execFileSync(HC(), [], { encoding: "utf8" })));
   keeper.read();
   console.log(JSON.stringify({ agents: hubLog().state().agents ?? null, appended: hubLog().state().seq - before }));`);
 
@@ -169,7 +169,7 @@ export const onHub = (home, code, more) => node(home, `
   const { HC } = await import(mod + "/worker/hc.js");
   const { execFileSync } = await import("node:child_process");
   const { readFileSync, writeFileSync, renameSync, mkdirSync, rmSync, rmdirSync } = await import("node:fs");
-  const hc = (...a) => execFileSync(HC, a, { encoding: "utf8" });
+  const hc = (...a) => execFileSync(HC(), a, { encoding: "utf8" });
   const listed = () => readFileSync(process.env.HOME + "/.fake-hc.json", "utf8");
   // The stand-in hc's file changed as herdr-core's state changes, holding its lock, since hc calls run meanwhile.
   const hcEdit = (change) => {

@@ -6,7 +6,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { HUB, show, openComments } from "../worker/issues.js";
+import { HUB } from "../worker/folders.js";
+import { show, openComments } from "../worker/issues.js";
 import { hubLog } from "../worker/hub-log.js";
 import { files, list } from "./docs.js";
 import { waitingOn } from "./feature-plan-feedback.js";
@@ -17,14 +18,14 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const readJson = (file, or) => {
   try {
-    return JSON.parse(readFileSync(join(HUB, file), "utf8"));
+    return JSON.parse(readFileSync(join(HUB(), file), "utf8"));
   } catch {
     return or;
   }
 };
 const writeJson = (file, value) => {
-  mkdirSync(HUB, { recursive: true });
-  writeFileSync(join(HUB, file), `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  mkdirSync(HUB(), { recursive: true });
+  writeFileSync(join(HUB(), file), `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 };
 
 // A new pairing code (the one before stops working): XXXX-XXXX, letters and digits that can't be misread.

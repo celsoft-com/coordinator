@@ -2,8 +2,8 @@
 // the first time a process finds the area isn't in State, and groups made once from the slots and issues before them. Run by Node on the hub, never loaded by the mod.
 
 import { cpSync, existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { STATE, isHub } from "./folders.js";
 import { openLog } from "./log.js";
 import { importedOf, empty, splitIssues } from "../shared/state.js";
 import { IMPORTS } from "./imports.js";
@@ -12,7 +12,7 @@ import { FEATURES } from "../shared/features.js";
 const opened = new Map();
 
 // The hub's log at `dir` (default: ~/.local/state/coordinator/log), opened once per process.
-export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
+export function hubLog(dir = join(STATE(), "log")) {
   if (!opened.has(dir)) {
     const log = openLog(dir);
     for (const [area, read] of Object.entries(IMPORTS)) if (!importedOf(log.state()).includes(area)) log.append({ type: "area.imported", area, data: read(dirname(dir)) });
@@ -45,4 +45,4 @@ export function hubLog(dir = join(homedir(), ".local/state/coordinator/log")) {
 }
 
 // The hub's State, or empty State on a machine that isn't the hub (so reading never makes a log there).
-export const hubState = () => (existsSync(join(homedir(), ".local/state/coordinator/hub")) ? hubLog().state() : empty());
+export const hubState = () => (isHub() ? hubLog().state() : empty());

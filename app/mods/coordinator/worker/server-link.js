@@ -3,12 +3,12 @@
 
 import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { SOCKET, STATE, isHub } from "./folders.js";
 import { homeOf, live, liveVersion, ROOT } from "./install-code.js";
 import { exclusive } from "./lock.js";
 import { HC } from "./hc.js";
-import { HUB, SOCKET, STATE } from "./issues.js";
 import { fail, failed, io } from "./run.js";
 
 const NAME = "coordinator";
@@ -17,7 +17,7 @@ export const CUT = 75;
 
 function request(method, params) {
   return new Promise((resolve, reject) => {
-    const conn = connect(SOCKET);
+    const conn = connect(SOCKET());
     let buffer = "";
     conn.on("error", reject);
     // Closed with no answer (the server exited, moving to a new version): said, or this process would end without a word.
@@ -64,7 +64,7 @@ done`;
 // The server's PATH: hc's and node's folders, then the PATH it's started from, each folder once. A restart started from
 // the server inherits the PATH this built, so without dropping repeats it would grow by both folders every time.
 export function serverPath(path = process.env.PATH ?? "") {
-  return [...new Set([dirname(HC), dirname(process.execPath), ...path.split(delimiter)].filter(Boolean))].join(delimiter);
+  return [...new Set([dirname(HC()), dirname(process.execPath), ...path.split(delimiter)].filter(Boolean))].join(delimiter);
 }
 
 // A server running the current Version: the one there is, else one started now in a hidden terminal of herdr-core's
@@ -72,7 +72,7 @@ export function serverPath(path = process.env.PATH ?? "") {
 // restarting waits for its server, and one running older code is told to stop, so its loop starts the current one.
 async function ready() {
   // Only the hub has a server: anywhere else, coord does its local work and nothing more.
-  if (!existsSync(HUB)) throw new Error("This machine isn't the hub: Coordinator's server runs only there.");
+  if (!isHub()) throw new Error("This machine isn't the hub: Coordinator's server runs only there.");
   const want = liveVersion();
   const serving = async () => {
     for (let i = 0; i < 100; i++) {
@@ -82,18 +82,18 @@ async function ready() {
     return false;
   };
   if ((await request("hello").catch(() => null))?.version === want) return;
-  mkdirSync(STATE, { recursive: true });
-  await exclusive(join(STATE, "restart.lock"), {}, async () => {
+  mkdirSync(STATE(), { recursive: true });
+  await exclusive(join(STATE(), "restart.lock"), {}, async () => {
     if ((await request("hello").catch(() => null))?.version === want) return;
     const path = serverPath();
     const home = homeOf(ROOT);
     // A loop already running restarts its server on the current Version once that one stops.
     if (home && (await request("stop").catch(() => null)) && (await serving())) return;
     try {
-      execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
+      execFileSync(HC(), ["rm", NAME], { stdio: "ignore" });
     } catch {}
     const argv = home ? ["sh", "-c", SERVER_LOOP, "sh", home, path] : [process.execPath, live("worker/coord.js"), "serve", path];
-    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", ...argv], { stdio: "ignore" });
+    execFileSync(HC(), ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", ...argv], { stdio: "ignore" });
     await serving();
   }, serving);
   if ((await request("hello").catch(() => null))?.version !== want) throw new Error("The coordinator server didn't start; `hc read coordinator` shows why.");

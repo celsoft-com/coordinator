@@ -2,11 +2,11 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { HUB, isHub } from "../worker/folders.js";
 import { errorLine } from "../shared/errors.js";
 import { logError, logLine, readErrors } from "../worker/errors.js";
 import { hubLog } from "../worker/hub-log.js";
 import { live } from "../worker/install-code.js";
-import { HUB } from "../worker/issues.js";
 import { agentMachines, isSelf } from "../worker/machines.js";
 import { fail, flags, io, print } from "../worker/run.js";
 import { on } from "../worker/steps.js";
@@ -22,7 +22,7 @@ import * as work from "./work.js";
 // one pass).
 async function errors(args) {
   const f = flags(args);
-  if (!existsSync(HUB)) fail("Coordinator's error logs are read on the hub.", 3);
+  if (!isHub()) fail("Coordinator's error logs are read on the hub.", 3);
   if (f.rest[0] === "add") {
     if (io().as()) fail("Only the user's mod reports its errors here.", 2);
     let r;
@@ -95,8 +95,8 @@ async function errors(args) {
 const VIEWS_KEPT = 5;
 async function views(args, command) {
   const f = flags(args);
-  if (!existsSync(HUB)) fail("What the mods see is kept on the hub.", 3);
-  const file = join(HUB, "mod-views.json");
+  if (!isHub()) fail("What the mods see is kept on the hub.", 3);
+  const file = join(HUB(), "mod-views.json");
   const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
   if (command === "view" && f.rest[0] === "add") {
     if (io().as()) fail("Only the user's mod reports what it sees.", 2);
