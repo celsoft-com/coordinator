@@ -25,9 +25,10 @@ function watcherHub(t, machines = ["m"]) {
 
 const state = (home) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); console.log(JSON.stringify(hubLog().state()));`);
 const append = (home, event) => node(home, `const { hubLog } = await import(mod + "/worker/hub-log.js"); hubLog().append(${JSON.stringify(event)}); console.log("{}");`);
-// A time `n` seconds into a minute from now: after anything the test logs for real (the mod's reports).
-const BASE = Date.now() + 60_000;
-const T = (n) => new Date(BASE + n * 1000).toISOString();
+// The time of the next error a test logs: after anything logged for real so far (the mod's reports, an issue closed) and
+// every time given before, however long the tests have run.
+let last = 0;
+const next = () => new Date((last = Math.max(last, Date.now()) + 1000)).toISOString();
 const line = (at, place, key, message, source = "agents") => ({ at, place, machine: null, version: "9-abc", source, message, stack: `Error: ${message}\n    at x (y.js:1)`, key });
 const write = (file, ...lines) => {
   mkdirSync(join(file, ".."), { recursive: true });
@@ -163,13 +164,15 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   assert.match(first.stdout, /Watching Coordinator's error logs for coordinator@error-watch/);
   assert.match(first.stdout, /box: watching its log from 2026-01-01T00:00:00.000Z/);
   assert.deepEqual(state(home).errorWatch.since, { m: "0", box: "2026-01-01T00:00:00.000Z" });
-  // Errors in the hub's own log (twice), reported by the mod, and in box's (its stats say its log changed).
-  write(join(home, LOG), line(T(1), "hub", "hub00001", "hub broke"), line(T(2), "hub", "hub00001", "hub broke"));
+  // Errors reported by the mod, in the hub's own log (twice), and in box's (its stats say its log changed).
   const added = coord(home, ["errors", "add"], home, JSON.stringify({ source: "panel: draw", message: "mod broke", stack: null, version: "9-abc" }));
   assert.equal(added.code, 0, added.err);
+  const seen = next();
+  write(join(home, LOG), line(seen, "hub", "hub00001", "hub broke"), line(next(), "hub", "hub00001", "hub broke"));
   const modKey = added.out.match(/Logged (\w+)/)[1];
-  write(join(home, "m/box", LOG), line(T(3), "coord", "box00001", "box broke", "coord step work"));
-  append(home, { type: "stats.read", machine: "box", stats: { errors: T(3) } });
+  const onBox = next();
+  write(join(home, "m/box", LOG), line(onBox, "coord", "box00001", "box broke", "coord step work"));
+  append(home, { type: "stats.read", machine: "box", stats: { errors: onBox } });
   const second = pass(home);
   assert.equal(second.code, 0, second.stderr);
   const s = state(home);
@@ -180,7 +183,7 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   assert.equal(hub.type, "bug");
   assert.equal(hub.priority, 2);
   assert.equal(hub.leash, "free");
-  assert.ok(hub.body.includes(`hub on m (version 9-abc), in agents, first seen ${T(1)}:`));
+  assert.ok(hub.body.includes(`hub on m (version 9-abc), in agents, first seen ${seen}:`));
   assert.match(hub.body, /Error key: `hub00001`/);
   assert.match(hub.body, /\nTests: /);
   assert.match(s.issues.coordinator["error-box00001"].body, /coord on box/);
@@ -201,24 +204,26 @@ test("an error in any log becomes one issue handed to the Watcher's agent within
   assert.match(second.stdout, /error\/fix handed to coordinator@error-watch: resumed\n/);
   assert.deepEqual(second.sent.filter((m) => m.to === "user"), [], "issues handed to the Watcher's agent need nothing of the user");
   // The same errors again, and nothing new: nothing opened or handed.
-  write(join(home, LOG), line(T(5), "hub", "hub00001", "hub broke again"));
+  const repeat = next();
+  write(join(home, LOG), line(repeat, "hub", "hub00001", "hub broke again"));
   const third = pass(home);
   assert.equal(third.code, 0, third.stderr);
-  assert.deepEqual(state(home).errorWatch.since.m, T(5), "read, and found a repeat");
+  assert.deepEqual(state(home).errorWatch.since.m, repeat, "read, and found a repeat");
   assert.equal(Object.keys(state(home).issues.coordinator).filter((k) => k.startsWith("error-")).length, 3);
   assert.deepEqual(third.sent, []);
   // An error an open issue already names (by its key) is commented there instead.
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.create({ slug: "flaky-land", title: "Landing flakes", body: "Seen as error key nam00001.", repos: ["coordinator"] }); console.log("{}");`);
-  write(join(home, LOG), line(T(6), "hub", "nam00001", "land flaked", "coord land"));
+  const flaked = next();
+  write(join(home, LOG), line(flaked, "hub", "nam00001", "land flaked", "coord land"));
   const named = pass(home);
   assert.equal(named.code, 0, named.stderr);
   const after = state(home);
   assert.ok(!after.issues.coordinator["error-nam00001"], "no issue of its own");
   assert.match(named.stdout, /nam00001: already on coordinator#flaky-land, commented there/);
-  assert.equal(after.issues.coordinator["flaky-land"].comments.at(-1).text, `Logged again: hub on m (version 9-abc), in coord land, at ${T(6)}, error key \`nam00001\`: land flaked`);
+  assert.equal(after.issues.coordinator["flaky-land"].comments.at(-1).text, `Logged again: hub on m (version 9-abc), in coord land, at ${flaked}, error key \`nam00001\`: land flaked`);
   assert.equal(after.issues.coordinator["flaky-land"].comments.at(-1).by, "the error watcher");
   assert.equal(after.errorWatch.errors.nam00001.issue, "coordinator#flaky-land");
-  write(join(home, LOG), line(T(7), "hub", "nam00001", "land flaked"));
+  write(join(home, LOG), line(next(), "hub", "nam00001", "land flaked"));
   pass(home);
   assert.equal(state(home).issues.coordinator["flaky-land"].comments.length, 1, "commented once per error");
 });
@@ -231,7 +236,7 @@ test("errors queued before Runbooks drove the Watcher become its slot's Goals on
     for (const slug of ["old-handed", "old-queued", "old-fixed"]) issues.create({ slug, title: slug, body: "x", repos: ["coordinator"] });
     issues.close("old-fixed", { how: "landed" }); console.log("{}");`);
   append(home, { type: "errorWatch.set", change: { current: "coordinator#old-handed", handed: "coordinator#old-handed", queue: ["coordinator#old-queued", "coordinator#old-fixed"] } });
-  write(join(home, LOG), line(T(1), "hub", "aaaa0001", "first"));
+  write(join(home, LOG), line(next(), "hub", "aaaa0001", "first"));
   pass(home);
   const issueOfGoals = () => state(home).slots[SLOT].plugins.runbook.sections[""].map((x) => x.add.issue);
   assert.deepEqual(issueOfGoals(), ["old-queued", "error-aaaa0001"], "the queued one first; one closed since dropped");
@@ -241,7 +246,7 @@ test("errors queued before Runbooks drove the Watcher become its slot's Goals on
   assert.deepEqual(issueOfGoals(), ["old-queued", "error-aaaa0001"], "once");
   // The first's fix landed (its issue closed); the same error logged after that is new again, a Goal of its own.
   node(home, `const issues = await import(mod + "/worker/issues.js"); issues.close("error-aaaa0001", { how: "landed" }); console.log("{}");`);
-  write(join(home, LOG), line(T(10), "hub", "aaaa0001", "first"));
+  write(join(home, LOG), line(next(), "hub", "aaaa0001", "first"));
   pass(home);
   const again = state(home).issues.coordinator["error-aaaa0001-2"];
   assert.ok(again, "a new issue for it");
@@ -253,7 +258,7 @@ test("errors queued before Runbooks drove the Watcher become its slot's Goals on
 test("each machine's stats say when its errors.log last changed, kept in State only as it changes, so the Watcher reads a log only after", (t) => {
   const home = realpathSync(scratch(t));
   assert.equal(node(home, `const { stats } = await import(mod + "/worker/throttle.js"); console.log(JSON.stringify(stats([])));`).errors, null, "no log, nothing said");
-  write(join(home, LOG), line(T(1), "coord", "cccc0001", "broke"));
+  write(join(home, LOG), line(next(), "coord", "cccc0001", "broke"));
   const at = node(home, `const { stats } = await import(mod + "/worker/throttle.js"); console.log(JSON.stringify(stats([])));`).errors;
   assert.match(at, /^\d{4}-\d\d-\d\dT/);
   const shown = node(home, `const { machineStats } = await import(mod + "/hub/server.js");
