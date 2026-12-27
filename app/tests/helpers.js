@@ -59,7 +59,7 @@ export function runningIn(home) {
       try { return readFileSync(`/proc/${p}/environ`, "utf8").split("\0").includes(mark); } catch { return false; }
     }).map(Number);
   }
-  const ps = execFileSync("ps", ["-E", "-ww", "-U", String(process.getuid()), "-o", "pid=,command="], { encoding: "utf8" });
+  const ps = execFileSync("ps", ["-E", "-ww", "-U", String(process.getuid()), "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   return ps.split("\n").filter((l) => l.split(" ").includes(mark)).map((l) => Number(l.trim().split(" ")[0])).filter((p) => p !== process.pid);
 }
 

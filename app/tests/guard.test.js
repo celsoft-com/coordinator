@@ -3,10 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOD, env, scratch } from "./helpers.js";
+import { MOD, env, runningIn, scratch } from "./helpers.js";
 import { slotView } from "./feature-helpers.js";
 
 const REAL = process.env.COORD_TEST_REAL_HOME;
@@ -44,6 +44,19 @@ test("what a test left running in its scratch home, started with the home's real
   for (const end of ends) await end();
   assert.equal(await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 2000, "still running"))]), "SIGKILL");
   assert.equal(existsSync(home), false);
+});
+
+test("what runs in a scratch home is found however much the machine's processes list", { skip: process.platform === "linux" }, async (t) => {
+  const home = scratch(t);
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "ps"), '#!/bin/sh\n/bin/ps "$@"\nhead -c 2097152 /dev/zero | tr "\\0" x\n', { mode: 0o755 });
+  const left = spawn(process.execPath, ["-e", "console.log('up'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"], env: env(home) });
+  t.after(() => left.kill("SIGKILL"));
+  await new Promise((resolve) => left.stdout.once("data", resolve));
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try { assert.deepEqual(runningIn(home), [left.pid]); } finally { process.env.PATH = path; }
 });
 
 test("a hub that refuses what a Slot view test asks has answered: the mod keeps its address", async () => {
