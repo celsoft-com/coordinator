@@ -72,6 +72,7 @@ export const REFERENCES = [
   { at: "slots.*.machine", to: "machine" },
   { at: "landings.*.machine", to: "machine", remove: "landings.*" },
   { at: "stuck.*.machine", to: "machine", remove: "stuck.*" },
+  { at: "runs.*.machine", to: "machine", remove: "runs.*" },
   { at: "throttle.machines.@", to: "machine", observed: true },
   { at: "throttle.machines.*.away.[].start.on", to: "machine", remove: "throttle.machines.*.away.[]", observed: true },
   { at: "skillsStatus.*.@", to: "machine", observed: true },
@@ -99,6 +100,7 @@ export const REFERENCES = [
   { at: "repoOwn.@", to: "repoFull", observed: true },
   { at: "landings.*.repo", to: "repo", remove: "landings.*" },
   { at: "queues.@", to: "repo" },
+  { at: "runs.*.repo", to: "repo", remove: "runs.*" },
   { at: "worktrees.*.[].repo", to: "repoFull", remove: "worktrees.*.[]", observed: true },
   { at: "throttle.machines.*.away.[].start.repos.[]", to: "repo", remove: "throttle.machines.*.away.[]", observed: true },
   // Issues.
@@ -127,6 +129,8 @@ export const REFERENCES = [
   // joins it even after that slot closed; and the issue the hub opened for it, so it's opened once.
   { at: "stuck.*.group", to: "group" },
   { at: "stuck.*.issue", to: "issue" },
+  // The group a landed commit's slot worked in, whose lead is told of its failed runs even after that slot closed.
+  { at: "runs.*.group", to: "group" },
   // A lead's asks before Follower asks was a Feature (moved once, plugin.moved): kept so the Events before replay as they did.
   { at: "groups.*.follower_requests.[].by", to: "slot", remove: "groups.*.follower_requests.[]" },
   { at: "throttle.machines.*.asked.@", to: "slot", observed: true },
@@ -178,6 +182,9 @@ export const DATA = [
   // A push repo's Landing Queue: its Turn (since when, its step, the landing's process, what it lands with) and the
   // slots Waiting, each with when and what it lands with.
   "queues.*.turn.since", "queues.*.turn.step", "queues.*.turn.pid", "queues.*.turn.land.**", "queues.*.waiting.[].at", "queues.*.waiting.[].land.**",
+  // A commit just landed, by its id, whose GitHub runs are looked at: the slot that landed it (as it was named, open or
+  // not), when, and the failed runs told of.
+  "runs.*.slot", "runs.*.checkout", "runs.*.base", "runs.*.since", "runs.*.told.[]",
   "stuck.*.checkout", "stuck.*.base", "stuck.*.why", "stuck.*.since",
   "throttle.machines.*.level", "throttle.machines.*.streak.**", "throttle.machines.*.below.**", "throttle.machines.*.last.**", "throttle.machines.*.lastReturn.**",
   "throttle.machines.*.asked.*.**", "throttle.machines.*.away.[].why", "throttle.machines.*.away.[].at", "throttle.machines.*.away.[].start.slot",

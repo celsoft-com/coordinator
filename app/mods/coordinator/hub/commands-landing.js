@@ -20,6 +20,7 @@ import { rescue } from "./checkout.js";
 import { giveRebase } from "./feature-pr-update.js";
 import { Landings, logStore, pushSlot, workPr } from "./land.js";
 import { admit, kept, say, sendWaking } from "./sending.js";
+import { wakeFor } from "./work.js";
 
 // A Waiting slot's landing, its Turn come: started on the hub in a process of its own, as that slot.
 const startTurn = (slot) =>
@@ -42,6 +43,13 @@ export async function landingsHere(more = {}) {
     startTurn,
     rescue: rescueCheckout,
     rebase: (slot, l, says) => giveRebase(hubLog().state(), slot, l, says),
+    wake: (to, message) => sendWaking({ from: { name: "coordinator" }, to, message }).catch((e) => {
+      throw e instanceof Exit ? new Refusal(`The message to ${to} wasn't sent.`) : e;
+    }),
+    reads: (slot) => {
+      const state = hubLog().state();
+      return slot in (state.agents ?? {}) || Boolean(wakeFor(slot, state));
+    },
     ...more,
   });
   return { landings, told };

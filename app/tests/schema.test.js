@@ -45,6 +45,7 @@ const full = () => ({
     api: { turn: { slot: "api@fix", since: "t", step: "rebase", pid: null, land: { summary: "s" } }, waiting: [{ slot: "api@other", at: "t", land: { summary: "o", more: true } }] },
     web: { turn: null, waiting: [{ slot: "web@fix", at: "t", land: { summary: "w" } }] },
   },
+  runs: { abc: { slot: "web@fix", group: "fix", repo: "web", machine: "far", checkout: "/u/web", base: "main", since: "t", told: [1] } },
   throttle: { machines: { box: { level: "ok", away: [{ slot: "api@fix", why: "memory", at: "t" }] }, far: { level: "ok" } } },
   given: { box: { at: "t", accounts: { me: { state: "ok" }, other: { state: "ok" } } }, far: { at: "t", accounts: {} } },
   checks: { box: { problems: [{ id: "gh", level: "warn", say: "x", fix: "y", cmd: null }], github: null, at: 1 }, hub: { problems: [], github: "me", at: 1 } },
@@ -133,6 +134,15 @@ test("a stuck checkout outlives the slot whose landing left it (a one-off follow
   s = next(full(), { type: "machine.removed", machine: "far" });
   assert.deepEqual(s.stuck, {}, "gone with its machine");
   assert.throws(() => next(full(), { type: "watch.put", kind: "stuck", key: "x", value: { machine: "nope", checkout: "/x", base: "main", why: "w", since: "t", slot: null } }), /nope/);
+});
+
+test("a landed commit whose runs are looked at outlives the slot that landed it, and goes with its repo or machine; its group gone, it names none", () => {
+  const closed = next(full(), { type: "group.saved", name: "fix", group: { ...full().groups.fix, repos: ["api"] } });
+  assert.deepEqual([closed.slots["web@fix"], closed.runs], [undefined, full().runs]);
+  assert.equal(next(full(), { type: "group.saved", name: "fix", group: null }).runs.abc.group, undefined);
+  assert.deepEqual(next(full(), { type: "machine.removed", machine: "far" }).runs, {});
+  assert.deepEqual(next(full(), { type: "repos.set", repos: ["org/api"] }).runs, {});
+  assert.throws(() => next(full(), { type: "watch.put", kind: "runs", key: "x", value: { ...full().runs.abc, machine: "nope" } }), /nope isn't a machine/);
 });
 
 test("a stuck checkout's led group and the issue opened for it go with them, the record kept; a new one naming what isn't there is refused", () => {

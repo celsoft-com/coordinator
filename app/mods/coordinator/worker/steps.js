@@ -160,7 +160,7 @@ export const here = {
     const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
     if (settings.land === "push") {
       git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
-      return { ...out, branch, commit: git(cwd, "rev-parse", "--short", "HEAD") };
+      return { ...out, branch, commit: git(cwd, "rev-parse", "--short", "HEAD"), oid: git(cwd, "rev-parse", "HEAD") };
     }
     git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
     let url = (() => {
@@ -208,6 +208,15 @@ export const here = {
     try {
       const pr = JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,mergeCommit,title"], checkout));
       return pr.state === "OPEN" ? { ...pr, inline: inlineComments(url, checkout) } : pr;
+    } catch {
+      return null;
+    }
+  },
+  // GitHub's runs on a landed commit (its whole id) of the default branch: [{ databaseId, workflowName, status,
+  // conclusion, url }], or null when gh can't say.
+  runs({ commit, base, checkout }) {
+    try {
+      return JSON.parse(run("gh", ["run", "list", "--commit", commit, "--branch", base, "--limit", "100", "--json", "databaseId,workflowName,status,conclusion,url"], checkout));
     } catch {
       return null;
     }

@@ -22,8 +22,9 @@ import { secretFor, landingSecret } from "./feature-scripts.js";
 const STAGE = LABEL.stage;
 
 
-// The landings being watched, the checkouts stuck after one and the push repos' Landing Queues: { landings, stuck,
-// queues }, read with get() and changed one entry at a time with put(kind, key, value or undefined); locked(work)
+// The landings being watched, the checkouts stuck after one, the push repos' Landing Queues and the commits just landed
+// whose GitHub runs are looked at: { landings, stuck, queues, runs }, read with get() and changed one entry at a time
+// with put(kind, key, value or undefined); locked(work)
 // runs a read and the changes made from it with no other process changing them between. logStore keeps them in the hub's State, each change
 // an Event on its log, which every process (a landing, the watcher) shares; memoryStore keeps a plain object
 // ({ landings, stuck, save() }).
@@ -31,7 +32,7 @@ export function logStore() {
   return {
     get: () => {
       const s = hubLog().state();
-      return { landings: s.landings ?? {}, stuck: s.stuck ?? {}, queues: s.queues ?? {} };
+      return { landings: s.landings ?? {}, stuck: s.stuck ?? {}, queues: s.queues ?? {}, runs: s.runs ?? {} };
     },
     put: (kind, key, value) => hubLog().append({ type: "watch.put", kind, key, value: value === undefined ? null : value }),
     locked: (work) => hubLog().locked(work),
@@ -41,6 +42,7 @@ export function memoryStore(o) {
   o.landings ??= {};
   o.stuck ??= {};
   o.queues ??= {};
+  o.runs ??= {};
   return {
     get: () => o,
     put: (kind, key, value) => {
@@ -58,6 +60,11 @@ export function memoryStore(o) {
 // rebases onto what landed before it, once, and lands again). `land` is what the slot lands with.
 const REBASE_FOR = 30 * 60_000;
 const START_FOR = 2 * 60_000;
+// How long after a landing its commit's runs are first looked at (GitHub starts them within seconds of it), and how long
+// they're looked at for.
+const RUNS_AFTER = 30_000;
+const RUNS_FOR = 60 * 60_000;
+const FAILED = ["failure", "timed_out", "startup_failure"];
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -71,9 +78,10 @@ const alive = (pid) => {
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done; startTurn(slot): a Waiting slot's landing started, its Turn
 // come, in a process of its own; rescue(key): a Stuck Checkout handed to a slot, in a process of its own; rebase(slot,
-// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add; running(slot): whether its agent runs.
+// landing, more): the rebase of a landing PR that conflicts put in its slot's Runbook, `more` what its profiles add; running(slot): whether its agent runs;
+// wake(slot, text): a message to a slot, an agent started for it when none runs; reads(slot): whether one would read it.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, rebase = () => {}, running = null }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn, startTurn = () => {}, rescue = () => {}, rebase = () => {}, running = null, wake = tell, reads = () => true }) {
     this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
@@ -83,6 +91,8 @@ export class Landings {
     this.startTurn = startTurn;
     this.rescue = rescue;
     this.rebase = rebase;
+    this.wake = wake;
+    this.reads = reads;
     this.running = running ?? ((slot) => this.addressOf(slot) !== null);
   }
 
@@ -262,6 +272,33 @@ export class Landings {
     return g ? hubLog().state().groups?.[g]?.lead ?? null : null;
   }
 
+  // A commit just landed on the default branch, kept so its GitHub runs are looked at each minute (lookAtRuns).
+  followRuns(name, { oid, machine, checkout, base, repo }) {
+    if (oid) this.store.put("runs", oid, { slot: name, group: this.ledGroupOf(name), repo, machine, checkout, base, since: new Date().toISOString(), told: [] });
+  }
+
+  // One look at a landed commit's runs: each that failed told once, and the commit let go once they've all finished, when
+  // it started none, or after RUNS_FOR.
+  async lookAtRuns(commit, r) {
+    const age = Date.now() - Date.parse(r.since);
+    if (age < RUNS_AFTER) return;
+    const runs = age > RUNS_FOR ? [] : await this.stepsFor(r.machine).runs({ commit, base: r.base, checkout: r.checkout });
+    if (!runs) return;
+    const failed = runs.filter((x) => FAILED.includes(x.conclusion) && !r.told.includes(x.databaseId));
+    const s = hubLog().state();
+    const to = failed.length ? [s.groups?.[r.group]?.lead, r.slot].find((slot) => slot && this.reads(slot)) ?? "user" : null;
+    // An agent asked for its handoff is about to end, so what's typed to it may be lost: told at a later look.
+    if (s.agents?.[to] && s.slots?.[to]?.plugins?.rest?.asked) return;
+    // Each noted once it's sent: one that couldn't be is sent at the next look.
+    let told = r.told;
+    for (const x of failed) {
+      await this.wake(to, `The GitHub run ${x.workflowName || x.databaseId} failed on ${r.repo}'s ${r.base}, on ${commit.slice(0, 7)}, which ${r.slot} landed: ${x.url}\nThe work stays landed.`);
+      told = [...told, x.databaseId];
+      this.store.put("runs", commit, { ...r, told });
+    }
+    if (runs.every((x) => x.status === "completed")) this.store.put("runs", commit, undefined);
+  }
+
   // The landing's Change Summary, once its work is on the default branch.
   remember(repo, entry) {
     if (!this.history || !entry.summary) return null;
@@ -370,6 +407,7 @@ export class Landings {
       this.stage(name, "landed");
       this.record(name, { method: "push", state: "landed", note: w.commit, commit: w.commit, more });
       this.release(slot.repo, name);
+      this.followRuns(name, { oid: w.oid, machine, checkout: w.checkout, base: w.base, repo: slot.repo });
       await this.after(machine, name, w.post_land, w.checkout);
       const then = more ? "" : handlersFor(name, "landed").trim();
       return { slot: name, method: "push", commit: w.commit, checkout: stuck ? `left as it was: ${stuck}; it's retried each minute` : "fast-forwarded", change, then };
@@ -384,14 +422,14 @@ export class Landings {
   }
 
   // Every Landing Queue kept moving, one look at every open landing PR (one that fails to settle is tried again next
-  // time, never stopping the rest), and every stuck checkout retried.
+  // time, never stopping the rest) and at the runs of every commit just landed, and every stuck checkout retried.
   async watch() {
     try {
       this.keepQueues();
     } catch (e) {
       report("keeping the Landing Queues", e);
     }
-    const { stuck, landings } = this.store.get();
+    const { stuck, landings, runs } = this.store.get();
     for (const [key, s] of Object.entries(stuck)) {
       try {
         await this.keepCurrent(s.machine ?? null, s.checkout ?? key, s.base, s.slot);
@@ -402,6 +440,14 @@ export class Landings {
         await this.settle(name, l);
       } catch (e) {
         report(`watching ${name}'s landing`, e);
+      }
+    }
+    for (const [commit, r] of Object.entries(runs)) {
+      try {
+        await this.lookAtRuns(commit, r);
+      } catch (e) {
+        // Refused (its machine out of reach, the hub's server restarting): looked at again next time.
+        if (!(e instanceof Refusal)) report(`looking at ${r.slot}'s landed runs`, e);
       }
     }
   }
@@ -427,6 +473,7 @@ export class Landings {
       if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
       this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
+      this.followRuns(name, { oid: pr.mergeCommit?.oid, machine, checkout: l.checkout, base: l.base, repo });
       this.tell(name, `${l.url} merged: ${name} has landed${stuck ? ` (the main checkout wasn't fast-forwarded: ${stuck}; it's retried each minute)` : ""}.${l.more ? "" : handlersFor(name, "landed")}`);
       await this.after(machine, name, settings.post_land, l.checkout);
     } else if (pr.state === "CLOSED") {
