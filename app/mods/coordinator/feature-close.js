@@ -46,7 +46,7 @@ export function closeChoices(state, from, ss = spaces(), ps = panes()) {
   const slug = state.slots?.[mine.name]?.issue;
   const issue = slug ? issueOf(state, slug) : null;
   if (!issue || issue.state === "closed" || !issue.slots.some((x) => x.slot === mine.name)) return { slots: [mine], issue: null, clicked: mine.name, keeps: null };
-  const others = openSlotsOf(issue, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
+  const others = openSlotsOf({ slots: issue.slots.filter((x) => x.status !== "ended") }, ss, ps).filter((o) => o.name !== mine.name).map((o) => o.name);
   return others.length
     ? { slots: [mine], issue: null, clicked: mine.name, keeps: { slug: issue.slug, open: others } }
     : { slots: [mine], issue: { id: issue.id, slug: issue.slug, title: issue.title }, clicked: mine.name, keeps: null };

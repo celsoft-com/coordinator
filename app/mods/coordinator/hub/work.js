@@ -292,11 +292,11 @@ export async function workOnIssue(slot, ref, { send = null, by = null } = {}, ev
 }
 
 // The slot already on `issue` (issueOf's) that a start with no slot named takes: with no group named, any one not
-// landed for it; with one, only a slot of that group (as the panel shows it), since slots in any groups work on one
-// issue at once. Null for none.
+// landed for it nor done with it; with one, only a slot of that group (as the panel shows it), since slots in any groups
+// work on one issue at once. Null for none.
 export function onIssueIn(issue, group, state = hubLog().state()) {
   const shown = group ? shownGroupOf(state, groups.idOf(group) ?? group) : null;
-  return issue.slots.find((x) => x.status !== "landed" && (!shown || shownGroupOf(state, x.group) === shown))?.slot ?? null;
+  return issue.slots.find((x) => !["landed", "ended"].includes(x.status) && (!shown || shownGroupOf(state, x.group) === shown))?.slot ?? null;
 }
 
 // A branch for a new slot of `repo` named for `name`: that name, else, while another slot of the repo is on it (one

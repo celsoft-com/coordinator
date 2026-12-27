@@ -177,3 +177,16 @@ test("an open issue's popup sends it on to another of the hub's repos the user p
   assert.deepEqual(JSON.parse(sent.input), { issue: "demo#group-name", to: "other" });
   assert.deepEqual([p.repo, p.slug], ["other", "group-name"], "the popup goes on to the issue sent on");
 });
+
+test("an issue's popup: a slot done with it, its Goal for it removed, is said so and never offered to Start, which makes a new one", async () => {
+  const at = "2026-12-01T00:00:00.000Z";
+  const runbook = { template: null, held: false, next: 2, states: {}, copies: {}, sections: { "": [{ add: { id: "created", include: ["created"], issue: "filed" }, after: null, by: null, at }, { remove: "created", by: null, at }] } };
+  const { draw, cx, calls } = await issuePopup("filed", [{ slug: "filed", title: "Handed on", repos: ["demo"], slots: [] }], { state: { repos: ["org/demo"], slots: { "demo@lead": { machine: "mini", properties: [], badges: [], issue: "demo#filed", plugins: { runbook } } } } });
+  const detail = textOf(draw());
+  for (const want of ["Open", "demo@lead", "done with it, not landed"]) assert.ok(detail.includes(want), `${want}: ${detail}`);
+  for (const gone of ["Start demo@lead", "Held", "0 of 1 landed"]) assert.ok(!detail.includes(gone), gone);
+  find(draw(), "iv-start").handlers.on_click(null, cx);
+  await cx.settle();
+  const start = calls.map((c) => c.join(" ")).find((c) => c.includes("issue start demo#filed"));
+  assert.ok(start && !start.includes("--slot"), start);
+});

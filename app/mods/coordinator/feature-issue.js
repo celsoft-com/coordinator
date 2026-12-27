@@ -197,13 +197,14 @@ class IssuePopup {
     const fresh = !resumable;
     const on = this.on ?? presetMachine(hub, [i.repo]);
     const offsync = startable && fresh ? offSync([i.repo], on) : null;
-    const landed = i.slots.filter((x) => x.status === "landed").length;
+    const worked = i.slots.filter((x) => x.status !== "ended");
+    const landed = worked.filter((x) => x.status === "landed").length;
     const docs = this.docs;
     const blocked = i.blocked ?? [];
     const open = (name, version) => (cx) => this.act(cx, "open", () => openDoc(i.id, name, version));
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
+    const meta = [i.slug, i.type ?? "task", PRIORITIES[i.priority], worked.length ? `${landed} of ${worked.length} landed` : null].filter(Boolean).join(" · ");
     const leash = i.leash ?? "gated";
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().pt(6).pb(12)
@@ -224,7 +225,7 @@ class IssuePopup {
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.slot}`, {
         glyph: slotGlyph(t, x.status),
         name: x.slot,
-        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? (x.on ? `on ${x.on}` : "not started") : x.status === "stopped" ? "stopped" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.branch, x.machine].filter(Boolean).join(" · "),
+        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? (x.on ? `on ${x.on}` : "not started") : x.status === "stopped" ? "stopped" : x.status === "ended" ? "done with it, not landed" : x.status === "failed" ? `start failed: ${x.failed.why}` : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.branch, x.machine].filter(Boolean).join(" · "),
         // The group it works in, as the panel shows it (the default group for a loose one).
         right: x.group && hubState() ? link(t, `iv-group-${x.slot}`, groupNameOf(hubState(), x.group), (_e, cx) => { cx.stop_propagation(); openGroup(shownGroupOf(hubState(), x.group)); }, { tone: "dim", tooltip: "Open its group" }) : null,
         onClick: x.status !== "not started" ? () => this.goTo(x.slot) : null,

@@ -3,6 +3,7 @@
 // mod, which draws from its own copy of State with it.
 
 import { onFor, PRIORITY, GITHUB_SCOPES, groupIdFor, DEFAULT_GROUP, parseSlot, parseIssue, issueId, slotGroupOf } from "./shared.js";
+import { endedOn } from "./feature-runbook.js";
 
 export const USER = "user";
 
@@ -25,13 +26,15 @@ export const slotRecordOf = (state, slot) => ({ slot, stage: null, landing: null
 // A slot's status on issue `id` (repo#slug): landed once it landed for it; for the issue it works on now (its record's
 // issue), working while its agent runs (the hub reads it from herdr-core), stopped once started (the hub prepared it
 // on a machine, which its record names) with no agent running, or failed when its last start ended before Claude came
-// up there; else not started.
+// up there, but ended once its Goals for it are (endedOn), its record still naming it for a landing of its own; else
+// not started.
 function slotOn(state, slot, id) {
   const r = slotRecordOf(state, slot);
   const mine = r.issue === id;
   const landed = r.landing?.state === "landed" && !r.landing.more && (r.landing.issue ?? r.issue) === id ? r.landing : null;
+  const ended = !landed && mine && endedOn(state, slot, id);
   const failed = !landed && mine && r.machine && r.failed ? r.failed : null;
-  const status = landed ? "landed" : !mine ? "not started" : state.agents?.[slot] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
+  const status = landed ? "landed" : !mine ? "not started" : ended ? "ended" : state.agents?.[slot] ? "working" : failed ? "failed" : r.machine ? "stopped" : "not started";
   return { r, landed, failed, status };
 }
 
@@ -50,7 +53,7 @@ const slotsByRepo = perState((state) => {
 // the state they give it. An issue names no group or lead of its own: groups hold slots, and a slot's `issue` is the
 // only link between them.
 export const issueOf = perState((state, ref) => issueWorkedOut(state, ref));
-// The slots of an issue (issueOf's) working on it now: started on it and not landed for it.
+// The slots of an issue (issueOf's) working on it now: started on it, and neither landed for it nor done with it.
 export const workingOn = (issue) => issue.slots.filter((x) => ["working", "stopped", "failed"].includes(x.status));
 
 // The lead of one group holding a slot of `repo`, the same one every time: a group whose lead is itself a slot of the
@@ -129,7 +132,7 @@ function groupWorkedOut(state, id) {
     return { repo, slot, group: part, status, ...(r.branch ? { branch: r.branch } : {}), ...(r.machine ? { machine: r.machine } : {}), ...(r.issue ? { issue: r.issue } : {}), ...(g.lead === slot ? { lead: true } : {}), ...(r.stage ? { stage: r.stage } : {}), ...(status === "failed" ? { failed: r.failed } : {}) };
   });
   // The issues its slots work on now.
-  const issues = [...new Set(slots.map((x) => x.issue).filter(Boolean))].map((ref) => issueOf(state, ref)).filter(Boolean)
+  const issues = [...new Set(slots.filter((x) => x.issue && !endedOn(state, x.slot, x.issue)).map((x) => x.issue))].map((ref) => issueOf(state, ref)).filter(Boolean)
     .map((i) => ({ id: i.id, slug: i.slug, repo: i.repo, title: i.title, state: i.state === "closed" ? "closed" : "open" }))
     .sort((a, b) => (a.state === "closed") - (b.state === "closed") || a.id.localeCompare(b.id));
   return { id, name: g.name ?? id, color: g.color ?? null, icon: g.icon ?? null, ...(g.loose ? { loose: true } : {}), repos: g.repos ?? [], lead: g.lead ?? null, created: g.created ?? null, plugins: g.plugins ?? {}, slots, issues };

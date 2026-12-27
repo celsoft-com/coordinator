@@ -4,7 +4,7 @@
 // issue a Runbook was last added for, when an issue's start added it), held, next, sections, states }. Pure: loaded by
 // Node and by the mod.
 
-import { adding, change, resolve, withSkipped, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm } from "./runbook.js";
+import { adding, change, resolve, withSkipped, next, onRunbook, copied, itemAt, stepsIn, resultNamed, agentsStep, issueOf, bound, stepForm, finished } from "./runbook.js";
 import { waitOf, askOf, asksUser } from "./waits.js";
 import { parseIssue, parseSlot, slotGroupOf, WORKTREE } from "./shared.js";
 import { libraryOf } from "./feature-templates.js";
@@ -286,6 +286,24 @@ function holds(runbook, state, slot, name, slug) {
 export function openGoals(runbook, state, slot, slug) {
   if (!onRunbook(runbook)) return [];
   return treeOf(runbook, state, slot).items.filter((x) => x.kind === "section" && x.issue === slug && !next({ items: [x] }).done);
+}
+
+// Whether a slot is done with the issue `id` (repo#slug) its record names, without having landed for it: each Goal it had
+// for it is finished or removed, no landing for it is under way, and no land Step still to run would be recorded on it.
+// Never one whose Runbooks held no Goal for it (a slot from before Goals), nor one whose Runbook can't be read.
+const LANDING = ["waiting", "rebase", "pr"];
+export function endedOn(state, slot, id) {
+  const r = state.slots?.[slot] ?? {};
+  const runbook = r.plugins?.runbook;
+  const slug = parseIssue(id)?.slug;
+  if (!slug || !(runbook?.sections?.[""] ?? []).some((o) => o.add?.include && o.add.issue === slug)) return false;
+  if (LANDING.includes(r.landing?.state) && (r.landing.issue ?? r.issue) === id) return false;
+  try {
+    const tree = treeOf(runbook, state, slot);
+    return !openGoals(runbook, state, slot, slug).length && !stepsIn(tree.items).some((x) => x.kind === "action" && x.with?.action === "land" && !finished(x) && issueFor(state, slot, tree, x) === id);
+  } catch {
+    return false;
+  }
 }
 
 // Every slot's Runbooks copied into it, once (`runbooks.copied`), so no Runbook's edit reaches a slot by itself.
