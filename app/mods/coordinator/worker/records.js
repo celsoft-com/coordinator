@@ -86,9 +86,10 @@ export function changeFeature(ref, name, change, by = null, { dry = false } = {}
   if (no) throw refusal(no);
   const data = () => hubLog().state()[STORE[records]]?.[key]?.plugins?.[name] ?? f.empty();
   const before = data();
-  // A change its Feature answers with its data as it was (a read) changes nothing, so nothing is written.
+  // A change its Feature answers with its data as it was (a read) changes nothing, so nothing is written. Checked
+  // `strict`, as the hub appends it, so what the append would refuse is refused here, never run past its check.
   const state = hubLog().state();
-  const ctx = { at: new Date().toISOString(), [KEY[records]]: key, by, record: state[STORE[records]]?.[key], state, refuse: (why) => { throw refusal(why); } };
+  const ctx = { at: new Date().toISOString(), [KEY[records]]: key, by, record: state[STORE[records]]?.[key], state, strict: true, refuse: (why) => { throw refusal(why); } };
   if (f.change(before, change, ctx) === before) return { before, after: before, key, owner, changed: false };
   // Only checked (`dry`): refused as it would be, nothing written.
   if (dry) return { before, after: before, key, owner, changed: false };

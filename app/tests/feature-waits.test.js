@@ -100,17 +100,18 @@ test("one put in the order holds what follows; the agent takes back one it added
     step({ change: { add: { kind: "wait", text: "x", with: { for: "nothing" } } } }),
     step({ change: { add: { kind: "wait", text: "x", with: { for: "user" } }, now: true } }),
     step({ change: { add: work("soon"), now: true } }),
+    step({ change: { add: { kind: "work", text: "Do it." }, now: true } }),
     ["user", ["catalog", "step"]],
     ["user", ["catalog", "runbooks"]],
   ]);
-  const [, , held, back, , notMine, form, unknown, user, task, catalog, runbooks] = r.results;
+  const [, , held, back, , notMine, form, unknown, user, task, unnamed, catalog, runbooks] = r.results;
   assert.match(held.stdout, /gate \(May I wait\?\) waits for the user to say yes to wait/, "what follows it is held");
   assert.match(back.stdout, /Your current Step, after:/, "taken back, it goes on");
   assert.equal(stateOf(r, "nod").state, "running", "beside, in a slot with a Step running");
   assert.match(notMine.stderr, /has started, so it can't be skipped/);
   assert.match(form.stderr, /this Wait's with is \{ for: "nod", about \}/);
   assert.match(unknown.stderr, /for: "nod", about/, "a kind there isn't names those there are");
-  for (const x of [user, task]) assert.match(x.stderr, /Only a Feature's kind of Wait is added with now/);
+  for (const x of [user, task, unnamed]) assert.match(x.stderr, /Only a Feature's kind of Wait is added with now/);
   for (const x of [catalog, runbooks]) assert.match(x.stdout, /for: \\?"nod\\?", about/, "agents are told its form");
 });
 
