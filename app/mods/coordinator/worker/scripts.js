@@ -73,7 +73,7 @@ export const outputDir = () => join(STATE(), "script-output");
 const KEPT_MS = 7 * 24 * 60 * 60_000;
 
 // `run`'s output kept whole in a file of its own (600, in a 700 folder), older ones pruned: { ...run, output: null, file }.
-function kept(run, slot, path) {
+export function kept(run, slot, path) {
   const dir = outputDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const f of readdirSync(dir)) if (Date.now() - statSync(join(dir, f)).mtimeMs > KEPT_MS) rmSync(join(dir, f), { force: true });

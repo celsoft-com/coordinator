@@ -130,7 +130,7 @@ test("a Script Step whose output waits isn't finished, so nothing after it start
   const shared = go("prod", true);
   assert.deepEqual(shared.results[7], ["post"]);
   assert.deepEqual(shared.results[8], { leaks: [], held: ["600"] });
-  assert.match(shared.results[9].stdout, /It ran and succeeded/, "its agent told that much");
+  assert.match(shared.results[9].stdout, /ran and succeeded/, "its agent told that much");
   assert.ok(!shared.results[9].stdout.includes("row42"));
   assert.deepEqual([shared.results[10].post.state, shared.results[10].after], ["running", undefined]);
   assert.deepEqual([taskOf(shared, "post").state, taskOf(shared, "post").result, taskOf(shared, "after").state], ["done", "row42 [API_KEY] prod", "running"]);
@@ -181,7 +181,8 @@ test("only the user sets a switch, or decides a run or an output; a script's swi
     ["user", ["feature", "scripts", "demo", "--action", "write"], JSON.stringify({ name: "post", kind: "node", content: POST })],
     ["bus", "scripts", {}],
   ]);
-  for (const i of [3, 5, 7, 8, 9]) assert.match(r.results[i].stderr, /Only the user can|An agent closes only/, `call ${i}`);
+  for (const i of [3, 5, 7, 8]) assert.match(r.results[i].stderr, /Only the user can/, `call ${i}`);
+  assert.match(r.results[9].stderr, /waits for the user to read/, "nor is it closed past them");
   answer(r, 4);
   assert.deepEqual(r.repos.demo.scripts.items[0].asks, { run: true, output: true });
   assert.deepEqual(r.results[14], ["script-2"], "approved, its run still asks");
@@ -223,7 +224,8 @@ function landing(t, land, setting, file, content) {
 const PRINTS = (code) => `#!/bin/sh\necho "row$((40 + 2)) $COORD_PHASE"\nexit ${code}\n`;
 const heldIn = (home) => walk(join(home, STATE, "hub/held"));
 const leaksIn = (home) => walk(join(home, STATE)).filter((f) => !f.includes("/hub/held/") && readFileSync(f, "utf8").includes("row42"));
-const sharedIn = (home, address) => coord(home, ["feature", "scripts", SLOT, "--action", "share"], home, JSON.stringify({ address, share: true }));
+const sharedIn = (home, address) => node(home, `const { runHere } = await import(mod + "/worker/coord.js");
+  console.log(JSON.stringify(await runHere(["feature", "scripts", ${JSON.stringify(SLOT)}, "--action", "share"], { as: null, input: ${JSON.stringify(JSON.stringify({ address, share: true }))}, methods: { send: () => ({ state: "delivered" }) } })));`);
 
 test("a landing runs its scripts without asking; a failed Before landing one stops it saying no more than that, its output waiting for the user", (t) => {
   const { home, cwd } = landing(t, "push", "--pre-land", "check.sh", PRINTS(1));
@@ -235,7 +237,7 @@ test("a landing runs its scripts without asking; a failed Before landing one sto
   const [address, s] = Object.entries(slotRecord(home, SLOT).plugins.runbook.states).find(([, s]) => s.waiting?.output);
   assert.equal(s.waiting.ok, false);
   const yes = sharedIn(home, address);
-  assert.equal(yes.code, 0, yes.err);
+  assert.equal(yes.code, 0, yes.stderr);
   assert.equal(slotRecord(home, SLOT).plugins.runbook.states[address].result, "row42 before");
 });
 
@@ -289,6 +291,33 @@ test("a run waiting for the user: Review shows the script and that run's argumen
   find(again.render(v.cx), "script-review-decline").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(JSON.parse(v.calls.at(-1).input), { address: "script", decline: true });
+});
+
+test("approving new content that asks before each run: the same popup then shows that run, and closes once it's declined", async () => {
+  const pool = POOL({ run: true });
+  const item = pool.repoPlugins.demo.plugins.scripts.items[0];
+  const { approved } = item;
+  const start = { ...pool, repoPlugins: { demo: { plugins: { scripts: { items: [{ ...item, approved: undefined, proposed: { ...approved, by: SLOT } }] } } } } };
+  const ask = waiting({});
+  delete ask.runbook.sections[""][0].add.with.approved;
+  const v = await slotView(ask, { state: start });
+  const p = v.popup({ dialog: "script-review", slot: SLOT, address: "script" });
+  assert.ok(textOf(p.render(v.cx)).includes("Ask me before it runs"), "its switches are set there too");
+  find(p.render(v.cx), "script-review-approve").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.equal(v.fake.closed.length, 0, "it stays for the run");
+  // The hub's Event, which the popup's own following brings.
+  v.fake.hubEvents.push({ type: "plugin.changed", repo: "demo", feature: "scripts", change: { approve: { name: "post", hash: approved.hash } }, by: null, at: AT, seq: v.fake.hubState.seq + 1 });
+  v.cx.tick();
+  await v.cx.settle();
+  // One view asks for them all; the rest are told at their next tick.
+  v.cx.tick();
+  await v.cx.settle();
+  assert.ok(textOf(p.render(v.cx)).includes("this one run"), textOf(p.render(v.cx)));
+  find(p.render(v.cx), "script-review-decline").handlers.on_click(null, v.cx);
+  await v.cx.settle();
+  assert.deepEqual(JSON.parse(v.calls.at(-1).input), { address: "script", decline: true });
+  assert.equal(v.fake.closed.length, 1);
 });
 
 test("an output waiting for the user: Review shows it whole, read from the hub, with Share and Keep private; a refusal stays in the popup", async () => {

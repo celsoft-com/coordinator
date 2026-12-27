@@ -301,8 +301,10 @@ export function resultNamed(tree, x, value) {
   return itemAt(tree, name) ? name : null;
 }
 
-// Whether a Step waits on someone: a Wait running, or a script waiting for the user's review.
-const asks = (x) => x.state === "running" && (x.kind === "wait" || x.waiting === "review");
+// Whether what a Script Step is marked waiting on is the user: its script's review, one run of it, or its output.
+export const onUser = (waiting) => waiting === "review" || waiting === "once" || Boolean(waiting?.output);
+// Whether a Step waits on someone: a Wait running, or a Script Step waiting on the user.
+const asks = (x) => x.state === "running" && (x.kind === "wait" || onUser(x.waiting));
 // Whether a landing is a Goal's next thing: its land Step running or stopped short (its fix Step then the agent's), or
 // such a wait running with nothing left to its agent before that Step, so what lands is what the user saw as they answered.
 const lands = (x) => x.kind === "action" && x.with?.action === "land";
@@ -711,7 +713,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     if (x.state !== "running") refuse(`${c.taken} isn't running.`);
     if (x.waiting === "run") refuse(`${c.taken} is being run already.`);
     if (c.pid && (x.pid ?? 0) !== (c.was ?? 0)) refuse(`${c.taken} is being run already.`);
-    out.states[x.address] = { ...out.states[x.address], ...(!c.pid || x.kind === "wait" || x.waiting === "review" ? { waiting: "run" } : {}), ...(c.pid ? { pid: c.pid } : {}), ...(c.was ? { cut: (x.cut ?? 0) + 1 } : {}) };
+    out.states[x.address] = { ...out.states[x.address], ...(!c.pid || x.kind === "wait" || onUser(x.waiting) ? { waiting: "run" } : {}), ...(c.pid ? { pid: c.pid } : {}), ...(c.was ? { cut: (x.cut ?? 0) + 1 } : {}) };
   } else if (c.published) {
     // A document of the slot's issue published while the Step `in` ran: noted on it, once.
     user("note a document on a Step");

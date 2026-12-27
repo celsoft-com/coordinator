@@ -6,10 +6,13 @@
 // for the user in the Runbook of each slot that asks for it (its kind of Wait, below), where they approve exactly the
 // content they read (its hash) or decline it, one decision answering every slot; it's kept only while a task waits on
 // it. Approving, declining and removing are the user's alone, and no bus type does them; the hub keeps proposals and
-// the visible list for agents. Pure: loaded by Node and by the mod.
+// the visible list for agents. Its two switches (`asks`, { run?, output? }) are the user's alone too, each on without the
+// other and both kept as the script changes: `run`, each run waits for their click, which covers that run with those
+// arguments; `output`, what a run printed waits for them to share it with the agent or keep it private, held on the hub
+// outside State (hub/held.js). Pure: loaded by Node and by the mod.
 
 import runbook, { treeOf } from "./feature-runbook.js";
-import { onRunbook, stepsIn } from "./runbook.js";
+import { onRunbook, onUser, stepsIn } from "./runbook.js";
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const HASH = /^[0-9a-f]{64}$/;
@@ -86,10 +89,24 @@ export function scriptIn(state, slot, ref) {
 // What a slot's agent asks of the user for the script `id`, as a Wait in its Runbook: with `args`, to run it with them
 // once approved, else to approve it for later use.
 export const withArgs = (args) => (args?.length ? ` with ${args.join(" ")}` : "");
-export const askFor = (id, args = null) => ({ kind: "wait", text: args ? `Run ${id}${withArgs(args)}` : `Approve ${id} for later use`, with: { for: "script", script: id, ...(args ? { args } : {}) } });
+// `approved`: to run what they approved already, which asks before each run.
+export const askFor = (id, args = null, { approved = false } = {}) => ({ kind: "wait", text: args ? `Run ${id}${withArgs(args)}` : `Approve ${id} for later use`, with: { for: "script", script: id, ...(args ? { args } : {}), ...(approved ? { approved } : {}) } });
 
-// Every unfinished task of any slot's Runbook that waits, or will, on the user's review of a script: [{ slot, step, id,
-// item }], a script Wait, or a Script Step whose script isn't approved (one that is runs as it stands).
+// What a running task naming a script asks of the user now: its "content" reviewed, one "run" of what they approved, its
+// "output" shared or kept private; null when it asks nothing. A Script Step is marked `waiting` for the one it stopped
+// at (hub/feature-runbook.js), `once` a run, asked until they decide whatever the switch is by then.
+export function askedOf({ step: x, item }) {
+  if (x.state !== "running" || x.waiting === "run") return null;
+  if (x.waiting?.output) return "output";
+  if (x.with?.ran || (x.kind === "script" && !["review", "once"].includes(x.waiting))) return null;
+  const once = x.kind === "script" ? x.waiting === "once" : Boolean(x.with?.approved);
+  if (item?.proposed && !once && (x.kind === "wait" || !item.approved)) return "content";
+  return item?.approved && (once || (x.kind === "wait" && item.asks?.run && x.with?.args)) ? "run" : null;
+}
+
+// Every unfinished task of any slot's Runbook that waits, or will, on the user for a script: [{ slot, step, id, item }],
+// a script Wait, or a Script Step whose script isn't approved or that asks something of them now (one that's approved
+// else runs as it stands).
 export function scriptTasks(state) {
   return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
     const data = r.plugins?.runbook;
@@ -103,18 +120,17 @@ export function scriptTasks(state) {
     return steps
       .filter((x) => !["done", "skipped"].includes(x.state) && (x.kind === "script" || (x.kind === "wait" && x.with?.for === "script")))
       .map((step) => ({ slot, step, ...scriptIn(state, slot, step.with?.script) }))
-      .filter((w) => w.step.kind === "wait" || !w.item?.approved);
+      .filter((w) => w.step.kind === "wait" || !w.item?.approved || askedOf(w));
   });
 }
-const isAsking = (w) => w.step.state === "running" && w.step.waiting !== "run" && (w.step.kind === "wait" || w.step.waiting === "review");
-// Those waiting on the user for the script `id` now.
-export const waitersOf = (state, id) => scriptTasks(state).filter((w) => w.id === id && isAsking(w));
+// Those whose user reviews the content of the script `id` now, each answered by the one decision.
+export const waitersOf = (state, id) => scriptTasks(state).filter((w) => w.id === id && askedOf(w) === "content");
 
 // The proposals no task waits on any more, as [repo, name]: a slot closed, a Goal removed or an ask taken back.
 export function unasked(state) {
   const all = Object.entries(state?.repoPlugins ?? {}).flatMap(([repo, r]) => (r.plugins?.scripts?.items ?? []).filter((s) => s.proposed).map((s) => [repo, s.name]));
   if (!all.length) return [];
-  const asked = new Set(scriptTasks(state).map((w) => w.id));
+  const asked = new Set(scriptTasks(state).filter((w) => !["run", "output"].includes(askedOf(w))).map((w) => w.id));
   return all.filter(([repo, name]) => !asked.has(`${repo}/${name}`));
 }
 
@@ -149,20 +165,24 @@ export function withAsks(state, at) {
   return { ...s, repoPlugins: { ...s.repoPlugins, ...Object.fromEntries(repos.map(kept)) } };
 }
 
-// Its kind of Wait: the user's review of a script, for a slot that asks for it. What the user decides is carried out by
-// its hub side, which closes it.
-const asks = (state, slot, x) => {
-  const { item } = scriptIn(state, slot, x.with?.script);
-  return Boolean(item?.proposed) && (x.kind === "wait" || !item.approved);
-};
+// Its kind of Wait: what the user decides of a script, for a slot that asks for it (askedOf). What they decide is
+// carried out by its hub side, which closes it.
+const asking = (state, slot, x) => askedOf({ step: x, item: scriptIn(state, slot, x.with?.script).item });
+const SAYS = { run: (id) => `let the script ${id} run once`, output: (id, x) => `read what the script ${id} printed (it ran and ${x.waiting.ok ? "succeeded" : "failed"}), then share it with the agent or keep it private` };
 const wait = {
   for: "script",
   form: '{ for: "script", script: "repo/name", args? } (the user\'s review of a managed script, run with args once approved, or without args only approved for later use; `script` and `script_propose` add it for you)',
-  check: (w) => typeof w.script === "string" && Boolean(w.script) && (w.args === undefined || (Array.isArray(w.args) && w.args.every((a) => typeof a === "string"))) && Object.keys(w).every((k) => ["for", "script", "args"].includes(k)),
-  says: (x) => `review the script ${x.with.script}`,
-  asks,
-  also: (x) => x.kind === "script" && x.waiting === "review",
-  refuses: (state, slot, x) => (x.waiting !== "run" && asks(state, slot, x) ? `${scriptIn(state, slot, x.with.script).id} waits for the user's review: they approve or decline it from this task's Review.` : null),
+  // `approved` and `ran` are the hub's own: a run of what's approved already, and one that ran, whose output waits.
+  check: (w) => typeof w.script === "string" && Boolean(w.script) && (w.args === undefined || (Array.isArray(w.args) && w.args.every((a) => typeof a === "string"))) && Object.keys(w).every((k) => ["for", "script", "args", "approved", "ran"].includes(k)),
+  says: (x) => (SAYS[x.waiting?.output ? "output" : x.waiting === "once" || x.with.approved ? "run" : ""] ?? ((id) => `review the script ${id}`))(x.with.script, x),
+  asks: (state, slot, x) => Boolean(asking(state, slot, x)),
+  also: (x) => x.kind === "script" && onUser(x.waiting),
+  refuses: (state, slot, x) => {
+    const what = asking(state, slot, x);
+    const { id } = scriptIn(state, slot, x.with.script);
+    if (what === "content") return `${id} waits for the user's review: they approve or decline it from this task's Review.`;
+    return what ? `${id} waits for the user to ${SAYS[what](id, x)}, from this task's Review.` : null;
+  },
 };
 
 export default {
@@ -173,6 +193,7 @@ export default {
     "items.[].name",
     "items.[].approved.path", "items.[].approved.hash", "items.[].approved.content", "items.[].approved.description", "items.[].approved.args", "items.[].approved.at",
     "items.[].proposed.path", "items.[].proposed.hash", "items.[].proposed.content", "items.[].proposed.description", "items.[].proposed.args", "items.[].proposed.by", "items.[].proposed.at",
+    "items.[].asks.run", "items.[].asks.output",
     "shown.[].repo", "shown.[].name",
     // Each repo's Run Requests before they were tasks (withAsks), kept so the log replays.
     "next", "runs.[].id", "runs.[].name", "runs.[].slot", "runs.[].args", "runs.[].args.[]", "runs.[].at",
@@ -188,7 +209,7 @@ export default {
       const rest = shown.filter((x) => x.repo !== ref.repo || x.name !== ref.name);
       return { ...data, shown: change.show ? [...rest, { repo: ref.repo, name: ref.name }] : rest };
     }
-    const name = change.propose?.name ?? change.write?.name ?? change.ask?.name ?? change.approve?.name ?? change.decline ?? change.drop ?? change.remove;
+    const name = change.propose?.name ?? change.write?.name ?? change.ask?.name ?? change.approve?.name ?? change.decline ?? change.drop ?? change.remove ?? change.switch?.name;
     if (typeof name !== "string" || !NAME.test(name)) refuse("A managed script's name is letters, digits, - and _.");
     const runs = data.runs ?? [];
     // From before a slot's ask was a task of its Runbook, kept so the log replays: its Run Request beside a proposal
@@ -205,7 +226,8 @@ export default {
     };
     const decided = (next) => (data.runs ? { ...next, runs: runs.filter((r) => r.name !== name) } : next);
     const was = scriptOf({ items }, name);
-    const keep = (item) => ({ ...data, items: put(items, item) });
+    // Its switches stay whatever becomes of its content.
+    const keep = (item) => ({ ...data, items: put(items, { ...item, ...(was?.asks ? { asks: was.asks } : {}) }) });
     if (change.ask && !change.propose) return asked(data);
     if (change.propose) {
       const { path, hash, content, by } = change.propose;
@@ -226,6 +248,12 @@ export default {
       return decided(keep({ name, approved: { path, hash, content, description: text(description), args: text(args), at }, ...(asTasks && was?.proposed ? { proposed: was.proposed } : {}) }));
     }
     if (!was) refuse(`There's no managed script ${name}.`);
+    if (change.switch) {
+      const { run = Boolean(was.asks?.run), output = Boolean(was.asks?.output) } = change.switch;
+      if (typeof run !== "boolean" || typeof output !== "boolean") refuse("A script's switches, run and output, are each on or off.");
+      const { asks: _a, ...item } = was;
+      return { ...data, items: put(items, { ...item, ...(run || output ? { asks: { ...(run ? { run } : {}), ...(output ? { output } : {}) } } : {}) }) };
+    }
     if (change.approve) {
       if (!was.proposed) refuse(`${name} has nothing waiting for review.`);
       if (was.proposed.hash !== change.approve.hash) refuse(`${name} changed since it was shown: read it again.`);
@@ -235,9 +263,10 @@ export default {
     // A proposal no task waits on any more, taken out by the hub.
     if (change.drop !== undefined && strict && !unasked(state).some((x) => x[0] === repo && x[1] === name)) refuse(`${was.proposed ? "a task waits for the user's review of" : "Nothing waits for review of"} ${name}.`);
     if ((change.decline ?? change.drop) !== undefined) return decided(was.approved ? keep({ name, approved: was.approved }) : { ...data, items: without(items, name) });
-    // What waits for review stays, a new script then.
+    // `version`, when it was approved: exactly what was shown is removed. What waits for review stays, a new script then.
+    if (change.remove !== undefined && change.version !== undefined && was.approved?.at !== change.version) refuse(`${name} changed since it was shown: read it again.`);
     if (change.remove !== undefined) return asTasks && was.proposed ? keep({ name, proposed: was.proposed }) : decided({ ...data, items: without(items, name) });
-    return refuse("A change proposes, writes, approves, declines or removes a managed script, or shows or hides one on the visible list.");
+    return refuse("A change proposes, writes, approves, declines or removes a managed script, sets its switches, or shows or hides one on the visible list.");
   },
   writers: "user",
 };

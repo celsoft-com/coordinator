@@ -2,9 +2,11 @@
 // waiting for the user is reviewed from the Runbook of a slot that waits on it, the one place it's decided: its kind of
 // Wait's Review, in the task's row and popup, and the task's notice and its slot's waiting dot, all open that script
 // alone (ScriptReviewDialog): what the slot asks, what the script does, its content (a change to an approved one every
-// line as a diff: removed red, added green), and Approve (exactly the content shown) and Decline. And the Scripts icon in
-// the panel's header opens the library of approved scripts, by repo, each with the secret names it reads and its
-// arguments: read, written, edited and removed there, never approved or declined.
+// line as a diff: removed red, added green), and Approve (exactly the content shown) and Decline; for one that asks
+// before each run, that run's arguments, with Run once and Decline; for one whose output they read first, what it printed,
+// read from the hub, with Share and Keep private. And the Scripts icon in the panel's header opens the library of
+// approved scripts, by repo, each with the secret names it reads and its arguments: read, written, edited and removed
+// there, never approved or declined, its two switches set there as they are in a review.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Editor, EditorState } from "gpui-base";
@@ -12,10 +14,10 @@ import { openOverlay, closeOverlay, props, theme } from "herdr";
 import { hubState, follow } from "./hub-state.js";
 import { changeFeature, featureAction } from "./hub-features.js";
 import { fieldState } from "./drafts.js";
-import { usesOf, waitersOf, scriptTasks, withArgs } from "./shared/feature-scripts.js";
+import { usesOf, askedOf, waitersOf, scriptTasks, withArgs } from "./shared/feature-scripts.js";
 import { asksUser } from "./shared/waits.js";
-import { words, button, link, inputField, box, segmented, code, codeOptions, codeColors } from "./ui-controls.js";
-import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, iconAction, diffView, actionRow } from "./ui.js";
+import { words, button, link, inputField, box, segmented, toggle, code, codeOptions, codeColors } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, note, progress, command, emptyList, iconAction, diffView, actionRow, settingRow } from "./ui.js";
 import { lineDiff } from "./diff.js";
 
 export const scriptsOverlay = (script = null) => ({ mod: "coordinator", kind: "dialog", width: 900, height: 0.85, props: { dialog: "scripts", ...(script ? { script } : {}) } });
@@ -29,7 +31,7 @@ export const poolOf = (state) =>
     .sort((a, b) => a.id.localeCompare(b.id));
 
 // The secret names a script's content reads, and the arguments it takes, as a line.
-const detailOf = (v) => {
+export const detailOf = (v) => {
   const uses = usesOf(v.content, [], v.path);
   return [uses.length ? `Uses ${uses.join(", ")}` : "Uses no secrets", v.args ? `takes ${v.args}` : "names no arguments"].join(" · ");
 };
@@ -37,7 +39,7 @@ const detailOf = (v) => {
 // Scripts' content shown as code, each by the id it's drawn with: its editor state made only outside a draw (Herdr
 // refuses one made while a view draws), as a view opens, State changes or the user picks one, and released as its
 // content changes, it's no longer shown or the view closes.
-class CodeStates {
+export class CodeStates {
   constructor() {
     this.kept = new Map();
   }
@@ -51,7 +53,7 @@ class CodeStates {
       const had = this.kept.get(id);
       if (had?.hash === v.hash) continue;
       if (had) this.drop(id, had);
-      this.kept.set(id, { hash: v.hash, state: fieldState(`code:${id}`, EditorState, codeOptions(t, LANGUAGE[KIND_OF(v.path)], v.content)) });
+      this.kept.set(id, { hash: v.hash, state: fieldState(`code:${id}`, EditorState, codeOptions(t, v.language ?? LANGUAGE[KIND_OF(v.path)], v.content)) });
     }
   }
 
@@ -73,7 +75,7 @@ class CodeStates {
 
 // One script's content, under a label naming which version and its path: colored for its kind once a state holding
 // exactly this content is made, else as plain text, so what's shown is always what State holds now.
-function version(t, codes, id, title, v) {
+export function version(t, codes, id, title, v) {
   const state = codes.get(id, v.hash);
   return v_flex().flex_1().min_w(0).child(label(t, `${title}: ${v.path}`)).child(state ? code(t, id, state) : v_flex().id(id).child(command(t, `${id}-text`, v.content)));
 }
@@ -97,6 +99,17 @@ const STARTER = {
   node: "// Node's own modules only (node:...).\n\n",
   python: "# /// script\n# dependencies = []\n# ///\n\n",
 };
+
+// A script's two switches, each set alone, at once (`flip`: which, and whether it's on).
+const SWITCHES = [
+  ["run", "Ask me before it runs", "Each run waits for you, with its arguments: Run once or Decline. A landing runs it without asking."],
+  ["output", "Ask me before the agent sees its output", "It runs, and you read what it printed first: Share or Keep private."],
+];
+const switches = (t, id, item, busy, flip) =>
+  v_flex().child(label(t, "When it's used")).children([
+    ...SWITCHES.map(([key, title, about]) => settingRow(t, title, about, toggle(t, `${id}-asks-${key}`, Boolean(item.asks?.[key]), (_e, cx) => flip(cx, key, !item.asks?.[key]), !busy))),
+    words(t, "Only you can change these. They stay as set when its code changes.", { size: "small", tone: "dim" }),
+  ]);
 
 export class ScriptsDialog {
   constructor(_view, cx) {
@@ -127,16 +140,16 @@ export class ScriptsDialog {
     cx.notify();
   }
 
-  // A script taken out of the pool, as the user.
-  remove(cx, s) {
+  // A change to a script, as the user: `busy` said while it's made, `done` once it is, when there's something to say.
+  change(cx, s, change, busy, done = null) {
     if (this.busy) return;
-    this.busy = `Removing ${s.id}…`;
+    this.busy = busy;
     this.done = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await changeFeature("scripts", s.repo, { remove: s.name });
-        this.done = { ok: true, message: `${s.id} is removed.` };
+        await changeFeature("scripts", s.repo, change);
+        this.done = done && { ok: true, message: done };
       } catch (e) {
         this.done = { ok: false, message: String(e?.message ?? e) };
       }
@@ -162,10 +175,11 @@ export class ScriptsDialog {
       ...(s.approved.description ? [intro(t, s.approved.description)] : []),
       words(t, `${detailOf(s.approved)}.`, { size: "small", tone: "dim" }),
       ...(slots.length ? [words(t, `A change to it waits for your review in ${slots.map((x) => `${x}'s`).join(" and ")} Runbook${slots.length > 1 ? "s" : ""}.`, { size: "small", tone: "dim" })] : []),
+      switches(t, "scripts", s, this.busy, (cx, key, on) => this.change(cx, s, { switch: { name: s.name, [key]: on } }, "Saving…")),
       version(t, this.codes, `scripts-content-${s.id}`, "Approved", s.approved),
       h_flex().pt(12).gap(8)
         .child(button(t, "scripts-edit", "Edit", (cx) => this.startWriting(cx, t, s), { kind: "quiet", tooltip: "Change it yourself: saving approves your version for use" }))
-        .child(button(t, "scripts-remove", "Remove", (cx) => this.remove(cx, s))),
+        .child(button(t, "scripts-remove", "Remove", (cx) => this.change(cx, s, { remove: s.name }, `Removing ${s.id}…`, `${s.id} is removed.`))),
     ];
   }
 
@@ -274,8 +288,9 @@ export class ScriptsDialog {
   }
 }
 
-// The review of the script one task of a slot's Runbook waits on (a script Wait, or a Script Step), drawn from State:
-// Approve approves exactly the content shown, and either decision answers every slot waiting on it, closing this.
+// What one task of a slot's Runbook waits on for a script (a script Wait, or a Script Step), drawn from State as it asks
+// (askedOf): its content, where Approve approves exactly what's shown and either decision answers every slot waiting on
+// it; one run, exactly as shown; or its output, read from the hub, never from State. It closes once nothing more is asked.
 export class ScriptReviewDialog {
   constructor(_view, cx) {
     this.overlay = props()?.overlay;
@@ -283,10 +298,15 @@ export class ScriptReviewDialog {
     this.address = props().address;
     this.busy = null;
     this.error = null;
+    this.printed = null;
     this.codes = new CodeStates();
     this.keepCode();
+    this.read(cx);
     follow(cx, () => {
       this.keepCode();
+      this.read(cx);
+      // Approved, its run asking next: that's shown in its place.
+      if (this.deciding && this.asked() && this.what() !== this.deciding) this.busy = this.deciding = null;
       // Decided, with what it asked to run still running on the hub: nothing left to do here.
       if (this.busy && !this.asked()) this.close();
     });
@@ -300,10 +320,37 @@ export class ScriptReviewDialog {
     return w && asksUser(state, w.slot, w.step) ? w : null;
   }
 
-  // Its content as code, made here, never while drawing; a change's diff needs none.
+  what() {
+    const w = this.asked();
+    return w && askedOf(w);
+  }
+
+  // What's shown as code, made here, never while drawing; a change's diff needs none.
   keepCode() {
-    const item = this.asked()?.item;
-    this.codes.keep(item && !item.approved ? [{ id: "script-review-content", v: item.proposed }] : []);
+    const w = this.asked();
+    const what = this.what();
+    const out = this.printed;
+    const shown = what === "output" ? out?.output && { path: null, language: "text", hash: out.id, content: out.output } : what === "run" ? w.item.approved : what === "content" && !w.item.approved && w.item.proposed;
+    this.codes.keep(shown ? [{ id: "script-review-content", v: shown }] : []);
+  }
+
+  // The output it waits on, asked of the hub once.
+  read(cx) {
+    const id = this.what() === "output" ? this.asked().step.waiting.output : null;
+    if (!id || this.printed?.id === id) return;
+    this.printed = { id };
+    cx.spawn(async (cx) => {
+      let got;
+      try {
+        got = await featureAction("scripts", this.slot, "output", { address: this.address });
+      } catch (e) {
+        got = { error: String(e?.message ?? e) };
+      }
+      if (this.closed || this.printed.id !== id) return;
+      this.printed = { id, ...got };
+      this.keepCode();
+      cx.notify();
+    });
   }
 
   close() {
@@ -313,19 +360,81 @@ export class ScriptReviewDialog {
     closeOverlay(this.overlay);
   }
 
-  decide(cx, what, repo, change) {
+  // `next`: whether it asks something more once decided, which this then shows, State bringing it.
+  decide(cx, busy, work, next = false) {
     if (this.busy) return;
-    this.busy = what;
+    this.busy = busy;
+    this.deciding = next ? this.what() : null;
     this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await changeFeature("scripts", repo, change);
-        this.close();
+        await work();
+        if (!next) this.close();
       } catch (e) {
-        this.error = e.message;
+        this.error = String(e?.message ?? e);
+        this.deciding = null;
       }
-      this.busy = null;
+      if (!this.deciding) this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // One run of what's approved: exactly this content, with these arguments.
+  run(t, { slot, step, item: { approved: v } }) {
+    const args = [step.with.args ?? []].flat();
+    return [
+      intro(t, step.kind === "script" ? `${slot}'s Runbook runs it${withArgs(args)}.` : `${slot} asks to run it${withArgs(args)}.`),
+      ...(args.length ? [label(t, "Arguments"), command(t, "script-review-args", args.join("\n"))] : []),
+      words(t, `Running it now covers this one run, with these arguments. ${v.description ? `${v.description.replace(/\.$/, "")}. ` : ""}${detailOf(v)}.`, { size: "small", tone: "dim" }),
+      version(t, this.codes, "script-review-content", "Approved", v),
+    ];
+  }
+
+  // What it printed, whole, each secret's value masked before it reached the hub.
+  output(t, { slot, step }) {
+    const { ok, status } = step.waiting;
+    const p = this.printed;
+    const landing = step.kind === "wait" && !step.with.args;
+    const state = this.codes.get("script-review-content", p?.id);
+    return [
+      intro(t, `${landing ? `${slot}'s landing` : step.kind === "script" ? `${slot}'s Runbook` : slot} ran it${withArgs([step.with.args ?? []].flat())}. ${ok ? "It succeeded." : `It failed (exit status ${status ?? "none"}).`} The agent hasn't seen this:`),
+      p?.error ? note(t, p.error, "blocked") : p?.output === undefined ? note(t, "Reading it from the hub…") : state ? code(t, "script-review-content", state) : note(t, "It printed nothing."),
+      words(t, `Keep private: the agent is told only that it ran and ${ok ? "succeeded" : "failed"}, and this is deleted.`, { size: "small", tone: "dim" }),
+    ];
+  }
+
+  // What the user can do of what it asks.
+  buttons(t, w) {
+    const decide = (id, name, busy, kind, work, { next = false, disabled = false } = {}) =>
+      button(t, `script-review-${id}`, this.busy === busy ? busy : name, (cx) => this.decide(cx, busy, work, next), { kind, disabled: Boolean(this.busy) || disabled });
+    const act = (action, input) => () => featureAction("scripts", this.slot, action, { address: this.address, ...input });
+    const { approved, proposed, asks } = w.item ?? {};
+    if (askedOf(w) === "output") return [
+      decide("share", "Share", "Sharing…", "primary", act("share", { share: true }), { disabled: this.printed?.output === undefined }),
+      decide("private", "Keep private", "Keeping private…", "secondary", act("share", { share: false })),
+    ];
+    if (askedOf(w) === "run") return [
+      decide("once", "Run once", "Running…", "primary", act("once", { hash: approved.hash, args: (w.step.with.args ?? []).map(String) })),
+      decide("decline", "Decline", "Declining…", "secondary", act("once", { decline: true })),
+    ];
+    const change = (c) => () => changeFeature("scripts", w.repo, c);
+    return [
+      decide("approve", "Approve", "Approving…", "primary", change({ approve: { name: w.name, hash: proposed.hash } }), { next: Boolean(asks?.run && w.step.kind === "wait" && w.step.with.args) }),
+      decide("decline", "Decline", "Declining…", "secondary", change({ decline: w.name })),
+    ];
+  }
+
+  // A switch set from here, the review staying open.
+  flip(cx, w, key, on) {
+    if (this.busy) return;
+    this.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        await changeFeature("scripts", w.repo, { switch: { name: w.name, [key]: on } });
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
       cx.notify();
     });
   }
@@ -340,26 +449,25 @@ export class ScriptReviewDialog {
       words(t, `${approved ? "A change to the script you approved" : "A new script"}${p.description ? `: ${p.description.replace(/\.$/, "")}` : ""}. ${detailOf(p)}.`),
       ...others.map((x) => words(t, too(x), { size: "small", tone: "dim" })),
       words(t, "Approving lets any repo's slot run exactly this content, with every secret it names and any arguments.", { size: "small", tone: "dim" }),
+      switches(t, "script-review", w.item, this.busy, (cx, key, on) => this.flip(cx, w, key, on)),
       contentOf(t, this, this.codes, w.item, { content: "script-review-content", diff: "script-review-diff" }),
     ];
   }
 
   render(t) {
     const w = this.asked();
-    const decide = (id, name, busy, change, kind) => button(t, `script-review-${id}`, this.busy === busy ? busy : name, (cx) => this.decide(cx, busy, w.repo, change), { kind, disabled: Boolean(this.busy) });
+    const what = w && askedOf(w);
     return dialogFrame(v_flex().id("script-review").size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, this.id ?? "Script", () => this.close()))
+      .child(dialogHeader(t, what === "output" ? `Output of ${this.id}` : what === "run" ? `Run ${this.id}` : this.id ?? "Script", () => this.close()))
       .child(v_flex().id("script-review-body").flex_1().min_h(0).overflow_y_scrollbar().pt(6).gap(4)
-        .children(w ? this.review(t, w) : [note(t, `${this.id ?? "This script"} isn't waiting for your review now.`)]))
+        .children(w ? this[{ content: "review", run: "run", output: "output" }[what]](t, w) : [note(t, `${this.id ?? "This script"} isn't waiting for your review now.`)]))
       .when(Boolean(this.error), (el) => el.child(note(t, this.error, "blocked")))
-      .when(Boolean(w), (el) => el.child(actionRow().pt(12)
-        .child(decide("approve", "Approve", "Approving…", w && { approve: { name: w.name, hash: w.item.proposed.hash } }, "primary"))
-        .child(decide("decline", "Decline", "Declining…", w && { decline: w.name }, "secondary"))));
+      .when(Boolean(w), (el) => el.child(actionRow().pt(12).children(this.buttons(t, w))));
   }
 }
 
@@ -371,7 +479,7 @@ export default {
   dialogs: { scripts: ScriptsDialog, "script-review": ScriptReviewDialog },
   wait: {
     for: "script",
-    buttons: (_t, { slot, step }) => [{ id: "review", label: "Review", primary: true, tooltip: "Read the script, then approve or decline it", run: () => void openOverlay(overlay(slot, step)) }],
+    buttons: (_t, { slot, step }) => [{ id: "review", label: "Review", primary: true, tooltip: step.waiting?.output ? "Read what it printed, then share it or keep it private" : step.waiting === "once" || step.with.approved ? "Read the script and this run's arguments, then run it once or decline" : "Read the script, then approve or decline it", run: () => void openOverlay(overlay(slot, step)) }],
     overlay,
   },
 };

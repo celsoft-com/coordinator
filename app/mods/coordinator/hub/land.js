@@ -21,7 +21,7 @@ import { report } from "../worker/errors.js";
 import { alive } from "../worker/lock.js";
 import { repoSettingsOf, shownGroupOf, workingOn } from "../shared/derive.js";
 import { LANDING } from "../shared/feature-runbook.js";
-import { secretFor, landingSecret } from "./feature-scripts.js";
+import { secretFor, landingSecret, privateAt, heldFor } from "./feature-scripts.js";
 
 const STAGE = LABEL.stage;
 
@@ -326,6 +326,14 @@ export class Landings {
     if (!postLand) return;
     const r = await this.stepsFor(machine).script({ path: postLand, root: checkout, cwd: checkout, slot: name, phase: "after", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(parseSlot(name).repo, postLand) });
     if (r.ok) return;
+    const first = privateAt(parseSlot(name).repo, postLand);
+    if (first) {
+      const { task, said } = heldFor(name, first, "After landing", r);
+      const all = `After landing (${postLand}) failed for ${name}; the work stays landed. ${said}`;
+      this.tell(name, all);
+      if (!task) this.tell("user", all);
+      return;
+    }
     const said = `After landing (${postLand}) failed for ${name}; the work stays landed:\n${r.output}`;
     this.tell(name, said);
     this.tell("user", said);
@@ -393,8 +401,10 @@ export class Landings {
     }
     this.stage(name, "landing");
     let w;
+    const first = privateAt(slot.repo, repoSettingsOf(hubLog().state(), slot.repo).pre_land);
     try {
-      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue, secret: landingSecret(slot.repo, "pre_land"), names: privateNames(slot.repo) });
+      w = await steps_.work({ name, cwd: where, more, title, summary, built, challenges, mine, expect, issue, secret: landingSecret(slot.repo, "pre_land"), names: privateNames(slot.repo), held: Boolean(first) });
+      if (w.failed) throw new Refusal(`Before landing (${w.failed.path}) failed, so nothing was pushed. ${heldFor(name, first, "Before landing", w.failed).said}`);
     } catch (e) {
       this.stage(name, "");
       // Another landing moved the default branch since the check: the slot keeps its Turn to rebase, as above.
@@ -507,7 +517,7 @@ export class Landings {
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
         const r = await at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during", issue: readSlot(name).landing?.issue ?? readSlot(name).issue ?? null, secret: secretFor(repo, settings.during_land) });
-        news.during = { at: new Date().toISOString(), ok: r.ok, output: r.output };
+        news.during = { at: new Date().toISOString(), ok: r.ok, output: privateAt(repo, settings.during_land) ? null : r.output };
       }
       // Kept before it's told: a record refused tells nothing, rather than the same again at every watch.
       // A conflict the user's Update found meanwhile is its agent's already.

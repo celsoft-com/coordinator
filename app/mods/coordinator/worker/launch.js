@@ -124,7 +124,7 @@ const SETTINGS = {
     deny: [
       "EnterPlanMode",
       "AskUserQuestion",
-      ...["Read", "Edit"].flatMap((tool) => ["//**/.env", "//**/.env.*", "//**/*.secrets", "~/.local/state/coordinator/hub/secrets/**"].map((path) => `${tool}(${path})`)),
+      ...["Read", "Edit"].flatMap((tool) => ["//**/.env", "//**/.env.*", "//**/*.secrets", "~/.local/state/coordinator/hub/secrets/**", "~/.local/state/coordinator/hub/held/**"].map((path) => `${tool}(${path})`)),
       ...["git push *", "git -* push*", "git subtree push*", "git lfs push*", "git submodule * push*"].map((c) => `Bash(${c})`),
       ...GH_DENIES,
     ],

@@ -15,7 +15,7 @@ import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
 import { coordOn, isSelf } from "./machines.js";
-import { runScript, runContent, inRepo, readForReview } from "./scripts.js";
+import { runScript, runContent, inRepo, kept, readForReview } from "./scripts.js";
 import { ghEnv } from "./accounts.js";
 import { WORKTREES } from "../shared/checks.js";
 import { readErrors } from "./errors.js";
@@ -168,9 +168,10 @@ function pushOwn(settings, p) {
 export const here = {
   // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
   // user's own settings for the repo, from the hub; `expect`: the commit the user approved, refused when HEAD isn't it.
-  // `secret`: what the hub hands a Before landing script the user approved (scripts.js runScript); `names`: the repo's
+  // `secret`: what the hub hands a Before landing script the user approved (scripts.js runScript); `held`: the
+  // user reads what it prints first, so its failing is answered ({ failed }) for the hub to hold; `names`: the repo's
   // private names (private-names.js).
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null, secret = null, names = null }) {
+  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine, expect = null, issue = null, secret = null, names = null, held = false }) {
     const { cwd: at, checkout, branch, base, settings } = ready({ name, cwd, mine, expect });
     cwd = at;
     // A push must be on top of the default branch; a PR needn't be, since GitHub says whether it can merge.
@@ -178,6 +179,7 @@ export const here = {
       throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`, BEHIND);
     if (settings.pre_land) {
       const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before", issue, secret });
+      if (!r.ok && held) return { failed: { path: settings.pre_land, ...r } };
       if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
     }
     const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
@@ -224,6 +226,8 @@ export const here = {
   // A managed script run here as the exact content the user approved, with the secrets it names (`values`,
   // input only) in its environment alone: { ok, status, output }, each value masked (scripts.js runContent).
   scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null, keep = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue, keep }),
+  // A managed script's output the user shared, too long for a message, kept whole here for the slot's agent to read.
+  scriptKept: ({ name, path, output }) => kept({ output }, name, path),
   // The landing PR as gh sees it, or null when gh can't say; while it's open, with the comments on its lines too
   // (`inline`).
   pr({ url, checkout }) {

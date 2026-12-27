@@ -8,7 +8,8 @@
 // A Wait Step waits on what `with.for` names: the user, who closes it; its issue's plan approved after it began
 // ("plan"); another slot's Step finished ("step": `with.slot`, `with.step`); or a Feature's own kind
 // (shared/waits.js), over as that kind says. A Step `run` marked waiting waits on
-// what it names: a script's review ("review"), run again once the user decided, or a slot its Lane was handed to
+// what it names: a script's review ("review"), run again once the user decided; their click on one run of it ("once") or
+// their word on its output (`{ output }`), which the Scripts Feature carries out; or a slot its Lane was handed to
 // (`{ slot }`), closed once that slot's Runbook is done. A running Step names the process running it (`pid`), so one whose
 // process is gone (killed, or its hub's server stopped under it) is seen, whatever hub's server runs then: run again when
 // that's safe, else failed, saying it was cut off, and never run by two at once. All are watched with the agents
@@ -38,7 +39,7 @@ import { currentOf, owedOf, stepText, treeOf, finishedText, queuedText, issueFor
 import { limitedOn, refused } from "../shared/feature-limit.js";
 import { changesWatcher, tellChanges } from "./runbook-changes.js";
 import { placeSlot, freeBranch, dueStart } from "./work.js";
-import { scriptFor, runFor } from "./feature-scripts.js";
+import { scriptFor, runFor, endOf } from "./feature-scripts.js";
 import { listed } from "./feature-led.js";
 
 const runbookOf = (state, slot) => state.slots?.[slot]?.plugins?.runbook;
@@ -174,6 +175,10 @@ export function over(state, slot, x, tree) {
     const { item } = scriptIn(state, slot, x.with?.script);
     return !item?.proposed || Boolean(item.approved);
   }
+  // Waiting for the user's click on its run, it goes on by itself only once there's no such script to run; waiting on
+  // them for its output, never.
+  if (x.waiting === "once") return !scriptIn(state, slot, x.with?.script).item?.approved;
+  if (x.waiting?.output) return false;
   if (x.waiting?.slot) {
     const other = runbookOf(state, x.waiting.slot);
     return onRunbook(other) && next(treeOf(other, state, x.waiting.slot)).done;
@@ -231,7 +236,7 @@ export function waitsOver(state, now = Date.now()) {
       const stopped = running.filter((x) => x.waiting?.landing).map((x) => [x, landingOf(state, slot, x.at)]).filter(([, l]) => l && l !== "landed");
       return [
         ...all.filter((x) => cutOff(x, now)).map((x) => [slot, x.address, x.kind === "wait" ? "close" : "run", { note: `Not finished: ${CUT_OFF}. See what it did before you ask for it again.` }]),
-        ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, x.waiting === "review" ? "run" : "close", ...(waitOf(x) ? [waitOver(state, slot, x)] : [])]),
+        ...running.filter((x) => over(state, slot, x, tree)).map((x) => [slot, x.address, ["review", "once"].includes(x.waiting) ? "run" : "close", ...(waitOf(x) ? [waitOver(state, slot, x)] : [])]),
         ...clearing.map((x) => [slot, x.address, "run"]),
         ...stopped.map(([x, why]) => [slot, x.address, "fail", why]),
       ];
@@ -373,8 +378,9 @@ const RESULT = 8000;
 const end = (text, lines) => String(text ?? "").trim().split("\n").slice(-lines).join("\n");
 
 // Runs the Step at `address` (running) of the slot's Runbook, Coordinator's to run, and closes it, fails it (a fix
-// Step put before it) or marks it waiting: { address, done | failed | waiting }.
-async function run(slot, { address }, { change, bus }) {
+// Step put before it) or marks it waiting: { address, done | failed | waiting }. `once`: the hash of the script the user
+// let this run have, for one that asks them each time.
+async function run(slot, { address, once = null }, { change, bus }) {
   const state = hubLog().state();
   const runbook = runbookOf(state, slot);
   const x = onRunbook(runbook) ? itemAt(treeOf(runbook, state, slot), address) : null;
@@ -407,10 +413,11 @@ async function run(slot, { address }, { change, bus }) {
       await change("runbook", { ask: address, text: `Run the managed script ${repo}/${name} with \`script\`, giving its arguments (${s.approved.args}): ${x.text}` });
       return { address, asked: `${repo}/${name}` };
     }
+    if ((s.asks?.run || x.waiting === "once") && s.approved.hash !== once) return waiting("once");
     const r = await runFor(slot, s, (x.with?.args ?? []).map(String));
-    const said = r.said ? `\n${r.said}` : "";
-    if (r.ok) return done(`It succeeded${end(r.output, 5) ? `: ${end(r.output, 5)}` : "."}${said}`, r.output ?? "");
-    return failed(`the script ${r.script} failed (exit status ${r.status ?? "none"}); ${r.output ? `the end of its output:\n${end(r.output, 20)}` : "it printed nothing"}${said}`);
+    if (r.held) return waiting({ output: r.held, ok: r.ok, status: r.status ?? null });
+    const ends = endOf(x, r.script, r);
+    return ends.fail ? failed(ends.why) : done(ends.note, ends.result);
   }
   if (x.kind === "action") {
     const { action, ...body } = x.with ?? {};
