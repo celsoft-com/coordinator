@@ -332,7 +332,7 @@ export function issueFor(slot, state = hubLog().state()) {
 // with work, whatever became of its own issue, so a lead always comes back for them.
 export const startable = (slot, state = hubLog().state()) => Boolean(issueFor(slot, state)) || followersAtWork(state, slot).length > 0;
 
-// What the hub does for a message kept for `slot` of an open issue, or leading followers with work (startable), with no agent running and not landed: { how:
+// What the hub does for a message kept for `slot`, one it starts by itself (startable), with no agent running: { how:
 // "resume", on } for a slot started before (on its own machine), { how: "start", on } for one not started yet (the
 // repo Mod sync syncs from on Mod sync's machine, else on its lead's machine, else the only machine that runs agents),
 // { why } when it waits for something else (with several machines, the user says which), or null when nothing
@@ -408,10 +408,10 @@ export async function resume(slot, { kept }) {
 }
 
 // A Lost Agent's slot (server.js lostAgents: herdr-core lost its program and left the machine's shell in its terminal,
-// `shell`) brought back on its own machine as Resume brings it, for the open issue it's for or the followers it leads (startable), told first why (`say`, a message from the coordinator
-// kept for its start), held by the throttle like any start when memory is short there (`admit`), the shell ended once
-// the new agent can run unless something else runs in it. Any other slot is left as it
-// is (null). One that can't come back is flagged instead: the `lost` badge saying why, which its next start clears.
+// `shell`) brought back on its own machine as Resume brings it, when the hub starts it by itself (startable), told first
+// why (`say`, a message from the coordinator kept for its start), held by the throttle like any start when memory is
+// short there (`admit`), the shell ended once the new agent can run unless something else runs in it. Any other slot is
+// left as it is (null). One that can't come back is flagged instead: the `lost` badge saying why, which its next start clears.
 // Says what happened: { slot, said } or { slot, lost: why }.
 export const LOST = "lost";
 export const LOST_TOLD = "Your agent was lost mid-session (its machine restarted, or its Claude was killed), and the hub resumed this conversation: check where your work stood, then carry on.";
