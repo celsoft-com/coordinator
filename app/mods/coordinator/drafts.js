@@ -16,12 +16,14 @@ const restoredStates = new WeakSet();
 const copyOf = (p) => JSON.stringify(p ?? {});
 
 // A new field (Herdr's InputState, TextareaState or EditorState, its options as theirs), holding its kept text when
-// the copy had some typed in it before the reload.
+// the copy had some typed in it before the reload. `masked` is ours: Herdr's `InputState.new` takes no such option, so
+// the field is masked once it's made.
 export function fieldState(name, Kind, options = {}) {
   const state = Kind.new(options);
   const copy = copyOf(props());
   if (!live.has(copy)) live.set(copy, new Map());
   const masked = Boolean(options.masked);
+  if (masked) state.set_masked(true);
   live.get(copy).set(name, { state, made: options.value ?? "", masked });
   const id = `${copy}\n${name}`;
   if (given.has(id)) return state;

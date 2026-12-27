@@ -102,6 +102,7 @@ export function fakeCx() {
     notify() {},
     stop_propagation() {},
     write_to_clipboard(t) { cx.clipboard = t; },
+    read_from_clipboard() { return cx.clipboard; },
     focus_handle: () => ({ focus() {} }),
     spawn(fn) { pending.push(Promise.resolve().then(() => fn(cx))); },
     timers: [],

@@ -143,3 +143,51 @@ test("the Secrets popup says how many managed scripts its repo has, never one on
   find(tree, "slot-secrets-scripts").handlers.on_click(null, cx);
   assert.deepEqual(fake.overlays.at(-1).props, { dialog: "scripts" });
 });
+
+test("a value is masked as it's typed; a paste of several lines is refused under its field, saying why, what was typed before kept and nothing joined saved", async () => {
+  const sent = [];
+  const exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (/ secrets set demo( |$)/.test(a)) sent.push(JSON.parse(opts.input));
+    if (/ secrets (set )?demo( |$)/.test(a)) return { code: 0, stdout: JSON.stringify({ repo: "demo", keys: [{ name: "SSH_KEY", declared: true, state: "missing" }] }), stderr: "" };
+    return { code: 1, stdout: "", stderr: "not in this test" };
+  };
+  const { cx, fake, theme } = await slotView({}, { exec });
+  fake.props = { dialog: "secrets", repo: "demo", overlay: "ov-secrets" };
+  const Secrets = (await import(join(MOD, "features.js"))).featureDialogs().secrets;
+  const dialog = new Secrets(null, cx);
+  await cx.settle();
+  const { secrets } = dialog;
+  const save = async () => {
+    find(dialog.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
+    await cx.settle();
+  };
+  assert.deepEqual([secrets.inputs.SSH_KEY.masked, secrets.newValue.masked], [true, true], "every value masked");
+  assert.ok(!secrets.newName.masked, "a name isn't");
+
+  for (const [field, id] of [[secrets.inputs.SSH_KEY, "slot-secrets-refused-SSH_KEY"], [secrets.newValue, "slot-secrets-refused-+value"]]) {
+    cx.write_to_clipboard("first\nsecond\n");
+    field.set_value("typed");
+    field._on.change({}, cx);
+    field.paste(cx);
+    assert.equal(field.value(), "typed", "what was there before the paste");
+    const said = textOf(find(dialog.render(theme), id));
+    assert.match(said, /2 lines/);
+    assert.match(said, /line breaks would be lost/);
+    assert.ok(!said.includes("first"), "never what was pasted");
+    field.set_value("");
+    field._on.change({}, cx);
+    assert.ok(!find(dialog.render(theme), id), "gone once the field changes");
+    field.paste(cx);
+  }
+  await save();
+  assert.deepEqual(sent, [], "nothing saved with its lines joined");
+
+  // One line, even copied with the break after it, is pasted as it is.
+  cx.write_to_clipboard("sk-1\n");
+  secrets.inputs.SSH_KEY.paste(cx);
+  assert.ok(!find(dialog.render(theme), "slot-secrets-refused-SSH_KEY"));
+  await save();
+  assert.deepEqual(sent, [{ SSH_KEY: "sk-1" }]);
+});

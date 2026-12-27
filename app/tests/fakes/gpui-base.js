@@ -38,7 +38,14 @@ export class InputState {
     this.replace(token.text);
     this._tokens.push({ range: { start, end: start + token.text.length }, token });
   }
+  // Masked only by this, as Herdr's: `InputState.new` takes no `masked`.
+  set_masked(masked) { this.masked = masked; }
   on(ev, fn) { this._on[ev] = fn; }
+  // The clipboard's text pasted, as Herdr pastes it: every line break dropped in a one-line field, one change event.
+  paste(cx) {
+    this.replace(this instanceof TextareaState ? cx.clipboard : cx.clipboard.replaceAll("\n", ""));
+    this._on.change?.({}, cx);
+  }
   focus() {}
 }
 // A textarea's state is an input's, with rows.
