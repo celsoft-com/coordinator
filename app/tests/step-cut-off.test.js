@@ -1,12 +1,13 @@
 // A Step Coordinator runs itself (hub/feature-runbook.js) whose process is gone before it finished the Step: seen by the
 // hub's watch, run again when that's safe, else failed with a fix Step. Each Step is run by the real process a launch
-// starts, on a real hub, its server a stand-in on the real socket that answers, holds or drops what it's sent. And a Step
-// due that nothing began, its Runbook's change cut off before it could.
+// starts, on a real hub, its server a stand-in on the real socket that answers, holds or drops what it's sent. And what
+// follows a change to a Runbook, cut off anywhere before its slot's agent was told: a Step due that nothing began, one
+// begun and never handed over, a document never put up for review, an answer never passed on.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { scratch, makeHub, makeRepo, startSlot, json, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, json, env, planIn, MOD } from "./helpers.js";
 import { UNTIL } from "./until.js";
 
 const SLOT = "demo@t1";
@@ -20,9 +21,11 @@ const SLOW = 'import { appendFileSync } from "node:fs"; appendFileSync(process.a
 // A hub whose slot demo@t1 is given the Runbook `demo` of `items`, then `code` run in a process as the hub's server
 // would be, with: `server.mode` what the stand-in does with a message to the lead ("answer", "hold", or "drop", the
 // connection closed with no answer, as a server that exits does), `server.got` how many it was sent and `told` those it
-// took; `procs` each process launched (`ended` its exit); `step(id)` a Step's state; `watch(ms)` one look of the hub's
-// watch, `ms` from now; `until(what)`; `change(c)` the Runbook changed as the user. Says what `code` returns.
-async function cutOff(t, items, code) {
+// took; `handed` each message naming a Step, `heard` every message demo@t1 was sent, both by the hub's own messages
+// (hub/messages.js), its agent running unless `agents` is emptied; `procs` each process launched (`ended` its exit); `step(id)` a Step's state; `watch(ms)` one look of the hub's
+// watch, `ms` from now; `until(what)`; `change(c, as)` the Runbook changed as the user, or as a slot. `led`: demo@t1
+// follows demo@lead. Says what `code` returns.
+async function cutOff(t, items, code, { led = false } = {}) {
   // The server's socket is a file whose whole path the system keeps to about 100 characters.
   const was = process.env.TMPDIR;
   process.env.TMPDIR = "/tmp";
@@ -36,8 +39,10 @@ async function cutOff(t, items, code) {
   makeHub(home);
   makeRepo(home, "demo");
   json(home, ["issue", "new", "t1", "Work", "--repos", "demo"]);
-  startSlot(home, "demo", "t1");
-  startSlot(home, "demo", "lead");
+  if (led) json(home, ["group", "new", "Team"]);
+  startSlot(home, "demo", "t1", led ? "team" : null);
+  startSlot(home, "demo", "lead", led ? "team" : null);
+  if (led) json(home, ["group", "lead", "Team", LEAD]);
   const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
     const { createServer } = await import("node:net"); const { spawn } = await import("node:child_process");
     const { hubLog } = await import(mod + "/worker/hub-log.js");
@@ -46,7 +51,16 @@ async function cutOff(t, items, code) {
     const { runHere } = await import(mod + "/worker/coord.js");
     const { hashOf } = await import(mod + "/worker/scripts.js");
     const runbook = await import(mod + "/hub/feature-runbook.js");
-    const server = { mode: "answer", got: 0 }; const told = []; const handed = [];
+    const { messages } = await import(mod + "/hub/messages.js");
+    const server = { mode: "answer", got: 0 }; const told = []; const handed = []; const heard = [];
+    const agents = [{ slot: ${JSON.stringify(SLOT)}, address: "t1" }];
+    const mail = messages({ log: hubLog(), agents: () => agents, hc: () => "" });
+    const send = (p) => {
+      const m = mail.send(p);
+      if (p.step) handed.push([p.to, p.step, p.from.name]);
+      if (p.to === ${JSON.stringify(SLOT)}) heard.push(p.message);
+      return m;
+    };
     const socket = createServer((conn) => { conn.on("error", () => {}); conn.on("data", (d) => {
       const { method, params } = JSON.parse(String(d));
       const say = (result) => conn.write(JSON.stringify({ result }) + "\\n");
@@ -57,8 +71,12 @@ async function cutOff(t, items, code) {
         if (server.mode === "drop") return conn.end();
         told.push(params.message);
       }
-      if (method === "send" && params.step) handed.push([params.to, params.step, params.from.name]);
-      say({ state: "delivered", to: params?.to });
+      if (method !== "send" || params.to === ${JSON.stringify(LEAD)}) return say({ state: "delivered", to: params?.to });
+      try {
+        say(send(params));
+      } catch (e) {
+        conn.write(JSON.stringify({ error: { message: e.message, code: e.code } }) + "\\n");
+      }
     }); });
     await new Promise((r) => socket.listen(SOCKET(), r));
     const { until: came } = await import(${JSON.stringify(UNTIL)});
@@ -71,9 +89,9 @@ async function cutOff(t, items, code) {
       procs.push(p);
     };
     runbook.setLaunch(launch);
-    const methods = { send: () => ({ state: "delivered" }) };
-    const as = async (args) => { const r = await runHere(args, { methods }); if (r.code) throw new Error(r.stderr); return r; };
-    const change = (c) => as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c)]);
+    const methods = { send: (p) => (p.to === ${JSON.stringify(SLOT)} ? send(p) : { state: "delivered" }) };
+    const as = async (args, slot = null) => { const r = await runHere(args, { as: slot, methods }); if (r.code) throw new Error(r.stderr); return r; };
+    const change = (c, slot) => as(["feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c)], slot);
     const all = () => hubLog().state().slots[${JSON.stringify(SLOT)}].plugins.runbook;
     const step = (id) => all().states["demo/" + id] ?? {};
     const until = (what) => came(what, () => what + " " + JSON.stringify(all().states) + procs.map((p) => p.err));
@@ -87,14 +105,19 @@ async function cutOff(t, items, code) {
     await as(["feature", "templates", "hub", "--change", JSON.stringify({ ship: { demo: { items: ${JSON.stringify(items)} } } })]);
     const begin = () => change({ use: "demo" });
     const fixes = () => (all().sections.demo ?? []).filter((o) => o.add?.id.startsWith("fix-")).map((o) => o.add.text);
-    // The slot's running Step closed as its agent does, by the command's own process, killed as its Event is on the log.
-    const closeCutOff = async (id) => {
-      const killed = "data:text/javascript," + encodeURIComponent('const log = (await import(' + JSON.stringify("file://" + mod + "/worker/hub-log.js") + ')).hubLog(); const { append } = log; log.append = (e) => { const r = append(e); if (e.change?.close) process.kill(process.pid, "SIGKILL"); return r; };');
-      const p = spawn(process.execPath, ["--import", killed, mod + "/hub/hub-run.js", "feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify({ close: "demo/" + id })], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, COORD_AS_SLOT: ${JSON.stringify(SLOT)} } });
+    // The Runbook changed by the command's own process, as the slot's agent unless "slot" says otherwise, killed as its first
+    // Event whose change has "verb" is on the log.
+    const changeCutOff = async (c, verb, slot = ${JSON.stringify(SLOT)}) => {
+      const killed = "data:text/javascript," + encodeURIComponent('const log = (await import(' + JSON.stringify("file://" + mod + "/worker/hub-log.js") + ')).hubLog(); const { append } = log; log.append = (e) => { const r = append(e); if (e.change?.' + verb + ') process.kill(process.pid, "SIGKILL"); return r; };');
+      const p = spawn(process.execPath, ["--import", killed, mod + "/hub/hub-run.js", "feature", "runbook", ${JSON.stringify(SLOT)}, "--change", JSON.stringify(c)], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, COORD_AS_SLOT: slot } });
       let err = ""; p.stderr.on("data", (d) => (err += d));
-      await came(() => p.exitCode !== null || p.signalCode !== null, "the closing process ending");
-      if (p.signalCode !== "SIGKILL") throw new Error("The closing process wasn't cut off: " + err);
-      return { signal: p.signalCode, closed: step(id).state, begun: Object.values(all().states).filter((x) => x.state === "running").length };
+      await came(() => p.exitCode !== null || p.signalCode !== null, "the changing process ending");
+      if (p.signalCode !== "SIGKILL") throw new Error("The changing process wasn't cut off: " + err);
+      return { signal: p.signalCode, begun: Object.values(all().states).filter((x) => x.state === "running").length };
+    };
+    const closeCutOff = async (id, verb = "close") => {
+      const cut = await changeCutOff({ close: "demo/" + id }, verb);
+      return { ...cut, closed: step(id).state };
     };
     const { readFileSync, existsSync } = await import("node:fs"); const { homedir } = await import("node:os");
     const ran = () => (existsSync(homedir() + "/ran") ? readFileSync(homedir() + "/ran", "utf8").trim().split("\\n").length : 0);
@@ -291,7 +314,7 @@ test("a Step due whose Runbook's change was cut off before it was begun is begun
     watch(80000); watch(200000); watch(400000);
     return { left, early, state: step("after"), at, handed };`);
   for (const r of await Promise.all([cut(""), cut("restart(); watch(6000);")])) {
-    assert.deepEqual(r.left, { signal: "SIGKILL", closed: "done", begun: 0 }, "closed, and nothing begun after it");
+    assert.deepEqual(r.left, { signal: "SIGKILL", begun: 0, closed: "done" }, "closed, and nothing begun after it");
     assert.equal(r.early, null, "its own process is given time to begin it");
     assert.deepEqual([r.state.state, r.state.at], ["running", r.at]);
     assert.deepEqual(r.handed, [[SLOT, "demo/after", "coordinator"]]);
@@ -322,5 +345,114 @@ test("a due Step several processes begin at once is begun once, and one begun al
   assert.deepEqual(r.codes, [0, 0, 0, 0, 0]);
   assert.equal(r.handed.length, 1);
   assert.deepEqual([r.same, r.wrote], [true, 0], "nothing written with nothing due");
+});
+
+test("a Work Step begun and never handed over, its process killed between, is handed to its agent within a minute, once; led or not, a hub restarted between or not", async (t) => {
+  const cut = (between, more) => cutOff(t, [FIRST, AFTER], `
+    await begin();
+    handed.length = 0; heard.length = 0;
+    const left = await closeCutOff("first", "begin");
+    watch(); watch(5000);
+    const early = heard.length;
+    ${between}
+    watch(40000);
+    await until(() => heard.length);
+    for (const s of [80, 200, 400, 900]) watch(s * 1000);
+    restart(); watch(1000000); watch(1100000);
+    await new Promise((r) => setTimeout(r, 1500));
+    return { left, early, handed, heard };`, more);
+  for (const r of await Promise.all([cut(""), cut("", { led: true }), cut("restart(); watch(6000);")])) {
+    assert.deepEqual(r.left, { signal: "SIGKILL", begun: 1, closed: "done" }, "begun, and its agent never told");
+    assert.equal(r.early, 0, "its own process is given time to hand it over");
+    assert.deepEqual(r.handed, [[SLOT, "demo/after", "coordinator"]]);
+    assert.equal(r.heard.length, 1);
+    assert.match(r.heard[0], /^Your current Step, demo\/after:\nAfter\./);
+  }
+});
+
+test("a slot with no agent is started for a Work Step begun and never handed over", async (t) => {
+  const r = await cutOff(t, [FIRST, AFTER], `
+    await begin();
+    agents.length = 0; heard.length = 0;
+    const { hubSettings, setHubSettings } = await import(mod + "/worker/hub-settings.js"); setHubSettings({ machines: [hubSettings().self] });
+    const starts = []; runbook.setStart((slot) => starts.push(slot));
+    await closeCutOff("first", "begin");
+    watch(); watch(40000);
+    const before = starts.length;
+    await until(() => heard.length);
+    watch(50000); watch(60000);
+    return { before, starts, kept: hubLog().state().pending["${SLOT}"]?.length };`);
+  assert.deepEqual(r, { before: 0, starts: [SLOT], kept: 1 });
+});
+
+test("a Wait's document never put up for review, its process killed as the Wait began, is put up within a minute, once; a hub restarted between or not", async (t) => {
+  const plan = planIn(scratch(t), "Do it.");
+  const cut = (between) => cutOff(t, [FIRST, { id: "approve", kind: "wait", text: "Approve it.", with: { for: "document", document: "map" } }, AFTER], `
+    await begin();
+    await as(["doc", "publish", ${JSON.stringify(plan)}, "--name", "map", "--slug", "demo#t1"], "${SLOT}");
+    const plans = () => (hubLog().state().issues.demo.t1.plans ?? []).map((p) => [p.target, p.by]);
+    const left = await closeCutOff("first", "begin");
+    const none = plans();
+    watch(); watch(5000);
+    ${between}
+    watch(40000);
+    await until(() => plans().length);
+    await until(() => !step("approve").owed);
+    const { seq } = hubLog().state();
+    watch(120000); watch(300000); restart(); watch(400000); watch(500000);
+    await new Promise((r) => setTimeout(r, 1500));
+    return { left, none, plans: plans(), wrote: hubLog().state().seq - seq, state: step("approve").state };`);
+  for (const r of await Promise.all([cut(""), cut("restart(); watch(6000);")])) {
+    assert.deepEqual(r.left, { signal: "SIGKILL", begun: 1, closed: "done" });
+    assert.deepEqual(r.none, [], "begun, and nothing before the user");
+    assert.deepEqual(r.plans, [["map", SLOT]]);
+    assert.equal(r.wrote, 0, "nothing more once it's up");
+    assert.equal(r.state, "running");
+  }
+});
+
+test("a Step handed over in the agent's own step answer is never sent to it, nor is one it read itself after its close was cut off", async (t) => {
+  const looks = `watch(); for (const s of [40, 120, 300]) watch(s * 1000); restart(); watch(400000); watch(500000); await new Promise((r) => setTimeout(r, 1500));`;
+  const [answered, read] = await Promise.all([
+    cutOff(t, [FIRST, AFTER], `await begin(); heard.length = 0;
+      const { stdout } = await change({ close: true }, "${SLOT}"); ${looks} return { stdout, heard, state: step("after") };`),
+    cutOff(t, [FIRST, AFTER], `await begin(); heard.length = 0;
+      await closeCutOff("first", "begin");
+      const { stdout } = await change({}, "${SLOT}"); ${looks} return { stdout, heard, state: step("after") };`),
+  ]);
+  for (const r of [answered, read]) {
+    assert.match(r.stdout, /^Your current Step, demo\/after:/);
+    assert.deepEqual(r.heard, []);
+    assert.equal(r.state.state, "running");
+  }
+});
+
+test("the user's answer to a question, its process killed before the agent was told, reaches it within a minute, once", async (t) => {
+  const r = await cutOff(t, [FIRST], `
+    await begin();
+    await change({ add: { kind: "wait", text: "Which store?", with: { for: "answer", choices: ["One", "Two"] } }, now: true }, "${SLOT}");
+    heard.length = 0;
+    await changeCutOff({ close: "demo/answer", result: "Two" }, "close", "");
+    watch(); watch(5000);
+    const early = heard.length;
+    watch(40000);
+    await until(() => heard.length);
+    for (const s of [120, 300]) watch(s * 1000);
+    restart(); watch(400000); watch(500000);
+    await new Promise((r) => setTimeout(r, 1500));
+    return { early, heard };`);
+  assert.equal(r.early, 0);
+  assert.equal(r.heard.length, 1);
+  assert.match(r.heard[0], /demo\/answer \(Which store\?\) finished: Two\n.*Your current Step, demo\/first:/s);
+});
+
+test("two processes telling an agent of one Step at once: it's told once", async (t) => {
+  const r = await cutOff(t, [FIRST, AFTER], `
+    await begin(); heard.length = 0;
+    await closeCutOff("first", "begin");
+    const go = () => new Promise((r) => { const p = spawn(process.execPath, [mod + "/hub/hub-run.js", "feature", "runbook", "${SLOT}", "--action", "begin"], { stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }); p.on("exit", r); });
+    return { codes: await Promise.all([go(), go(), go(), go()]), heard };`);
+  assert.deepEqual(r.codes, [0, 0, 0, 0]);
+  assert.equal(r.heard.length, 1);
 });
 });

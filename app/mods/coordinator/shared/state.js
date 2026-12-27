@@ -317,12 +317,17 @@ const EVENTS = {
   },
   // A work PR the slot opened, by its link, replaced in place.
   "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),
-  // A message sent; one for a slot with no agent is also kept for its next agent (pending, by when it was sent).
-  "message.sent": (s, { message }) => ({
-    ...s,
-    messages: [...s.messages, message].slice(-MESSAGES),
-    pending: message.state === "queued" ? { ...s.pending, [message.to]: [...(s.pending[message.to] ?? []), message.at] } : s.pending,
-  }),
+  // A message sent; one for a slot with no agent is also kept for its next agent (pending, by when it was sent). One that
+  // tells an agent what its Runbook owed it of some Steps (`given`, their addresses) says so in the same Event, refused
+  // when it was told already, so it's told once whatever ends in between.
+  "message.sent": (s, { message, given, at }, { strict }) => {
+    const sent = {
+      ...s,
+      messages: [...s.messages, message].slice(-MESSAGES),
+      pending: message.state === "queued" ? { ...s.pending, [message.to]: [...(s.pending[message.to] ?? []), message.at] } : s.pending,
+    };
+    return given ? EVENTS["plugin.changed"](sent, { feature: "runbook", slot: message.to, change: { given }, at }, { strict }) : sent;
+  },
   // A message typed into an agent that wasn't there after all: kept for the slot's next agent instead.
   "message.undelivered": (s, { to, at }) => ({
     ...s,

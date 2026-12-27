@@ -21,10 +21,13 @@
 // Feature's data on a record changed by `coord feature --change` (or an action's change): what follows from it on other
 // records (`change`, as an action's, as whoever changed it) and what to tell whom, sent with `send(to, message, { step })`
 // (from the user when the user changed it; `step`, the Work Step it hands over, for which a slot with no agent is
-// started), or with `message(to, text)`, which starts a slot's agent when none runs, as an action's does, or with
-// `tell(to, message)`, from Coordinator itself, State as it is after. A hub side whose `changed` reaches machines declares
-// `slow: true`, so the API runs its Feature's `--change` in a process of its own, never in the server. Run by Node on
-// the hub, never loaded by the mod.
+// started, and `given`, the Steps it tells of), or with `message(to, text)`, which starts a slot's agent when none runs,
+// as an action's does, or with `tell(to, message)`, from Coordinator itself, State as it is after. A hub side whose
+// `changed` reaches machines declares `slow: true`, so the API runs its Feature's `--change` in a process of its own,
+// never in the server.
+// Optionally `answered(key, { state, by })`, run once `by` (an agent's slot, or null for the user) was answered with its
+// Feature's data, read or changed, from the State that answer was made from. Run by Node on the hub, never loaded by
+// the mod.
 
 import feedback from "./feature-feedback.js";
 import planFeedback from "./feature-plan-feedback.js";
@@ -44,6 +47,9 @@ const hubFeatureOf = (name) => HUB_FEATURES.find((f) => f.name === name) ?? null
 
 // The hub side's hook on its data changing, or null.
 export const changedOf = (name) => hubFeatureOf(name)?.changed ?? null;
+
+// The hub side's hook on its data given in an answer, or null.
+export const answeredOf = (name) => hubFeatureOf(name)?.answered ?? null;
 
 // Whether its Feature's `--change` runs in a process of its own.
 export const slowOf = (name) => Boolean(hubFeatureOf(name)?.slow);

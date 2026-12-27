@@ -528,6 +528,10 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
   const override = (path, op) => {
     out.sections[path] = [...(out.sections[path] ?? []), { ...op, by, at }];
   };
+  // Whether what follows a Step's beginning or finishing is kept as `owed` on it until it's done (`given`): its agent
+  // told of it, or its document put before the user, so a process gone in between leaves it to be seen. On from the
+  // first Step begun so (`owes`), never for what replays from before.
+  const owed = (yes) => (out.owes && yes ? { owed: true } : {});
   // A Step's new state keeps the documents published on it, so it shows them however it ends.
   const state = (address, s) => {
     const docs = out.states[address]?.docs;
@@ -542,13 +546,22 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     // One the hub began is never checked again as it replays, since what is due then may be ruled otherwise now.
     if (strict && !due(tree).some((d) => d.address === c.begin)) refuse(`${c.begin} isn't due.`);
     // One Coordinator runs keeps the process running it: 0 until one takes it up (`taken`).
-    state(x.address, { state: "running", ...(c.pid !== undefined ? { pid: c.pid } : {}) });
+    if (c.owes) out.owes = true;
+    state(x.address, { state: "running", ...(c.pid !== undefined ? { pid: c.pid } : {}), ...owed(c.owes && (agentsStep(x) || (x.kind === "wait" && x.with?.for === "document"))) });
+  } else if (c.given) {
+    // What was owed of these Steps done, all of them or none, so it's never done twice.
+    user("say what a Step owed is done");
+    if (strict && !c.given.every((a) => out.states[a]?.owed)) refuse(`${c.given.join(", ")} was seen to already.`);
+    for (const a of c.given) {
+      const { owed: _o, ...kept } = out.states[a] ?? {};
+      if (out.states[a]) out.states[a] = kept;
+    }
   } else if (c.close) {
     const x = find(c.close);
     if (by && (!agentsStep(x) || x.state !== "running")) refuse(`An agent closes only its running Work Step, not ${c.close}.`);
     if (FINISHED.has(x.state)) refuse(`${c.close} is finished already.`);
     if (c.result != null && typeof c.result !== "string") refuse("A result is text.");
-    state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}) });
+    state(x.address, { state: "done", ...(c.note ? { note: c.note } : {}), ...(c.result != null ? { result: c.result } : {}), ...owed(!by) });
   } else if (c.skip) {
     const x = find(c.skip);
     // An ask of the user (their word, their approval of a document, a Feature's kind) the agent added itself, not
@@ -561,7 +574,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     };
     const takeBack = by && x.state === "running" && x.kind === "wait" && !["step", "plan"].includes(x.with?.for) && (mine(x) || (x.with?.for === "document" && goalMine()));
     if (!takeBack) unstarted(x, "skipped");
-    state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}) });
+    state(x.address, { state: "skipped", ...(c.why ? { why: c.why } : {}), ...owed(!by) });
   } else if (c.ask) {
     // A running Script Step handed to the agent as a Work Step with `text`, begun again as one.
     user("hand a Step to the agent");
@@ -604,7 +617,7 @@ export function change(runbook, c, { at, by = null, lib, facts = {}, issueFacts 
     const before = siblings[siblings.findIndex((s) => s.address === x.address) - 1];
     out.next += 1;
     override(path, { add: { id, kind: "work", text: `${x.address} failed: ${why}. Fix what made it fail, then close this Step; ${x.address} runs again after it.` }, after: before?.id ?? null });
-    const { at: _a, by: _b, state: _s, pid: _p, cut: _c, ...kept } = out.states[x.address] ?? {};
+    const { at: _a, by: _b, state: _s, pid: _p, cut: _c, owed: _o, ...kept } = out.states[x.address] ?? {};
     out.states[x.address] = { ...kept, failed: [...(kept.failed ?? []), { at, why }] };
   } else if (c.reapply) {
     const x = find(c.reapply);

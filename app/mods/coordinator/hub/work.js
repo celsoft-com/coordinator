@@ -284,7 +284,7 @@ export async function startIssue(ref, { slot: had = null, group = null, branch =
   // A new slot's answer names the group it went into, since its address is its branch's and never says so.
   const placed = had ? "" : `, a new slot in the group ${groups.show(into ?? DEFAULT_GROUP).name}`;
   // Its Step handed over as a plain message: this start is the one that takes it.
-  await workOnIssue(slot, issue.id, { ...kept, send: kept.send && ((to, message) => kept.send(to, message)) }, event);
+  await workOnIssue(slot, issue.id, { ...kept, send: kept.send && ((to, message, { given } = {}) => kept.send(to, message, { given })) }, event);
   setKeep(slot, keep);
   const sync = picked ? null : modSyncMachine(hubLog().state(), issue.repo);
   const at = readSlot(slot)?.machine ?? (sync && agentMachines().includes(sync) ? sync : machineFor(picked));

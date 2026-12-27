@@ -433,6 +433,10 @@ test("the watcher begins what's due once it stood unbegun for 30 seconds, asking
   assert.deepEqual(asks(on(stalled), times, { agent: { status: "idle" }, ...limit }), none, "its account is limited");
   assert.deepEqual(asks(on(stalled, { closed: at }), times), none, "closed");
   assert.deepEqual(asks(on(stalled), times, { errorWatch: { slot: "demo@a" } }), none, "the Error Watcher's");
+  const owed = runbook({ one: { state: "running", at, owed: true } }, { owes: true });
+  assert.deepEqual(asks(on(owed), times), [0, 0, 1, 0, 1], "begun, its agent never told");
+  assert.deepEqual(asks(on(owed), times, { errorWatch: { slot: "demo@a" } }), [0, 0, 1, 0, 1], "the Error Watcher's too, whose passes tell only what they begin");
+  assert.deepEqual(asks(on(owed), times, { agent: { status: "error", said: "You've hit your 5-hour limit" } }), none, "told once Claude answers its agent");
 });
 
 test("a Step waiting for the user shows Approve, and is posted as a notice once per time it began", async () => {

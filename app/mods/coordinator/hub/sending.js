@@ -12,16 +12,17 @@ import { wakeFor } from "./work.js";
 // A message sent as `coord send` sends one, its answer { m, wake }: a lead address (lead:<group>) goes to the slot
 // leading that group now, m.to; kept for a slot with no agent, the hub starts or resumes it (wake, work.js wakeFor), in
 // a process of its own, to read it, or says why it waits ({ why }).
-export async function sendWaking({ from, to, message, about = null }) {
-  const m = await call("send", { from, to, message, about });
+export async function sendWaking({ from, to, message, about = null, step, given }) {
+  const m = await (given ? attempt : call)("send", { from, to, message, about, step, given });
   const wake = m?.state === "queued" ? wakeFor(m.to) : null;
   const sender = from?.slot ?? null;
   if (wake?.how) spawn(process.execPath, [live("hub/hub-run.js"), "slot", "wake", m.to, ...(sender && sender !== m.to ? ["--from", sender] : [])], { cwd: homedir(), detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "" } }).unref();
   return { m, wake };
 }
 
-// A message of Coordinator's own to a slot or the user, or of `from`; `step`, the Work Step it hands over (messages.js send).
-export const say = (to, message, { step, from = { name: "coordinator" } } = {}) => attempt("send", { from, to, message, step });
+// A message of Coordinator's own to a slot or the user, or of `from`; `step`, the Work Step it hands over, and `given`,
+// the Steps it tells of (messages.js send).
+export const say = (to, message, { step, given, from = { name: "coordinator" } } = {}) => attempt("send", { from, to, message, step, given });
 
 // What the hub's server keeps for a slot, for its start: its messages (peeked, then taken once its agent is up), and
 // how its agent reaches the hub.

@@ -50,13 +50,15 @@ export function messages({ log, agents, hc, deliver = typeIn(hc), clock = Date.n
 
   // Sends a message to a slot, a group's lead or the user; says how it went (delivered, queued for the slot's next agent,
   // or kept for the user). The message names the slot it went to, and `step`, the Work Step it hands over, for which the
-  // hub starts a slot with no agent (hub/work.js dueStart).
-  function send({ from, to: address, message, about = null, step = null }) {
+  // hub starts a slot with no agent (hub/work.js dueStart). `given`: the Steps of its Runbook it tells the slot's agent
+  // of, refused, nothing sent, when it was told of one already.
+  function send({ from, to: address, message, about = null, step = null, given = [] }) {
     if (!message?.trim()) throw new Refusal("Say something.", 2);
     const to = leadOf(address);
     if (to !== USER && !parseSlot(to)) throw new Refusal(`${to} isn't a slot (repo@group), ${LEAD}<group> or ${USER}.`, 2);
     if (to === from.slot) throw new Refusal("That's your own slot.", 4);
     const m = { at: new Date().toISOString(), from, to, about, message, ...(step ? { step } : {}) };
+    const told = given.length ? { given } : {};
     if (to === USER) {
       m.state = "kept";
       log.append({ type: "message.sent", message: m });
@@ -74,12 +76,12 @@ export function messages({ log, agents, hc, deliver = typeIn(hc), clock = Date.n
         const stopped = heldFor(state(), known, clock());
         if (away || stopped || held().some((h) => h.to === to && h.address === m.address)) {
           m.state = "held";
-          log.append({ type: "message.sent", message: m });
+          log.append({ type: "message.sent", message: m, ...told });
           // State may not know yet that it stopped, so it goes out only once the hub has read its agents.
           if (!stopped) release();
         } else {
           m.state = "delivered";
-          log.append({ type: "message.sent", message: m });
+          log.append({ type: "message.sent", message: m, ...told });
           deliver(m.address, signed(m), () => notTaken(m));
         }
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
@@ -90,7 +92,7 @@ export function messages({ log, agents, hc, deliver = typeIn(hc), clock = Date.n
         if (!group) throw new Refusal(`There's no slot ${to}: there's no group ${slot.group}.`, 3);
         if (!(group.repos ?? []).includes(slot.repo)) throw new Refusal(`There's no slot ${to}: ${slot.repo} isn't in the group ${slot.group}.`, 3);
         m.state = "queued";
-        log.append({ type: "message.sent", message: m });
+        log.append({ type: "message.sent", message: m, ...told });
         tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
       }
     }

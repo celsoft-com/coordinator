@@ -9,7 +9,7 @@ import { changeFeature, recordOf } from "../worker/records.js";
 import { fail, failed, flags, io, me, print } from "../worker/run.js";
 import { attempt } from "../worker/server-link.js";
 import * as bus from "./bus.js";
-import { actionOf, changedOf, recordsOfHub } from "./features.js";
+import { actionOf, answeredOf, changedOf, recordsOfHub } from "./features.js";
 import { sendWaking } from "./sending.js";
 
 // A Feature's data on its record (shared/features.js: a slot, or a group by its id or name) changed by --change, its
@@ -32,7 +32,7 @@ async function feature(args) {
     const said = to && featureOf(feature).tell?.(change, before, after, { key, record: hubLog().state()[STORE[records]][key], by });
     if (said) await attempt("send", { from: by ? me() : { name: "coordinator" }, to, message: said });
     const heard = changedOf(feature);
-    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, change: (feature, change, at = ref) => changed(feature, change, by, at), send: (to, message, { step } = {}) => attempt("send", { from: by ? me() : { name: "the user" }, to, message, step }), message: (to, message) => sendWaking({ from: by ? me() : { name: "the user" }, to, message }), tell: (to, message) => attempt("send", { from: { name: "coordinator" }, to, message }) });
+    if (heard) await heard(key, change, before, after, { state: hubLog().state(), by, change: (feature, change, at = ref) => changed(feature, change, by, at), send: (to, message, { step, given } = {}) => attempt("send", { from: by ? me() : { name: "the user" }, to, message, step, given }), message: (to, message, { step, given } = {}) => sendWaking({ from: by ? me() : { name: "the user" }, to, message, step, given }), tell: (to, message) => attempt("send", { from: { name: "coordinator" }, to, message }) });
     // As it is once its hub side has run, which may have changed it again.
     return hubLog().state()[STORE[records]]?.[key]?.plugins?.[feature] ?? after;
   };
@@ -60,7 +60,7 @@ async function feature(args) {
         },
         send: (to, message) => attempt("send", { from: io().as() ? me() : { name: "the user" }, to, message }),
         message: (to, message) => sendWaking({ from: io().as() ? me() : { name: "the user" }, to, message }),
-        tell: (to, message) => sendWaking({ from: { name: "coordinator" }, to, message }),
+        tell: (to, message, { step, given } = {}) => sendWaking({ from: { name: "coordinator" }, to, message, step, given }),
         bus: (slot, type, body, issue) => bus.handle(slot, type, body, (a, env, input) => runHere(a, { as: env.COORD_AS_SLOT, input, methods: io().methods }), issue, { runbook: true }),
         by: io().as(),
       };
@@ -78,8 +78,11 @@ async function feature(args) {
     try {
       const after = await changed(name, change, io().as());
       const f = featureOf(name);
-      const answer = f.answer ? f.answer(after, { state: hubLog().state(), key: recordOf(recordsOf(f), ref).key, by: io().as(), change }) : after;
+      const { key } = recordOf(recordsOf(f), ref);
+      const state = hubLog().state();
+      const answer = f.answer ? f.answer(after, { state, key, by: io().as(), change }) : after;
       print(typeof answer === "string" ? answer : JSON.stringify(answer, null, 2));
+      answeredOf(name)?.(key, { state, by: io().as() });
     } catch (e) {
       failed(e);
     }

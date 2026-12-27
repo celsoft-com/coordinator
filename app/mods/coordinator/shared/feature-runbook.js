@@ -281,6 +281,14 @@ export function finishedText(before, after, state, slot) {
   return lines.length ? `Finished since your last Step:\n${lines.join("\n")}\n` : "";
 }
 
+// The Steps of a slot's Runbook whose begun or finished state is still owed something (shared/runbook.js `owed`): its
+// document put before the user, or its agent told; never one finished of a quiet kind, which nobody is told of.
+export function owedOf(runbook, state, slot) {
+  if (!onRunbook(runbook) || !Object.values(runbook.states ?? {}).some((s) => s.owed)) return [];
+  const tree = treeOf(runbook, state, slot);
+  return Object.entries(runbook.states).filter(([, s]) => s.owed).map(([a]) => itemAt(tree, a)).filter((x) => x && !(finished(x) && waitOf(x)?.quiet));
+}
+
 // What a change to a slot's Runbook (`before` it and `after` it) added that waits its turn now, and behind what; empty
 // when it added nothing, or what it added has begun.
 export function queuedText(before, after, state, slot) {
@@ -440,7 +448,7 @@ export const copiedAll = (state) =>
 
 export default {
   name: "runbook",
-  fields: ["template", "for", "held", "next", "sections.**", "states.**", "copies.**"],
+  fields: ["template", "for", "held", "owes", "next", "sections.**", "states.**", "copies.**"],
   empty: () => EMPTY,
   // `use` adds a Runbook after the rest, or with `next` ahead of what isn't finished (`for` the issue it's added for,
   // `goal` what it's for in a few words, else that issue's title). `close` true closes the agent's current Step.
