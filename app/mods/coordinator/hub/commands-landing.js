@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { STATE, isHub } from "../worker/folders.js";
+import { leftBeside, roleOf } from "../shared/feature-runbook.js";
 import { ordinal, parseSlot, slotName, slotOf } from "../shared/shared.js";
 import { HC } from "../worker/hc.js";
 import { hubLog } from "../worker/hub-log.js";
@@ -90,7 +91,10 @@ async function land(args) {
       failed(e);
     }
     await Promise.all(told);
-    print(r);
+    // A one-off follower whose Runbook holds more stays for it (coord slot finish), so its lead isn't told it closes.
+    const s = hubLog().state();
+    const more = roleOf(s, slot) === "follower" ? leftBeside(s, slot, "settle") : [];
+    print(`${r}${more.length ? ` It stays open for what its Runbook still holds: ${more.join(", ")}.` : ""}`);
   } else if (sub === "withdraw") {
     let r;
     try {

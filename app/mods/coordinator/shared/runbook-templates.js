@@ -75,7 +75,7 @@ export const SHIPPED = {
   landed: {
     items: [
       { id: "settle", kind: "action", text: "Close {issue} once every slot on it has landed.", with: { action: "settle", issue: "{issue}" } },
-      { id: "tell", kind: "action", text: "Tell {lead} this follower landed.", if: "{role}=follower", with: { action: "message", to: "{lead}", text: "{slot} landed {issue}: {settle.result} It closes now: a one-off follower is done once it lands." } },
+      { id: "tell", kind: "action", text: "Tell {lead} this follower landed.", if: "{role}=follower", with: { action: "message", to: "{lead}", text: "{slot} landed {issue}: {settle.result} A one-off follower closes once it has landed and its Runbook holds nothing more." } },
       { id: "finish", kind: "action", text: "Close this slot: a one-off follower is done once it lands.", if: "{role}=follower", with: { action: "finish" } },
     ],
   },

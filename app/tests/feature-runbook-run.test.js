@@ -303,7 +303,7 @@ test("a one-off follower's landing for good: landed tells its lead and closes th
   const r = drive(t, SHIPPED, [...calls, ["run", SLOT, "land/landed/tell"], ["run", SLOT, "land/landed/finish"]], { work: "hello", leash: "free", led: true });
   for (const i of [2, 3, 4, 5]) ran(r, i);
   assert.deepEqual(r.launched.map(([, a]) => a), ["land/go", "land/landed/settle", "land/landed/tell", "land/landed/finish"]);
-  assert.deepEqual(toSlot(r, "demo@lead"), ["demo@t1 landed demo#t1: demo#t1 is closed: demo@t1 landed it. It closes now: a one-off follower is done once it lands."], "its lead told, by the tell Step, from the follower");
+  assert.deepEqual(toSlot(r, "demo@lead"), ["demo@t1 landed demo#t1: demo#t1 is closed: demo@t1 landed it. A one-off follower closes once it has landed and its Runbook holds nothing more."], "its lead told, by the tell Step, from the follower");
   assert.equal(r.slots[SLOT], undefined, "finish closed the slot: out of State");
   assert.ok(r.slots["demo@lead"], "its lead stays");
   assert.equal(r.issue.state, "closed");
@@ -311,6 +311,14 @@ test("a one-off follower's landing for good: landed tells its lead and closes th
   assert.deepEqual(kept.launched.map(([, a]) => a), ["land/go", "land/landed/settle"], "a Kept Follower's ifs skip tell and finish");
   assert.ok(kept.slots[SLOT], "so it stays");
   assert.deepEqual(toSlot(kept, "demo@lead"), []);
+});
+
+test("a one-off follower whose Runbook holds more as it lands says it stays open for it, never that it closes, and stays", (t) => {
+  const more = ["user", ["feature", "runbook", SLOT, "--change", JSON.stringify({ add: { id: "more", kind: "work", text: "More." } })]];
+  const r = drive(t, SHIPPED, [use("land"), more, ["agent", { close: true, result: "Adds work.txt." }], ["run", SLOT, "land/go"], ["run", SLOT, "land/landed/settle"], ["run", SLOT, "land/landed/tell"], ["run", SLOT, "land/landed/finish"]], { work: "hello", leash: "free", led: true });
+  for (const i of [3, 4, 5, 6]) ran(r, i);
+  assert.deepEqual(toSlot(r, "demo@lead"), ["demo@t1 landed demo#t1: demo#t1 is closed: demo@t1 landed it. It stays open for what its Runbook still holds: more. A one-off follower closes once it has landed and its Runbook holds nothing more."]);
+  assert.equal(stateOf(r, "more").state, "running", "it stays, on what's left");
 });
 
 test("a landing for good whose Runbook settles nothing says its issue is still open as its Goal ends: to its agent, and to its lead, else the user", (t) => {
