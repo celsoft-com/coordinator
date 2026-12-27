@@ -1,7 +1,7 @@
 // Scripts run on a slot's machine: a repo's landing scripts and the managed scripts (hub/feature-scripts.js), each
 // told what it runs for (COORD_SLOT, COORD_ISSUE, COORD_REPO, COORD_PHASE) and stopped after 30 minutes. A landing
-// script is a path in the repo, run with Node when it's .mjs or .js and as a program otherwise, given the repo's
-// secrets only while the file hashes to what the user approved. A managed script is the exact content the user
+// script is a path in the repo, run with Node when it's .mjs or .js and as a program otherwise, given the
+// secrets it names only while the file hashes to what the user approved. A managed script is the exact content the user
 // approved, written into a private folder of its own for the run and removed after, never a file of a checkout. The
 // secrets reach either only as input from the hub, put only into its own environment, and its output has each value
 // replaced by its name. Run by Node, never loaded by the mod.
@@ -83,8 +83,8 @@ function kept(run, slot, path) {
 }
 
 // A managed script run as the exact `content` the user approved (refused unless it hashes to `hash`), with `values` (the
-// calling slot's repo's secrets) in its environment alone, in a private folder made for the run and removed after,
-// `unset`: the names it uses that the calling repo lacks, kept out of its environment even when this machine's has
+// secrets it names) in its environment alone, in a private folder made for the run and removed after,
+// `unset`: the names it uses that have no value, kept out of its environment even when this machine's has
 // them. The file is named as at `path`: a Node script with this Node, a uv script with `uv run --script` (no uv
 // config read), a shell script by its #! line, else sh. Its output is answered whole; with `keep` (a number of
 // characters), output longer than that is kept whole in a file instead (`kept`), answered as `file`.

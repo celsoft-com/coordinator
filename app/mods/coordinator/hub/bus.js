@@ -105,12 +105,12 @@ export const TYPES = {
     args: (b, me) => b.ready ? ["pr", "--slot", me, "--ready", ...(b.head ? ["--head", b.head] : [])] : ["pr", "--slot", me, ...(b.title ? ["--title", b.title] : []), ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : []), ...(b.draft ? ["--draft"] : [])],
   },
   secrets: {
-    about: "Your repo's secret names (kept by the hub, and those its secrets.tmpl declares), each filled, empty or missing; never a value. No agent is ever given a value: what needs them runs only as a managed script the user approved (`script`).",
+    about: "The secret names, one list for every repo (kept by the hub, and those a repo's secrets.tmpl declares), each filled, empty, missing, or differs (the user has yet to pick one of several values); never a value. No agent is ever given a value: what needs them runs only as a managed script the user approved (`script`).",
     body: {},
-    args: (_b, me) => ["secrets", me, "--json"],
+    args: () => ["secrets", "--json"],
   },
   secret: {
-    about: "A secret your work needs, added by name, empty, to your repo's secrets; the user is told to give it a value only when it has none. Never ask the user for a value: only a managed script the user approved runs with it (`script`).",
+    about: "A secret your work needs, added by name, empty, to the hub's one list; the user is told to give it a value only when it has none, and you're told once it has one. Never ask the user for a value: only a managed script the user approved that names it runs with it (`script`).",
     body: { name: str("its name, such as STRIPE_KEY") },
     required: ["name"],
     args: (b, me) => ["secrets", "add", b.name, "--slot", me],
@@ -339,7 +339,7 @@ export const OFF_BUS = {
 "machine check": "the user's machines", "machine trust": "the user's machines", "machine install": "the user's machines", worktrees: "the mod's Repos", worktree: "the mod's Repos", "worktrees read": "the mod's Repos", "worktree take": "the mod's Take on", "worktree delete": "the mod's Delete", "worktree state": "the mod's Delete",
   "worktree what": "the mod's Take on", "slot resume": "the mod's Resume", "slot shell": "the user's click on a slot", "slot wake": "a message's start", "slot recover": "the hub's server", "slot readmit": "the hub's server", "slot lose": "the mod's Close", "slot close": "the user's Close", "slot move": "the user's move", "slot new": "the user's + on a group", "group edit": "the user's groups", "group order": "the user's groups",
   "landings watch": "the hub's server", "landings rescue": "the hub's server", "hub address": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
-  "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle done": "the hub's server", "throttle bring": "the hub's server",
+  "secrets set": "the user's secret values", "secrets keep": "the user's secret values", "repos read": "the hub's server", "throttle done": "the hub's server", "throttle bring": "the hub's server",
   "errors add": "the mod's own errors", "errors watch": "the Error Watcher's own tab", "errors keep": "the hub's server", "view add": "the mod's own view",
 };
 
@@ -477,7 +477,7 @@ export const SHORT = {
   withdraw: "take a landing out of its Landing Queue",
   push: "push your branch, landing nothing",
   pr: "open a PR that's part of the work, not a landing",
-  secrets: "your repo's secret names and whether filled",
+  secrets: "the secret names and whether filled",
   secret: "add a secret your work needs, by name",
   paused: "stop, when the throttle asked",
   edit: "change an issue's fields",

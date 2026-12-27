@@ -34,8 +34,8 @@ export const EVENTS = {
   script_approved: "when the user approves a managed script a task of its Runbook waits on (the task gives its arguments and secrets, or its run's result)",
   script_declined: "when the user declines a managed script a task of its Runbook waits on",
   script_removed: "retired: only an approved script is removed, and what waits for review stays",
-  secret_given: "when the user gives one of its repo's secrets a value it lacked (by name)",
-  secret_removed: "when the user removes the value of one of its repo's secrets (by name)",
+  secret_given: "when the user gives a secret it asked for a value it lacked (by name)",
+  secret_removed: "when the user removes the value of a secret it asked for (by name)",
   tenets_changed: "when the user changes its repo's tenets (the list as it is now)",
 };
 const SETUP = ["model", "permission_mode", "effort", "tools"];

@@ -1,9 +1,9 @@
 // Managed scripts, their hub side (hub/features.js; the data is shared/feature-scripts.js): the one way anything but
-// the mod's own commands runs with Repo Secrets. Every repo's approved scripts are one pool that any slot runs
+// the mod's own commands runs with secrets. Every repo's approved scripts are one pool that any slot runs
 // (`script`, by repo/name, a bare name its own repo's): the hub hands the exact content the user approved, with the
-// CALLING slot's repo's secrets as input, to the step on the slot's machine, which runs it in a private folder of its
-// own and answers its output with each value masked by its name; a secret it uses that the caller's repo lacks is
-// absent, named in the answer. A script waiting for the user's review is never refused: what the slot asks becomes a
+// secrets that content names as input and no other, to the step on the slot's machine, which runs it in a private folder
+// of its own and answers its output with each value masked by its name; a secret it uses that has no value is absent,
+// named in the answer. A script waiting for the user's review is never refused: what the slot asks becomes a
 // task of its Runbook (shared/feature-scripts.js `askFor`), beside its agent's own, where the user reviews it. An agent
 // proposes a script (`script_propose`): the hub reads the file from its worktree itself and keeps its exact content and
 // hash for that same review, refusing one that isn't a self-contained file or that's an approved script's content
@@ -11,20 +11,20 @@
 // ask first as `script` runs it, its masked output the task's result; `watcher` answers one the decision didn't reach
 // and takes out a proposal no task waits on any more, both by the action `settle`. An agent lists its repo's scripts and
 // those on its repo's visible list (`scripts`), searches the whole pool (`scripts` with `find`), and adds to or takes
-// from that list (`script_list`). Landing scripts get their own repo's secrets (secretFor, land.js). Run by Node on the
+// from that list (`script_list`). Landing scripts get the secrets they name (secretFor, land.js). Run by Node on the
 // hub, never loaded by the mod.
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseSlot } from "../shared/shared.js";
-import { usesOf, kindOf, askFor, scriptTasks, waitersOf, unasked } from "../shared/feature-scripts.js";
+import { usesOf, namedIn, kindOf, askFor, scriptTasks, waitersOf, unasked } from "../shared/feature-scripts.js";
 import { repoSettingsOf } from "../shared/derive.js";
 import { Refusal } from "../worker/refusal.js";
 import { hubState } from "../worker/hub-log.js";
 import { changeFeature, readSlot } from "../worker/records.js";
 import { stepsOn } from "../worker/steps.js";
 import { hashOf } from "../worker/scripts.js";
-import { values, view } from "../worker/secrets-store.js";
+import * as secrets from "../worker/secrets-store.js";
 import * as repoList from "../worker/repo-list.js";
 import { handlersFor } from "../worker/profiles.js";
 
@@ -36,14 +36,22 @@ const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 // Every repo's scripts, each with its repo's short name.
 const pool = () => repoList.list().map(short).flatMap((repo) => dataOf(repo).items.map((s) => ({ ...s, repo })));
 
-// Every secret name any repo on the hub has or declares: the names a script's content may use.
-const allNames = () => [...new Set(repoList.list().map(short).flatMap((repo) => view(repo).keys.map((k) => k.name)))];
+// The secrets a script is given, { NAME: value }: the filled ones its approved content names, and no other.
+const given = (s) => secrets.values(namedIn(s.approved.content, secrets.names()));
 
-// What the hub hands a step for a landing script at `path` of the repo: the approved hash and the repo's own secrets'
-// values, when the user approved a managed script of the repo at that path; else null, and it runs with none.
+// The secret names an approved script uses, of every name the hub has or a repo declares, and those with no value.
+function needs(s, all = secrets.view().keys) {
+  const uses = usesOf(s.approved.content, all.map((k) => k.name), s.approved.path);
+  const filled = new Set(all.filter((k) => k.state === "filled").map((k) => k.name));
+  return { uses, missing: uses.filter((n) => !filled.has(n)) };
+}
+const lacks = (missing) => `The hub has no value for ${missing.join(", ")}`;
+
+// What the hub hands a step for a landing script at `path` of the repo: the approved hash and the values of the secrets
+// it names, when the user approved a managed script of the repo at that path; else null, and it runs with none.
 export function secretFor(repo, path) {
   const ok = path && dataOf(repo).items.find((x) => x.approved?.path === path);
-  return ok ? { path, hash: ok.approved.hash, values: values(repo) } : null;
+  return ok ? { path, hash: ok.approved.hash, values: given(ok) } : null;
 }
 
 // The repo's landing script of `phase` (pre_land, during_land, post_land), as State's settings for it name it.
@@ -58,26 +66,22 @@ function resolve(repo, ref) {
   return s;
 }
 
-// A script as a listing shows it, for a slot of `repo`: the secret names it uses, and those `repo` lacks.
-function shown(s, repo, names) {
-  const have = values(repo);
-  const uses = usesOf(s.approved.content, names, s.approved.path);
-  return { script: idOf(s), description: s.approved.description ?? null, args: s.approved.args ?? null, uses, missing: uses.filter((n) => !(n in have)) };
-}
+// A script as a listing shows it: the secret names it uses, and those with no value.
+const shown = (s, all) => ({ script: idOf(s), description: s.approved.description ?? null, args: s.approved.args ?? null, ...needs(s, all) });
 
 // { find }: the slot's repo's approved scripts and those on its visible list, or with `find`, every approved script
 // in the pool whose name, description or secret names have it. Its own repo's scripts waiting for the user are named.
 function list(slot, { find = null } = {}) {
   const repo = parseSlot(slot).repo;
-  const names = allNames();
+  const keys = secrets.view().keys;
   const all = pool().filter((s) => s.approved);
   const q = typeof find === "string" && find.trim() ? find.trim().toLowerCase() : null;
   const on = new Set((dataOf(repo).shown ?? []).map(idOf));
   const picked = q
-    ? all.filter((s) => [idOf(s), s.approved.description ?? "", ...usesOf(s.approved.content, names, s.approved.path)].some((x) => x.toLowerCase().includes(q)))
+    ? all.filter((s) => [idOf(s), s.approved.description ?? "", ...needs(s, keys).uses].some((x) => x.toLowerCase().includes(q)))
     : all.filter((s) => s.repo === repo || on.has(idOf(s)));
   const waiting = dataOf(repo).items.filter((s) => s.proposed).map((s) => s.name);
-  return { scripts: picked.map((s) => ({ ...shown(s, repo, names), ...(on.has(idOf(s)) ? { visible: true } : {}) })), ...(waiting.length ? { waiting } : {}) };
+  return { scripts: picked.map((s) => ({ ...shown(s, keys), ...(on.has(idOf(s)) ? { visible: true } : {}) })), ...(waiting.length ? { waiting } : {}) };
 }
 
 // { name, remove }: a script of the pool put on the slot's repo's visible list, or taken off it.
@@ -123,19 +127,16 @@ async function ask(slot, id, args, change) {
 // The managed script `ref` names for `slot` (repo/name, or a bare name of its own repo's), refused when there's none.
 export const scriptFor = (slot, ref) => resolve(parseSlot(slot).repo, ref);
 
-// The approved script `s` run for `slot` as `script` runs it, with its own repo's secrets: { script, ok, status,
-// output }, each secret masked and its output whole, and `missing`, the secret names it uses that the slot's repo
-// lacks. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
+// The approved script `s` run for `slot` as `script` runs it, with the secrets it names: { script, ok, status, output },
+// each secret masked and its output whole, and `missing`, the secret names it uses that have no value. `keep`: as runContent's, output longer than that many characters kept whole in a file on the slot's machine.
 export async function runFor(slot, s, args, keep = null) {
-  const repo = parseSlot(slot).repo;
-  const have = values(repo);
-  const missing = usesOf(s.approved.content, allNames(), s.approved.path).filter((n) => !(n in have));
+  const { missing } = needs(s);
   const { path, content, hash } = s.approved;
-  const r = await stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: have, unset: missing, args, issue: readSlot(slot)?.issue ?? null, keep });
-  return { script: idOf(s), ...r, ...(missing.length ? { missing, said: `${repo} has no value for ${missing.join(", ")}, which it uses: add each with \`secret\`, and the user gives its value.` } : {}) };
+  const r = await stepsOn(readSlot(slot)?.machine).scriptRun({ name: slot, path, content, hash, values: given(s), unset: missing, args, issue: readSlot(slot)?.issue ?? null, keep });
+  return { script: idOf(s), ...r, ...(missing.length ? { missing, said: `${lacks(missing)}, which it uses: add each with \`secret\`, and the user gives its value.` } : {}) };
 }
 
-// { name, args, path?, description? } run for the slot as the approved content, with its own repo's secrets. One that
+// { name, args, path?, description? } run for the slot as the approved content, with the secrets it names. One that
 // waits for the user's review (only proposed, or `path`, a file of the slot's worktree, read and proposed at once as
 // a new script or a change to an approved one) is never refused for it: its run becomes a task of the slot's Runbook,
 // and once the user decides its result, or their decline, is that task's.
@@ -179,14 +180,11 @@ async function write(repo, { name, kind, content, path = null, description = nul
 // (worker/scripts.js `kept`), which the task's note names, never cut.
 export const MAX = 6000;
 
-// What an approved script is, for the agent that asked for it only to be approved: how to run it and what its repo lacks.
-function howTo(slot, { id, item }) {
-  const { content, path, args } = item.approved;
-  const uses = usesOf(content, allNames(), path);
-  const { repo } = parseSlot(slot);
-  const have = values(repo);
-  const missing = uses.filter((n) => !(n in have));
-  return `Approved: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${missing.length ? ` ${repo} has no value for ${missing.join(", ")}: add each with \`secret\`, and the user gives its value.` : ""}`;
+// What an approved script is, for the agent that asked for it only to be approved: how to run it and what has no value.
+function howTo({ id, item }) {
+  const { args } = item.approved;
+  const { uses, missing } = needs(item);
+  return `Approved: run it with \`script\` (name ${id}). Its arguments: ${args ?? "none"}. The secrets it uses: ${uses.join(", ") || "none"}.${missing.length ? ` ${lacks(missing)}: add each with \`secret\`, and the user gives its value.` : ""}`;
 }
 
 // A script Wait the user's decision reached, carried out and finished: approved, its ask run first when it asks to run
@@ -206,7 +204,7 @@ async function finish({ slot, step, ...script }, approved, { change, send }) {
   if (words) await send(slot, `The user ${approved ? "approved" : "declined"} the managed script ${script.id}. ${words}`);
   let close;
   if (!approved) close = { note: `The user declined it${args ? ", so it didn't run" : ""}.${script.item?.approved ? " What they approved before still runs, unchanged." : ""}` };
-  else if (!args) close = { note: howTo(slot, script) };
+  else if (!args) close = { note: howTo(script) };
   else {
     try {
       const r = await runFor(slot, { repo: script.repo, name: script.name, approved: script.item.approved }, args, MAX);
@@ -293,8 +291,8 @@ export default {
     {
       type: "script",
       action: "run",
-      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: you're answered `asked`, and it waits for the user as a task in your Runbook, beside the one you're on, holding up nothing. Once they decide, its result (or their decline) is that task's, and you're told. It's the only way to ask: never hold back or ask the user yourself. Take back an ask you no longer need (`step` with change { skip: its address, why }). Its environment gets your repo's secrets alone, never the script's repo's: a secret it uses that your repo lacks is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes later names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
-      short: "run a managed script with your repo's secrets (asks the user if unapproved)",
+      about: "Runs a managed script, any repo's (repo/name; a bare name is your repo's), as the exact content the user approved, never a file of a checkout, in a private folder of its own on your machine. Just run the script you need: one not approved yet (only proposed, or a file of your worktree you name with `path`, proposed as you run it, a change to an approved one included) is never refused for it: you're answered `asked`, and it waits for the user as a task in your Runbook, beside the one you're on, holding up nothing. Once they decide, its result (or their decline) is that task's, and you're told. It's the only way to ask: never hold back or ask the user yourself. Take back an ask you no longer need (`step` with change { skip: its address, why }). Its environment gets the secrets its content names and no other, whichever repo's it is: one it uses that has no value is absent (it fails on its own), and the answer names those in `missing` so you add each with `secret`. Answers its exit status and its whole output, never cut, each secret's value replaced by its name ([NAME]); a result that comes later names the file on your machine holding its output when it's too long for one. Never make a script page or compress its output to fit.",
+      short: "run a managed script with the secrets it names (asks the user if unapproved)",
       body: {
         name: { type: "string", description: "repo/name, or a bare name for your repo's" },
         args: { type: "array", items: { type: "string" }, description: "its arguments (optional)" },
@@ -306,7 +304,7 @@ export default {
     {
       type: "scripts",
       action: "list",
-      about: "The approved managed scripts you'd use: your repo's own and those on its visible list, each with what it does, its arguments, the secret names it uses and those your repo lacks; with `find`, every repo's whose name, description or secret names have it. Search before proposing one: a script another repo has runs for you with your repo's secrets.",
+      about: "The approved managed scripts you'd use: your repo's own and those on its visible list, each with what it does, its arguments, the secret names it uses and those with no value; with `find`, every repo's whose name, description or secret names have it. Search before proposing one: a script another repo has runs for you too, with the secrets it names.",
       short: "list your repo's managed scripts, or search every repo's",
       body: { find: { type: "string", description: "words to search the whole pool for (optional)" } },
       required: [],
@@ -322,7 +320,7 @@ export default {
     {
       type: "script_propose",
       action: "propose",
-      about: "Puts a script in your worktree before the user as one of your repo's managed scripts, named: its exact content waits for their review as a task in your Runbook, beside the one you're on, and once they approve it any slot of any repo runs it (`script`) with its own repo's secrets. To run it yourself, just send `script`, which asks by itself. One self-contained file: a shell script, a Node script importing only node: modules, or a Python script with uv's inline `# /// script` header; else refused. An approved script's content again is refused, naming it. Any change to it waits for their review again.",
+      about: "Puts a script in your worktree before the user as one of your repo's managed scripts, named: its exact content waits for their review as a task in your Runbook, beside the one you're on, and once they approve it any slot of any repo runs it (`script`) with the secrets it names. To run it yourself, just send `script`, which asks by itself. One self-contained file: a shell script, a Node script importing only node: modules, or a Python script with uv's inline `# /// script` header; else refused. An approved script's content again is refused, naming it. Any change to it waits for their review again.",
       short: "propose a managed script for the user's review",
       body: {
         name: { type: "string", description: "its name (letters, digits, - and _)" },

@@ -1,5 +1,5 @@
-// Private names: what a repo whose settings say private_names: true never publishes. Its list is the repo's secret
-// PRIVATE_NAMES on the hub, a regular expression a line, any case, handed to a slot's machine as the input of the one step
+// Private names: what a repo whose settings say private_names: true never publishes. Its list is the secret
+// PRIVATE_NAMES on the hub, one for every repo, a regular expression a line, any case, handed to a slot's machine as the input of the one step
 // that pushes. Everything a push would publish is checked first; a refusal says where a name is, never what it is, and
 // neither does any error here. Run by Node on the slot's machine, never loaded by the mod.
 
@@ -39,8 +39,8 @@ function asks(cwd, commit) {
 }
 
 function patterns(list) {
-  const where = "This repo's settings say private_names: true, so nothing is pushed unchecked, and its secret PRIVATE_NAMES";
-  const how = "The user gives it its value in Coordinator (the repo's Configure, or a slot's Secrets).";
+  const where = "This repo's settings say private_names: true, so nothing is pushed unchecked, and the secret PRIVATE_NAMES";
+  const how = "The user gives it its value in Coordinator (Secrets, in the panel's header).";
   if (!list) refuse(`${where} has no value. ${how}`);
   const lines = list.split(/\r?\n/).map((l, i) => ({ text: l.trim(), n: i + 1 })).filter((l) => l.text);
   if (!lines.length) refuse(`${where} holds no names. ${how}`);
@@ -142,5 +142,5 @@ export function checkNames({ cwd, base, commit, branch, names, texts = [] }) {
   }
   if (!found.length) return;
   const more = found.length > SHOWN ? `\n- and ${found.length - SHOWN} more` : "";
-  refuse(`Nothing was pushed: it holds private names (the repo's PRIVATE_NAMES), in\n${found.slice(0, SHOWN).map((f) => `- ${f}`).join("\n")}${more}\nTake each out. A name in an earlier commit needs that commit rewritten, not a new one on top.`, PRIVATE);
+  refuse(`Nothing was pushed: it holds private names (the secret PRIVATE_NAMES), in\n${found.slice(0, SHOWN).map((f) => `- ${f}`).join("\n")}${more}\nTake each out. A name in an earlier commit needs that commit rewritten, not a new one on top.`, PRIVATE);
 }

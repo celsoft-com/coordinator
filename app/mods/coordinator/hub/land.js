@@ -17,7 +17,6 @@ import { handlersFor } from "../worker/profiles.js";
 import { machineOf, stepsOn, BEHIND } from "../worker/steps.js";
 import { PRIVATE } from "../worker/private-names.js";
 import { values } from "../worker/secrets-store.js";
-import * as repoList from "../worker/repo-list.js";
 import { report } from "../worker/errors.js";
 import { alive } from "../worker/lock.js";
 import { repoSettingsOf, shownGroupOf, workingOn } from "../shared/derive.js";
@@ -636,9 +635,9 @@ export function feedback(l, pr) {
 }
 
 // What a repo's pushes are checked with (worker/private-names.js): whether its settings, as State has them, ask for it,
-// and its list, null when it has none.
+// and the hub's list of names, null when it has none.
 function privateNames(repo) {
-  return { on: repoSettingsOf(hubLog().state(), repo).private_names === true, list: repoList.byName(repo) ? values(repo).PRIVATE_NAMES ?? null : null };
+  return { on: repoSettingsOf(hubLog().state(), repo).private_names === true, list: values(["PRIVATE_NAMES"]).PRIVATE_NAMES ?? null };
 }
 
 // The slot's branch pushed, on its machine.

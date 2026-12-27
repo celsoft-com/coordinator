@@ -1,6 +1,5 @@
 // The hub's commands on repos: its list, their settings, secrets and profiles (coord.js main).
 
-import { slotsOfRepo } from "../shared/derive.js";
 import { parseSlot, slotName, slotOf } from "../shared/shared.js";
 import { hubLog } from "../worker/hub-log.js";
 import * as profileStore from "../worker/profiles.js";
@@ -60,46 +59,52 @@ async function repos(args) {
   }
 }
 
-// Repo Secrets, on the hub: a repo's names and states (a slot names its repo), never a value; values set or removed
-// from the user's app, on input only; and a name an agent's work needs, added empty, the user told only when it has
-// no value. Values leave the hub's store only into an approved managed script's process (hub/feature-scripts.js).
+// The hub's secrets, one list for every repo: their names and states, never a value; values set or removed, or the one to
+// keep of a name's different values picked, from the user's app, a value on input only; and a name an agent's work
+// needs, added empty, the user told only when it has no value. Values leave the hub's store only into an approved
+// managed script's process (hub/feature-scripts.js) and the check of a push (worker/private-names.js).
 async function secrets(args) {
   const f = flags(args);
   const [sub, ...rest] = f.rest;
   try {
-    const repoOf = (target) => parseSlot(target)?.repo ?? target;
     const here = slotOf(cwd());
     const mine = io().as() || f.slot || (here && slotName(here.repo, here.group)) || null;
-    if (sub === "set") {
-      if (io().as()) fail("Only the user sets a secret's value.", 2);
-      const repo = repoOf(rest[0]);
-      const before = store.view(repo);
-      const v = store.change(repo, JSON.parse(io().input() || "{}"));
-      // Every slot of the repo told, by name alone, of a secret given a value it lacked or whose value went.
-      const { given, removed } = store.difference(before, v);
-      const both = (names) => (names.length > 1 ? `the secrets ${names.join(", ")}` : `the secret ${names[0]}`);
-      for (const slot of slotsOfRepo(hubLog().state(), repo)) {
-        if (given.length) await attempt("send", { from: { name: "the user" }, to: slot, message: `The user gave ${both(given)} of ${repo} a value: a managed script that uses ${given.length > 1 ? "them" : "it"} runs with ${given.length > 1 ? "them" : "it"} now (\`script\`).${profileStore.handlersFor(slot, "secret_given")}` });
-        if (removed.length) await attempt("send", { from: { name: "the user" }, to: slot, message: `The user removed the value of ${both(removed)} of ${repo}: a managed script that uses ${removed.length > 1 ? "them" : "it"} runs without ${removed.length > 1 ? "them" : "it"} now.${profileStore.handlersFor(slot, "secret_removed")}` });
-      }
-      print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
+    if (sub === "set" || sub === "keep") {
+      if (io().as()) fail("Only the user sets a secret's value, or picks one.", 2);
+      await tellAsked(sub === "set" ? store.change(JSON.parse(io().input() || "{}")) : store.keep(...rest));
+      print(f.json ? JSON.stringify(store.view(), null, 2) : "Saved.");
     } else if (sub === "add") {
       const name = rest[0];
       if (!mine) fail("Name the slot (--slot repo@group).", 2);
-      const repo = parseSlot(mine).repo;
-      const r = store.add(repo, name);
-      if (!r.filled) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name}, a secret of ${repo}: give it a value in Coordinator (the repo's Configure, or the slot's Slot view, Secrets).` });
-      print(r.filled ? `${name} has a value already: only a managed script the user approved runs with it (\`script\`).` : r.added ? `Added ${name}; the user was told it needs a value, and every slot of ${repo} is told once it has one.` : `${name} is there already, waiting for its value; the user was reminded, and every slot of ${repo} is told once it has one.`);
+      const { added, state } = store.add(name, mine);
+      const todo = state === "differs" ? "pick which of its values to keep" : "give it a value";
+      if (state !== "filled") await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs the secret ${name}: ${todo} in Coordinator (Secrets, in the panel's header).` });
+      print(state === "filled" ? `${name} has a value already: only a managed script the user approved that names it runs with it (\`script\`).` : added ? `Added ${name}; the user was told it needs a value, and you're told once it has one.` : `${name} is there already, waiting for the user to ${todo}; they were reminded, and you're told once they have.`);
+    } else if (sub) {
+      fail(USAGE, 2);
     } else {
-      const target = sub ?? mine;
-      if (!target) fail("Name a repo or a slot (repo@group), or run it in a slot's worktree.", 2);
-      const v = store.view(repoOf(target));
+      const v = store.view();
       if (f.json) print(JSON.stringify(v, null, 2));
-      else for (const k of v.keys) print(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
+      else for (const k of v.keys) print(`${k.name}\t${k.state}`);
     }
   } catch (e) {
     failed(e);
   }
+}
+
+// Each slot that asked for a secret told, by name alone, as it's given a value it lacked or its value goes.
+async function tellAsked({ given, removed }) {
+  const { slots } = hubLog().state();
+  const tell = async (changed, event, says) => {
+    for (const slot of new Set(changed.flatMap((c) => c.asked))) {
+      if (!slots?.[slot]) continue;
+      const names = changed.filter((c) => c.asked.includes(slot)).map((c) => c.name);
+      const many = names.length > 1;
+      await attempt("send", { from: { name: "the user" }, to: slot, message: `${says(`the secret${many ? "s" : ""} ${names.join(", ")}`, many ? "them" : "it")}${profileStore.handlersFor(slot, event)}` });
+    }
+  };
+  await tell(given, "secret_given", (secrets, it) => `The user gave ${secrets} a value: a managed script that names ${it} runs with ${it} now (\`script\`).`);
+  await tell(removed, "secret_removed", (secrets, it) => `The user removed the value of ${secrets}: a managed script that names ${it} runs without ${it} now.`);
 }
 
 async function profiles(args) {

@@ -37,6 +37,7 @@ import { limitedOn } from "../shared/feature-limit.js";
 import { createInterface } from "node:readline";
 
 import { report } from "../worker/errors.js";
+import { moveIn } from "../worker/secrets-store.js";
 const WATCH_MS = 60_000;
 const REPOS_MS = 2 * 60_000;
 const GIVE_MS = 10 * 60_000;
@@ -131,6 +132,12 @@ export function shipFeatures(log) {
   }
 }
 
+// The list of secrets each repo had before there was one, moved into it (worker/secrets-store.js), the user told what's
+// left for them to pick.
+export function moveSecrets(tell) {
+  const { differing } = moveIn();
+  if (differing.length) tell(`Repos had different values for ${differing.join(", ")}: pick which to keep in Coordinator (Secrets, in the panel's header). Until you do, scripts run without ${differing.length > 1 ? "them" : "it"}.`);
+}
 
 // This machine's own terminals only: herdr-core also lists those of the machines it reaches (machine/t7), and a
 // hub's server acts on its own machine alone, never another's agents.
@@ -569,6 +576,11 @@ export function serve(path) {
   recordCode(hubLog);
   shipFeatures(hubLog);
   dropReceived(hubLog);
+  try {
+    moveSecrets((message) => mail.send({ from: { name: "coordinator" }, to: "user", message }));
+  } catch (e) {
+    report("secrets moved into one list", e);
+  }
   // A GitHub sign-in a server before this one was running ended with it.
   const signIn = hubLog.state().signIn;
   if (signIn && (signIn.state === "starting" || signIn.state === "waiting")) hubLog.append({ type: "github.signIn", signIn: { ...signIn, state: "failed", code: null, error: "The hub restarted during the sign-in: sign in again." } });

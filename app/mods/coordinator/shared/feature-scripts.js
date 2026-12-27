@@ -2,7 +2,7 @@
 // scripts, each kept as { name, approved: { path, hash, content, description, args, at }, proposed: { path, hash,
 // content, description, args, by, at } }, either missing, and the repo's visible list (`shown`, { repo, name } of any
 // repo's scripts its agents want listed). Together every repo's are one pool: any slot runs any approved one, as the
-// exact content the user approved, with its own repo's secrets. A proposal (the hub's, reading the file itself) waits
+// exact content the user approved, with the secrets that content names (`namedIn`). A proposal (the hub's, reading the file itself) waits
 // for the user in the Runbook of each slot that asks for it (its kind of Wait, below), where they approve exactly the
 // content they read (its hash) or decline it, one decision answering every slot; it's kept only while a task waits on
 // it. Approving, declining and removing are the user's alone, and no bus type does them; the hub keeps proposals and
@@ -40,10 +40,14 @@ function shellReads(c) {
   }
   return { read: [...required].filter((n) => !given.has(n) && SECRET_LIKE.test(n)), optional: new Set([...given, ...[...optional].filter((n) => !required.has(n))]) };
 }
+// Of the secret names `names`, those `content` holds as a word of its own, wherever it does: what a script is given, so
+// one it reads in a way usesOf doesn't count (with a default, or taken apart from its whole environment) is still its.
+export const namedIn = (content, names) => names.filter((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(content ?? ""));
+
 export function usesOf(content, names = [], path = "") {
   const c = content ?? "";
   const shell = kindOf(path, c).kind === "shell" ? shellReads(c) : { read: [], optional: new Set() };
-  const named = names.filter((n) => new RegExp(`(^|[^A-Za-z0-9_])${n}([^A-Za-z0-9_]|$)`).test(c));
+  const named = namedIn(c, names);
   const read = [...READS.flatMap((p) => [...c.matchAll(p)].map((m) => m[1])), ...shell.read];
   return [...new Set([...named, ...read])].filter((n) => !OWN.has(n) && !n.startsWith("COORD_") && !shell.optional.has(n));
 }

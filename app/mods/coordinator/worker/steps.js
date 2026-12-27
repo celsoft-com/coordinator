@@ -221,7 +221,7 @@ export const here = {
     if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
     return readForReview(inRepo(cwd, path), path);
   },
-  // A managed script run here as the exact content the user approved, with the calling slot's repo's secrets (`values`,
+  // A managed script run here as the exact content the user approved, with the secrets it names (`values`,
   // input only) in its environment alone: { ok, status, output }, each value masked (scripts.js runContent).
   scriptRun: ({ name, path, content, hash, values, unset, args = [], issue = null, keep = null }) => runContent({ path, content, hash, values, unset, args, slot: name, issue, keep }),
   // The landing PR as gh sees it, or null when gh can't say; while it's open, with the comments on its lines too

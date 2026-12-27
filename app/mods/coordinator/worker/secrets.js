@@ -1,12 +1,10 @@
-// Repo Secrets' env file format, as the hub's store writes and reads it, and a value-free check of a name.
+// An env file's format (a repo's secrets.tmpl, and the lists repos had before the hub's one), a value-free check of a
+// secret's name, and a file written for its owner alone.
 
 import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-// A value written bare when a shell reads it back unchanged; else single-quoted.
-const BARE = /^[A-Za-z0-9_./:@%+=,-]*$/;
-const quote = (v) => (BARE.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`);
 
 // Each NAME=value in an env file, as sh reads it: bare, 'single' or "double" quoted (several may join), an `export`
 // before it, a `#` comment after it.
@@ -53,8 +51,6 @@ export function parse(text) {
   }
   return out;
 }
-
-export const format = (values) => [...values].map(([n, v]) => `${n}=${quote(String(v))}\n`).join("");
 
 // A file only its owner reads, in a folder only its owner opens, replaced whole.
 export function writePrivate(file, text) {
