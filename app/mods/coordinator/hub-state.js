@@ -195,9 +195,12 @@ export function followHub(changed, { get = hubGet } = {}) {
     }
     return r;
   };
+  // A load asked again in place of one stuck out may land first; the stuck one's answer, read before it, is taken only
+  // when nothing newer from this hub landed meanwhile, so the copy never moves back under Events asked from it.
   const load = async (key, h) => {
+    const before = held;
     const r = await timed("State from the hub", () => request("/state", { copying: () => ((updating = true), changed()) }));
-    held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
+    if (held === before || (held?.key === key && held.seq < r.seq)) held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
     updating = false;
     full = false;
     if (keeping) setShared(KEPT, null);

@@ -655,6 +655,27 @@ test("Mod sync keeps the mod's copy of State just before it reloads the coordina
   assert.equal(fake.shared["coordinator.keptState"], null, "and what was kept is let go");
 });
 
+test("a load of State answered after a newer one landed never moves the copy back, so Events asked from the newer one still apply", async () => {
+  fake.shared["coordinator.settings"] = { seen: { machine: "race", online: true } };
+  const hs = await import(`${join(MOD, "hub-state.js")}?race`);
+  const answers = [];
+  const get = (path) => new Promise((resolve) => answers.push({ path, resolve }));
+  // A load stuck out (a dead connection), and the one asked again in its place, answered first.
+  const older = hs.followHub(() => {}, { get });
+  const newer = hs.followHub(() => {}, { get });
+  answers[1].resolve({ seq: 7, state: { seq: 7, seen: { a: "7" } } });
+  await newer;
+  // The next step asks for the Events after the newer load's; the stuck load answers meanwhile with what it read before.
+  const next = hs.followHub(() => {}, { get });
+  assert.equal(answers[2].path, "/events?after=7");
+  answers[0].resolve({ seq: 5, state: { seq: 5, seen: { a: "5" } } });
+  await older;
+  assert.equal(hs.hubState().seq, 7, "the older load's State is let go");
+  answers[2].resolve({ events: [{ seq: 8, type: "message.seen", slot: "a", at: "8" }] });
+  await next;
+  assert.deepEqual([hs.hubState().seq, hs.hubState().seen, hs.hubStatus().behind], [8, { a: "8" }, false], "the Events apply, no gap");
+});
+
 test("a hub whose server isn't answering is started through Herdr, once; one restarting on new code says to try again", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;
