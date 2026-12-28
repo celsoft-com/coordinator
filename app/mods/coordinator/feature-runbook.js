@@ -467,14 +467,16 @@ class TaskDialog {
         this.close();
       })
       .child(dialogHeader(t, x ? `${this.slot}: ${x.address}` : `New task for ${this.slot}`, () => this.close()))
-      .children(facts.map((f) => words(t, f, { size: "small", tone: "dim" })))
-      .child(edits
-        ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: (tok) => tipOf(tok, { types: typesKnown(), earlier: (x ? before(this.tree?.items, x.address) : null) ?? [] }) }), "Type { for a reference; it's filled in as the task is handed to the agent.")
-        : formRow(t, asks ? "What it asks" : "What it said", words(t, x.text)))
-      .when(asks && Boolean(this.fields), (el) => el.child(this.fields.render(t, { slot: this.slot, step: x })))
-      .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))
-      .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
-      .children(this.targets(t, x))
+      // What there is to read and fill in scrolls, so however long it is the buttons under it stay in sight.
+      .child(v_flex().id("slot-task-body").flex_1().min_h(0).overflow_y_scrollbar().gap(12)
+        .children(facts.map((f) => words(t, f, { size: "small", tone: "dim" })))
+        .child(edits
+          ? formRow(t, "What it says", textArea(t, this.text, false, "slot-task-text", { pills: (tok) => tipOf(tok, { types: typesKnown(), earlier: (x ? before(this.tree?.items, x.address) : null) ?? [] }) }), "Type { for a reference; it's filled in as the task is handed to the agent.")
+          : formRow(t, asks ? "What it asks" : "What it said", words(t, x.text)))
+        .when(asks && Boolean(this.fields), (el) => el.child(this.fields.render(t, { slot: this.slot, step: x })))
+        .when(Boolean(x?.note), (el) => el.child(formRow(t, "Note", words(t, x.note))))
+        .when(x?.result != null, (el) => el.child(formRow(t, "Result", words(t, String(x.result || "nothing")))))
+        .children(this.targets(t, x)))
       .when(Boolean(this.error), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })))
       .child(actionRow().pt(4).flex_wrap()
         .children(this.documents(t, x))

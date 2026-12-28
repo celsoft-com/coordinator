@@ -63,7 +63,7 @@ export class PlanFeedbackDialog {
       })
       .child(dialogHeader(t, `Request changes to ${document}`, () => this.close()))
       .child(intro(t, `About version ${version} of ${document} on ${issue}: recorded on the issue and sent to the slot waiting on it, which revises it and puts the new version before you.`))
-      .child(v_flex().flex_1().min_h(0)
+      .child(v_flex().id("plan-feedback-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(label(t, "What should change?"))
         .child(textArea(t, this.text, true, "plan-feedback-text")))
       .child(h_flex().pt(14).gap(8).items_center()

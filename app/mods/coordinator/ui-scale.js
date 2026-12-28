@@ -37,6 +37,8 @@ export const FIELD = { dialog: { h: 34, px: 10, radius: 8, type: "body" }, panel
 export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
 // How far a row nested in another is set in, per level (a Runbook's tasks under it).
 export const INDENT = 16;
+// The least width a task's text keeps on its row before its buttons go on to a line below.
+export const STEP_TEXT = 60;
 // The width of a short bar of progress on a row.
 export const BAR_W = 46;
 // A text area: its padding and height; a screenshot shown in a form: its greatest height, rounding and its remove button's size.

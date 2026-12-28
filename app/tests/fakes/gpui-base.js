@@ -1,7 +1,8 @@
 import { el } from "./gpui-kit.js";
 
-export const v_flex = () => el();
-export const h_flex = () => el();
+// A column and a row, each saying which it is (`flow`), so a test can lay out what's drawn (layout.js).
+export const v_flex = () => Object.assign(el(), { flow: "column" });
+export const h_flex = () => Object.assign(el(), { flow: "row" });
 export const Input = { new: () => el() };
 // An editor: its text drawn, its state kept to read (`.state`).
 export const Editor = { new: (state) => Object.assign(el().child(state.value()), { state }) };
