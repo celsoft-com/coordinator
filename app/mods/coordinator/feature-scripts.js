@@ -82,10 +82,17 @@ export function version(t, codes, id, title, v) {
 
 // What a script waiting for review would run: its whole content, or for a change to an approved one every line as a
 // diff from it, worked out once per pair of versions (kept in `memo`).
-function contentOf(t, memo, codes, { proposed: p, approved: a }, ids) {
-  if (!a) return version(t, codes, ids.content, "Proposed", p);
+// A change's lines from what's approved, kept on `memo` until either changes: worked out as State brings them, never
+// while drawing.
+function diffOf(memo, { proposed: p, approved: a }) {
   const key = `${a.hash}:${p.hash}`;
   if (memo.diffed?.key !== key) memo.diffed = { key, lines: lineDiff(a.content, p.content) };
+  return memo.diffed.lines;
+}
+
+function contentOf(t, memo, codes, { proposed: p, approved: a }, ids) {
+  if (!a) return version(t, codes, ids.content, "Proposed", p);
+  diffOf(memo, { proposed: p, approved: a });
   const path = a.path === p.path ? p.path : `${a.path} → ${p.path}`;
   return v_flex().min_w(0).child(label(t, `Changes from approved: ${path}`)).child(diffView(t, ids.diff, memo.diffed.lines));
 }
@@ -325,13 +332,14 @@ export class ScriptReviewDialog {
     return w && askedOf(w);
   }
 
-  // What's shown as code, made here, never while drawing; a change's diff needs none.
+  // What's shown as code, made here, never while drawing, and a change's diff worked out.
   keepCode() {
     const w = this.asked();
     const what = this.what();
     const out = this.printed;
     const shown = what === "output" ? out?.output && { path: null, language: "text", hash: out.id, content: out.output } : what === "run" ? w.item.approved : what === "content" && !w.item.approved && w.item.proposed;
     this.codes.keep(shown ? [{ id: "script-review-content", v: shown }] : []);
+    if (what === "content" && w.item.approved) diffOf(this, w.item);
   }
 
   // The output it waits on, asked of the hub once.

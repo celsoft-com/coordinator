@@ -3,7 +3,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLine, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, codeWord, linkChip } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, grip, escKey, inputField, badge, dot, spinner, surface, meter, checkbox, field, iconGrid, diffLines, pickerFrame, pickerOption, pickerHeading, anchored, info, pill, codeWord, linkChip } from "./ui-controls.js";
 import { iconPath } from "./icons.js";
 import { guarded } from "./errors.js";
 import { LOCKED, UNREACHABLE } from "./shared/shared.js";
@@ -363,8 +363,9 @@ export const command = (t, id, cmd, copy) =>
     .child(words(t, cmd, { size: "meta", mono: true, grow: true }))
     .when(Boolean(copy), (el) => el.child(copy));
 
-// A diff of two texts, every line shown: removed red, added green, the rest plain (`diff.js` `lineDiff`'s lines).
-export const diffView = (t, id, lines) => surface(v_flex().id(id).min_w(0).py(5).overflow_hidden(), t, "inset").children(lines.map((l) => diffLine(t, l)));
+// A diff of two texts on a sunk box: removed red, added green, the rest plain (`diff.js` `lineDiff`'s lines), only the
+// lines in sight drawn; `id` the list's.
+export const diffView = (t, id, lines) => surface(v_flex().id(`${id}-box`).min_w(0).py(5).overflow_hidden(), t, "inset").child(diffLines(t, id, lines));
 
 // A composer pinned to a panel's foot, as Changes' commit bar: a field and its button.
 export const composer = (t, id, input, focused, label_, onClick, { enabled = true } = {}) =>

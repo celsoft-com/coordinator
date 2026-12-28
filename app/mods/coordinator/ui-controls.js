@@ -2,7 +2,7 @@
 // alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
 
 import { div, svg, image, uniform_list } from "gpui-kit";
-import { h_flex, v_flex, Input, Textarea, Popup, Editor } from "gpui-base";
+import { h_flex, v_flex, Input, Textarea, Popup, Editor, Scrollbar, v_virtual_list } from "gpui-base";
 import { settings as appSettings } from "herdr";
 import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE, LIFTED, DROP_LINE, METER, CHECK, DOT, SWATCH, ICON_GRID, AREA, SHOT, DIFF, PICKER, PILL, CODE } from "./ui-scale.js";
 import { guarded } from "./errors.js";
@@ -388,18 +388,34 @@ export function surface(el, t, kind, { selected = false, dragged = false, onClic
 }
 
 // A diff's line, as Herdr's Changes draws one: `removed` on a red tint with a red −, `added` on a green tint with a
-// green +, `same` plain; its line numbers in the old and the new (none where it has none), then its text in mono.
+// green +, `same` plain; its line numbers in the old and the new (none where it has none), then its text in mono, one
+// row high whatever its length (diffLines makes room across for the longest).
 const DIFF_COLOR = { removed: "ansi1", added: "ansi2" };
 const DIFF_SIGN = { removed: "−", added: "+", same: "" };
-export function diffLine(t, { kind, text, old, new: now }) {
+// Text draws a tab as nothing: each padded to the next 4-column stop, as Changes does.
+const untab = (text) => (text.includes("\t") ? text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd(s.length - 1 - ((s.length - 1) % 4) + 4)) : text);
+function diffLine(t, { kind, text, old, new: now }) {
   const color = DIFF_COLOR[kind];
   const number = (n) => div().w(DIFF.number).flex_none().text_color(t.dim).child(n == null ? "" : String(n));
-  return h_flex().w_full().min_w(0).px(DIFF.px).gap(6).items_start().text_size(TYPE.meta).line_height(LINE.meta).font_family(MONO())
+  return h_flex().w_full().h(DIFF.row).flex_none().px(DIFF.px).gap(DIFF.gap).items_center()
     .when(Boolean(color), (el) => el.bg(t[color] + "26"))
     .child(number(old))
     .child(number(now))
     .child(div().w(DIFF.sign).flex_none().text_color(color ? t[color] : t.dim).child(DIFF_SIGN[kind]))
-    .child(div().flex_1().min_w(0).text_color(t.foreground).child(text === "" ? " " : text));
+    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(text === "" ? " " : untab(text)));
+}
+
+// A diff's lines (`diff.js` `lineDiff`'s), as Herdr's Changes draws them: rows of one height, as wide as the longest
+// line and scrolled across to read it, in a virtual list that draws only the rows in sight, since a draw laying out
+// every line of a long diff runs past Herdr's 50ms. Up to DIFF.max high, then scrolled.
+export function diffLines(t, id, lines) {
+  const longest = lines.reduce((n, l) => Math.max(n, untab(l.text).length), 0);
+  const width = 2 * DIFF.px + 2 * DIFF.number + DIFF.sign + 3 * DIFF.gap + Math.ceil(longest * DIFF.char);
+  return div().relative().w_full().h(Math.min(DIFF.max, lines.length * DIFF.row)).flex_none().text_size(TYPE.meta).font_family(MONO())
+    .child(div().id(`${id}-x`).size_full().overflow_x_scrollbar()
+      .child(div().w_full().min_w(width).h_full()
+        .child(v_virtual_list(id, lines.length, DIFF.row, (i) => String(i), ({ start, end }) => lines.slice(start, end).map((l) => diffLine(t, l))).size_full())))
+    .child(Scrollbar.vertical(id).viewport_from_layout().absolute().inset_0());
 }
 
 // What something means, on hover: a small info icon whose tooltip says it.

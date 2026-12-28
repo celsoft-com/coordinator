@@ -1,4 +1,4 @@
-import { el } from "./gpui-kit.js";
+import { el, uniform_list } from "./gpui-kit.js";
 
 // A column and a row, each saying which it is (`flow`), so a test can lay out what's drawn (layout.js).
 export const v_flex = () => Object.assign(el(), { flow: "column" });
@@ -8,6 +8,10 @@ export const Input = { new: () => el() };
 export const Editor = { new: (state) => Object.assign(el().child(state.value()), { state }) };
 export const TextView = { markdown: (_id, text) => el().child(text) };
 export const Scrollbar = { vertical: () => el() };
+// A virtual list draws every row here, so a test reads them all, each keeping its key (rowKey) and the list marked
+// `lazy` (Herdr draws only the rows in sight). As in Herdr, its renderer runs during layout: a handler there throws, and
+// the list draws no rows at all, its error kept for the test.
+export const v_virtual_list = (id, count, _height, key, render) => Object.assign(uniform_list(id, count, key, render), { lazy: true });
 export class InputState {
   static new({ value = "", placeholder = "" } = {}) {
     const s = new InputState();

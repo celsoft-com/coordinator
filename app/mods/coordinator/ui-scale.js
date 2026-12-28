@@ -80,8 +80,10 @@ export const TONES = ["foreground", "muted", "dim", "blocked", "accent", "done",
 // A meter's bar: its height, and how far a limit's mark stands out above and below it.
 export const METER = { h: 4, mark: 3 };
 
-// A diff's line: the width of each of its two line numbers and of its +/- sign, and its padding.
-export const DIFF = { number: 30, sign: 14, px: 8 };
+// A diff's line: the width of each of its two line numbers and of its +/- sign, its padding and the gap between them;
+// its one height, as Herdr's Changes gives its rows (1.8 of the text's size), and a character's width in mono at that
+// size (0.64 of it); and the most its box grows to before it scrolls.
+export const DIFF = { number: 30, sign: 14, px: 8, gap: 6, row: 21, char: 7.4, max: 420 };
 
 // Code shown read-only (a script's content): its rows' height and the most it grows to before scrolling.
 export const CODE = { font: 12.5, row: 19, pad: 10, max: 420 };

@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { textOf, find } from "gpui-kit";
 import { scratch, node } from "./helpers.js";
 import { SLOT, slotView } from "./feature-helpers.js";
+import { DIFF } from "../mods/coordinator/ui-scale.js";
 import { CONTENT, CHANGED, OPTIONAL, BIG, hash, run, change, answer, to, taskOf, T2, askAs } from "./scripts-helpers.js";
 
 const asks = (r, slot = SLOT) => (r.slots[slot]?.sections[""] ?? []).filter((o) => o.add?.with?.for === "script").map((o) => [o.add.id, o.add.text, o.add.with]);
@@ -278,6 +279,24 @@ test("a change to an approved script is reviewed as its diff; declining sends ex
   find(p.render(v.cx), "script-review-decline").handlers.on_click(null, v.cx);
   await v.cx.settle();
   assert.deepEqual(asked({ calls }), ["feature", "scripts", "other", "--change", JSON.stringify({ decline: "lint" })]);
+});
+
+test("a large change's review draws only the diff's lines in sight, each one row high and read across whole, its diff worked out before the draw", async () => {
+  const text = (word) => Array.from({ length: 500 }, (_, i) => `${word} ${i} ${i % 50 ? "data" : "d".repeat(300)}`).join("\n") + "\n";
+  const state = POOL();
+  const [lint] = state.repoPlugins.other.plugins.scripts.items;
+  lint.approved.content = text("old");
+  lint.proposed.content = text("new");
+  const v = await slotView(MINE(), { state });
+  const p = v.popup({ dialog: "script-review", slot: SLOT, address: "script-2" });
+  assert.equal(p.shown.diffed?.lines.length, 1000, "worked out as it opens, never while drawing");
+  const drawn = p.render(v.cx);
+  const list = find(drawn, "script-review-diff");
+  assert.ok(list.lazy && !list.error, "a virtual list, which draws only the rows in sight");
+  assert.deepEqual([list.kids.length, list.kids[0].styles.h, list.kids.at(-1).styles.h, list.kids[0].kids[3].truncated], [1000, DIFF.row, DIFF.row, true], "every line one row high, never wrapped");
+  assert.ok(find(drawn, "script-review-diff-x").kids[0].styles.min_w >= 300 * DIFF.char, "as wide as the longest line, scrolled across to read it");
+  const laidOut = (n) => (n.lazy ? 1 : 1 + n.kids.reduce((sum, k) => sum + laidOut(k), 0));
+  assert.ok(laidOut(drawn) < 300, `the draw lays out what's around the diff, never its 1,000 lines: ${laidOut(drawn)} elements`);
 });
 
 test("a Script Step whose script waits shows Review itself, in its row and its popup, never for a script it runs", async () => {

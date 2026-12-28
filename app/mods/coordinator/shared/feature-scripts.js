@@ -106,9 +106,15 @@ export function askedOf({ step: x, item }) {
 
 // Every unfinished task of any slot's Runbook that waits, or will, on the user for a script: [{ slot, step, id, item }],
 // a script Wait, or a Script Step whose script isn't approved or that asks something of them now (one that's approved
-// else runs as it stands).
+// else runs as it stands). Worked out once per State, since it resolves every slot's Runbook.
+const tasksKept = new WeakMap();
 export function scriptTasks(state) {
-  return Object.entries(state?.slots ?? {}).flatMap(([slot, r]) => {
+  if (!state) return [];
+  if (!tasksKept.has(state)) tasksKept.set(state, Object.freeze(tasksIn(state)));
+  return tasksKept.get(state);
+}
+function tasksIn(state) {
+  return Object.entries(state.slots ?? {}).flatMap(([slot, r]) => {
     const data = r.plugins?.runbook;
     if (!onRunbook(data)) return [];
     let steps;
